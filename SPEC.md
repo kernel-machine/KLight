@@ -181,6 +181,18 @@ settings. It has a `schema_version` field.
   beams away from the audience or the truss. A limit beyond the range of the
   light never binds; the minimum cannot be above the maximum (the patch
   command is refused).
+- **Areas** and their **calibration**. The show lists named areas of the room
+  ("Room", "Dance floor", "Stage", "Bar"): only an id and a name. Each
+  fixture is calibrated per area: where that area is *for that head*, as a
+  center (pan, tilt) and a half width (pan, tilt), in degrees and in the
+  frame of the scenes (before the orientation, like the position limits).
+  Two heads hung in different places have different numbers for the same
+  area. The calibration is made by pointing: the heads are aimed at the left,
+  right, bottom and top edge of the area and the matching button stores the
+  edge (the core derives center and half width from two opposite edges).
+  A calibration has finite numbers and a positive half width; one area has at
+  most one calibration per fixture; an area cannot be deleted while a
+  movement effect uses it (the error lists them).
 - **Fixture groups** with **order** and **2D grid** (position of each head
   in the grid): the basis for matrices, fans and effect phase. Scenes,
   palettes and effects refer to the group, not to individual channels: a
@@ -308,6 +320,34 @@ consoles (grandMA, MagicQ), with a simple interface.
     (also as a chaser step or in a collection), and back to its center when the
     movement itself is stopped (also at the end of a single shot); it is no
     longer listed as playing while it shrinks.
+  - **area**: the movement is written on an area of the room instead of in
+    degrees. The center is then -1..1 on each axis (0 the center of the area,
+    -1 its left or bottom edge, 1 its right or top edge) and the width and
+    height are a fraction of the area (1 the whole area). Each head converts a
+    point of the shape with its own calibration (`pan = center_pan + x *
+    half_pan`, the same for the tilt), and then the orientation, the position
+    limits and the DMX conversion apply as always, so the same movement keeps
+    its shape in any venue once the area is calibrated again. The shape is
+    drawn in the units of the area (a rotation turns it there). A fan opens
+    over a fraction of the area. A head of the group without a calibration for
+    the area does not follow the movement (it keeps what the layers below give
+    it) and the show lists it as a warning. An area movement cannot also be
+    relative to the scenes. Without an area a movement is in degrees, as
+    before.
+  - **focus** (live, per area): a sub-rectangle of the area that the operator
+    moves and narrows while the show plays, so every movement on that area
+    follows the people (the bar, a corner) with no edit to any effect. It has
+    a center (x, y, -1..1) and a zoom (0 to 1, 1 the whole area); the center
+    is kept so that the rectangle stays inside the area. A point of the shape
+    in the area is `focus.center + point * zoom`. The focus is state of the
+    running show: not saved, not undoable, allowed in Show mode. A change
+    glides towards its target in the time given with it (milliseconds or
+    beats; 0 jumps) and a new target while gliding starts from where the
+    focus is. Resetting it goes back to the whole area. Commands follow
+    source priority like any control. Known limit: the conversion is linear
+    in degrees, so for heads far to the side of a small, distant zone the
+    center of the focus can land slightly off; exact aiming needs the
+    position of the heads in space (§17).
   A head beyond its pan or tilt range stops at its limit. The editor shows
   where the lights of the group reach and warns when the shape goes beyond
   (for a relative effect, as if the scenes left the heads in the middle).
@@ -367,6 +407,10 @@ Types for v1 (parity with QLC+):
   `XYPad`, `SpeedDial` (tap tempo, multipliers). The UI does not offer new
   speed dials: tempo is tapped from the global control. Shows that already
   contain one keep working.
+- Area focus: an `XYPad` bound to an area draws the area and its focus and
+  moves the focus center; a `Knob` bound to an area sets its zoom; a button
+  resets the focus or recalls a saved one (center and zoom stored in the
+  widget), lit while the focus is there. Their glide is set in the widget.
 - Playback: `CueListWidget`, `AnimationWidget` (matrix control).
 - Informational: `Label`, `Clock`.
 
@@ -779,7 +823,9 @@ Not to be implemented now, but the v1 choices must not make them hard.
      timelines, as a command source with **lower priority than the operator**.
   Check the licenses of audio analysis libraries (some are GPL/AGPL).
 - **3D pointing**: with the position of the heads in space, "all point here"
-  computes pan/tilt for each one.
+  computes pan/tilt for each one. The areas and their focus (§7.5) would keep
+  their model: only the conversion from the area to pan and tilt changes,
+  from linear in degrees to exact.
 - Show/timeline with audio, Art-Net/sACN output, `.qxw` import, 3D visualizer.
 
 ---
