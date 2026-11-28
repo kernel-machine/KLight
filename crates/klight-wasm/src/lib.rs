@@ -16,7 +16,6 @@ use klight_engine_core::effects::{
 use klight_engine_core::preview::{movement_reach, scene_channels};
 use klight_engine_core::scene_edit;
 use klight_fixtures::color_sequence;
-use klight_model::function::RunMode;
 use klight_model::inspect::{self, SceneFixtureChannels, SceneLights};
 use klight_model::vc::{widget_light, WidgetKind, WidgetLight};
 use klight_model::{
@@ -420,15 +419,11 @@ impl MovementView {
     }
 
     /// Position of each of `heads` heads (the group's members, in order) at
-    /// cycle position `turns`, counted from the start. The preview repeats a
-    /// single shot: there `turns` wraps at 1.
+    /// cycle position `turns`, counted from the start (a single shot stops
+    /// at the end of its first cycle, as it does on the lights).
     pub fn head_points(&self, turns: f64, heads: u32) -> Vec<f32> {
         let e = &self.effect;
         let n = heads.max(1) as usize;
-        let turns = match e.run_mode {
-            RunMode::SingleShot => turns.rem_euclid(1.0),
-            RunMode::Loop | RunMode::PingPong => turns,
-        };
         (0..n)
             .flat_map(|i| {
                 let (p, t) = movement_point(
@@ -477,14 +472,10 @@ impl MatrixView {
     }
 
     /// Linear RGB of each cell (layout order) at cycle position `turns`,
-    /// counted from the start: [r0, g0, b0, r1, ...]. The preview repeats a
-    /// single shot: there `turns` wraps at 1.
+    /// counted from the start: [r0, g0, b0, r1, ...] (a single shot stops at
+    /// the end of its first cycle, as it does on the lights).
     pub fn cell_colors(&self, turns: f64) -> Vec<f32> {
         let e = &self.effect;
-        let turns = match e.run_mode {
-            RunMode::SingleShot => turns.rem_euclid(1.0),
-            RunMode::Loop | RunMode::PingPong => turns,
-        };
         let phase = matrix_phase(turns, e.direction, e.run_mode);
         self.layout
             .positions
@@ -687,7 +678,7 @@ mod tests {
     }
 
     #[test]
-    fn movement_mirrors_heads_and_repeats_a_single_shot() {
+    fn movement_mirrors_heads_and_holds_a_single_shot() {
         let v = MovementView::from_json(
             r#"{"group":1,"shape":{"type":"circle"},"center_pan":10,"center_tilt":0,"width":60,"height":20,"period":{"ms":1000},"mirror":"alternate","run_mode":"SingleShot"}"#,
         )
@@ -695,8 +686,10 @@ mod tests {
         // Same phase: the second head is on the other side of the center.
         let heads = v.head_points(0.0, 2);
         assert_eq!(&heads[..], &[40.0, 0.0, -20.0, 0.0]);
-        // A single shot is repeated in the preview.
-        assert_eq!(v.head_points(1.25, 1), v.head_points(0.25, 1));
+        // A single shot stops at the end of its first cycle.
+        assert_eq!(v.head_points(1.25, 1), v.head_points(1.0, 1));
+        assert_eq!(v.head_points(7.0, 1), v.head_points(1.0, 1));
+        assert_ne!(v.head_points(0.25, 1), v.head_points(1.25, 1));
         let mirrored = v.path_points(4, true);
         assert_eq!(&mirrored[..2], &[-20.0, 0.0]);
     }

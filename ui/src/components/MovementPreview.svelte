@@ -9,6 +9,7 @@
   // handles on its right and top edges to resize it (or focus them and use the
   // arrow keys, Shift for 10°). Where the lights reach is drawn around it.
   import { Movement } from '../lib/core';
+  import { previewTurns } from '../lib/previewTurns';
   import type { MovementEffect, MovementReach } from '../lib/protocol';
 
   type Edit = Partial<Pick<MovementEffect, 'center_pan' | 'center_tilt' | 'width' | 'height'>>;
@@ -39,7 +40,7 @@
   $effect(() => {
     let raf = 0;
     const loop = (now: number) => {
-      turns = periodMs > 0 ? now / periodMs : 0;
+      turns = previewTurns(now, periodMs, efx.run_mode);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

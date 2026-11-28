@@ -1,6 +1,7 @@
 <script lang="ts">
   // Animated preview of a matrix effect on the group's grid.
   import { Matrix, colorToHex } from '../lib/core';
+  import { previewTurns } from '../lib/previewTurns';
   import type { GroupLayout, MatrixEffect } from '../lib/protocol';
 
   let { efx, layout, labels, bpm }: { efx: MatrixEffect; layout: GroupLayout; labels: string[]; bpm: number } = $props();
@@ -11,7 +12,7 @@
     let raf = 0;
     const loop = (now: number) => {
       // Cycles counted from absolute time (ping-pong needs the count).
-      turns = periodMs > 0 ? now / periodMs : 0;
+      turns = previewTurns(now, periodMs, efx.run_mode);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
