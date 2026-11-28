@@ -4,13 +4,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::attributes::AttributeValue;
 use crate::fixture_def::FixtureDefinition;
-use crate::function::{Function, FunctionFolder, SceneValue, Target};
+use crate::function::{Function, FunctionFolder, SceneValue, Target, TimeValue};
 use crate::ids::{
-    ClientId, FixtureId, FolderId, FunctionId, GroupId, PaletteId, UniverseId, WidgetId,
+    AreaId, ClientId, FixtureId, FolderId, FunctionId, GroupId, PaletteId, UniverseId, WidgetId,
 };
 use crate::input_map::{InputDeviceConfig, InputMapping};
 use crate::palette::{Palette, PaletteKind};
-use crate::patch::{FixtureGroup, OutputAssignment, PatchedFixture, Universe};
+use crate::patch::{
+    AreaCalibration, AreaEdge, FixtureGroup, OutputAssignment, PatchedFixture, Universe,
+};
 use crate::show::{Show, ShowSettings};
 use crate::validate::{AddressConflict, PatchError};
 use crate::vc::VirtualConsole;
@@ -83,6 +85,8 @@ pub enum ControlKey {
     Blackout,
     Function(FunctionId),
     Widget(WidgetId),
+    /// The focus of an area.
+    AreaFocus(AreaId),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,6 +135,33 @@ pub enum Command {
     },
     RemoveGroup {
         id: GroupId,
+    },
+    /// Adds an area of the room (the next free id).
+    AddArea {
+        name: String,
+    },
+    RenameArea {
+        area: AreaId,
+        name: String,
+    },
+    /// Refused while a movement effect is written on the area; the error
+    /// lists them. Its calibrations go with it.
+    DeleteArea {
+        area: AreaId,
+    },
+    /// Sets (or with `None` removes) where an area is for one fixture.
+    SetAreaCalibration {
+        fixture: FixtureId,
+        area: AreaId,
+        calibration: Option<AreaCalibration>,
+    },
+    /// The fixtures are aimed at an edge of the area: stores where each one
+    /// points now (pan and tilt of its first moving head, in the frame of
+    /// the scenes) as that edge.
+    CalibrateAreaEdge {
+        fixtures: Vec<FixtureId>,
+        area: AreaId,
+        edge: AreaEdge,
     },
     SetPalette {
         palette: Palette,
@@ -235,6 +266,22 @@ pub enum Command {
     ClearChannels {
         universe: Option<UniverseId>,
     },
+    /// Moves and narrows the focus of an area (clamped to stay inside it),
+    /// gliding there in `glide`.
+    SetAreaFocus {
+        area: AreaId,
+        x: f32,
+        y: f32,
+        zoom: f32,
+        #[serde(default)]
+        glide: TimeValue,
+    },
+    /// Back to the whole area, gliding in `glide`.
+    ResetAreaFocus {
+        area: AreaId,
+        #[serde(default)]
+        glide: TimeValue,
+    },
     SetGrandMaster {
         level: f32,
     },
@@ -295,6 +342,11 @@ impl Command {
                 | Command::UnpatchFixture { .. }
                 | Command::SetGroup { .. }
                 | Command::RemoveGroup { .. }
+                | Command::AddArea { .. }
+                | Command::RenameArea { .. }
+                | Command::DeleteArea { .. }
+                | Command::SetAreaCalibration { .. }
+                | Command::CalibrateAreaEdge { .. }
                 | Command::SetPalette { .. }
                 | Command::RemovePalette { .. }
                 | Command::SetFunction { .. }

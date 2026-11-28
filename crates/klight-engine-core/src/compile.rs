@@ -195,12 +195,17 @@ pub struct MoveHead {
     /// Its place among the heads, -1 (first) to 1 (last): the side a fan
     /// opens it towards.
     pub spread: f32,
+    /// Where the area of the movement is for this head (`None` without an
+    /// area, or when the fixture is not calibrated for it).
+    pub area: Option<klight_model::AreaCalibration>,
 }
 
 #[derive(Debug, Clone)]
 pub struct CompiledMovement {
     pub heads: Vec<MoveHead>,
     pub effect: MovementEffect,
+    /// Place of its area among the areas of the show (the focus slot).
+    pub area_slot: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -976,9 +981,37 @@ fn compile_movement(show: &Show, c: &mut CompiledShow, m: &MovementEffect) -> Co
             m.group.0
         ));
     }
+    let area_slot = m
+        .area
+        .and_then(|a| show.areas.iter().position(|x| x.id == a));
+    if let Some(area) = m.area {
+        if area_slot.is_none() {
+            c.warn(format!(
+                "movement effect on group {} is written on a missing area {}",
+                m.group.0, area.0
+            ));
+        } else {
+            // Heads that do not follow it for lack of a calibration.
+            for (fi, _, head) in c.movement_members(show, m) {
+                let Some(h) = head else { continue };
+                if h.area.is_none() {
+                    let name = c
+                        .fixtures
+                        .get(fi as usize)
+                        .and_then(|f| show.fixture(f.id))
+                        .map_or_else(|| format!("fixture {fi}"), |f| f.name.clone());
+                    c.warn(format!(
+                        "{name} is not calibrated for the area of the movement effect on group {}: it does not follow",
+                        m.group.0
+                    ));
+                }
+            }
+        }
+    }
     CompiledMovement {
         heads,
         effect: m.clone(),
+        area_slot,
     }
 }
 
@@ -1012,6 +1045,9 @@ impl CompiledShow {
                         phase: crate::effects::head_phase(m.phase_spread, usize::from(order), n),
                         mirrored: crate::effects::head_mirrored(m, usize::from(order), n),
                         spread: crate::effects::head_spread(usize::from(order), n),
+                        area: m
+                            .area
+                            .and_then(|a| show.fixture(f.id).and_then(|p| p.area(a)).copied()),
                     })
                 });
                 (fi, head, moving)

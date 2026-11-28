@@ -74,6 +74,7 @@ fn add_effects(e: &mut Engine) {
         mirror: MovementMirror::None,
         run_mode: klight_model::function::RunMode::Loop,
         relative: false,
+        area: None,
         fade_in: TimeValue::ZERO,
         fade_out: TimeValue::ZERO,
     });

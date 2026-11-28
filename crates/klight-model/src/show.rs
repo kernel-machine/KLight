@@ -4,10 +4,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::fixture_def::{FixtureDefinition, ModeDef};
 use crate::function::{Function, FunctionFolder};
-use crate::ids::{DefinitionKey, FixtureId, FolderId, FunctionId, GroupId, PaletteId, UniverseId};
+use crate::ids::{
+    AreaId, DefinitionKey, FixtureId, FolderId, FunctionId, GroupId, PaletteId, UniverseId,
+};
 use crate::input_map::{InputDeviceConfig, InputMapping};
 use crate::palette::Palette;
-use crate::patch::{FixtureGroup, PatchedFixture, Universe};
+use crate::patch::{Area, FixtureGroup, PatchedFixture, Universe};
 use crate::vc::VirtualConsole;
 
 /// Current show file schema version. Bump together with a migration in
@@ -51,6 +53,9 @@ pub struct Show {
     pub fixtures: Vec<PatchedFixture>,
     #[serde(default)]
     pub groups: Vec<FixtureGroup>,
+    /// Named places of the room that movements are written on.
+    #[serde(default)]
+    pub areas: Vec<Area>,
     #[serde(default)]
     pub palettes: Vec<Palette>,
     #[serde(default)]
@@ -83,6 +88,7 @@ impl Show {
             definitions: Vec::new(),
             fixtures: Vec::new(),
             groups: Vec::new(),
+            areas: Vec::new(),
             palettes: Vec::new(),
             functions: Vec::new(),
             function_folders: Vec::new(),
@@ -101,6 +107,9 @@ impl Show {
     }
     pub fn group(&self, id: GroupId) -> Option<&FixtureGroup> {
         self.groups.iter().find(|g| g.id == id)
+    }
+    pub fn area(&self, id: AreaId) -> Option<&Area> {
+        self.areas.iter().find(|a| a.id == id)
     }
     pub fn palette(&self, id: PaletteId) -> Option<&Palette> {
         self.palettes.iter().find(|p| p.id == id)
@@ -159,6 +168,15 @@ impl Show {
             self.groups
                 .iter()
                 .map(|f| f.id.0)
+                .max()
+                .map_or(1, |m| m.saturating_add(1)),
+        )
+    }
+    pub fn next_area_id(&self) -> AreaId {
+        AreaId(
+            self.areas
+                .iter()
+                .map(|a| a.id.0)
                 .max()
                 .map_or(1, |m| m.saturating_add(1)),
         )

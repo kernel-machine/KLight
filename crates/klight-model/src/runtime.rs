@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::attributes::AttributeValue;
 use crate::command::OperatingMode;
 use crate::function::Target;
-use crate::ids::{FunctionId, UniverseId};
+use crate::ids::{AreaId, FunctionId, UniverseId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -90,6 +90,48 @@ pub struct ChannelOverride {
     pub value: u8,
 }
 
+/// Narrowest focus: a twentieth of the area.
+pub const MIN_FOCUS_ZOOM: f32 = 0.05;
+
+/// The live focus of an area: a sub-rectangle of it, in the units of the
+/// area (-1..1 on each axis, 1 the whole area). `x`, `y` and `zoom` are where
+/// the focus is now, and the `target_*` where it is going (they differ while
+/// a glide runs).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct AreaFocus {
+    pub area: AreaId,
+    pub x: f32,
+    pub y: f32,
+    pub zoom: f32,
+    pub target_x: f32,
+    pub target_y: f32,
+    pub target_zoom: f32,
+}
+
+impl AreaFocus {
+    /// The whole area, standing still.
+    pub fn whole(area: AreaId) -> Self {
+        Self {
+            area,
+            x: 0.0,
+            y: 0.0,
+            zoom: 1.0,
+            target_x: 0.0,
+            target_y: 0.0,
+            target_zoom: 1.0,
+        }
+    }
+}
+
+/// A focus kept inside its area: the zoom between [`MIN_FOCUS_ZOOM`] and 1,
+/// and the center so that the rectangle does not leave the area.
+pub fn clamp_focus(x: f32, y: f32, zoom: f32) -> (f32, f32, f32) {
+    let zoom = zoom.clamp(MIN_FOCUS_ZOOM, 1.0);
+    let room = 1.0 - zoom;
+    (x.clamp(-room, room), y.clamp(-room, room), zoom)
+}
+
 /// Persistable runtime state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -103,6 +145,9 @@ pub struct RuntimeState {
     /// Raw channel values from the Simple Desk.
     #[serde(default)]
     pub channels: Vec<ChannelOverride>,
+    /// The focus of every area of the show.
+    #[serde(default)]
+    pub area_focus: Vec<AreaFocus>,
 }
 
 impl Default for RuntimeState {
@@ -120,6 +165,7 @@ impl Default for RuntimeState {
                 beats_per_bar: 4,
             },
             channels: Vec::new(),
+            area_focus: Vec::new(),
         }
     }
 }

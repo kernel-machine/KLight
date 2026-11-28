@@ -343,7 +343,8 @@ consoles (grandMA, MagicQ), with a simple interface.
     running show: not saved, not undoable, allowed in Show mode. A change
     glides towards its target in the time given with it (milliseconds or
     beats; 0 jumps) and a new target while gliding starts from where the
-    focus is. Resetting it goes back to the whole area. Commands follow
+    focus is. Clients are told the target when it is set and the position
+    when it is reached (a glide costs no snapshot per tick). Resetting it goes back to the whole area. Commands follow
     source priority like any control. Known limit: the conversion is linear
     in degrees, so for heads far to the side of a small, distant zone the
     center of the focus can land slightly off; exact aiming needs the

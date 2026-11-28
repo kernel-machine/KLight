@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{FixtureId, UniverseId};
+use crate::ids::{AreaId, FixtureId, UniverseId};
 use crate::patch::{PatchedFixture, UNIVERSE_SIZE};
 use crate::show::Show;
 
@@ -31,6 +31,12 @@ pub enum PatchError {
     OutOfRange { address: u16, footprint: u16 },
     #[error("position limits must be numbers, each minimum not above its maximum")]
     InvalidPositionLimits,
+    #[error("an area calibration needs numbers and a positive width and height")]
+    InvalidAreaCalibration,
+    #[error("unknown area {area}")]
+    UnknownArea { area: AreaId },
+    #[error("area {area} is calibrated twice for one fixture")]
+    DuplicateAreaCalibration { area: AreaId },
     #[error("address conflict between {first} and {second} at address {address}")]
     Conflict {
         first: FixtureId,
@@ -49,6 +55,17 @@ pub fn footprint(show: &Show, fixture: &PatchedFixture) -> Option<u16> {
 pub fn check_fixture(show: &Show, fixture: &PatchedFixture) -> Result<u16, PatchError> {
     if fixture.position_limits.is_some_and(|l| !l.is_valid()) {
         return Err(PatchError::InvalidPositionLimits);
+    }
+    for (i, a) in fixture.areas.iter().enumerate() {
+        if !a.calibration.is_valid() {
+            return Err(PatchError::InvalidAreaCalibration);
+        }
+        if show.area(a.area).is_none() {
+            return Err(PatchError::UnknownArea { area: a.area });
+        }
+        if fixture.areas.iter().skip(i + 1).any(|b| b.area == a.area) {
+            return Err(PatchError::DuplicateAreaCalibration { area: a.area });
+        }
     }
     if show.universe(fixture.universe).is_none() {
         return Err(PatchError::UnknownUniverse {

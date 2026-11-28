@@ -33,6 +33,7 @@ fn patch(id: u32, name: &str, d: &FixtureDefinition, mode: &str, address: u16) -
         orientation: Orientation::default(),
         calibration: None,
         position_limits: None,
+        areas: Vec::new(),
     }
 }
 

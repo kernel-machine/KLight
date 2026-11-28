@@ -5,24 +5,29 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use klight_fixtures::Resolved;
+use klight_fixtures::convert::dmx16_to_degrees;
+use klight_fixtures::{unorient_pan_tilt, Resolved};
 use klight_model::palette::FixturePaletteValues;
 use klight_model::runtime::{
-    ActiveFunction, ChannelOverride, ProgrammerEntry, RuntimeSnapshot, RuntimeState,
+    clamp_focus, ActiveFunction, AreaFocus, ChannelOverride, ProgrammerEntry, RuntimeSnapshot,
+    RuntimeState,
 };
 use klight_model::validate::{self, PatchError};
 use klight_model::vc::{ButtonAction, SliderMode, WidgetKind};
 use klight_model::{
-    Attribute, ChannelRef, Command, CommandEnvelope, CommandError, CommandOutcome, CommandResult,
-    CommandSource, ControlKey, FixtureId, Function, FunctionId, FunctionKind, OperatingMode,
-    Palette, PaletteId, Scene, SceneValue, Show, Target, ValueSource, WidgetId, UNIVERSE_SIZE,
+    Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
+    CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
+    Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
+    Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
 };
 
 use crate::compile::{
     CompiledFunction, CompiledMatrix, CompiledMovement, CompiledShow, LogicalChannel, Merge, Role,
     StepContent, NO_ADDR, NO_CHANNEL,
 };
-use crate::effects::{cycle_turns, effect_size, movement_size, render_matrix, render_movement};
+use crate::effects::{
+    cycle_turns, effect_size, movement_size, render_matrix, render_movement, Focus,
+};
 use crate::frame::{DmxFrame, FrameSlot};
 use crate::music::MusicClock;
 use crate::playback::{
@@ -80,6 +85,68 @@ struct Runtime {
     next_order: u64,
     /// Levels set while a function was inactive (applied when it starts).
     pending_levels: BTreeMap<FunctionId, f32>,
+    /// The focus of every area of the show, in the order of `Show::areas`
+    /// (the slot a compiled movement names).
+    focus: Vec<FocusSlot>,
+}
+
+/// The focus of one area and the glide it is making.
+#[derive(Debug, Clone, Copy)]
+struct FocusSlot {
+    area: AreaId,
+    from: Focus,
+    target: Focus,
+    now: Focus,
+    start_us: u64,
+    glide_us: u64,
+}
+
+impl FocusSlot {
+    fn whole(area: AreaId) -> Self {
+        Self {
+            area,
+            from: Focus::WHOLE,
+            target: Focus::WHOLE,
+            now: Focus::WHOLE,
+            start_us: 0,
+            glide_us: 0,
+        }
+    }
+
+    /// Moves the focus to where it is `now_us`; true when it arrives at its
+    /// target (a glide in between changes nothing the clients are told: they
+    /// learn the target when it is set and the position when it is reached,
+    /// so that a glide costs no snapshot per tick).
+    fn advance(&mut self, now_us: u64) -> bool {
+        if self.now == self.target {
+            return false;
+        }
+        let t = if self.glide_us == 0 {
+            1.0
+        } else {
+            (now_us.saturating_sub(self.start_us) as f64 / self.glide_us as f64).min(1.0) as f32
+        };
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        if t >= 1.0 {
+            self.now = self.target;
+            return true;
+        }
+        self.now = Focus {
+            x: mix(self.from.x, self.target.x),
+            y: mix(self.from.y, self.target.y),
+            zoom: mix(self.from.zoom, self.target.zoom),
+        };
+        false
+    }
+
+    /// Starts a glide to `target` from where the focus is.
+    fn go_to(&mut self, target: Focus, now_us: u64, glide_us: u64) {
+        self.from = self.now;
+        self.target = target;
+        self.start_us = now_us;
+        self.glide_us = glide_us;
+        self.advance(now_us);
+    }
 }
 
 pub struct Engine {
@@ -144,6 +211,7 @@ impl Engine {
                 holds: BTreeMap::new(),
                 next_order: 0,
                 pending_levels: BTreeMap::new(),
+                focus: Vec::new(),
             },
             frames: Vec::new(),
             outputs: Vec::new(),
@@ -204,6 +272,20 @@ impl Engine {
                 })
                 .collect(),
             programmer: self.rt.programmer_entries.clone(),
+            area_focus: self
+                .rt
+                .focus
+                .iter()
+                .map(|f| AreaFocus {
+                    area: f.area,
+                    x: f.now.x,
+                    y: f.now.y,
+                    zoom: f.now.zoom,
+                    target_x: f.target.x,
+                    target_y: f.target.y,
+                    target_zoom: f.target.zoom,
+                })
+                .collect(),
             tempo: self.rt.music.status(),
             channels: self
                 .compiled
@@ -282,6 +364,20 @@ impl Engine {
             })
             .collect();
         self.compiled = compiled;
+        // The focus of the areas that remain stays where it is.
+        let old_focus = std::mem::take(&mut self.rt.focus);
+        self.rt.focus = self
+            .show
+            .areas
+            .iter()
+            .map(|a| {
+                old_focus
+                    .iter()
+                    .find(|f| f.area == a.id)
+                    .copied()
+                    .unwrap_or_else(|| FocusSlot::whole(a.id))
+            })
+            .collect();
 
         // Rebind running playbacks to the new compiled functions.
         let now = self.now_us;
@@ -401,6 +497,9 @@ impl Engine {
         Some(match cmd {
             Command::SetGrandMaster { .. } => ControlKey::GrandMaster,
             Command::SetBlackout { .. } => ControlKey::Blackout,
+            Command::SetAreaFocus { area, .. } | Command::ResetAreaFocus { area, .. } => {
+                ControlKey::AreaFocus(*area)
+            }
             Command::StartFunction { id }
             | Command::StopFunction { id }
             | Command::SetFunctionLevel { id, .. }
@@ -464,6 +563,68 @@ impl Engine {
         Ok(CommandOutcome {
             warnings,
             show_seq: self.shared.show_seq.load(Ordering::Relaxed),
+        })
+    }
+
+    /// Moves the focus of `area` to `target`, gliding in `glide`.
+    fn go_to_focus(
+        &mut self,
+        area: AreaId,
+        target: Focus,
+        glide: TimeValue,
+    ) -> Result<(), CommandError> {
+        let glide_us = glide.to_micros(self.rt.music.bpm());
+        let now = self.now_us;
+        let slot = self
+            .rt
+            .focus
+            .iter_mut()
+            .find(|f| f.area == area)
+            .ok_or_else(|| CommandError::not_found(area))?;
+        slot.go_to(target, now, glide_us);
+        self.dirty = true;
+        Ok(())
+    }
+
+    /// Where the first moving head of a fixture points now, in the frame of
+    /// the scenes (before the orientation): what the lights get on their
+    /// pan and tilt channels. `None` for each axis the fixture does not
+    /// move.
+    fn aimed_at(&self, fixture: FixtureId) -> Option<(Option<f32>, Option<f32>)> {
+        let cf = self.compiled.fixtures.iter().find(|f| f.id == fixture)?;
+        let phys = &cf.profile.physical;
+        let channel_degrees = |head: u16, attribute: Attribute, range: f32| -> Option<f32> {
+            if range <= 0.0 {
+                return None;
+            }
+            let (slot, _) = cf.profile.find(head, attribute)?;
+            let lc = self
+                .compiled
+                .channels
+                .get(cf.first_channel.saturating_add(u32::from(slot)) as usize)?;
+            let frame = self.frames.get(usize::from(lc.universe))?;
+            let coarse = u16::from(*frame.get(usize::from(lc.coarse))?);
+            let v = if lc.fine == NO_ADDR {
+                coarse * 257
+            } else {
+                (coarse << 8) | u16::from(*frame.get(usize::from(lc.fine))?)
+            };
+            Some(dmx16_to_degrees(v, range))
+        };
+        let head = u16::try_from((0..cf.heads.len().max(1)).find(|&h| {
+            let h = u16::try_from(h).unwrap_or(0);
+            cf.profile.find(h, Attribute::Pan).is_some()
+                || cf.profile.find(h, Attribute::Tilt).is_some()
+        })?)
+        .ok()?;
+        let pan = channel_degrees(head, Attribute::Pan, phys.pan_max_deg);
+        let tilt = channel_degrees(head, Attribute::Tilt, phys.tilt_max_deg);
+        let (p, t) = unorient_pan_tilt(cf.orientation, pan.unwrap_or(0.0), tilt.unwrap_or(0.0));
+        // With swapped axes the pan channel carries the tilt of the show.
+        Some(if cf.orientation.swap_pan_tilt {
+            (tilt.map(|_| p), pan.map(|_| t))
+        } else {
+            (pan.map(|_| p), tilt.map(|_| t))
         })
     }
 
@@ -685,6 +846,120 @@ impl Engine {
                 leave_scenes(s, |t| *t == Target::Group { id });
                 Ok(Vec::new())
             }),
+            Command::AddArea { name } => self.edit(|s| {
+                let name = name.trim().to_owned();
+                if name.is_empty() {
+                    return Err(CommandError::invalid("an area needs a name"));
+                }
+                let id = s.next_area_id();
+                s.areas.push(Area { id, name });
+                Ok(Vec::new())
+            }),
+            Command::RenameArea { area, name } => self.edit(|s| {
+                let name = name.trim().to_owned();
+                if name.is_empty() {
+                    return Err(CommandError::invalid("an area needs a name"));
+                }
+                let a = s
+                    .areas
+                    .iter_mut()
+                    .find(|a| a.id == area)
+                    .ok_or_else(|| CommandError::not_found(area))?;
+                a.name = name;
+                Ok(Vec::new())
+            }),
+            Command::DeleteArea { area } => self.edit(|s| {
+                if s.area(area).is_none() {
+                    return Err(CommandError::not_found(area));
+                }
+                let users: Vec<String> = s
+                    .functions
+                    .iter()
+                    .filter(|f| matches!(&f.kind, FunctionKind::MovementEffect(m) if m.area == Some(area)))
+                    .map(|f| format!("\"{}\"", f.name))
+                    .collect();
+                if !users.is_empty() {
+                    return Err(CommandError::invalid(format!(
+                        "the area is used by the movements {}",
+                        users.join(", ")
+                    )));
+                }
+                s.areas.retain(|a| a.id != area);
+                for f in &mut s.fixtures {
+                    f.areas.retain(|e| e.area != area);
+                }
+                Ok(Vec::new())
+            }),
+            Command::SetAreaCalibration {
+                fixture,
+                area,
+                calibration,
+            } => self.edit(|s| {
+                if s.area(area).is_none() {
+                    return Err(CommandError::not_found(area));
+                }
+                if calibration.is_some_and(|c| !c.is_valid()) {
+                    return Err(CommandError::Patch {
+                        error: PatchError::InvalidAreaCalibration,
+                    });
+                }
+                let f = s
+                    .fixtures
+                    .iter_mut()
+                    .find(|f| f.id == fixture)
+                    .ok_or_else(|| CommandError::not_found(fixture))?;
+                f.areas.retain(|e| e.area != area);
+                if let Some(calibration) = calibration {
+                    f.areas.push(FixtureArea { area, calibration });
+                }
+                Ok(Vec::new())
+            }),
+            Command::CalibrateAreaEdge {
+                fixtures,
+                area,
+                edge,
+            } => {
+                // Where the lights point now, before the edit closure. An
+                // edit clears the frames until the next tick: draw them again.
+                self.tick(self.now_us);
+                let aimed: Vec<(FixtureId, Option<(Option<f32>, Option<f32>)>)> = fixtures
+                    .iter()
+                    .map(|&id| (id, self.aimed_at(id)))
+                    .collect();
+                self.edit(|s| {
+                    if s.area(area).is_none() {
+                        return Err(CommandError::not_found(area));
+                    }
+                    let mut warnings = Vec::new();
+                    let mut done = 0;
+                    for (id, at) in aimed {
+                        let f = s
+                            .fixtures
+                            .iter_mut()
+                            .find(|f| f.id == id)
+                            .ok_or_else(|| CommandError::not_found(id))?;
+                        let value = at.and_then(|(pan, tilt)| match edge {
+                            AreaEdge::Left | AreaEdge::Right => pan,
+                            AreaEdge::Bottom | AreaEdge::Top => tilt,
+                        });
+                        let Some(value) = value else {
+                            warnings.push(format!("{} does not move on that axis", f.name));
+                            continue;
+                        };
+                        let previous = f.area(area).copied();
+                        let calibration = AreaCalibration::with_edge(previous, edge, value);
+                        f.areas.retain(|e| e.area != area);
+                        f.areas.push(FixtureArea { area, calibration });
+                        done += 1;
+                    }
+                    if done == 0 {
+                        return Err(CommandError::invalid(
+                            "none of the fixtures moves on that axis",
+                        ));
+                    }
+                    Ok(warnings)
+                })
+            }
             Command::SetPalette { palette } => {
                 check_palette(&palette)?;
                 self.edit(|s| {
@@ -705,6 +980,18 @@ impl Engine {
             Command::SetFunction { function } => {
                 check_function(&function)?;
                 self.edit(|s| {
+                    if let FunctionKind::MovementEffect(m) = &function.kind {
+                        if let Some(area) = m.area {
+                            if m.relative {
+                                return Err(CommandError::invalid(
+                                    "a movement on an area cannot also be relative to the scenes",
+                                ));
+                            }
+                            if s.area(area).is_none() {
+                                return Err(CommandError::not_found(area));
+                            }
+                        }
+                    }
                     if let Some(fid) = function.folder {
                         let folder = s.folder(fid).ok_or_else(|| CommandError::not_found(fid))?;
                         if folder.category != function.kind.category() {
@@ -1297,6 +1584,22 @@ impl Engine {
             Command::SetGrandMaster { level } => {
                 self.rt.grand_master = finite01(level, "grand master")?
             }
+            Command::SetAreaFocus {
+                area,
+                x,
+                y,
+                zoom,
+                glide,
+            } => {
+                if ![x, y, zoom].iter().all(|v| v.is_finite()) {
+                    return Err(CommandError::invalid("a focus needs numbers"));
+                }
+                let (x, y, zoom) = clamp_focus(x, y, zoom);
+                self.go_to_focus(area, Focus { x, y, zoom }, glide)?;
+            }
+            Command::ResetAreaFocus { area, glide } => {
+                self.go_to_focus(area, Focus::WHOLE, glide)?;
+            }
             Command::SetBlackout { on } => self.rt.blackout = on,
             Command::ReleaseControl { control } => {
                 self.rt.holds.remove(&control);
@@ -1384,6 +1687,13 @@ impl Engine {
             }
         }
 
+        // A focus that glides.
+        for f in &mut self.rt.focus {
+            if f.advance(now) {
+                self.dirty = true;
+            }
+        }
+
         // 2. Render layers: the scenes first (also those fading out), as a
         // relative movement adds to what they give.
         let channels = &self.compiled.channels;
@@ -1406,9 +1716,22 @@ impl Engine {
             let turns = |period| cycle_turns(period, start_us, start_beat, t, &self.rt.music);
             let remaining = p.effect_until.map(|until| until.saturating_sub(now));
             let base = &self.rt.base;
+            let focus = &self.rt.focus;
             let movement = |m: &CompiledMovement, layer: &mut Layer| {
                 let size = movement_size(&m.effect, bpm, t.saturating_sub(start_us), remaining);
-                render_movement(m, turns(m.effect.period), size, base, channels, layer);
+                let focus = m
+                    .area_slot
+                    .and_then(|i| focus.get(i))
+                    .map_or(Focus::WHOLE, |f| f.now);
+                render_movement(
+                    m,
+                    turns(m.effect.period),
+                    size,
+                    focus,
+                    base,
+                    channels,
+                    layer,
+                );
             };
             let matrix = |m: &CompiledMatrix, layer: &mut Layer| {
                 let e = &m.effect;

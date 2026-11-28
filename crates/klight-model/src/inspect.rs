@@ -377,6 +377,7 @@ pub fn overlapping(
         orientation: Default::default(),
         calibration: None,
         position_limits: None,
+        areas: Vec::new(),
     };
     validate::conflicts_for(show, &probe, size)
         .into_iter()
@@ -501,6 +502,9 @@ pub struct MovementHead {
     pub moves: bool,
     /// It draws the shape mirrored left to right.
     pub mirrored: bool,
+    /// It follows the effect: false for a head of a movement on an area
+    /// that its fixture is not calibrated for.
+    pub calibrated: bool,
 }
 
 /// Where the heads of a movement effect can go, in the effect's degrees
@@ -790,6 +794,7 @@ mod tests {
                 orientation: Default::default(),
                 calibration: None,
                 position_limits: None,
+                areas: Vec::new(),
             });
         }
         s

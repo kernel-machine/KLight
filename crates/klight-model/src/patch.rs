@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ids::{DefinitionKey, FixtureId, GroupId, UniverseId};
+use crate::ids::{AreaId, DefinitionKey, FixtureId, GroupId, UniverseId};
 
 /// Number of channels in a DMX universe.
 pub const UNIVERSE_SIZE: usize = 512;
@@ -90,6 +90,120 @@ pub struct PatchedFixture {
     /// inside (degrees, as in the scenes: after the orientation).
     #[serde(default)]
     pub position_limits: Option<PositionLimits>,
+    /// Where each area of the room is for this fixture (at most one entry
+    /// per area).
+    #[serde(default)]
+    pub areas: Vec<FixtureArea>,
+}
+
+/// A named place of the room: movement effects can be written on it and the
+/// operator can move a focus inside it. The numbers live in the fixtures
+/// ([`AreaCalibration`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Area {
+    pub id: AreaId,
+    pub name: String,
+}
+
+/// Where an area is for one head, in degrees and in the frame of the scenes
+/// (before the orientation, like [`PositionLimits`]): its center and how far
+/// it reaches from there to each side.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct AreaCalibration {
+    pub center_pan: f32,
+    pub center_tilt: f32,
+    /// Half of the width and of the height (positive).
+    pub half_pan: f32,
+    pub half_tilt: f32,
+}
+
+/// The calibration of one fixture for one area.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FixtureArea {
+    pub area: AreaId,
+    pub calibration: AreaCalibration,
+}
+
+/// An edge of an area, as the heads are aimed at it to calibrate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum AreaEdge {
+    Left,
+    Right,
+    Bottom,
+    Top,
+}
+
+/// Narrowest half width a calibration may have: two edges aimed at the same
+/// place still make a valid area.
+pub const MIN_AREA_HALF: f32 = 0.1;
+/// Half width given to an axis when only one of its edges is known.
+const DEFAULT_AREA_HALF: f32 = 10.0;
+
+impl AreaCalibration {
+    /// Numbers, with a positive half width.
+    pub fn is_valid(&self) -> bool {
+        [
+            self.center_pan,
+            self.center_tilt,
+            self.half_pan,
+            self.half_tilt,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
+            && self.half_pan > 0.0
+            && self.half_tilt > 0.0
+    }
+
+    /// The calibration once the head is aimed at `edge` and that is
+    /// `value` degrees of pan (left, right) or tilt (bottom, top). The
+    /// opposite edge stays where it was (10 degrees away for a new
+    /// calibration), so aiming at two opposite edges, in any order, sets
+    /// the center between them and the half width to half the distance.
+    pub fn with_edge(previous: Option<Self>, edge: AreaEdge, value: f32) -> Self {
+        let mut c = previous.unwrap_or(Self {
+            center_pan: value,
+            center_tilt: value,
+            half_pan: DEFAULT_AREA_HALF,
+            half_tilt: DEFAULT_AREA_HALF,
+        });
+        let (center, half, towards_high) = match edge {
+            AreaEdge::Left => (&mut c.center_pan, &mut c.half_pan, false),
+            AreaEdge::Right => (&mut c.center_pan, &mut c.half_pan, true),
+            AreaEdge::Bottom => (&mut c.center_tilt, &mut c.half_tilt, false),
+            AreaEdge::Top => (&mut c.center_tilt, &mut c.half_tilt, true),
+        };
+        let other = match (previous, towards_high) {
+            (Some(_), true) => *center - *half,
+            (Some(_), false) => *center + *half,
+            // First edge of the area: the other one is 10 degrees away.
+            (None, true) => value - DEFAULT_AREA_HALF * 2.0,
+            (None, false) => value + DEFAULT_AREA_HALF * 2.0,
+        };
+        *center = (value + other) / 2.0;
+        *half = ((value - other).abs() / 2.0).max(MIN_AREA_HALF);
+        // The axis that was not aimed at keeps the default of a new one.
+        if previous.is_none() {
+            match edge {
+                AreaEdge::Left | AreaEdge::Right => c.center_tilt = 0.0,
+                AreaEdge::Bottom | AreaEdge::Top => c.center_pan = 0.0,
+            }
+        }
+        c
+    }
+}
+
+impl PatchedFixture {
+    /// The calibration of this fixture for `area`.
+    pub fn area(&self, area: AreaId) -> Option<&AreaCalibration> {
+        self.areas
+            .iter()
+            .find(|a| a.area == area)
+            .map(|a| &a.calibration)
+    }
 }
 
 /// Minimum and maximum pan and tilt of a fixture, in degrees from the center

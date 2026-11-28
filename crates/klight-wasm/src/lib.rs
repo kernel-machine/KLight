@@ -10,8 +10,8 @@
 
 use klight_engine_core::compile::CompiledShow;
 use klight_engine_core::effects::{
-    head_mirrored, head_phase, head_spread, matrix_cell_look, matrix_phase, movement_path_point,
-    movement_point,
+    head_mirrored, head_phase, head_spread, matrix_cell_look, matrix_phase, movement_in_degrees,
+    movement_on_area, movement_path_point, movement_point, Focus,
 };
 use klight_engine_core::preview::{movement_reach, scene_channels};
 use klight_engine_core::scene_edit;
@@ -148,9 +148,13 @@ impl ShowView {
         )))
     }
 
-    pub fn movement_reach_of(&self, effect: &str) -> Result<inspect::MovementReach, String> {
+    pub fn movement_reach_of(
+        &self,
+        effect: &str,
+        focus: Focus,
+    ) -> Result<inspect::MovementReach, String> {
         let effect: MovementEffect = parse(effect, "movement effect")?;
-        Ok(movement_reach(&self.show, self.compiled(), &effect))
+        Ok(movement_reach(&self.show, self.compiled(), &effect, focus))
     }
 
     pub fn function_color_of(&self, id: u32) -> Option<Color> {
@@ -308,9 +312,21 @@ impl ShowView {
 
     /// JSON `MovementReach`: the heads a movement effect (JSON
     /// `MovementEffect`, possibly not saved yet) moves, how far they go and
-    /// whether its shape goes beyond.
-    pub fn movement_reach(&self, effect: &str) -> Result<String, JsError> {
-        self.movement_reach_of(effect)
+    /// whether its shape goes beyond. For a movement on an area, as the
+    /// heads see it through the focus (0, 0, 1 is the whole area).
+    pub fn movement_reach(
+        &self,
+        effect: &str,
+        focus_x: f32,
+        focus_y: f32,
+        focus_zoom: f32,
+    ) -> Result<String, JsError> {
+        let focus = Focus {
+            x: focus_x,
+            y: focus_y,
+            zoom: focus_zoom,
+        };
+        self.movement_reach_of(effect, focus)
             .map(|r| to_json(&r))
             .map_err(|e| JsError::new(&e))
     }
@@ -418,6 +434,41 @@ impl MovementView {
             .collect()
     }
 
+    /// The points `[x0, y0, x1, y1, ...]` of an area (-1..1) as the focus
+    /// at `(x, y)` with `zoom` sees them.
+    pub fn focus_points(points: &[f32], x: f32, y: f32, zoom: f32) -> Vec<f32> {
+        let focus = Focus { x, y, zoom };
+        points
+            .chunks_exact(2)
+            .flat_map(|p| match p {
+                [px, py] => {
+                    let (fx, fy) = focus.apply((*px, *py));
+                    [fx, fy]
+                }
+                _ => [0.0, 0.0],
+            })
+            .collect()
+    }
+
+    /// JSON `MovementEffect` of this movement (in degrees) written on `area`
+    /// as seen by a head calibrated as `calibration` (JSON
+    /// `AreaCalibration`): the same shape in the same place.
+    pub fn on_area_json(&self, area: u32, calibration: &str) -> Result<String, String> {
+        let cal: klight_model::AreaCalibration = parse(calibration, "calibration")?;
+        Ok(to_json(&movement_on_area(
+            &self.effect,
+            klight_model::AreaId(area),
+            &cal,
+        )))
+    }
+
+    /// JSON `MovementEffect` of this movement (on an area) written in
+    /// degrees for a head calibrated as `calibration`.
+    pub fn in_degrees_json(&self, calibration: &str) -> Result<String, String> {
+        let cal: klight_model::AreaCalibration = parse(calibration, "calibration")?;
+        Ok(to_json(&movement_in_degrees(&self.effect, &cal)))
+    }
+
     /// Position of each of `heads` heads (the group's members, in order) at
     /// cycle position `turns`, counted from the start (a single shot stops
     /// at the end of its first cycle, as it does on the lights).
@@ -452,6 +503,25 @@ impl MovementView {
 
     pub fn heads(&self, turns: f64, heads: u32) -> Vec<f32> {
         self.head_points(turns, heads)
+    }
+
+    /// The points of an area as the focus sees them (see `focus_points`).
+    pub fn focused(&self, points: Vec<f32>, x: f32, y: f32, zoom: f32) -> Vec<f32> {
+        Self::focus_points(&points, x, y, zoom)
+    }
+
+    /// JSON `MovementEffect` written on `area` for a head calibrated as the
+    /// JSON `AreaCalibration`.
+    pub fn on_area(&self, area: u32, calibration: &str) -> Result<String, JsError> {
+        self.on_area_json(area, calibration)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// JSON `MovementEffect` in degrees for a head calibrated as the JSON
+    /// `AreaCalibration`.
+    pub fn in_degrees(&self, calibration: &str) -> Result<String, JsError> {
+        self.in_degrees_json(calibration)
+            .map_err(|e| JsError::new(&e))
     }
 }
 
@@ -728,9 +798,13 @@ mod tests {
     #[test]
     fn movement_reach_rejects_a_bad_effect_and_needs_no_group() {
         let show = ShowView::from_json(&serde_json::to_string(&Show::new("t")).unwrap()).unwrap();
-        assert!(show.movement_reach_of("{").is_err());
+        assert!(show
+            .movement_reach_of("{", klight_engine_core::effects::Focus::WHOLE)
+            .is_err());
         let effect = r#"{"group":1,"shape":{"type":"circle"},"center_pan":0,"center_tilt":0,"width":60,"height":30,"period":{"beats":4}}"#;
-        let r = show.movement_reach_of(effect).unwrap();
+        let r = show
+            .movement_reach_of(effect, klight_engine_core::effects::Focus::WHOLE)
+            .unwrap();
         assert!(r.heads.is_empty() && r.pan_limit.is_none() && !r.clipped);
     }
 

@@ -51,6 +51,10 @@ id_type!(
     FolderId
 );
 id_type!(
+    /// Identifier of an area of the room (movement effects, focus).
+    AreaId
+);
+id_type!(
     /// Identifier of an API client connection.
     ClientId
 );
