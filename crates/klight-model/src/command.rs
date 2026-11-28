@@ -317,6 +317,13 @@ pub enum Command {
         id: WidgetId,
         value: f32,
     },
+    /// An XY pad moved: `x` (left to right) and `y` (bottom to top), both
+    /// 0..=1, where the pad covers every place the focus can be.
+    WidgetSetPosition {
+        id: WidgetId,
+        x: f32,
+        y: f32,
+    },
     /// Switching to Design from a remote client requires the PIN.
     SetMode {
         mode: OperatingMode,

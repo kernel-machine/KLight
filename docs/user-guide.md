@@ -98,6 +98,36 @@ Blackout and grand master are always at the top; the DMX monitor can be opened
 from any screen. The bottom bar shows output status, controllers, jitter, last
 save, connected clients, mode and BPM.
 
+## Areas: make movements fit the venue
+
+An *area* is a part of the room a movement should cover: the dance floor, the
+stage, the bar. A movement written on an area does not say "pan 40°, tilt -20°"
+but "the middle of the dance floor, half of its width", so it follows the
+lights from one venue to the next: only the calibration changes.
+
+1. **Create the areas** in *Fixtures*, in the *Areas* section of a moving head.
+2. **Calibrate each light for each area.** Aim the light (Simple Desk or the
+   programmer) at an edge of the area and press *Left*, *Right*, *Bottom* or
+   *Top*: the light remembers where it points. The four values (center and
+   width in degrees) can also be typed. Select several lights to calibrate
+   them together.
+3. **Write the movement on the area.** In *FX*, choose the *Area* of the
+   movement: the center is then *Center X/Y* from -1 to 1 and the size a
+   fraction of the area. Switching an existing movement keeps its shape where a
+   calibrated light points. A light that is not calibrated for the area stays
+   still, and the editor says which.
+4. **Move the focus live.** In the Virtual Console, a *Focus pad* moves the
+   rectangle of the area the movements play in, a *Knob* bound to the area
+   zooms it, and buttons *Reset focus* and *Recall focus* (which keeps the
+   focus you stored) go back to the whole room or to a place you liked. Each
+   has its own *Glide* (at once, seconds or beats). When the guests move to the
+   bar, zoom on the bar and every movement written on the room goes there.
+
+The mapping between the area and the degrees is linear, so on a light that is
+far from the area the edges you aim at are right but the middle can be a little
+off. A movement cannot be deleted from under its area: deleting an area that a
+movement uses is refused and lists them.
+
 ## DMX interfaces
 
 - **Enttec DMX USB Pro**: recommended for live use, it repeats the last frame by itself.

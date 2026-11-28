@@ -2,7 +2,7 @@
   // Settings of one fixture: only what applies to its type is shown.
   import { app, run } from '../../lib/app.svelte';
   import { conflictsWith, definitionOf, footprint, groupColor, groupsOf, hasColorMixing, hasPosition, modeOf } from '../../lib/show';
-  import type { Orientation, PatchedFixture, PositionLimits } from '../../lib/protocol';
+  import type { AreaCalibration, AreaEdge, AreaId, Orientation, PatchedFixture, PositionLimits } from '../../lib/protocol';
   import ChannelIcon from '../ChannelIcon.svelte';
 
   let { id, onclose }: { id: number; onclose: () => void } = $props();
@@ -63,6 +63,52 @@
     ['tilt_min', 'Tilt min'],
     ['tilt_max', 'Tilt max'],
   ];
+
+  // Areas of the room: where each one is for this fixture. Typed values build
+  // on the last one sent, like the limits above.
+  const areas = $derived(show.areas ?? []);
+  const sentAreas = new Map<AreaId, AreaCalibration>();
+  $effect(() => {
+    void id;
+    sentAreas.clear();
+  });
+  const calibrationOf = (area: AreaId) => sentAreas.get(area) ?? f?.areas.find((a) => a.area === area)?.calibration ?? null;
+  async function sendCalibration(area: AreaId, calibration: AreaCalibration | null) {
+    if (!f) return;
+    if (calibration) sentAreas.set(area, calibration);
+    else sentAreas.delete(area);
+    await run({ type: 'set_area_calibration', fixture: f.id, area, calibration });
+    if (sentAreas.get(area) === calibration) sentAreas.delete(area);
+  }
+  // The form shows the whole width and height; the engine keeps half of each.
+  const AREA_FIELDS: Array<[string, string]> = [
+    ['center_pan', 'center pan'],
+    ['center_tilt', 'center tilt'],
+    ['half_pan', 'width pan'],
+    ['half_tilt', 'width tilt'],
+  ];
+  const shown = (c: AreaCalibration, key: string) => (key.startsWith('half') ? c[key as 'half_pan' | 'half_tilt'] * 2 : c[key as 'center_pan' | 'center_tilt']);
+  function setCalibration(area: AreaId, key: string, raw: string) {
+    const value = Number(raw);
+    const c = calibrationOf(area);
+    if (!c || raw.trim() === '' || !Number.isFinite(value)) return;
+    const stored = key.startsWith('half') ? value / 2 : value;
+    if (key.startsWith('half') && !(stored > 0)) return;
+    return sendCalibration(area, { ...c, [key]: stored });
+  }
+  const EDGES: Array<[AreaEdge, string]> = [
+    ['Left', 'Left'],
+    ['Right', 'Right'],
+    ['Bottom', 'Bottom'],
+    ['Top', 'Top'],
+  ];
+  let newArea = $state('');
+  async function addArea() {
+    const name = newArea.trim();
+    if (!name) return;
+    if (await run({ type: 'add_area', name })) newArea = '';
+  }
+
   function changeMode(name: string) {
     if (!f || !def) return;
     const size = def.modes.find((m) => m.name === name)?.channels.length ?? 0;
@@ -123,6 +169,37 @@
         </div>
       {/if}
       <div class="muted small">The lights never go beyond these, whatever plays. Use them to keep the beams away from the audience or the truss.</div>
+
+      <h3>Areas</h3>
+      <div class="muted small">Point the light at each edge of an area (with the Simple Desk or the programmer) and press the matching button. Movements written on the area then fit it in any venue.</div>
+      {#each areas as area (area.id)}
+        {@const cal = calibrationOf(area.id)}
+        <div class="area" role="group" aria-label={`Area ${area.name}`}>
+          <div class="row">
+            <input class="name" aria-label={`Name of ${area.name}`} value={area.name} onchange={(e) => run({ type: 'rename_area', area: area.id, name: e.currentTarget.value })} />
+            <span class="muted small">{cal ? 'calibrated' : 'not calibrated'}</span>
+            <span class="spacer"></span>
+            {#if cal}<button onclick={() => sendCalibration(area.id, null)}>Clear</button>{/if}
+            <button class="danger" aria-label={`Delete area ${area.name}`} onclick={() => run({ type: 'delete_area', area: area.id })}>Delete</button>
+          </div>
+          <div class="row" role="group" aria-label={`Aim at an edge of ${area.name}`}>
+            {#each EDGES as [edge, label] (edge)}
+              <button aria-label={`${area.name}: ${label} edge`} onclick={() => run({ type: 'calibrate_area_edge', fixtures: [f.id], area: area.id, edge })}>{label}</button>
+            {/each}
+          </div>
+          {#if cal}
+            <div class="grid limits">
+              {#each AREA_FIELDS as [key, label] (key)}
+                <label>{label} (°) <input type="number" step="1" aria-label={`${area.name} ${label}`} value={Math.round(shown(cal, key) * 100) / 100} onchange={(e) => setCalibration(area.id, key, e.currentTarget.value)} /></label>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/each}
+      <div class="row">
+        <input aria-label="New area" placeholder="New area (Dance floor, Bar…)" bind:value={newArea} onkeydown={(e) => e.key === 'Enter' && addArea()} />
+        <button onclick={addArea} disabled={!newArea.trim()}>Add area</button>
+      </div>
     {/if}
 
     {#if colorMixing}
@@ -155,6 +232,8 @@
   .grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
   .grid input, .grid select { color: var(--text); }
   .small { font-size: 12px; }
+  .area { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border, #333); border-radius: 6px; }
+  .area .name { flex: 1; min-width: 0; }
   .chan { display: inline-flex; align-items: center; gap: 8px; }
   .channels td { padding: 3px 8px; font-size: 13px; }
 </style>

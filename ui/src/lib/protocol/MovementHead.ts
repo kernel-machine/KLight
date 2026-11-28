@@ -17,4 +17,9 @@ moves: boolean,
 /**
  * It draws the shape mirrored left to right.
  */
-mirrored: boolean, };
+mirrored: boolean, 
+/**
+ * It follows the effect: false for a head of a movement on an area
+ * that its fixture is not calibrated for.
+ */
+calibrated: boolean, };

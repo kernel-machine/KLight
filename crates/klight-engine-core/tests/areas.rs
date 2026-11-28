@@ -17,6 +17,7 @@ use klight_engine_core::preview::movement_reach;
 use klight_engine_core::Engine;
 use klight_fixtures::convert::dmx16_to_degrees;
 use klight_model::function::{Direction, MovementShape, RunMode};
+use klight_model::vc::{WidgetKind, WidgetProps};
 use klight_model::*;
 use proptest::prelude::*;
 
@@ -214,7 +215,7 @@ fn a_focus_stays_inside_its_area() {
     let f = focus_of(&e);
     assert_eq!((f.x, f.y, f.zoom), (0.5, -0.5, 0.5));
     set_focus(&mut e, 0, 0.0, 0.0, 0.0, TimeValue::ZERO);
-    assert_eq!(focus_of(&e).zoom, MIN_FOCUS_ZOOM);
+    assert!((focus_of(&e).zoom - MIN_FOCUS_ZOOM).abs() < 1e-6);
     set_focus(&mut e, 0, 0.0, 0.0, 7.0, TimeValue::ZERO);
     assert_eq!(focus_of(&e).zoom, 1.0);
     for bad in [f32::NAN, f32::INFINITY] {
@@ -789,4 +790,199 @@ proptest! {
         prop_assert!(cx.abs() <= 1.0 - cz + 1e-6 && cy.abs() <= 1.0 - cz + 1e-6);
         prop_assert_eq!(clamp_focus(cx, cy, cz), (cx, cy, cz));
     }
+}
+
+// ------------------------------------------------------- virtual console
+
+fn widget(id: u32, kind: WidgetKind, props: WidgetProps) -> klight_model::vc::Widget {
+    klight_model::vc::Widget {
+        id: WidgetId(id),
+        kind,
+        props,
+        function: None,
+        children: Vec::new(),
+    }
+}
+
+fn console(e: &mut Engine, widgets: Vec<klight_model::vc::Widget>) {
+    ok(
+        e,
+        0,
+        Command::SetVirtualConsole {
+            console: klight_model::vc::VirtualConsole { widgets },
+        },
+    );
+}
+
+fn on_room_props() -> WidgetProps {
+    WidgetProps {
+        area: Some(ROOM),
+        ..WidgetProps::default()
+    }
+}
+
+#[test]
+fn an_xy_pad_moves_the_center_of_the_focus_and_keeps_its_zoom() {
+    let mut e = engine(show());
+    console(&mut e, vec![widget(1, WidgetKind::XyPad, on_room_props())]);
+    set_focus(&mut e, 0, 0.0, 0.0, 0.5, TimeValue::ZERO);
+    // The top right corner of the pad: as far up and right as a half-size
+    // rectangle goes.
+    ok(
+        &mut e,
+        1,
+        Command::WidgetSetPosition {
+            id: WidgetId(1),
+            x: 1.0,
+            y: 1.0,
+        },
+    );
+    let f = focus_of(&e);
+    assert_eq!((f.x, f.y, f.zoom), (0.5, 0.5, 0.5));
+    ok(
+        &mut e,
+        2,
+        Command::WidgetSetPosition {
+            id: WidgetId(1),
+            x: 0.0,
+            y: 0.5,
+        },
+    );
+    let f = focus_of(&e);
+    assert_eq!((f.x, f.y, f.zoom), (-0.5, 0.0, 0.5));
+}
+
+#[test]
+fn a_knob_on_an_area_sets_the_zoom_and_keeps_the_center_inside() {
+    let mut e = engine(show());
+    console(&mut e, vec![widget(1, WidgetKind::Knob, on_room_props())]);
+    set_focus(&mut e, 0, 0.0, 0.0, 1.0, TimeValue::ZERO);
+    ok(
+        &mut e,
+        1,
+        Command::WidgetSetValue {
+            id: WidgetId(1),
+            value: 0.5,
+        },
+    );
+    assert!((focus_of(&e).zoom - zoom_from_knob(0.5)).abs() < 1e-6);
+    // Placed at the edge of the zoomed rectangle, then zoomed out: the
+    // center never leaves the room the new size allows.
+    ok(
+        &mut e,
+        2,
+        Command::WidgetSetPosition {
+            id: WidgetId(1),
+            x: 0.5,
+            y: 0.5,
+        },
+    );
+    ok(
+        &mut e,
+        3,
+        Command::WidgetSetValue {
+            id: WidgetId(1),
+            value: 0.0,
+        },
+    );
+    assert_eq!(focus_of(&e).zoom, 1.0);
+    // The full turn is the smallest focus.
+    ok(
+        &mut e,
+        4,
+        Command::WidgetSetValue {
+            id: WidgetId(1),
+            value: 1.0,
+        },
+    );
+    assert!((focus_of(&e).zoom - MIN_FOCUS_ZOOM).abs() < 1e-6);
+}
+
+#[test]
+fn focus_buttons_reset_and_recall_gliding_for_their_time() {
+    use klight_model::vc::{ButtonAction, FocusPreset};
+    let mut e = engine(show());
+    let button = |id, action, focus| {
+        widget(
+            id,
+            WidgetKind::Button { action },
+            WidgetProps {
+                focus,
+                glide: TimeValue::Ms(1000),
+                ..on_room_props()
+            },
+        )
+    };
+    console(
+        &mut e,
+        vec![
+            button(1, ButtonAction::ResetFocus, None),
+            button(
+                2,
+                ButtonAction::RecallFocus,
+                Some(FocusPreset {
+                    x: 0.5,
+                    y: -0.25,
+                    zoom: 0.5,
+                }),
+            ),
+            button(3, ButtonAction::RecallFocus, None),
+        ],
+    );
+    ok(&mut e, 0, Command::WidgetPress { id: WidgetId(2) });
+    e.tick(0);
+    // Told where it is going at once, and half way there half way through.
+    assert_eq!(focus_of(&e).target_zoom, 0.5);
+    e.tick(500 * MS);
+    assert!(
+        (focus_of(&e).zoom - 0.75).abs() < 1e-3,
+        "{:?}",
+        focus_of(&e)
+    );
+    e.tick(1500 * MS);
+    let f = focus_of(&e);
+    assert_eq!((f.x, f.y, f.zoom), (0.5, -0.25, 0.5));
+    ok(&mut e, 2000 * MS, Command::WidgetPress { id: WidgetId(1) });
+    e.tick(3100 * MS);
+    let f = focus_of(&e);
+    assert_eq!((f.x, f.y, f.zoom), (0.0, 0.0, 1.0));
+    // A recall button with nothing stored is a mistake the operator is told about.
+    let r = err(&mut e, 4000 * MS, Command::WidgetPress { id: WidgetId(3) });
+    assert!(matches!(r, CommandError::InvalidValue { .. }), "{r:?}");
+}
+
+#[test]
+fn focus_widgets_without_an_area_are_refused() {
+    let mut e = engine(show());
+    console(
+        &mut e,
+        vec![widget(1, WidgetKind::XyPad, WidgetProps::default())],
+    );
+    let r = err(
+        &mut e,
+        1,
+        Command::WidgetSetPosition {
+            id: WidgetId(1),
+            x: 0.5,
+            y: 0.5,
+        },
+    );
+    assert!(matches!(r, CommandError::InvalidValue { .. }), "{r:?}");
+}
+
+#[test]
+fn pad_and_knob_positions_round_trip_with_the_focus() {
+    for zoom in [0.05_f32, 0.3, 0.5, 0.9] {
+        for (px, py) in [(0.0, 1.0), (0.25, 0.75), (0.5, 0.5), (1.0, 0.0)] {
+            let (x, y) = focus_from_pad(px, py, zoom);
+            let (bx, by) = pad_from_focus(x, y, zoom);
+            assert!(
+                (bx - px).abs() < 1e-4 && (by - py).abs() < 1e-4,
+                "{zoom} {px} {py}"
+            );
+        }
+        assert!((zoom_from_knob(knob_from_zoom(zoom)) - zoom).abs() < 1e-5);
+    }
+    // The whole area has no room to move: the middle of the pad.
+    assert_eq!(pad_from_focus(0.0, 0.0, 1.0), (0.5, 0.5));
 }

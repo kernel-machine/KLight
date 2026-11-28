@@ -774,6 +774,9 @@ colors = [ { value = 0, color = "#000000" }, { value = 5, color = "#ff0000" }, {
             id: klight_model::WidgetId(id),
             kind,
             props: WidgetProps {
+                area: None,
+                glide: Default::default(),
+                focus: None,
                 x: 0,
                 y: 0,
                 width: 10,

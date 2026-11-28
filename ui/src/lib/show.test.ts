@@ -29,8 +29,10 @@ function show(addresses: number[]): Show {
       orientation: { invert_pan: false, invert_tilt: false, swap_pan_tilt: false, upside_down: false },
       calibration: null,
       position_limits: null,
+      areas: [],
     })),
     groups: [],
+    areas: [],
     palettes: [],
     functions: [],
     function_folders: [],
@@ -264,7 +266,7 @@ describe('mappingConflicts', () => {
 });
 
 describe('frameKind', () => {
-  const child = (page: number): Widget => ({ id: page + 10, kind: { type: 'label' }, props: { x: 0, y: 0, width: 1, height: 1, label: '', color: null, page }, function: null, children: [] });
+  const child = (page: number): Widget => ({ id: page + 10, kind: { type: 'label' }, props: { x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null }, function: null, children: [] });
   const frame = (kind: Widget['kind'], pages: number[]): Widget => ({ ...child(0), id: 1, kind, children: pages.map(child) });
   // Regression: switching to solo frame and back reset a frame to one page.
   it('keeps the pages a frame needs', () => {

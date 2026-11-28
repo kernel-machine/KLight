@@ -389,6 +389,19 @@ pub fn color_level(r: f32, g: f32, b: f32) -> f32 {
     klight_engine_core::effects::color_level(klight_model::Color { r, g, b })
 }
 
+/// Where an XY pad shows a focus: `[x, y]` in 0..=1 (y bottom to top).
+#[wasm_bindgen]
+pub fn pad_from_focus(x: f32, y: f32, zoom: f32) -> Vec<f32> {
+    let (px, py) = klight_model::pad_from_focus(x, y, zoom);
+    vec![px, py]
+}
+
+/// Where a zoom knob shows a zoom (0 the whole area, 1 the smallest focus).
+#[wasm_bindgen]
+pub fn knob_from_zoom(zoom: f32) -> f32 {
+    klight_model::knob_from_zoom(zoom)
+}
+
 // ---------------------------------------------------------------- cue lists
 
 /// As a JavaScript number with the same digits as the cue number (an `f32`

@@ -9,8 +9,8 @@ use klight_fixtures::convert::dmx16_to_degrees;
 use klight_fixtures::{unorient_pan_tilt, Resolved};
 use klight_model::palette::FixturePaletteValues;
 use klight_model::runtime::{
-    clamp_focus, ActiveFunction, AreaFocus, ChannelOverride, ProgrammerEntry, RuntimeSnapshot,
-    RuntimeState,
+    clamp_focus, focus_from_pad, zoom_from_knob, ActiveFunction, AreaFocus, ChannelOverride,
+    ProgrammerEntry, RuntimeSnapshot, RuntimeState,
 };
 use klight_model::validate::{self, PatchError};
 use klight_model::vc::{ButtonAction, SliderMode, WidgetKind};
@@ -89,6 +89,9 @@ struct Runtime {
     /// (the slot a compiled movement names).
     focus: Vec<FocusSlot>,
 }
+
+/// Where a fixture points on each axis (`None`: it does not move on it).
+type Aim = (Option<f32>, Option<f32>);
 
 /// The focus of one area and the glide it is making.
 #[derive(Debug, Clone, Copy)]
@@ -510,7 +513,8 @@ impl Engine {
             | Command::ChaserGoTo { id, .. } => ControlKey::Function(*id),
             Command::WidgetPress { id }
             | Command::WidgetRelease { id }
-            | Command::WidgetSetValue { id, .. } => ControlKey::Widget(*id),
+            | Command::WidgetSetValue { id, .. }
+            | Command::WidgetSetPosition { id, .. } => ControlKey::Widget(*id),
             _ => return None,
         })
     }
@@ -567,6 +571,16 @@ impl Engine {
     }
 
     /// Moves the focus of `area` to `target`, gliding in `glide`.
+    /// Where the focus of `area` is going (or is).
+    fn focus_target(&self, area: AreaId) -> Result<Focus, CommandError> {
+        self.rt
+            .focus
+            .iter()
+            .find(|f| f.area == area)
+            .map(|f| f.target)
+            .ok_or_else(|| CommandError::not_found(area))
+    }
+
     fn go_to_focus(
         &mut self,
         area: AreaId,
@@ -922,7 +936,7 @@ impl Engine {
                 // Where the lights point now, before the edit closure. An
                 // edit clears the frames until the next tick: draw them again.
                 self.tick(self.now_us);
-                let aimed: Vec<(FixtureId, Option<(Option<f32>, Option<f32>)>)> = fixtures
+                let aimed: Vec<(FixtureId, Option<Aim>)> = fixtures
                     .iter()
                     .map(|&id| (id, self.aimed_at(id)))
                     .collect();
@@ -1340,7 +1354,8 @@ impl Engine {
         let id = match &cmd {
             Command::WidgetPress { id }
             | Command::WidgetRelease { id }
-            | Command::WidgetSetValue { id, .. } => *id,
+            | Command::WidgetSetValue { id, .. }
+            | Command::WidgetSetPosition { id, .. } => *id,
             _ => return Ok(Vec::new()),
         };
         let w = show
@@ -1370,6 +1385,18 @@ impl Engine {
                 ButtonAction::Blackout => self.rt.blackout = !self.rt.blackout,
                 ButtonAction::StopAll => self.stop_all(),
                 ButtonAction::TapTempo => self.rt.music.tap(self.now_us),
+                ButtonAction::ResetFocus => {
+                    let area = widget_area(w)?;
+                    self.go_to_focus(area, Focus::WHOLE, w.props.glide)?;
+                }
+                ButtonAction::RecallFocus => {
+                    let area = widget_area(w)?;
+                    let p = w.props.focus.ok_or_else(|| {
+                        CommandError::invalid("the button has no focus to recall")
+                    })?;
+                    let (x, y, zoom) = clamp_focus(p.x, p.y, p.zoom);
+                    self.go_to_focus(area, Focus { x, y, zoom }, w.props.glide)?;
+                }
             },
             (
                 WidgetKind::Button {
@@ -1398,6 +1425,28 @@ impl Engine {
                         self.set_playback_level(f, v)?;
                     }
                 }
+            }
+            (WidgetKind::XyPad, Command::WidgetSetPosition { x, y, .. }) => {
+                let (x, y) = (finite01(x, "x")?, finite01(y, "y")?);
+                let area = widget_area(w)?;
+                let current = self.focus_target(area)?;
+                let (fx, fy) = focus_from_pad(x, y, current.zoom);
+                self.go_to_focus(
+                    area,
+                    Focus {
+                        x: fx,
+                        y: fy,
+                        zoom: current.zoom,
+                    },
+                    w.props.glide,
+                )?;
+            }
+            (WidgetKind::Knob, Command::WidgetSetValue { value, .. }) if w.props.area.is_some() => {
+                let v = finite01(value, "value")?;
+                let area = widget_area(w)?;
+                let current = self.focus_target(area)?;
+                let (x, y, zoom) = clamp_focus(current.x, current.y, zoom_from_knob(v));
+                self.go_to_focus(area, Focus { x, y, zoom }, w.props.glide)?;
             }
             (WidgetKind::Knob, Command::WidgetSetValue { value, .. }) => {
                 let v = finite01(value, "value")?;
@@ -1620,7 +1669,8 @@ impl Engine {
             }
             cmd @ (Command::WidgetPress { .. }
             | Command::WidgetRelease { .. }
-            | Command::WidgetSetValue { .. }) => {
+            | Command::WidgetSetValue { .. }
+            | Command::WidgetSetPosition { .. }) => {
                 return self.apply_widget(cmd);
             }
             Command::SetMode { mode, pin } => {
@@ -2113,4 +2163,11 @@ pub fn merge(
             }
         }
     }
+}
+
+/// The area a widget moves the focus of.
+fn widget_area(w: &klight_model::vc::Widget) -> Result<AreaId, CommandError> {
+    w.props
+        .area
+        .ok_or_else(|| CommandError::invalid("the widget has no area"))
 }

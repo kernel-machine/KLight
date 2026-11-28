@@ -132,6 +132,36 @@ pub fn clamp_focus(x: f32, y: f32, zoom: f32) -> (f32, f32, f32) {
     (x.clamp(-room, room), y.clamp(-room, room), zoom)
 }
 
+/// Focus center for a pad position (`x` left to right and `y` bottom to top,
+/// 0..=1): the pad covers every center the rectangle can have at `zoom`.
+pub fn focus_from_pad(x: f32, y: f32, zoom: f32) -> (f32, f32) {
+    let room = 1.0 - zoom.clamp(MIN_FOCUS_ZOOM, 1.0);
+    (
+        (x.clamp(0.0, 1.0) * 2.0 - 1.0) * room,
+        (y.clamp(0.0, 1.0) * 2.0 - 1.0) * room,
+    )
+}
+
+/// Pad position (0..=1, bottom to top) of a focus: the inverse of
+/// [`focus_from_pad`]; the middle when the whole area is shown.
+pub fn pad_from_focus(x: f32, y: f32, zoom: f32) -> (f32, f32) {
+    let room = 1.0 - zoom.clamp(MIN_FOCUS_ZOOM, 1.0);
+    if room <= f32::EPSILON {
+        return (0.5, 0.5);
+    }
+    (((x / room) + 1.0) / 2.0, ((y / room) + 1.0) / 2.0)
+}
+
+/// Zoom of a knob position (0 shows the whole area, 1 the smallest focus).
+pub fn zoom_from_knob(v: f32) -> f32 {
+    1.0 - v.clamp(0.0, 1.0) * (1.0 - MIN_FOCUS_ZOOM)
+}
+
+/// Knob position of a zoom: the inverse of [`zoom_from_knob`].
+pub fn knob_from_zoom(zoom: f32) -> f32 {
+    (1.0 - zoom.clamp(MIN_FOCUS_ZOOM, 1.0)) / (1.0 - MIN_FOCUS_ZOOM)
+}
+
 /// Persistable runtime state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]

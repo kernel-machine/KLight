@@ -4,8 +4,9 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, color_level, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
+  AreaCalibration,
   ChaserTimes,
   Cue,
   CueTime,
@@ -160,8 +161,21 @@ export function chaserTimes(show: Show, functionId: number, bpm: number): Chaser
  * The heads a movement effect moves (in group order), the pan and tilt they all
  * reach and whether the shape goes beyond: from the engine's own heads and ranges.
  */
-export function movementReach(show: Show, effect: MovementEffect): MovementReach {
-  return JSON.parse(view(show).view.movement_reach(JSON.stringify(effect))) as MovementReach;
+export function movementReach(show: Show, effect: MovementEffect, focus: { x: number; y: number; zoom: number } = WHOLE_AREA): MovementReach {
+  return JSON.parse(view(show).view.movement_reach(JSON.stringify(effect), focus.x, focus.y, focus.zoom)) as MovementReach;
+}
+
+/** The focus that shows a whole area. */
+export const WHOLE_AREA = { x: 0, y: 0, zoom: 1 } as const;
+
+/** Convert a movement between degrees and an area (`area` null: to degrees) for a head calibrated as `calibration`; from the core. */
+export function convertMovement(effect: MovementEffect, area: number | null, calibration: AreaCalibration): MovementEffect {
+  const m = new Movement(effect);
+  try {
+    return area === null ? m.inDegrees(calibration) : m.onArea(area, calibration);
+  } finally {
+    m.free();
+  }
 }
 
 /** The times of every cue of a cue list at `bpm`, as the engine plays them; from the core. */
@@ -174,6 +188,15 @@ export function cueListTimes(show: Show, functionId: number, bpm: number): CueTi
 export function updateCueValues(show: Show, values: SceneValue[], incoming: SceneValue[]): SceneValue[] {
   return JSON.parse(view(show).view.update_cue_values(JSON.stringify(values), JSON.stringify(incoming))) as SceneValue[];
 }
+
+/** Where an XY pad shows a focus (x across, y up, both 0..1); from the core. */
+export const padFromFocus = (x: number, y: number, zoom: number): [number, number] => {
+  const [px, py] = pad_from_focus(x, y, zoom);
+  return [px ?? 0.5, py ?? 0.5];
+};
+
+/** Where a zoom knob shows a zoom (0 the whole area, 1 the smallest focus); from the core. */
+export const knobFromZoom = (zoom: number): number => knob_from_zoom(zoom);
 
 /** Brightness (0..1) of a color as a matrix on the dimmer reads it: its brightest component; from the core. */
 export const colorLevel = (c: Color): number => color_level(c.r, c.g, c.b);
@@ -304,6 +327,18 @@ export class Movement {
   /** Where each of `n` heads is, `turns` cycles after the start. */
   heads(turns: number, n: number): Array<[number, number]> {
     return pairs(this.v.heads(turns, Math.max(1, n)));
+  }
+  /** `points` (area units) as the focus shows them: the focus rectangle fills the view. */
+  focused(points: Array<[number, number]>, f: { x: number; y: number; zoom: number }): Array<[number, number]> {
+    return pairs(this.v.focused(Float32Array.from(points.flat()), f.x, f.y, f.zoom));
+  }
+  /** This movement (degrees) written on `area` for a head calibrated as `calibration`. */
+  onArea(area: number, calibration: AreaCalibration): MovementEffect {
+    return JSON.parse(this.v.on_area(area, JSON.stringify(calibration))) as MovementEffect;
+  }
+  /** This movement (on an area) written in degrees for a head calibrated as `calibration`. */
+  inDegrees(calibration: AreaCalibration): MovementEffect {
+    return JSON.parse(this.v.in_degrees(JSON.stringify(calibration))) as MovementEffect;
   }
   free() {
     this.v.free();

@@ -1850,3 +1850,58 @@ test('the position limits of a moving head are set at the patch and shown by the
   await expect(page.getByLabel('Movement group').locator('option:checked')).toHaveText('Beams');
   await expect(page.getByText(/tilt ±135°/)).toBeVisible();
 });
+
+test('areas: calibrated per light, movements written on them, focus moved from the console', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await page.locator('.tree li', { hasText: 'Spot 540 1' }).first().locator('button.fx').click();
+
+  // An area, then the light aimed at its four edges.
+  await page.getByLabel('New area').fill('Dance floor');
+  await page.getByRole('button', { name: 'Add area' }).click();
+  const area = page.getByRole('group', { name: 'Area Dance floor' });
+  await expect(area.getByText('not calibrated')).toBeVisible();
+  for (const edge of ['Left', 'Right', 'Bottom', 'Top']) {
+    await page.getByRole('button', { name: `Dance floor: ${edge} edge` }).click();
+  }
+  await expect(area.getByText('calibrated', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Dance floor width pan')).toBeVisible();
+  // Typed values go through the same command.
+  await page.getByLabel('Dance floor center pan').fill('15');
+  await page.getByLabel('Dance floor center pan').press('Enter');
+  await expect(page.getByLabel('Dance floor center pan')).toHaveValue('15');
+
+  // A movement written on the area: relative sliders instead of degrees.
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+  await page.getByRole('button', { name: 'New movement', exact: true }).click();
+  await page.getByLabel('Movement group').selectOption({ label: 'Beams' });
+  await page.getByLabel('Movement area').selectOption({ label: 'Dance floor' });
+  await expect(page.getByText('Center X')).toBeVisible();
+  await expect(page.getByLabel('Relative to the position of the scenes')).toBeDisabled();
+  await expect(page.getByLabel('Movement preview')).toBeVisible();
+
+  // Console: a focus pad and a zoom knob on the area, played in Show mode.
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  if (await page.getByRole('button', { name: 'SHOW mode' }).count()) await page.getByRole('button', { name: 'SHOW mode' }).click();
+  await page.getByRole('button', { name: 'Focus pad' }).click();
+  await page.getByLabel('Focus area').selectOption({ label: 'Dance floor' });
+  await page.getByRole('button', { name: 'Knob', exact: true }).click();
+  await page.getByLabel('Label', { exact: true }).fill('Zoom');
+  await page.getByLabel('Label', { exact: true }).press('Enter');
+  await page.getByLabel('Focus area').selectOption({ label: 'Zoom of Dance floor' });
+  await page.getByRole('button', { name: 'Design mode' }).click();
+  const pad = page.getByRole('slider', { name: 'Focus' });
+  await expect(pad).toBeVisible();
+  const focus = async () => (await runtime(page)).state.area_focus?.[0];
+  // The whole area has no room to move: the pad waits for a zoom.
+  const zoom = page.getByRole('slider', { name: 'Zoom' });
+  await zoom.focus();
+  for (let i = 0; i < 20; i++) await zoom.press('ArrowUp');
+  await expect.poll(async () => (await focus())?.target_zoom ?? 1).toBeLessThan(1);
+  const box = (await pad.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.1);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(async () => (await focus())?.target_x ?? 0).toBeGreaterThan(0);
+  await expect.poll(async () => (await focus())?.target_y ?? 0).toBeGreaterThan(0);
+});

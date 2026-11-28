@@ -4,7 +4,7 @@
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
-  import { widgetLight } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetLight } from '../lib/core';
 
   let {
     widget,
@@ -32,6 +32,28 @@
   const level = $derived(
     widget.kind.type === 'slider' && widget.kind.mode === 'GrandMaster' ? (app.s.runtime?.state.grand_master ?? 1) : (active?.level ?? 0),
   );
+
+  // Focus of the area a pad or knob moves: where it is going (solid) and where it is (hollow).
+  const focus = $derived(p.area === null ? null : (app.s.runtime?.state.area_focus.find((a) => a.area === p.area) ?? null));
+  const padTarget = $derived(focus ? padFromFocus(focus.target_x, focus.target_y, focus.target_zoom) : ([0.5, 0.5] as [number, number]));
+  const padNow = $derived(focus ? padFromFocus(focus.x, focus.y, focus.zoom) : padTarget);
+  const zoomKnob = $derived(focus ? knobFromZoom(focus.target_zoom) : 0);
+  let pad = $state<HTMLElement>();
+  let padDragging = false;
+  function padMove(e: PointerEvent) {
+    const r = pad?.getBoundingClientRect();
+    if (!r || !r.width || !r.height) return;
+    const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const y = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height));
+    run({ type: 'widget_set_position', id: widget.id, x, y });
+  }
+  function padDown(e: PointerEvent) {
+    if (design || p.area === null) return;
+    e.stopPropagation();
+    padDragging = true;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    padMove(e);
+  }
 
   // `new Date()` is not reactive, so the clock needs its own ticking state.
   let now = $state(new Date());
@@ -167,12 +189,32 @@
     {#each widget.children as c (c.id)}
       <VcWidget widget={c} {design} {selected} {onselect} {onmove} {onresize} />
     {/each}
+  {:else if widget.kind.type === 'xy_pad'}
+    <div class="label">{p.label}</div>
+    <div
+      class="focus-pad"
+      bind:this={pad}
+      role="slider"
+      tabindex="0"
+      aria-label={p.label || 'Focus pad'}
+      aria-valuenow={Math.round(padTarget[0] * 100)}
+      aria-valuetext={p.area === null ? 'No area' : `Focus ${Math.round(padTarget[0] * 100)}% across, ${Math.round(padTarget[1] * 100)}% up`}
+      onpointerdown={padDown}
+      onpointermove={(e) => padDragging && padMove(e)}
+      onpointerup={() => (padDragging = false)}
+      onpointercancel={() => (padDragging = false)}
+    >
+      <span class="axis h"></span><span class="axis v"></span>
+      <span class="mark now" style="left:{padNow[0] * 100}%; top:{(1 - padNow[1]) * 100}%"></span>
+      <span class="mark target" style="left:{padTarget[0] * 100}%; top:{(1 - padTarget[1]) * 100}%"></span>
+    </div>
+    <div class="val">{p.area === null ? 'No area' : focus ? `Zoom ${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : ''}</div>
   {:else if widget.kind.type === 'knob'}
     <div class="label">{p.label}</div>
     <div class="knob-box">
-      <Knob value={level} disabled={design} label={p.label} onchange={(v) => run({ type: 'widget_set_value', id: widget.id, value: v })} />
+      <Knob value={p.area !== null ? zoomKnob : level} disabled={design} label={p.label} onchange={(v) => run({ type: 'widget_set_value', id: widget.id, value: v })} />
     </div>
-    <div class="val">{Math.round(level * 100)}%</div>
+    <div class="val">{p.area !== null ? (focus ? `${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : '') : `${Math.round(level * 100)}%`}</div>
   {:else if widget.kind.type === 'slider'}
     <div class="label">{p.label}</div>
     <input
@@ -218,7 +260,15 @@
   /* Above the widget's own content (the children of a frame included). */
   .resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 1; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--muted) 50%); opacity: 0.6; }
   .resize:hover { opacity: 1; }
+  .focus-pad { position: relative; flex: 1; min-height: 0; width: calc(100% - 12px); margin: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); touch-action: none; cursor: crosshair; }
+  .focus-pad .axis { position: absolute; background: var(--border); pointer-events: none; }
+  .focus-pad .axis.h { left: 0; right: 0; top: 50%; height: 1px; }
+  .focus-pad .axis.v { top: 0; bottom: 0; left: 50%; width: 1px; }
+  .mark { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; pointer-events: none; box-sizing: border-box; }
+  .mark.target { background: var(--c); border: 2px solid var(--text); }
+  .mark.now { border: 2px solid var(--muted); }
   .knob-box { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
+  .w.xy_pad { border-color: var(--c); }
   .w.button, .w.cue_list, .w.speed_dial { cursor: pointer; border-color: var(--c); }
   .w.button.on { background: var(--c); color: #000; font-weight: 700; }
   .w.beat { background: color-mix(in srgb, var(--c) 55%, var(--panel-2)); }
