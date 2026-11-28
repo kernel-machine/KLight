@@ -1885,9 +1885,11 @@ test('areas: calibrated per light, movements written on them, focus moved from t
   if (await page.getByRole('button', { name: 'SHOW mode' }).count()) await page.getByRole('button', { name: 'SHOW mode' }).click();
   await page.getByRole('button', { name: 'Focus pad' }).click();
   await page.getByLabel('Focus area').selectOption({ label: 'Dance floor' });
+  await expect(page.getByRole('slider', { name: 'Focus' })).toHaveAttribute('aria-valuetext', /^Focus/);
   await page.getByRole('button', { name: 'Knob', exact: true }).click();
   await page.getByLabel('Label', { exact: true }).fill('Zoom');
   await page.getByLabel('Label', { exact: true }).press('Enter');
+  await expect(page.getByRole('slider', { name: 'Zoom' })).toBeVisible();
   await page.getByLabel('Focus area').selectOption({ label: 'Zoom of Dance floor' });
   await page.getByRole('button', { name: 'Design mode' }).click();
   const pad = page.getByRole('slider', { name: 'Focus' });
@@ -1895,8 +1897,11 @@ test('areas: calibrated per light, movements written on them, focus moved from t
   const focus = async () => (await runtime(page)).state.area_focus?.[0];
   // The whole area has no room to move: the pad waits for a zoom.
   const zoom = page.getByRole('slider', { name: 'Zoom' });
+  // The knob shows a zoom once the engine knows its area.
+  await expect(page.getByRole('button', { name: /^Zoom/ })).toContainText('×');
+  await expect(pad).toHaveAttribute('aria-valuetext', /^Focus/);
   await zoom.focus();
-  for (let i = 0; i < 20; i++) await zoom.press('ArrowUp');
+  for (let i = 0; i < 20; i++) await zoom.press('ArrowUp', { delay: 20 });
   await expect.poll(async () => (await focus())?.target_zoom ?? 1).toBeLessThan(1);
   const box = (await pad.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.1);

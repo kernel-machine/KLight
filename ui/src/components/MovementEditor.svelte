@@ -98,6 +98,11 @@
       const cal = firstCalibration(next);
       out = cal ? convertMovement({ ...degrees, area: null }, next, cal) : { ...degrees, center_pan: 0, center_tilt: 0, width: 0.5, height: 0.5 };
     }
+    // A calibration that covers little of the shape's place can put it far outside the area: keep it where the controls reach.
+    if (next !== null) {
+      const within = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+      out = { ...out, center_pan: within(out.center_pan, -1, 1), center_tilt: within(out.center_tilt, -1, 1), width: within(out.width, 0, 2), height: within(out.height, 0, 2) };
+    }
     Object.assign(draft, out, { area: next, relative: false });
     commit();
   }

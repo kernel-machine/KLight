@@ -294,7 +294,7 @@
             {/if}
           </div>
         {/if}
-        <button class="danger" onclick={() => { saveVc((widgets) => mapTree(widgets, (x) => (x.id === w.id ? null : x))); selectedId = null; }}>Delete widget</button>
+        <button class="danger" onclick={() => { const id = w.id; saveVc((widgets) => mapTree(widgets, (x) => (x.id === id ? null : x))); selectedId = null; }}>Delete widget</button>
       </aside>
     {/if}
   </div>

@@ -207,7 +207,7 @@
       <rect x="-1" y="-1" width="2" height="2" class="area" stroke-width={stroke} data-area-rect />
       <text x="-0.97" y="-0.88" font-size={stroke * 9} class="area-label">{areaName ?? 'Area'}</text>
       {#if focus && (focus.zoom < 1 || focus.x !== 0 || focus.y !== 0)}
-        <rect x={focus.x - focus.zoom} y={-(focus.y + focus.zoom)} width={focus.zoom * 2} height={focus.zoom * 2} class="focus" stroke-width={stroke * 1.5} data-focus-rect />
+        <rect x={focus.x - focus.zoom} y={-(focus.y + focus.zoom)} width={focus.zoom * 2} height={focus.zoom * 2} class="focus" data-focus-rect />
       {/if}
     {/if}
     <line x1={box.x} y1="0" x2={box.x + box.w} y2="0" class="axis" stroke-width={stroke / 1.5} />
@@ -262,7 +262,7 @@
   .unreachable { fill: color-mix(in srgb, var(--danger, #e5484d) 14%, transparent); stroke: color-mix(in srgb, var(--danger, #e5484d) 60%, transparent); stroke-dasharray: 2 2; stroke-width: 0.3; vector-effect: non-scaling-stroke; }
   .area { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--muted); }
   .area-label { fill: var(--muted); }
-  .focus { fill: none; stroke: var(--warn); stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+  .focus { fill: none; stroke: var(--warn); stroke-dasharray: 4 3; stroke-width: 2; vector-effect: non-scaling-stroke; }
   .shape { stroke: var(--accent); }
   .shape.clipped { stroke: var(--warn); }
   .shape.mirrored { stroke-dasharray: 3 2; opacity: 0.7; vector-effect: non-scaling-stroke; stroke-width: 1.5; }
