@@ -1125,7 +1125,7 @@ impl Engine {
                 s.functions.retain(|f| f.id != id);
                 Ok(Vec::new())
             }),
-            Command::SetVirtualConsole { console } => self.edit(|s| {
+            Command::SetVirtualConsole { mut console } => self.edit(|s| {
                 let mut unknown = Vec::new();
                 console.for_each(&mut |w| {
                     if w.props.area.is_some_and(|a| s.area(a).is_none()) {
@@ -1138,6 +1138,7 @@ impl Engine {
                         unknown.join(", ")
                     )));
                 }
+                console.drop_unused_functions();
                 s.virtual_console = console;
                 Ok(Vec::new())
             }),
@@ -1389,7 +1390,7 @@ impl Engine {
             if sibling.id == widget {
                 continue;
             }
-            if let Some(f) = sibling.function {
+            if let Some(f) = sibling.bound_function() {
                 let _ = self.stop_function(f);
             }
         }

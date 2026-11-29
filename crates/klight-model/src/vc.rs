@@ -41,7 +41,9 @@ pub fn widget_light(
             WidgetLight::Off
         };
     }
-    let Some(f) = function else {
+    // A knob bound to an area comes here without a function (see
+    // [`Widget::bound_function`]), so the area does not matter.
+    let Some(f) = function.filter(|_| kind.uses_function(None)) else {
         return WidgetLight::Off;
     };
     let light = |paused| {
@@ -134,6 +136,30 @@ pub enum WidgetKind {
     Clock,
 }
 
+impl WidgetKind {
+    /// Whether a widget of this kind, moving `area` or not, does something
+    /// with a function. Only these can be bound to one.
+    pub fn uses_function(&self, area: Option<AreaId>) -> bool {
+        match self {
+            WidgetKind::Button { action } => {
+                matches!(action, ButtonAction::Toggle | ButtonAction::Flash)
+            }
+            WidgetKind::Slider { mode } => {
+                matches!(mode, SliderMode::Playback | SliderMode::Submaster)
+            }
+            // A knob bound to an area sets its zoom instead.
+            WidgetKind::Knob => area.is_none(),
+            WidgetKind::CueList | WidgetKind::Animation => true,
+            WidgetKind::Frame { .. }
+            | WidgetKind::SoloFrame
+            | WidgetKind::XyPad
+            | WidgetKind::SpeedDial
+            | WidgetKind::Label
+            | WidgetKind::Clock => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct WidgetProps {
@@ -195,6 +221,15 @@ pub struct Widget {
     pub children: Vec<Widget>,
 }
 
+impl Widget {
+    /// The function the widget acts on: `None` if it is bound to none or does
+    /// not use one (shows saved by earlier versions can hold such leftovers).
+    pub fn bound_function(&self) -> Option<FunctionId> {
+        self.function
+            .filter(|_| self.kind.uses_function(self.props.area))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct VirtualConsole {
@@ -232,6 +267,17 @@ impl VirtualConsole {
             None
         }
         walk(&self.widgets, id)
+    }
+
+    /// Unbinds the widgets that do not use the function they are bound to.
+    pub fn drop_unused_functions(&mut self) {
+        fn walk(ws: &mut [Widget]) {
+            for w in ws {
+                w.function = w.bound_function();
+                walk(&mut w.children);
+            }
+        }
+        walk(&mut self.widgets);
     }
 
     pub fn for_each<'a>(&'a self, f: &mut impl FnMut(&'a Widget)) {
@@ -310,6 +356,22 @@ mod tests {
         assert_eq!(light(toggle(), &[paused.clone(), other]), WidgetLight::On);
         let own = running(SCENE, None, false);
         assert_eq!(light(toggle(), &[paused, own]), WidgetLight::On);
+    }
+
+    #[test]
+    fn a_function_left_on_a_widget_that_does_not_use_one_never_lights_it() {
+        let own = [running(SCENE, None, false)];
+        for kind in [
+            button(ButtonAction::StopAll),
+            button(ButtonAction::TapTempo),
+            button(ButtonAction::ResetFocus),
+            button(ButtonAction::RecallFocus),
+            WidgetKind::Slider {
+                mode: SliderMode::GrandMaster,
+            },
+        ] {
+            assert_eq!(light(kind.clone(), &own), WidgetLight::Off, "{kind:?}");
+        }
     }
 
     #[test]

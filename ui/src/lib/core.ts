@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, widget_uses_function, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
   AreaCalibration,
   AreaEdge,
@@ -333,6 +333,9 @@ export function widgetLight(kind: WidgetKind, fn: number | null, blackout: boole
   const code = widget_light_code(JSON.stringify(kind), fn, blackout, JSON.stringify(active));
   return code === 1 ? 'on' : code === 2 ? 'paused' : 'off';
 }
+
+/** Whether a widget can be bound to a function (the engine's own rule). */
+export const widgetUsesFunction = (kind: WidgetKind, area: number | null): boolean => widget_uses_function(JSON.stringify(kind), area);
 
 /** Types of function a chaser step can play. */
 export const chaserStepTypes = (): FunctionCategory[] => JSON.parse(chaser_step_types()) as FunctionCategory[];

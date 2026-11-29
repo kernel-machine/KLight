@@ -719,6 +719,19 @@ pub fn widget_light_code(
     })
 }
 
+fn widget_uses_function_json(kind: &str, area: Option<u32>) -> Result<bool, String> {
+    let kind: WidgetKind = parse(kind, "widget kind")?;
+    Ok(kind.uses_function(area.map(AreaId)))
+}
+
+/// Whether a widget of `kind` (JSON `WidgetKind`), moving `area` or not, can
+/// be bound to a function. The engine drops the others when the console is
+/// saved.
+#[wasm_bindgen]
+pub fn widget_uses_function(kind: &str, area: Option<u32>) -> Result<bool, JsError> {
+    widget_uses_function_json(kind, area).map_err(|e| JsError::new(&e))
+}
+
 /// JSON `FunctionCategory[]`: the types of function a chaser step can play.
 #[wasm_bindgen]
 pub fn chaser_step_types() -> String {
@@ -786,6 +799,16 @@ mod tests {
             Ok(WidgetLight::Off)
         );
         assert!(widget_light_json("{", None, false, "[]").is_err());
+    }
+
+    #[test]
+    fn widget_uses_function_json_shape() {
+        let knob = r#"{"type":"knob"}"#;
+        assert_eq!(widget_uses_function_json(knob, None), Ok(true));
+        assert_eq!(widget_uses_function_json(knob, Some(1)), Ok(false));
+        let blackout = r#"{"type":"button","action":"Blackout"}"#;
+        assert_eq!(widget_uses_function_json(blackout, None), Ok(false));
+        assert!(widget_uses_function_json("{", None).is_err());
     }
 
     #[test]

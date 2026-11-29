@@ -9,7 +9,7 @@ mod common;
 
 use common::*;
 use klight_model::function::{Direction, MovementShape, RunMode};
-use klight_model::vc::{ButtonAction, VirtualConsole, Widget, WidgetKind, WidgetProps};
+use klight_model::vc::{ButtonAction, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetProps};
 use klight_model::*;
 
 #[test]
@@ -1293,6 +1293,81 @@ fn solo_frame_keeps_one_function_active() {
     assert_eq!((dmx(&e, 1), dmx(&e, 2)), (0, 255));
     let active: Vec<_> = e.snapshot().state.active.iter().map(|a| a.id).collect();
     assert_eq!(active, vec![FunctionId(2)]);
+}
+
+fn bound_widget(id: u32, kind: WidgetKind, function: u32) -> Widget {
+    Widget {
+        id: WidgetId(id),
+        kind,
+        props: WidgetProps::default(),
+        function: Some(FunctionId(function)),
+        children: vec![],
+    }
+}
+
+#[test]
+fn saving_the_console_drops_the_function_of_widgets_that_do_not_use_one() {
+    let mut show = test_show();
+    show.areas.push(Area {
+        id: AreaId(1),
+        name: "Room".into(),
+    });
+    show.functions
+        .push(scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0));
+    let mut e = engine(show);
+    let button = |id, action| bound_widget(id, WidgetKind::Button { action }, 1);
+    let slider = |id, mode| bound_widget(id, WidgetKind::Slider { mode }, 1);
+    let mut zoom_knob = bound_widget(8, WidgetKind::Knob, 1);
+    zoom_knob.props.area = Some(AreaId(1));
+    let mut frame = bound_widget(1, WidgetKind::Frame { pages: 1 }, 1);
+    frame.children = vec![
+        button(2, ButtonAction::Toggle),
+        button(3, ButtonAction::Flash),
+        button(4, ButtonAction::Blackout),
+        button(5, ButtonAction::StopAll),
+        slider(6, SliderMode::Submaster),
+        slider(7, SliderMode::GrandMaster),
+        zoom_knob,
+        bound_widget(9, WidgetKind::Knob, 1),
+        bound_widget(10, WidgetKind::CueList, 1),
+        bound_widget(11, WidgetKind::Label, 1),
+    ];
+    let console = VirtualConsole {
+        widgets: vec![frame],
+    };
+    ok(&mut e, 0, Command::SetVirtualConsole { console });
+    let mut bound = Vec::new();
+    e.show().virtual_console.for_each(&mut |w| {
+        if w.function.is_some() {
+            bound.push(w.id.0);
+        }
+    });
+    assert_eq!(bound, vec![2, 3, 6, 9, 10]);
+}
+
+/// Shows saved before the console dropped them can still hold such functions.
+#[test]
+fn solo_frame_ignores_the_function_left_on_a_blackout_button() {
+    let mut show = test_show();
+    for (id, light) in [(1, DIM1), (2, DIM2)] {
+        show.functions
+            .push(scene(id, vec![explicit(fixture(light), intensity(1.0))], 0));
+    }
+    let button = |id, action, f| bound_widget(id, WidgetKind::Button { action }, f);
+    let mut frame = bound_widget(1, WidgetKind::SoloFrame, 1);
+    frame.function = None;
+    frame.children = vec![
+        button(2, ButtonAction::Toggle, 1),
+        button(3, ButtonAction::Blackout, 2),
+    ];
+    show.virtual_console = VirtualConsole {
+        widgets: vec![frame],
+    };
+    let mut e = engine(show);
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(2) });
+    ok(&mut e, 0, Command::WidgetPress { id: WidgetId(2) });
+    e.tick(0);
+    assert_eq!((dmx(&e, 1), dmx(&e, 2)), (255, 255));
 }
 
 #[test]
