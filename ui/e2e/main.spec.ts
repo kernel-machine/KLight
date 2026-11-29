@@ -2529,7 +2529,7 @@ test('animation widget: the controls of a matrix effect, a live level, a speed a
   // Reset clears what was moved; the saved effect never changed.
   await widget.getByRole('button', { name: /^Reset/ }).click();
   await expect.poll(async () => (await runtime(page)).state.effect_overrides.length).toBe(0);
-  expectJSON.stringify(await showOf(page)).toBe(before);
+  expect(JSON.stringify(await showOf(page))).toBe(before);
 });
 
 test('speed button: sets the speed of a running function and lights while it holds', async ({ page }) => {
