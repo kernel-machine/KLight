@@ -1743,6 +1743,7 @@ impl Engine {
             started_us: now,
             started_beat,
             paused_since: None,
+            paused_beat: 0,
             groups: 0,
             effect_until: None,
         };
@@ -1909,7 +1910,17 @@ impl Engine {
                     let f = w
                         .function
                         .ok_or_else(|| CommandError::invalid("button has no function"))?;
-                    self.step_function(f, matches!(action, ButtonAction::Next))?;
+                    let forward = matches!(action, ButtonAction::Next);
+                    // Next starts a stopped function: like Toggle, alone in a
+                    // solo frame.
+                    let steps = matches!(
+                        self.compiled.function(f),
+                        Some(CompiledFunction::Chaser(_) | CompiledFunction::CueList(_))
+                    );
+                    if forward && steps && !self.is_active(f) {
+                        self.stop_solo_siblings(id);
+                    }
+                    self.step_function(f, forward)?;
                 }
                 ButtonAction::Blackout => self.rt.blackout = !self.rt.blackout,
                 ButtonAction::StopAll => self.stop_all(),
@@ -2397,7 +2408,8 @@ impl Engine {
                 PlaybackKind::Chaser(c) => (c.step_start_us, c.step_start_beat, p.render_time(now)),
                 _ => (p.started_us, p.started_beat, p.render_time(now)),
             };
-            let turns = |period| cycle_turns(period, start_us, start_beat, t, &self.rt.music);
+            let beat = p.render_beat(now, &self.rt.music);
+            let turns = |period| cycle_turns(period, start_us, start_beat, t, beat);
             let remaining = p.effect_until.map(|until| until.saturating_sub(now));
             let base = &self.rt.base;
             let focus = &self.rt.focus;

@@ -448,14 +448,21 @@ like any button, allowed in Show mode, not undoable, not saved):
   effect keeps its phase (beat-locked ones too: the cycle resumes where it
   stopped, not on the beat grid of the moment), a chaser keeps its step, its
   fade and the time left in its hold, a cue list keeps its auto-follow time. A
-  function that is not running is an error. The button is lit as **paused**
+  change of tempo while it is paused (BPM, tap, MIDI clock) neither moves it
+  nor counts in the beats it waits. Stopping or restarting a paused function
+  fades it out from where it is frozen. A function that is not running is an
+  error. The button is lit as **paused**
   (`WidgetLight::Paused`) while the function is paused and off otherwise.
 - **Next** / **Previous**: the next or previous step of a chaser, or cue of a
   cue list, without the cue list widget. A chaser steps through its list in
   order and wraps only when it loops (a single shot or a ping-pong chaser stays
   on the first and the last step); the step fades in with its own fade and
-  lasts its full hold. A cue list does what its Go and Back do (Next on a
-  stopped one starts it; Previous on the first cue stays there). Any other kind
+  lasts its full hold. On a paused chaser it resumes: from the step it goes to,
+  or from where it was on the first or last step it stays on; the step it
+  leaves fades out from where it was frozen. A cue list does what its Go and
+  Back do (Next on a stopped one starts it; Previous on the first cue stays
+  there). Next on a stopped function in a `SoloFrame` stops the other children
+  like `Toggle`. Any other kind
   of function, or Previous on a function that is not running, is an error.
 - **Release all** (see *Channel faders*) only releases the channel faders of
   the console, never the channels set in the Simple Desk, which has its own

@@ -25,6 +25,8 @@ const SCENE: FunctionId = FunctionId(1);
 const BTN: WidgetId = WidgetId(1);
 /// A pause button on the same function, to pause it from the test.
 const PAUSE: WidgetId = WidgetId(2);
+/// Another button, on another function.
+const OTHER: WidgetId = WidgetId(3);
 const MS: u64 = 1000;
 
 fn button(id: WidgetId, action: ButtonAction, function: FunctionId) -> Widget {
@@ -145,6 +147,24 @@ fn set_console(e: &mut Engine, action: ButtonAction, target: FunctionId) {
         0,
         Command::SetVirtualConsole {
             console: console(action, target),
+        },
+    );
+}
+
+/// Gives the chaser of the rig its own hold and crossfade.
+fn set_chaser(e: &mut Engine, hold: TimeValue, fade: TimeValue) {
+    let chaser = FunctionKind::Chaser(Chaser {
+        steps: vec![step(1), step(2), step(3)],
+        hold,
+        fade,
+        direction: Direction::Forward,
+        run_mode: RunMode::Loop,
+    });
+    ok(
+        e,
+        0,
+        Command::SetFunction {
+            function: function(CHASE, "chase", chaser),
         },
     );
 }
@@ -277,6 +297,22 @@ fn restart_of_a_paused_function_plays_it_from_the_start() {
     assert_eq!(light(&e, PAUSE), WidgetLight::Off);
 }
 
+#[test]
+fn restart_of_a_paused_chaser_that_fades_leaves_nothing_of_the_old_one() {
+    let mut e = rig(RunMode::Loop, ButtonAction::Restart, CHASE);
+    set_chaser(&mut e, TimeValue::Ms(60_000), TimeValue::Ms(2_000));
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    e.tick(1_000 * MS);
+    pause(&mut e, 1_000 * MS);
+    press(&mut e, 2_000 * MS);
+    e.tick(2_010 * MS);
+    assert_eq!(light(&e, PAUSE), WidgetLight::Off);
+    ok(&mut e, 3_000 * MS, Command::StopFunction { id: CHASE });
+    e.tick(10_000 * MS);
+    assert_eq!(dmx(&e, 1), 0, "the paused copy faded out too");
+    assert!(!is_running(&e, CHASE));
+}
+
 // ---- Pause ----
 
 #[test]
@@ -360,6 +396,87 @@ fn pausing_an_effect_in_beats_goes_on_from_its_phase_not_from_the_beat_grid() {
     assert_eq!(pixel(&e), Some(1));
     e.tick(20_600 * MS);
     assert_eq!(pixel(&e), Some(2));
+}
+
+#[test]
+fn a_tempo_change_while_paused_does_not_move_a_beat_locked_effect() {
+    let mut e = rig(RunMode::Loop, ButtonAction::Pause, FX);
+    // 8 beats a cycle: 2 beats a pixel.
+    let f = function(
+        FX,
+        "pixels",
+        chase_effect(TimeValue::Beats(8.0), RunMode::Loop),
+    );
+    ok(&mut e, 0, Command::SetFunction { function: f });
+    ok(&mut e, 0, Command::StartFunction { id: FX });
+    e.tick(1_500 * MS);
+    assert_eq!(pixel(&e), Some(1), "beat 3");
+    press(&mut e, 1_500 * MS);
+    ok(&mut e, 10_000 * MS, Command::SetBpm { bpm: 60.0 });
+    e.tick(15_000 * MS);
+    assert_eq!(pixel(&e), Some(1), "frozen through the change of tempo");
+    press(&mut e, 20_000 * MS);
+    // One beat of the pixel was left: a second at 60 BPM.
+    e.tick(20_500 * MS);
+    assert_eq!(pixel(&e), Some(1));
+    e.tick(21_500 * MS);
+    assert_eq!(pixel(&e), Some(2));
+}
+
+#[test]
+fn a_tempo_change_while_paused_does_not_count_in_a_hold_in_beats() {
+    let mut e = rig(RunMode::Loop, ButtonAction::Pause, CHASE);
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    e.tick(300 * MS);
+    press(&mut e, 300 * MS);
+    ok(&mut e, 5_000 * MS, Command::SetBpm { bpm: 60.0 });
+    e.tick(8_000 * MS);
+    press(&mut e, 10_000 * MS);
+    // 0.4 beat of the hold was left: 400 ms at 60 BPM.
+    e.tick(10_300 * MS);
+    assert_eq!(position(&e, CHASE), Some(0));
+    e.tick(10_450 * MS);
+    assert_eq!(position(&e, CHASE), Some(1));
+}
+
+#[test]
+fn stopping_a_paused_chaser_fades_it_out_from_where_it_is_frozen() {
+    let mut e = rig(RunMode::Loop, ButtonAction::Pause, CHASE);
+    set_chaser(&mut e, TimeValue::Ms(60_000), TimeValue::Ms(2_000));
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    e.tick(1_000 * MS);
+    let frozen = dmx(&e, 1);
+    assert!((120..=135).contains(&frozen), "{frozen}");
+    press(&mut e, 1_000 * MS);
+    e.tick(5_000 * MS);
+    assert_eq!(dmx(&e, 1), frozen);
+    ok(&mut e, 5_000 * MS, Command::StopFunction { id: CHASE });
+    e.tick(5_010 * MS);
+    let d = dmx(&e, 1);
+    assert!(d <= frozen && d + 5 >= frozen, "{d}: not from {frozen}");
+    e.tick(8_000 * MS);
+    assert_eq!(dmx(&e, 1), 0);
+    assert!(!is_running(&e, CHASE));
+}
+
+#[test]
+fn next_on_a_paused_chaser_fades_the_step_it_leaves_from_where_it_was_frozen() {
+    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    set_chaser(&mut e, TimeValue::Ms(60_000), TimeValue::Ms(4_000));
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    e.tick(1_000 * MS);
+    let frozen = dmx(&e, 1);
+    assert!((60..=68).contains(&frozen), "{frozen}");
+    pause(&mut e, 1_000 * MS);
+    e.tick(10_000 * MS);
+    assert_eq!(dmx(&e, 1), frozen);
+    press(&mut e, 10_000 * MS);
+    e.tick(10_010 * MS);
+    let d = dmx(&e, 1);
+    assert!(
+        d <= frozen,
+        "{d}: the step it leaves jumped up from {frozen}"
+    );
 }
 
 #[test]
@@ -522,6 +639,82 @@ fn next_and_previous_move_a_cue_list_like_go_and_back() {
     press(&mut e, 60 * MS);
     e.tick(70 * MS);
     assert_eq!(position(&e, CUES), Some(0), "the first cue stays");
+}
+
+#[test]
+fn next_in_a_solo_frame_stops_the_other_children_when_it_starts_its_function() {
+    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    let solo = Widget {
+        id: WidgetId(9),
+        kind: WidgetKind::SoloFrame {
+            pages: 1,
+            circular: false,
+            page_names: Vec::new(),
+        },
+        props: WidgetProps::default(),
+        function: None,
+        children: vec![
+            button(OTHER, ButtonAction::Toggle, FX),
+            button(BTN, ButtonAction::Next, CHASE),
+        ],
+    };
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole {
+                widgets: vec![solo],
+            },
+        },
+    );
+    press_widget(&mut e, OTHER, 0);
+    e.tick(10 * MS);
+    assert!(is_running(&e, FX));
+    press(&mut e, 20 * MS);
+    e.tick(30 * MS);
+    assert_eq!(position(&e, CHASE), Some(0));
+    assert!(
+        !is_running(&e, FX),
+        "a solo frame plays one child at a time"
+    );
+}
+
+#[test]
+fn next_on_a_paused_chaser_on_its_last_step_resumes_it() {
+    let mut e = rig(RunMode::SingleShot, ButtonAction::Next, CHASE);
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    press(&mut e, 10 * MS);
+    press(&mut e, 20 * MS);
+    e.tick(30 * MS);
+    assert_eq!(position(&e, CHASE), Some(2));
+    pause(&mut e, 100 * MS);
+    e.tick(5_000 * MS);
+    assert_eq!(light(&e, PAUSE), WidgetLight::Paused);
+    press(&mut e, 5_000 * MS);
+    e.tick(5_010 * MS);
+    assert_eq!(light(&e, PAUSE), WidgetLight::Off, "it runs again");
+    assert_eq!(position(&e, CHASE), Some(2));
+    // 420 ms of the hold were left, then the single shot is over.
+    e.tick(5_400 * MS);
+    assert!(is_running(&e, CHASE));
+    e.tick(5_450 * MS);
+    assert!(!is_running(&e, CHASE));
+}
+
+#[test]
+fn previous_on_a_paused_chaser_on_its_first_step_resumes_it() {
+    let mut e = rig(RunMode::SingleShot, ButtonAction::Previous, CHASE);
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    e.tick(100 * MS);
+    pause(&mut e, 100 * MS);
+    e.tick(5_000 * MS);
+    press(&mut e, 5_000 * MS);
+    e.tick(5_010 * MS);
+    assert_eq!(light(&e, PAUSE), WidgetLight::Off, "it runs again");
+    assert_eq!(position(&e, CHASE), Some(0));
+    // 400 ms of the hold were left.
+    e.tick(5_450 * MS);
+    assert_eq!(position(&e, CHASE), Some(1));
 }
 
 #[test]

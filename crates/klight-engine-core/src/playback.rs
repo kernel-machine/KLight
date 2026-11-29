@@ -295,6 +295,9 @@ pub struct Playback {
     pub started_us: u64,
     pub started_beat: u64,
     pub paused_since: Option<u64>,
+    /// Beat position when it was paused: a change of tempo during the pause
+    /// re-anchors the clock, so `beat_at(paused_since)` is no longer it.
+    pub paused_beat: u64,
     /// Times scenes of a collection were started together.
     pub groups: u64,
     /// A movement or matrix effect stopped with a fade out: when it ends.
@@ -343,6 +346,23 @@ impl Playback {
     /// Time used to render: frozen while paused.
     pub fn render_time(&self, now_us: u64) -> u64 {
         self.paused_since.unwrap_or(now_us)
+    }
+
+    /// Beat position used to render: frozen while paused.
+    pub fn render_beat(&self, now_us: u64, music: &MusicClock) -> u64 {
+        if self.paused_since.is_some() {
+            self.paused_beat
+        } else {
+            music.beat_at(now_us)
+        }
+    }
+
+    /// Takes the pause off, if any, so that what follows (a stop, a step or
+    /// cue change) starts from where it was frozen.
+    fn resume(&mut self, ctx: &Ctx<'_>) {
+        if self.paused_since.is_some() {
+            self.toggle_pause(ctx.now_us, ctx.music);
+        }
     }
 
     fn spawn(&mut self, pool: &mut Vec<SceneInstance>, scene: Arc<CompiledScene>, ctx: &Ctx<'_>) {
@@ -439,6 +459,8 @@ impl Playback {
 
     /// Stops with fades; returns true if the playback can be removed immediately.
     pub fn stop(&mut self, ctx: &Ctx<'_>) -> bool {
+        // Frozen, its fades would never end.
+        self.resume(ctx);
         self.stopping = true;
         self.release_all(ctx, None);
         // An effect may fade out first; otherwise it has nothing to fade.
@@ -530,8 +552,8 @@ impl Playback {
     }
 
     /// Moves a chaser one step on or back, in the order of its list. It wraps
-    /// only when it loops; otherwise it stays on its first or last step (the
-    /// call is then a no-op). False if this is not a chaser.
+    /// only when it loops; otherwise it stays on its first or last step. A
+    /// paused chaser resumes either way. False if this is not a chaser.
     pub fn chaser_step(
         &mut self,
         pool: &mut Vec<SceneInstance>,
@@ -555,14 +577,19 @@ impl Playback {
                 .checked_sub(1)
                 .or_else(|| wraps.then(|| n.saturating_sub(1)))
         };
-        if let Some(pos) = next {
-            self.chaser_enter(pool, ctx, pos);
+        match next {
+            Some(pos) => {
+                self.chaser_enter(pool, ctx, pos);
+            }
+            None => self.resume(ctx),
         }
         true
     }
 
     /// Plays the step at `pos` of the chaser from now, with its own fade.
     fn chaser_enter(&mut self, pool: &mut Vec<SceneInstance>, ctx: &Ctx<'_>, pos: usize) -> bool {
+        // The step it leaves fades out from where it was frozen.
+        self.resume(ctx);
         let PlaybackKind::Chaser(state) = &mut self.kind else {
             return false;
         };
@@ -574,7 +601,6 @@ impl Playback {
         state.step = pos;
         state.step_start_us = ctx.now_us;
         state.step_start_beat = ctx.music.beat_at(ctx.now_us);
-        self.paused_since = None;
         self.release_all(ctx, Some(fade));
         self.enter_step(pool, &content, ctx);
         true
@@ -586,7 +612,8 @@ impl Playback {
         scene: Arc<CompiledScene>,
         ctx: &Ctx<'_>,
     ) {
-        self.paused_since = None;
+        // The cue it leaves fades out from where it was frozen.
+        self.resume(ctx);
         // The incoming cue's fade-out time is the down time of the outgoing one.
         let down = scene
             .timing_for(klight_model::AttributeKind::Intensity)
@@ -598,12 +625,13 @@ impl Playback {
 
     /// Pauses, or resumes where it stopped: everything that counts time since
     /// a start (instances, cue, effect cycle, step hold) moves on by the time
-    /// spent paused, in beats for what counts beats.
+    /// spent paused, in beats for what counts beats (from the beat it was
+    /// paused on, whatever the tempo did meanwhile).
     pub fn toggle_pause(&mut self, now_us: u64, music: &MusicClock) {
         match self.paused_since.take() {
             Some(since) => {
                 let d = now_us.saturating_sub(since);
-                let beats = music.beat_at(now_us).saturating_sub(music.beat_at(since));
+                let beats = music.beat_at(now_us).saturating_sub(self.paused_beat);
                 self.started_us = self.started_us.saturating_add(d);
                 self.started_beat = self.started_beat.saturating_add(beats);
                 if let PlaybackKind::Chaser(c) = &mut self.kind {
@@ -620,7 +648,10 @@ impl Playback {
                     s.cue_started_us = s.cue_started_us.saturating_add(d);
                 }
             }
-            None => self.paused_since = Some(now_us),
+            None => {
+                self.paused_since = Some(now_us);
+                self.paused_beat = music.beat_at(now_us);
+            }
         }
     }
 
@@ -636,7 +667,7 @@ impl Playback {
                     self.started_us,
                     self.started_beat,
                     self.render_time(ctx.now_us),
-                    ctx.music,
+                    self.render_beat(ctx.now_us, ctx.music),
                 ) >= 1.0
             {
                 self.stop(ctx);
