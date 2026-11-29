@@ -146,6 +146,9 @@ impl SoftTakeover {
 pub struct Mapper {
     takeover: BTreeMap<(String, InputMessage), SoftTakeover>,
     pressed: BTreeMap<(String, InputMessage), bool>,
+    /// The widgets each held control pressed: its release goes to exactly
+    /// those, whatever page is showing by then.
+    held: BTreeMap<(String, InputMessage), Vec<WidgetId>>,
     visible: VisibleSet,
 }
 
@@ -226,26 +229,23 @@ impl Mapper {
         let mut out = Vec::new();
         let visible = self.visible.refresh(show, rt);
         let mut live_seen = false;
+        // A control let go gives its release to the widgets it pressed, even
+        // if their page is not showing any more (nothing is left held).
+        let mut released: Vec<WidgetId> = Vec::new();
+        if value < 0.5 {
+            if let Some(ids) = self.held.remove(&(device.to_owned(), key.clone())) {
+                for id in ids {
+                    out.push(Command::WidgetRelease { id });
+                    released.push(id);
+                }
+            }
+        }
         for m in show
             .input_mappings
             .iter()
             .filter(|m| m.device == device && m.message == key)
         {
             if !target_is_live(&m.target, visible) {
-                // The page changed while the control was held: the widget
-                // it pressed still gets its release, so nothing sticks.
-                if let InputTarget::Widget { id } = &m.target {
-                    let held = self
-                        .pressed
-                        .get(&(device.to_owned(), key.clone()))
-                        .copied()
-                        .unwrap_or(false);
-                    if held && value < 0.5 {
-                        out.push(Command::WidgetRelease { id: *id });
-                        // Handled: the widget of the new page sees no edge.
-                        self.pressed.insert((device.to_owned(), key.clone()), false);
-                    }
-                }
                 continue;
             }
             live_seen = true;
@@ -309,7 +309,8 @@ impl Mapper {
                             let (down, up) = edge(&mut self.pressed);
                             if down {
                                 out.push(Command::WidgetPress { id: *id });
-                            } else if up {
+                                self.held.entry(k.clone()).or_default().push(*id);
+                            } else if up && released.is_empty() {
                                 out.push(Command::WidgetRelease { id: *id });
                             }
                         }

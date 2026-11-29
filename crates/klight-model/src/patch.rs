@@ -108,13 +108,16 @@ pub struct Area {
 
 /// Where an area is for one head, in degrees and in the frame of the scenes
 /// (before the orientation, like [`PositionLimits`]): its center and how far
-/// it reaches from there to each side.
+/// it reaches from there to each side. The halves are **signed**: x = -1 (the
+/// Left edge) is `center_pan - half_pan`, so a head whose left of the room is
+/// at a higher pan than its right has a negative `half_pan` and the area is
+/// not mirrored. Same for tilt (Bottom is y = -1).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct AreaCalibration {
     pub center_pan: f32,
     pub center_tilt: f32,
-    /// Half of the width and of the height (positive).
+    /// Half of the width and of the height, signed (see above).
     pub half_pan: f32,
     pub half_tilt: f32,
 }
@@ -144,7 +147,7 @@ pub const MIN_AREA_HALF: f32 = 0.1;
 const DEFAULT_AREA_HALF: f32 = 10.0;
 
 impl AreaCalibration {
-    /// Numbers, with a positive half width.
+    /// Numbers, with a half width that is not (nearly) zero in either sign.
     pub fn is_valid(&self) -> bool {
         [
             self.center_pan,
@@ -154,42 +157,70 @@ impl AreaCalibration {
         ]
         .iter()
         .all(|v| v.is_finite())
-            && self.half_pan > 0.0
-            && self.half_tilt > 0.0
+            && self.half_pan.abs() >= MIN_AREA_HALF
+            && self.half_tilt.abs() >= MIN_AREA_HALF
     }
 
     /// The calibration once the head is aimed at `edge` and that is
-    /// `value` degrees of pan (left, right) or tilt (bottom, top). The
-    /// opposite edge stays where it was (10 degrees away for a new
-    /// calibration), so aiming at two opposite edges, in any order, sets
-    /// the center between them and the half width to half the distance.
-    pub fn with_edge(previous: Option<Self>, edge: AreaEdge, value: f32) -> Self {
+    /// `value` degrees of pan (left, right) or tilt (bottom, top).
+    /// `other_axis` is where the head is on the other axis, used while that
+    /// axis has not been aimed at yet.
+    ///
+    /// The opposite edge stays where it was, so aiming at two opposite edges,
+    /// in any order, sets the center between them and the signed half width to
+    /// half the distance from the low edge (Left, Bottom) to the high one
+    /// (Right, Top): it is negative when the head turns the other way. A
+    /// calibration that starts with this edge puts the opposite one 20
+    /// degrees on the positive side, and the axis not aimed at yet is a
+    /// placeholder of 10 degrees on each side of `other_axis`.
+    pub fn with_edge(
+        previous: Option<Self>,
+        edge: AreaEdge,
+        value: f32,
+        other_axis: Option<f32>,
+    ) -> Self {
+        let placeholder = other_axis.unwrap_or(0.0);
         let mut c = previous.unwrap_or(Self {
-            center_pan: value,
-            center_tilt: value,
+            center_pan: placeholder,
+            center_tilt: placeholder,
             half_pan: DEFAULT_AREA_HALF,
             half_tilt: DEFAULT_AREA_HALF,
         });
-        let (center, half, towards_high) = match edge {
+        let (center, half, is_high) = match edge {
             AreaEdge::Left => (&mut c.center_pan, &mut c.half_pan, false),
             AreaEdge::Right => (&mut c.center_pan, &mut c.half_pan, true),
             AreaEdge::Bottom => (&mut c.center_tilt, &mut c.half_tilt, false),
             AreaEdge::Top => (&mut c.center_tilt, &mut c.half_tilt, true),
         };
-        let other = match (previous, towards_high) {
-            (Some(_), true) => *center - *half,
-            (Some(_), false) => *center + *half,
-            // First edge of the area: the other one is 10 degrees away.
-            (None, true) => value - DEFAULT_AREA_HALF * 2.0,
-            (None, false) => value + DEFAULT_AREA_HALF * 2.0,
-        };
-        *center = (value + other) / 2.0;
-        *half = ((value - other).abs() / 2.0).max(MIN_AREA_HALF);
-        // The axis that was not aimed at keeps the default of a new one.
+        let (mut low, mut high) = (*center - *half, *center + *half);
         if previous.is_none() {
+            // First edge of the area: the opposite one is 20 degrees away.
+            if is_high {
+                low = value - DEFAULT_AREA_HALF * 2.0;
+            } else {
+                high = value + DEFAULT_AREA_HALF * 2.0;
+            }
+        }
+        if is_high {
+            high = value;
+        } else {
+            low = value;
+        }
+        *center = (low + high) / 2.0;
+        let h = (high - low) / 2.0;
+        *half = if h.abs() >= MIN_AREA_HALF {
+            h
+        } else if h < 0.0 {
+            -MIN_AREA_HALF
+        } else {
+            MIN_AREA_HALF
+        };
+        if previous.is_none() {
+            // The axis that was not aimed at: where the head is, with the
+            // default width.
             match edge {
-                AreaEdge::Left | AreaEdge::Right => c.center_tilt = 0.0,
-                AreaEdge::Bottom | AreaEdge::Top => c.center_pan = 0.0,
+                AreaEdge::Left | AreaEdge::Right => c.center_tilt = placeholder,
+                AreaEdge::Bottom | AreaEdge::Top => c.center_pan = placeholder,
             }
         }
         c

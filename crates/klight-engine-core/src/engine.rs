@@ -555,6 +555,18 @@ impl Engine {
         })
     }
 
+    /// The focus a widget command moves, when the widget is bound to an area.
+    fn focus_key(&self, cmd: &Command) -> Option<ControlKey> {
+        let id = match cmd {
+            Command::WidgetPress { id }
+            | Command::WidgetSetValue { id, .. }
+            | Command::WidgetSetPosition { id, .. } => *id,
+            _ => return None,
+        };
+        let area = self.show.virtual_console.find(id)?.props.area?;
+        Some(ControlKey::AreaFocus(area))
+    }
+
     /// Applies a command at time `now_us`. Never panics; invalid commands
     /// return a typed error and leave the state unchanged.
     pub fn apply(&mut self, now_us: u64, env: CommandEnvelope) -> CommandResult {
@@ -581,14 +593,19 @@ impl Engine {
         cmd: Command,
     ) -> Result<CommandOutcome, CommandError> {
         // Source priority: an operator holding a control beats automation.
-        if let Some(key) = Self::control_key(&cmd) {
-            let prio = source.priority();
-            if let Some(&held) = self.rt.holds.get(&key) {
+        // A focus widget also holds the focus it moves, so automation cannot
+        // take it back from an operator who is using the pad.
+        let keys = [Self::control_key(&cmd), self.focus_key(&cmd)];
+        let prio = source.priority();
+        for key in keys.iter().flatten() {
+            if let Some(&held) = self.rt.holds.get(key) {
                 if held > prio {
                     return Err(CommandError::Overridden);
                 }
             }
-            if source.is_operator() {
+        }
+        if source.is_operator() {
+            for key in keys.into_iter().flatten() {
                 self.rt.holds.insert(key, prio);
             }
         }
@@ -606,7 +623,6 @@ impl Engine {
         })
     }
 
-    /// Moves the focus of `area` to `target`, gliding in `glide`.
     /// Where the focus of `area` is going (or is).
     fn focus_target(&self, area: AreaId) -> Result<Focus, CommandError> {
         self.rt
@@ -617,6 +633,7 @@ impl Engine {
             .ok_or_else(|| CommandError::not_found(area))
     }
 
+    /// Moves the focus of `area` to `target`, gliding in `glide`.
     fn go_to_focus(
         &mut self,
         area: AreaId,
@@ -728,7 +745,21 @@ impl Engine {
                 show.schema_version = klight_model::SCHEMA_VERSION;
                 let r = self.edit(|s| {
                     *s = show;
-                    Ok(Vec::new())
+                    // A file is loaded as it is, but widgets on a page their
+                    // frame does not have can never be shown: say so.
+                    let warnings = s
+                        .virtual_console
+                        .widgets_beyond_pages()
+                        .iter()
+                        .map(|w| {
+                            format!(
+                                "console widget {} is on page {}, which its frame does not have",
+                                w.id.0,
+                                u32::from(w.props.page) + 1
+                            )
+                        })
+                        .collect();
+                    Ok(warnings)
                 });
                 self.rt.frame_pages.clear();
                 r
@@ -936,6 +967,18 @@ impl Engine {
                         users.join(", ")
                     )));
                 }
+                let mut widgets = Vec::new();
+                s.virtual_console.for_each(&mut |w| {
+                    if w.props.area == Some(area) {
+                        widgets.push(format!("{} ({})", w.id.0, w.props.label));
+                    }
+                });
+                if !widgets.is_empty() {
+                    return Err(CommandError::invalid(format!(
+                        "the area is used by the console widgets {}",
+                        widgets.join(", ")
+                    )));
+                }
                 s.areas.retain(|a| a.id != area);
                 for f in &mut s.fixtures {
                     f.areas.retain(|e| e.area != area);
@@ -973,6 +1016,10 @@ impl Engine {
             } => {
                 // Where the lights point now, before the edit closure. An
                 // edit clears the frames until the next tick: draw them again.
+                // Safe at the same `now_us`: it renders the state as it is,
+                // and a tick at an instant already ticked advances nothing
+                // that the next tick would not advance (playbacks, preview
+                // end and focus glides are functions of the time).
                 self.tick(self.now_us);
                 let aimed: Vec<(FixtureId, Option<Aim>)> = fixtures
                     .iter()
@@ -990,16 +1037,17 @@ impl Engine {
                             .iter_mut()
                             .find(|f| f.id == id)
                             .ok_or_else(|| CommandError::not_found(id))?;
-                        let value = at.and_then(|(pan, tilt)| match edge {
-                            AreaEdge::Left | AreaEdge::Right => pan,
-                            AreaEdge::Bottom | AreaEdge::Top => tilt,
-                        });
+                        let (value, other_axis) = match (at, edge) {
+                            (Some((pan, tilt)), AreaEdge::Left | AreaEdge::Right) => (pan, tilt),
+                            (Some((pan, tilt)), AreaEdge::Bottom | AreaEdge::Top) => (tilt, pan),
+                            (None, _) => (None, None),
+                        };
                         let Some(value) = value else {
                             warnings.push(format!("{} does not move on that axis", f.name));
                             continue;
                         };
                         let previous = f.area(area).copied();
-                        let calibration = AreaCalibration::with_edge(previous, edge, value);
+                        let calibration = AreaCalibration::with_edge(previous, edge, value, other_axis);
                         f.areas.retain(|e| e.area != area);
                         f.areas.push(FixtureArea { area, calibration });
                         done += 1;
@@ -1130,6 +1178,18 @@ impl Engine {
                 Ok(Vec::new())
             }),
             Command::SetVirtualConsole { console } => self.edit(|s| {
+                let mut unknown = Vec::new();
+                console.for_each(&mut |w| {
+                    if w.props.area.is_some_and(|a| s.area(a).is_none()) {
+                        unknown.push(w.id.0.to_string());
+                    }
+                });
+                if !unknown.is_empty() {
+                    return Err(CommandError::invalid(format!(
+                        "widgets are on an area that does not exist: {}",
+                        unknown.join(", ")
+                    )));
+                }
                 let lost = console.widgets_beyond_pages();
                 if !lost.is_empty() {
                     let list: Vec<String> = lost

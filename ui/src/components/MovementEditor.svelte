@@ -9,7 +9,7 @@
   import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { fxDraft } from '../lib/fxDraft.svelte';
-  import { convertMovement, movementReach, WHOLE_AREA } from '../lib/core';
+  import { switchMovementArea, movementReach, WHOLE_AREA } from '../lib/core';
   import FxHeader from './FxHeader.svelte';
   import FxTiming from './FxTiming.svelte';
   import type { Function as Fn, MovementEffect, MovementMirror, MovementShape } from '../lib/protocol';
@@ -74,36 +74,13 @@
     if (draft) draft.shape = { ...draft.shape, [key]: value } as MovementShape;
   }
 
-  /** The first calibration of the group on `area`, to carry the shape across when switching between degrees and an area. */
-  function firstCalibration(area: number) {
-    const members = show.groups.find((g) => g.id === draft?.group)?.members ?? [];
-    for (const m of members) {
-      const c = show.fixtures.find((x) => x.id === (m as { fixture?: number }).fixture)?.areas.find((a) => a.area === area)?.calibration;
-      if (c) return c;
-    }
-    return null;
-  }
-
   function setArea(value: string) {
     if (!draft) return;
     const next = value === '' ? null : Number(value);
     const plain = $state.snapshot(draft) as MovementEffect;
-    const from = plain.area;
-    if (next === from) return;
-    // Through degrees: the same shape in the same place where a head is calibrated.
-    const degrees = from === null ? plain : convertMovement(plain, null, firstCalibration(from) ?? { center_pan: 0, center_tilt: 0, half_pan: 90, half_tilt: 45 });
-    let out: MovementEffect;
-    if (next === null) out = degrees;
-    else {
-      const cal = firstCalibration(next);
-      out = cal ? convertMovement({ ...degrees, area: null }, next, cal) : { ...degrees, center_pan: 0, center_tilt: 0, width: 0.5, height: 0.5 };
-    }
-    // A calibration that covers little of the shape's place can put it far outside the area: keep it where the controls reach.
-    if (next !== null) {
-      const within = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-      out = { ...out, center_pan: within(out.center_pan, -1, 1), center_tilt: within(out.center_tilt, -1, 1), width: within(out.width, 0, 2), height: within(out.height, 0, 2) };
-    }
-    Object.assign(draft, out, { area: next, relative: false });
+    if (next === plain.area) return;
+    // The core moves the shape through degrees, using the first calibrated head of the group as reference.
+    Object.assign(draft, switchMovementArea(show, plain, next));
     commit();
   }
 
@@ -199,6 +176,7 @@
               {#each areas as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
             </select>
           </label>
+          <span class="muted" style="font-size:0.85em">Switching keeps the shape where the first calibrated head of the group has it; the other heads follow their own calibration.</span>
         {/if}
         <label class="check" title="The shape is added to the position the scenes give each head; the center becomes an offset from there">
           <input type="checkbox" checked={draft.relative} disabled={onArea} onchange={(e) => { draft!.relative = e.currentTarget.checked; commit(); }} />

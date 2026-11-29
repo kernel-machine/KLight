@@ -273,3 +273,65 @@ fn page_button_leds_light_while_the_frame_can_move() {
         .iter()
         .all(|b| b[1] != 37));
 }
+
+#[test]
+fn a_key_held_is_released_on_the_widget_it_pressed_going_back_a_page() {
+    // Pressed on page 1 (B), the page goes back to 0 (A) while held: B is
+    // released, and A (never pressed) is not.
+    let show = show(false);
+    let mut m = Mapper::new();
+    assert_eq!(
+        m.translate(&show, &snapshot(1, 1), "pad", &note(true)),
+        vec![Command::WidgetPress { id: B }]
+    );
+    assert_eq!(
+        m.translate(&show, &snapshot(2, 0), "pad", &note(false)),
+        vec![Command::WidgetRelease { id: B }]
+    );
+}
+
+#[test]
+fn the_release_does_not_depend_on_the_order_of_the_mappings() {
+    let mut show = show(false);
+    show.input_mappings.swap(0, 1);
+    let mut m = Mapper::new();
+    assert_eq!(
+        m.translate(&show, &snapshot(1, 0), "pad", &note(true)),
+        vec![Command::WidgetPress { id: A }]
+    );
+    assert_eq!(
+        m.translate(&show, &snapshot(2, 1), "pad", &note(false)),
+        vec![Command::WidgetRelease { id: A }]
+    );
+    // Nothing is left held: the next press and release are plain.
+    assert_eq!(
+        m.translate(&show, &snapshot(2, 1), "pad", &note(true)),
+        vec![Command::WidgetPress { id: B }]
+    );
+    assert_eq!(
+        m.translate(&show, &snapshot(2, 1), "pad", &note(false)),
+        vec![Command::WidgetRelease { id: B }]
+    );
+}
+
+#[test]
+fn a_press_that_changes_the_page_does_not_leave_its_widget_held() {
+    // The same key presses A, and a page key (another key) moves the page:
+    // the original key's release still goes to A.
+    let show = show(false);
+    let mut m = Mapper::new();
+    m.translate(&show, &snapshot(1, 0), "pad", &note(true));
+    let next = InputEvent::Midi(MidiEvent::NoteOn {
+        channel: 0,
+        note: 37,
+        velocity: 127,
+    });
+    assert_eq!(
+        m.translate(&show, &snapshot(1, 0), "pad", &next),
+        vec![Command::FramePageNext { frame: FRAME }]
+    );
+    assert_eq!(
+        m.translate(&show, &snapshot(2, 1), "pad", &note(false)),
+        vec![Command::WidgetRelease { id: A }]
+    );
+}

@@ -213,6 +213,26 @@ fn runtime_state_roundtrip() {
 }
 
 #[test]
+fn the_focus_of_the_areas_is_not_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("runtime.json");
+    let state = RuntimeState {
+        area_focus: vec![klight_model::runtime::AreaFocus {
+            area: AreaId(1),
+            x: 0.5,
+            y: 0.0,
+            zoom: 0.5,
+            target_x: 0.5,
+            target_y: 0.0,
+            target_zoom: 0.5,
+        }],
+        ..RuntimeState::default()
+    };
+    save_runtime(&path, &state).unwrap();
+    assert!(load_runtime(&path).unwrap().area_focus.is_empty());
+}
+
+#[test]
 fn autosave_writes_after_debounce_and_on_stop() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("auto.json");

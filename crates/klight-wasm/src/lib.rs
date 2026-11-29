@@ -19,7 +19,7 @@ use klight_fixtures::color_sequence;
 use klight_model::inspect::{self, SceneFixtureChannels, SceneLights};
 use klight_model::vc::{widget_light, WidgetKind, WidgetLight};
 use klight_model::{
-    ActiveFunction, ChannelRef, Color, FixtureId, FunctionCategory, FunctionId, GroupId,
+    ActiveFunction, AreaId, ChannelRef, Color, FixtureId, FunctionCategory, FunctionId, GroupId,
     GroupLayout, MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TimeValue,
     UniverseId,
 };
@@ -155,6 +155,19 @@ impl ShowView {
     ) -> Result<inspect::MovementReach, String> {
         let effect: MovementEffect = parse(effect, "movement effect")?;
         Ok(movement_reach(&self.show, self.compiled(), &effect, focus))
+    }
+
+    pub fn switch_movement_area_of(
+        &self,
+        effect: &str,
+        area: Option<u32>,
+    ) -> Result<MovementEffect, String> {
+        let effect: MovementEffect = parse(effect, "movement effect")?;
+        Ok(klight_engine_core::effects::switch_movement_area(
+            &self.show,
+            &effect,
+            area.map(AreaId),
+        ))
     }
 
     pub fn function_color_of(&self, id: u32) -> Option<Color> {
@@ -328,6 +341,15 @@ impl ShowView {
         };
         self.movement_reach_of(effect, focus)
             .map(|r| to_json(&r))
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// JSON `MovementEffect`: the movement (JSON) written on `area` (undefined:
+    /// in degrees), keeping the shape in the same place; the policy is the
+    /// core's.
+    pub fn switch_movement_area(&self, effect: &str, area: Option<u32>) -> Result<String, JsError> {
+        self.switch_movement_area_of(effect, area)
+            .map(|m| to_json(&m))
             .map_err(|e| JsError::new(&e))
     }
 

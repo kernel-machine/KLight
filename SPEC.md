@@ -189,10 +189,15 @@ settings. It has a `schema_version` field.
   Two heads hung in different places have different numbers for the same
   area. The calibration is made by pointing: the heads are aimed at the left,
   right, bottom and top edge of the area and the matching button stores the
-  edge (the core derives center and half width from two opposite edges).
-  A calibration has finite numbers and a positive half width; one area has at
-  most one calibration per fixture; an area cannot be deleted while a
-  movement effect uses it (the error lists them).
+  edge (the core derives center and half width from two opposite edges; an
+  axis not aimed at yet is a placeholder around where the head is).
+  The half width is **signed**: x = -1 is the Left edge (center - half), so a
+  head whose left of the room is at a higher angle has a negative half and the
+  area is not mirrored. A calibration has finite numbers and a half width of at
+  least 0.1 degrees in either sign; one area has at most one calibration per
+  fixture; an area cannot be deleted while a movement effect or a console
+  widget uses it (the error lists them), and a console cannot name an area
+  that does not exist.
 - **Fixture groups** with **order** and **2D grid** (position of each head
   in the grid): the basis for matrices, fans and effect phase. Scenes,
   palettes and effects refer to the group, not to individual channels: a
@@ -412,7 +417,7 @@ Types for v1 (parity with QLC+):
 - Area focus: an `XYPad` bound to an area draws the area and its focus and
   moves the focus center; a `Knob` bound to an area sets its zoom; a button
   resets the focus or recalls a saved one (center and zoom stored in the
-  widget), lit while the focus is there. Their glide is set in the widget.
+  widget), lit while the focus is there. Their glide is set in the widget. They hold the focus of their area for the operator, like the direct commands, so automation cannot take it back.
 - Playback: `CueListWidget`, `AnimationWidget` (matrix control).
 - Informational: `Label`, `Clock`.
 
@@ -434,7 +439,11 @@ Every frame starts on page 0 when the show loads.
   the current page are **visible and active**; a frame on a hidden page hides
   all its children, recursively. The core refuses to press or move a widget
   that is not visible (releasing is always allowed, so a flash button held
-  while the page changes lets go).
+  while the page changes lets go). A solo frame is exclusive among **all** its
+  children, on every page: pressing a button stops the functions of the other
+  children even when their page is not showing. A show file with a widget on a
+  page its frame does not have loads with a warning (such a widget can never be
+  shown).
 - Functions started from a page keep running when the page changes; buttons on
   the new page light for what is already running.
 - A fader that is brought back by a page change takes over softly (§10).

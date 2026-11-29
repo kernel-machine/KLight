@@ -351,3 +351,54 @@ fn step_page_follows_the_layout() {
     // A page beyond the end (a console that shrank) can still step back.
     assert_eq!(step_page(7, l(3, false), false), None);
 }
+
+#[test]
+fn loading_a_show_with_a_widget_beyond_its_pages_warns_about_it() {
+    let mut e = engine_with(console());
+    let mut show = (**e.show()).clone();
+    // Button 3 sits on page 5 of a frame of two pages.
+    show.virtual_console = VirtualConsole {
+        widgets: vec![frame(OUTER, 2, false, vec![button(FIRST, 4, 1)])],
+    };
+    let outcome = ok(
+        &mut e,
+        1,
+        Command::LoadShow {
+            show: Box::new(show),
+        },
+    );
+    assert_eq!(outcome.warnings.len(), 1, "{:?}", outcome.warnings);
+    assert!(
+        outcome.warnings[0].contains("page 5"),
+        "{:?}",
+        outcome.warnings
+    );
+}
+
+#[test]
+fn a_solo_frame_stops_the_siblings_of_every_page() {
+    // Two pages, one button each: pressing the second page's button stops what
+    // the first page's button started, though that page is not showing.
+    let mut e = engine_with(VirtualConsole {
+        widgets: vec![Widget {
+            kind: WidgetKind::SoloFrame {
+                pages: 2,
+                circular: false,
+                page_names: Vec::new(),
+            },
+            ..frame(
+                OUTER,
+                1,
+                false,
+                vec![button(FIRST, 0, 1), button(SECOND, 1, 2)],
+            )
+        }],
+    });
+    ok(&mut e, 1, Command::WidgetPress { id: FIRST });
+    assert_eq!(running(&e), vec![FunctionId(1)]);
+    ok(&mut e, 2, Command::FramePageNext { frame: OUTER });
+    // Changing the page leaves it running.
+    assert_eq!(running(&e), vec![FunctionId(1)]);
+    ok(&mut e, 3, Command::WidgetPress { id: SECOND });
+    assert_eq!(running(&e), vec![FunctionId(2)]);
+}
