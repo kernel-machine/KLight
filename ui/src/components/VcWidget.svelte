@@ -257,7 +257,7 @@
     </div>
     <div class="val">{p.area !== null ? (focus ? `${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : '') : `${Math.round(level * 100)}%`}</div>
   {:else if widget.kind.type === 'slider'}
-    <div class="label">{p.label}</div>
+    <div class="label" title={p.label}>{p.label}</div>
     <div class="fader-box">
       <input
         type="range"
@@ -335,6 +335,9 @@
   .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
   .release { font-size: 10px; padding: 0 6px; margin-bottom: 4px; line-height: 18px; max-width: calc(100% - 4px); overflow: hidden; }
   .label { font-size: 12px; padding: 2px 4px; text-align: center; }
+  /* A fader is narrow and its name says what it moves: two lines at most, the
+     whole of it as a tooltip. */
+  .w.slider > .label { flex: none; max-width: 100%; box-sizing: border-box; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .big { font-size: 22px; font-weight: 700; }
   .val { font-size: 11px; color: var(--muted); }
   .fader-box { position: relative; flex: 1; min-height: 0; width: min(52px, calc(100% - 8px)); }

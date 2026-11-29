@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Dialog: how many faders a new bank has, their size and mode and what they
-  // are bound to in order. The caller sends the command; the core builds it.
+  // Dialog: how many faders a new bank has, over how many pages, their size
+  // and mode and what they are bound to in order. The caller sends the command;
+  // the core builds and names it.
   import { app } from '../lib/app.svelte';
   import { bankCapacity, channelChoices, fixtureChannelChoices } from '../lib/core';
   import FunctionPickerDialog from './FunctionPickerDialog.svelte';
@@ -10,7 +11,7 @@
     oncreate,
     onclose,
   }: {
-    oncreate: (bank: { count: number; width: number; height: number; mode: SliderMode; binding: FaderBankBinding }) => void;
+    oncreate: (bank: { count: number; pages: number; width: number; height: number; mode: SliderMode; binding: FaderBankBinding }) => void;
     onclose: () => void;
   } = $props();
 
@@ -23,12 +24,16 @@
   let mode = $state<SliderMode>('Channel');
   let binding = $state<FaderBankBinding>({ type: 'none' });
   let count = $state(USUAL);
+  let pages = $state(1);
   let width = $state(70);
   let height = $state(220);
   let picking = $state(false);
 
   const capacity = $derived(bankCapacity(show, binding));
-  const valid = $derived(count >= 1 && count <= capacity);
+  const countValid = $derived(count >= 1 && count <= capacity);
+  /** Every page has a fader at least. */
+  const pagesValid = $derived(pages >= 1 && pages <= count);
+  const valid = $derived(countValid && pagesValid);
 
   /** Takes a binding, with as many faders as it has something for. */
   function bind(next: FaderBankBinding) {
@@ -103,14 +108,16 @@
 
     <div class="row">
       <label>Faders <input type="number" min="1" max={capacity} style="width:70px" bind:value={count} /></label>
+      <label title="The faders are spread over the pages of the frame">Pages <input type="number" min="1" max={count} style="width:70px" bind:value={pages} /></label>
       <label>Fader width <input type="number" min="30" max="1000" step="10" style="width:80px" bind:value={width} /></label>
       <label>Fader height <input type="number" min="30" max="1000" step="10" style="width:80px" bind:value={height} /></label>
     </div>
-    {#if !valid}<p class="muted">Between 1 and {capacity} faders.</p>{/if}
+    {#if !countValid}<p class="muted">Between 1 and {capacity} faders.</p>
+    {:else if !pagesValid}<p class="muted">Between 1 and {count} pages.</p>{/if}
 
     <div class="row end">
       <button onclick={onclose}>Cancel</button>
-      <button class="primary" disabled={!valid} onclick={() => oncreate({ count, width, height, mode, binding })}>Create bank</button>
+      <button class="primary" disabled={!valid} onclick={() => oncreate({ count, pages, width, height, mode, binding })}>Create bank</button>
     </div>
   </div>
 </div>

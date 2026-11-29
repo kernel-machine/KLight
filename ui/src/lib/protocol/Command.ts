@@ -41,7 +41,11 @@ parent: WidgetId | null,
 /**
  * Page of the parent.
  */
-page: number, x: number, y: number, count: number, 
+page: number, x: number, y: number, 
+/**
+ * Pages of the new frame, over which the faders are spread.
+ */
+pages: number, count: number, 
 /**
  * Size of each fader.
  */

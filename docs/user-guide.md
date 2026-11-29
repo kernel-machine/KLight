@@ -147,17 +147,29 @@ While a fader is not taken it shows what its channel is getting from below (for
 a group, from its first light).
 
 **Fader bank.** In Design mode, *Fader bank…* creates a frame of faders in one
-step (one Undo takes it away). Choose how many (up to 64), their size and mode,
-and optionally bind them in order: a channel of each light of a group ("the
-dimmer of each par"), consecutive channels of a fixture, or, for *Playback* and
-*Submaster* faders, a list of functions. A channel bank comes with its *Release
-bank* button. Afterwards they are ordinary widgets. Select a frame and add the
-bank into it to put it on the page the frame is showing: with 4 pages of 8
-faders, an 8-fader controller reaches 32 channels.
+step (one Undo takes it away). Choose how many (up to 64), on how many *Pages*,
+their size and mode, and optionally bind them in order: a channel of each light
+of a group ("the dimmer of each par"), consecutive channels of a fixture, or,
+for *Playback* and *Submaster* faders, a list of functions.
+
+The faders are spread over the pages in order, as evenly as they go (10 on 2
+pages: 5 and 5), and a channel bank has its *Release bank* button on every page
+(it releases all of them). With 32 faders on 4 pages, an 8-fader controller
+reaches 32 channels.
+
+The bank is named after what it moves. On a group, the frame takes the name of
+the channel and each fader the name of its light (with the head number, "Bar ·
+2", when a light has several faders). On a fixture, the frame takes its name and
+the faders the names of the channels. With functions, each fader takes the name
+of its function. You can rename them afterwards: they are ordinary widgets.
+Select a frame and add the bank into it to put it on the page the frame is
+showing.
 
 **On a MIDI controller.** Select the bank (or its first fader), press *MIDI
 learn bank* and move the first physical fader: the following controller numbers
-are mapped to the following faders. A physical fader takes a channel only when
+are mapped to the following faders of the page showing. On a bank with pages, go
+to the next page and learn again with the same physical fader: the controller
+then drives whichever page is showing. A physical fader takes a channel only when
 it reaches or crosses the value the channel has (the see-through cursor shows
 where it is), so after a release it does not grab the channel back by being
 nudged. The LED of a channel fader is on while it holds its channels and off

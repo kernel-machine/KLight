@@ -2174,9 +2174,11 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   await expect(dialog.getByLabel('Faders', { exact: true })).toHaveValue('4');
   await dialog.getByRole('button', { name: 'Create bank' }).click();
   await expect(dialog).toHaveCount(0);
-  const bank = page.locator('.w.frame', { has: page.locator('> .label', { hasText: 'Fader bank' }) }).last();
+  // The frame is named after the channel, the faders after the lights.
+  const bank = page.locator('.w.frame', { has: page.locator('> .label', { hasText: 'Intensity' }) }).last();
   await expect(bank.locator('.w.slider')).toHaveCount(4);
-  const second = bank.locator('.w.slider', { hasText: 'Fader 2' });
+  await expect(bank.locator('.w.slider > .label')).toHaveText([1, 2, 3, 4].map((n) => `Bank dimmer ${n}`));
+  const second = bank.locator('.w.slider', { hasText: 'Bank dimmer 2' });
   const channels = async () => (await runtime(page)).state.channels as Array<{ address: number; value: number; widget: number | null }>;
   // Creating it takes nothing.
   expect(await channels()).toEqual([]);
@@ -2213,7 +2215,7 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   await page.getByRole('button', { name: 'Close' }).click();
 
   // The controller: its third fader (CC 22) catches the value and takes over.
-  const third = bank.locator('.w.slider', { hasText: 'Fader 3' });
+  const third = bank.locator('.w.slider', { hasText: 'Bank dimmer 3' });
   await midi(22, 0);
   await midi(22, 127);
   await expect(third).toHaveClass(/\btaken\b/);
@@ -2221,11 +2223,11 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   // The Simple Desk names the fader holding the channel.
   await page.getByRole('button', { name: 'Simple Desk' }).click();
   await page.getByRole('button', { name: 'DMX channels' }).click();
-  await expect(page.getByTestId('channel-holder').filter({ hasText: 'Fader 2' })).toBeVisible();
+  await expect(page.getByTestId('channel-holder').filter({ hasText: 'Bank dimmer 2' })).toBeVisible();
 
   // One fader released under it, then the whole bank.
   await page.getByRole('button', { name: 'Virtual Console' }).click();
-  await third.getByRole('button', { name: 'Release Fader 3' }).click();
+  await third.getByRole('button', { name: 'Release Bank dimmer 3' }).click();
   await expect(third).not.toHaveClass(/\btaken\b/);
   await expect(second).toHaveClass(/\btaken\b/);
   await bank.locator('.w.button', { hasText: 'Release bank' }).click();
@@ -2233,5 +2235,25 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   await expect.poll(channels).toEqual([]);
   await page.getByRole('button', { name: 'DMX monitor' }).click();
   await expect(cell(402)).toHaveText('0');
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  // A bank on two pages: the four faders go two by two.
+  await page.getByRole('button', { name: 'SHOW mode' }).click();
+  await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
+  await page.getByRole('button', { name: 'Fader bank…' }).click();
+  await dialog.getByLabel('Bind to').selectOption('group');
+  await dialog.getByLabel('Group', { exact: true }).selectOption({ label: 'Bank dimmers' });
+  await dialog.getByLabel('Pages', { exact: true }).fill('5');
+  await expect(dialog.getByRole('button', { name: 'Create bank' })).toBeDisabled();
+  await dialog.getByLabel('Pages', { exact: true }).fill('2');
+  await dialog.getByRole('button', { name: 'Create bank' }).click();
+  await expect(dialog).toHaveCount(0);
+  const paged = page.locator('.w.frame', { has: page.getByRole('group', { name: 'Pages of Intensity' }) }).last();
+  const names = paged.locator('.w.slider > .label');
+  await expect(names).toHaveText(['Bank dimmer 1', 'Bank dimmer 2']);
+  await expect(paged.locator('.w.button', { hasText: 'Release bank' })).toBeVisible();
+  await paged.getByRole('button', { name: 'Next page' }).click();
+  await expect(names).toHaveText(['Bank dimmer 3', 'Bank dimmer 4']);
+  await expect(paged.locator('.w.button', { hasText: 'Release bank' })).toBeVisible();
   await page.evaluate(() => (window as unknown as { bridge: WebSocket }).bridge.close());
 });

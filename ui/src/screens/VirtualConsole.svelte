@@ -98,7 +98,7 @@
   // ---- fader banks (built by the core)
   let bankDialog = $state(false);
 
-  function createBank(bank: { count: number; width: number; height: number; mode: SliderMode; binding: FaderBankBinding }) {
+  function createBank(bank: { count: number; pages: number; width: number; height: number; mode: SliderMode; binding: FaderBankBinding }) {
     bankDialog = false;
     const into = targetFrame();
     enqueue(async () => {
