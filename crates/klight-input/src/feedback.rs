@@ -514,12 +514,7 @@ pub fn widget_state(
             WidgetState::Inactive
         };
     }
-    match widget_light(
-        &w.kind,
-        w.bound_function(),
-        rt.state.blackout,
-        &rt.state.active,
-    ) {
+    match widget_light(w, rt.state.blackout, &rt.state.active) {
         WidgetLight::Off => WidgetState::Inactive,
         WidgetLight::On => WidgetState::Active,
         WidgetLight::Paused => WidgetState::Armed,

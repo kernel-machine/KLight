@@ -1340,6 +1340,22 @@ fn saving_the_console_drops_the_function_of_widgets_that_do_not_use_one() {
         bound_widget(9, WidgetKind::Knob, 1),
         bound_widget(10, WidgetKind::CueList, 1),
         bound_widget(11, WidgetKind::Label, 1),
+        button(12, ButtonAction::ResetFocus),
+        button(13, ButtonAction::RecallFocus),
+        button(14, ButtonAction::TapTempo),
+        bound_widget(15, WidgetKind::XyPad, 1),
+        bound_widget(16, WidgetKind::SpeedDial, 1),
+        bound_widget(17, WidgetKind::Animation, 1),
+        bound_widget(18, WidgetKind::Clock, 1),
+        bound_widget(
+            19,
+            WidgetKind::SoloFrame {
+                pages: 1,
+                circular: false,
+                page_names: vec![],
+            },
+            1,
+        ),
     ];
     let console = VirtualConsole {
         widgets: vec![frame],
@@ -1351,7 +1367,7 @@ fn saving_the_console_drops_the_function_of_widgets_that_do_not_use_one() {
             bound.push(w.id.0);
         }
     });
-    assert_eq!(bound, vec![2, 3, 6, 9, 10]);
+    assert_eq!(bound, vec![2, 3, 6, 9, 10, 17]);
 }
 
 /// Shows saved before the console dropped them can still hold such functions.

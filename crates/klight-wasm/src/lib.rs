@@ -17,7 +17,7 @@ use klight_engine_core::preview::{movement_reach, scene_channels};
 use klight_engine_core::scene_edit;
 use klight_fixtures::color_sequence;
 use klight_model::inspect::{self, SceneFixtureChannels, SceneLights};
-use klight_model::vc::{widget_light, WidgetKind, WidgetLight};
+use klight_model::vc::{widget_light, Widget, WidgetKind, WidgetLight};
 use klight_model::{
     ActiveFunction, AreaId, ChannelRef, Color, FixtureId, FunctionCategory, FunctionId, GroupId,
     GroupLayout, MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TimeValue,
@@ -705,34 +705,18 @@ pub fn beat_flash_bits(beat: f64, bpm: f64, beats_per_bar: u8) -> u8 {
     u8::from(f.on) | (u8::from(f.down) << 1)
 }
 
-fn widget_light_json(
-    kind: &str,
-    function: Option<u32>,
-    blackout: bool,
-    active: &str,
-) -> Result<WidgetLight, String> {
-    let kind: WidgetKind = parse(kind, "widget kind")?;
+fn widget_light_json(widget: &str, blackout: bool, active: &str) -> Result<WidgetLight, String> {
+    let widget: Widget = parse(widget, "widget")?;
     let active: Vec<ActiveFunction> = parse(active, "active functions")?;
-    Ok(widget_light(
-        &kind,
-        function.map(FunctionId),
-        blackout,
-        &active,
-    ))
+    Ok(widget_light(&widget, blackout, &active))
 }
 
-/// Whether a widget bound to `function` is lit: 0 = off, 1 = on, 2 = paused.
-/// `kind` is a JSON `WidgetKind`, `active` a JSON `ActiveFunction[]`. The
-/// engine uses the same function for controller LEDs.
+/// Whether a widget is lit: 0 = off, 1 = on, 2 = paused. `widget` is a JSON
+/// `Widget`, `active` a JSON `ActiveFunction[]`. The engine uses the same
+/// function for controller LEDs.
 #[wasm_bindgen]
-pub fn widget_light_code(
-    kind: &str,
-    function: Option<u32>,
-    blackout: bool,
-    active: &str,
-) -> Result<u8, JsError> {
-    let light =
-        widget_light_json(kind, function, blackout, active).map_err(|e| JsError::new(&e))?;
+pub fn widget_light_code(widget: &str, blackout: bool, active: &str) -> Result<u8, JsError> {
+    let light = widget_light_json(widget, blackout, active).map_err(|e| JsError::new(&e))?;
     Ok(match light {
         WidgetLight::Off => 0,
         WidgetLight::On => 1,
@@ -809,17 +793,21 @@ mod tests {
 
     #[test]
     fn widget_light_json_shape() {
-        let kind = r#"{"type":"button","action":"Toggle"}"#;
+        let button = |function: u32| {
+            format!(
+                r#"{{"id":1,"kind":{{"type":"button","action":"Toggle"}},"props":{{"x":0,"y":0,"width":100,"height":70,"label":"B","color":null}},"function":{function}}}"#
+            )
+        };
         let active = r#"[{"id":10,"level":1,"position":0,"paused":false,"playing":[1]}]"#;
         assert_eq!(
-            widget_light_json(kind, Some(1), false, active),
+            widget_light_json(&button(1), false, active),
             Ok(WidgetLight::On)
         );
         assert_eq!(
-            widget_light_json(kind, Some(2), false, active),
+            widget_light_json(&button(2), false, active),
             Ok(WidgetLight::Off)
         );
-        assert!(widget_light_json("{", None, false, "[]").is_err());
+        assert!(widget_light_json("{", false, "[]").is_err());
     }
 
     #[test]

@@ -15,6 +15,7 @@ import type {
   LightLook,
   ActiveFunction,
   FunctionCategory,
+  Widget,
   WidgetKind,
   ChannelInfo,
   ChannelPreset,
@@ -336,8 +337,8 @@ export function beatLamp(beat: number, bpm: number, beatsPerBar: number): { on: 
  * Whether a widget is lit (the engine's own rule, also used for controller
  * LEDs): its function runs, or a step of a running chaser plays it.
  */
-export function widgetLight(kind: WidgetKind, fn: number | null, blackout: boolean, active: ActiveFunction[]): 'off' | 'on' | 'paused' {
-  const code = widget_light_code(JSON.stringify(kind), fn, blackout, JSON.stringify(active));
+export function widgetLight(widget: Widget, blackout: boolean, active: ActiveFunction[]): 'off' | 'on' | 'paused' {
+  const code = widget_light_code(JSON.stringify(widget), blackout, JSON.stringify(active));
   return code === 1 ? 'on' : code === 2 ? 'paused' : 'off';
 }
 

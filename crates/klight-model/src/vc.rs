@@ -20,19 +20,14 @@ pub enum WidgetLight {
     Paused,
 }
 
-/// Light of a widget bound to `function`. A blackout button follows the
-/// blackout. Other widgets are lit while their function runs; a button that
+/// Light of a widget. A blackout button follows the blackout. Other widgets are
+/// lit while their [function](Widget::bound_function) runs; a button that
 /// starts it ([`ButtonAction::Toggle`] or [`ButtonAction::Flash`]) is also lit
 /// while a running chaser or collection plays it. The function's own state wins
 /// over theirs, and a running one over a paused one.
-pub fn widget_light(
-    kind: &WidgetKind,
-    function: Option<FunctionId>,
-    blackout: bool,
-    active: &[ActiveFunction],
-) -> WidgetLight {
+pub fn widget_light(widget: &Widget, blackout: bool, active: &[ActiveFunction]) -> WidgetLight {
     if matches!(
-        kind,
+        widget.kind,
         WidgetKind::Button {
             action: ButtonAction::Blackout
         }
@@ -43,9 +38,7 @@ pub fn widget_light(
             WidgetLight::Off
         };
     }
-    // A knob bound to an area comes here without a function (see
-    // [`Widget::bound_function`]), so the area does not matter.
-    let Some(f) = function.filter(|_| kind.uses_function(None)) else {
+    let Some(f) = widget.bound_function() else {
         return WidgetLight::Off;
     };
     let light = |paused| {
@@ -59,7 +52,7 @@ pub fn widget_light(
         return light(own.paused);
     }
     if !matches!(
-        kind,
+        widget.kind,
         WidgetKind::Button {
             action: ButtonAction::Toggle | ButtonAction::Flash
         }
@@ -481,8 +474,19 @@ mod tests {
         }
     }
 
+    /// A widget bound to [`SCENE`].
+    fn widget(kind: WidgetKind) -> Widget {
+        Widget {
+            id: WidgetId(1),
+            kind,
+            props: WidgetProps::default(),
+            function: Some(SCENE),
+            children: vec![],
+        }
+    }
+
     fn light(kind: WidgetKind, active: &[ActiveFunction]) -> WidgetLight {
-        widget_light(&kind, Some(SCENE), false, active)
+        widget_light(&widget(kind), false, active)
     }
 
     #[test]
@@ -541,16 +545,16 @@ mod tests {
         ] {
             assert_eq!(light(kind.clone(), &own), WidgetLight::Off, "{kind:?}");
         }
+        let mut zoom_knob = widget(WidgetKind::Knob);
+        zoom_knob.props.area = Some(AreaId(1));
+        assert_eq!(widget_light(&zoom_knob, false, &own), WidgetLight::Off);
     }
 
     #[test]
     fn blackout_buttons_follow_the_blackout_only() {
-        let kind = button(ButtonAction::Blackout);
+        let blackout = widget(button(ButtonAction::Blackout));
         let own = [running(SCENE, None, false)];
-        assert_eq!(
-            widget_light(&kind, Some(SCENE), false, &own),
-            WidgetLight::Off
-        );
-        assert_eq!(widget_light(&kind, None, true, &[]), WidgetLight::On);
+        assert_eq!(widget_light(&blackout, false, &own), WidgetLight::Off);
+        assert_eq!(widget_light(&blackout, true, &[]), WidgetLight::On);
     }
 }
