@@ -55,6 +55,7 @@ export type { FixtureKind } from "./FixtureKind";
 export type { FixturePaletteValues } from "./FixturePaletteValues";
 export type { FocusPreset } from "./FocusPreset";
 export type { FolderId } from "./FolderId";
+export type { FramePage } from "./FramePage";
 export type { Function } from "./Function";
 export type { FunctionCategory } from "./FunctionCategory";
 export type { FunctionFolder } from "./FunctionFolder";

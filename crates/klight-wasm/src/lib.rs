@@ -402,6 +402,18 @@ pub fn knob_from_zoom(zoom: f32) -> f32 {
     klight_model::knob_from_zoom(zoom)
 }
 
+/// Whether a frame on page `current` can step forward or back (the header
+/// buttons are disabled when not); the rule is the engine's.
+#[wasm_bindgen]
+pub fn frame_can_step(pages: u16, circular: bool, current: u16, forward: bool) -> bool {
+    klight_model::vc::step_page(
+        current,
+        klight_model::vc::PageLayout { pages, circular },
+        forward,
+    )
+    .is_some()
+}
+
 // ---------------------------------------------------------------- cue lists
 
 /// As a JavaScript number with the same digits as the cue number (an `f32`

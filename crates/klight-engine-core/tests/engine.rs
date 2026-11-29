@@ -1279,7 +1279,11 @@ fn solo_frame_keeps_one_function_active() {
     let vc = VirtualConsole {
         widgets: vec![Widget {
             id: WidgetId(1),
-            kind: WidgetKind::SoloFrame,
+            kind: WidgetKind::SoloFrame {
+                pages: 1,
+                circular: false,
+                page_names: Vec::new(),
+            },
             props: WidgetProps::default(),
             function: None,
             children: vec![button(2, 1), button(3, 2)],

@@ -13,7 +13,7 @@ use klight_model::runtime::{
     ProgrammerEntry, RuntimeSnapshot, RuntimeState,
 };
 use klight_model::validate::{self, PatchError};
-use klight_model::vc::{ButtonAction, SliderMode, WidgetKind};
+use klight_model::vc::{step_page, ButtonAction, FramePage, SliderMode, WidgetKind};
 use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
     CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
@@ -88,6 +88,8 @@ struct Runtime {
     /// The focus of every area of the show, in the order of `Show::areas`
     /// (the slot a compiled movement names).
     focus: Vec<FocusSlot>,
+    /// The page each paged frame shows (frames on page 0 are not listed).
+    frame_pages: Vec<FramePage>,
 }
 
 /// Where a fixture points on each axis (`None`: it does not move on it).
@@ -215,6 +217,7 @@ impl Engine {
                 next_order: 0,
                 pending_levels: BTreeMap::new(),
                 focus: Vec::new(),
+                frame_pages: Vec::new(),
             },
             frames: Vec::new(),
             outputs: Vec::new(),
@@ -275,6 +278,19 @@ impl Engine {
                 })
                 .collect(),
             programmer: self.rt.programmer_entries.clone(),
+            frame_pages: {
+                // Every frame is listed, so a client never has to guess.
+                let mut pages = Vec::new();
+                self.show.virtual_console.for_each(&mut |w| {
+                    if w.kind.page_layout().is_some() {
+                        pages.push(FramePage {
+                            frame: w.id,
+                            page: self.frame_page(w.id),
+                        });
+                    }
+                });
+                pages
+            },
             area_focus: self
                 .rt
                 .focus
@@ -328,7 +344,27 @@ impl Engine {
 
     // ---------------------------------------------------------------- compile
 
+    /// Drops the pages of frames that no longer exist (or are no longer
+    /// paged) and clamps the rest into range.
+    fn prune_frame_pages(&mut self) {
+        let show = &self.show;
+        self.rt.frame_pages.retain_mut(|fp| {
+            let layout = show
+                .virtual_console
+                .find(fp.frame)
+                .and_then(|w| w.kind.page_layout());
+            match layout {
+                Some(l) if l.pages > 1 => {
+                    fp.page = fp.page.min(l.pages - 1);
+                    fp.page != 0
+                }
+                _ => false,
+            }
+        });
+    }
+
     fn recompile(&mut self) {
+        self.prune_frame_pages();
         let compiled = Arc::new(CompiledShow::build(&self.show));
         let n = compiled.channel_count();
         self.rt.base.resize(n);
@@ -690,10 +726,12 @@ impl Engine {
             Command::LoadShow { show } => {
                 let mut show = *show;
                 show.schema_version = klight_model::SCHEMA_VERSION;
-                self.edit(|s| {
+                let r = self.edit(|s| {
                     *s = show;
                     Ok(Vec::new())
-                })
+                });
+                self.rt.frame_pages.clear();
+                r
             }
             Command::SetShowName { name } => self.edit(|s| {
                 s.name = name;
@@ -1092,6 +1130,17 @@ impl Engine {
                 Ok(Vec::new())
             }),
             Command::SetVirtualConsole { console } => self.edit(|s| {
+                let lost = console.widgets_beyond_pages();
+                if !lost.is_empty() {
+                    let list: Vec<String> = lost
+                        .iter()
+                        .map(|w| format!("{} (page {})", w.id.0, u32::from(w.props.page) + 1))
+                        .collect();
+                    return Err(CommandError::invalid(format!(
+                        "widgets sit on pages their frame does not have: {}",
+                        list.join(", ")
+                    )));
+                }
                 s.virtual_console = console;
                 Ok(Vec::new())
             }),
@@ -1336,7 +1385,7 @@ impl Engine {
         let Some(parent) = show.virtual_console.parent_of(widget) else {
             return;
         };
-        if parent.kind != WidgetKind::SoloFrame {
+        if !matches!(parent.kind, WidgetKind::SoloFrame { .. }) {
             return;
         }
         for sibling in &parent.children {
@@ -1347,6 +1396,41 @@ impl Engine {
                 let _ = self.stop_function(f);
             }
         }
+    }
+
+    fn frame_layout(&self, frame: WidgetId) -> Result<klight_model::vc::PageLayout, CommandError> {
+        self.show
+            .virtual_console
+            .find(frame)
+            .ok_or_else(|| CommandError::not_found(frame))?
+            .kind
+            .page_layout()
+            .ok_or_else(|| CommandError::invalid("the widget is not a frame"))
+    }
+
+    fn frame_page(&self, frame: WidgetId) -> u16 {
+        self.rt
+            .frame_pages
+            .iter()
+            .find(|p| p.frame == frame)
+            .map_or(0, |p| p.page)
+    }
+
+    fn set_frame_page(&mut self, frame: WidgetId, page: u16) {
+        self.rt.frame_pages.retain(|p| p.frame != frame);
+        if page != 0 {
+            self.rt.frame_pages.push(FramePage { frame, page });
+        }
+    }
+
+    /// Steps a frame one page; at the end of a frame that is not circular it
+    /// stays where it is (not an error: a mapped button keeps being pressed).
+    fn step_frame_page(&mut self, frame: WidgetId, forward: bool) -> Result<(), CommandError> {
+        let layout = self.frame_layout(frame)?;
+        if let Some(next) = step_page(self.frame_page(frame), layout, forward) {
+            self.set_frame_page(frame, next);
+        }
+        Ok(())
     }
 
     fn apply_widget(&mut self, cmd: Command) -> Result<Vec<String>, CommandError> {
@@ -1362,6 +1446,15 @@ impl Engine {
             .virtual_console
             .find(id)
             .ok_or_else(|| CommandError::not_found(id))?;
+        // A widget on a page that is not showing cannot be played (releasing
+        // is always allowed so a held control never gets stuck).
+        if !matches!(cmd, Command::WidgetRelease { .. })
+            && !show.virtual_console.is_visible(id, &self.rt.frame_pages)
+        {
+            return Err(CommandError::invalid(
+                "the widget is on a page that is not showing",
+            ));
+        }
         match (&w.kind, cmd) {
             (WidgetKind::Button { action }, Command::WidgetPress { .. }) => match action {
                 ButtonAction::Toggle => {
@@ -1666,6 +1759,19 @@ impl Engine {
                     return Err(CommandError::invalid("BPM must be positive"));
                 }
                 self.rt.music.external(self.now_us, bpm, beat);
+            }
+            Command::FramePageNext { frame } => self.step_frame_page(frame, true)?,
+            Command::FramePagePrevious { frame } => self.step_frame_page(frame, false)?,
+            Command::FrameSetPage { frame, page } => {
+                let layout = self.frame_layout(frame)?;
+                if page >= layout.pages {
+                    return Err(CommandError::invalid(format!(
+                        "page {} does not exist (the frame has {})",
+                        u32::from(page) + 1,
+                        layout.pages
+                    )));
+                }
+                self.set_frame_page(frame, page);
             }
             cmd @ (Command::WidgetPress { .. }
             | Command::WidgetRelease { .. }

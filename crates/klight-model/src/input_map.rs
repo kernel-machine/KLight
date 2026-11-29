@@ -26,10 +26,20 @@ pub enum InputMessage {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputTarget {
-    Widget { id: WidgetId },
+    Widget {
+        id: WidgetId,
+    },
     GrandMaster,
     Blackout,
     TapTempo,
+    /// Page of a frame forward / back (a mapping to a frame that is not
+    /// visible is ignored, like one to any widget).
+    FramePageNext {
+        frame: WidgetId,
+    },
+    FramePagePrevious {
+        frame: WidgetId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

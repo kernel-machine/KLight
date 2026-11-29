@@ -270,3 +270,21 @@ fn autosave_writes_after_debounce_and_on_stop() {
     let rt = load_runtime(&runtime_path(&path)).unwrap();
     assert!((rt.grand_master - 0.3).abs() < 1e-6);
 }
+
+#[test]
+fn frame_pages_load_from_the_v5_example_and_default_to_one_page() {
+    use klight_model::vc::WidgetKind;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/show_v5.json");
+    let show = parse_show_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let widgets = &show.virtual_console.widgets;
+    assert!(matches!(
+        &widgets[0].kind,
+        WidgetKind::Frame { pages: 2, circular: true, page_names } if page_names == &["Wash", "Spots"]
+    ));
+    assert_eq!(widgets[0].children[0].props.page, 1);
+    // A frame saved before pages existed has one page and does not wrap.
+    assert!(matches!(
+        &widgets[1].kind,
+        WidgetKind::SoloFrame { pages: 1, circular: false, page_names } if page_names.is_empty()
+    ));
+}

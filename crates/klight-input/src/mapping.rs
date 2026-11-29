@@ -1,10 +1,10 @@
 //! Translation of input events into commands, using the mappings stored in
 //! the show. Includes soft takeover for faders and knobs.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use klight_model::input_map::{InputMessage, InputTarget};
-use klight_model::vc::{SliderMode, WidgetKind};
+use klight_model::vc::{FramePage, SliderMode, WidgetKind};
 use klight_model::{Command, RuntimeSnapshot, Show, WidgetId};
 
 use crate::midi::MidiEvent;
@@ -146,6 +146,7 @@ impl SoftTakeover {
 pub struct Mapper {
     takeover: BTreeMap<(String, InputMessage), SoftTakeover>,
     pressed: BTreeMap<(String, InputMessage), bool>,
+    visible: VisibleSet,
 }
 
 fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
@@ -167,6 +168,38 @@ fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
             _ => 0.0,
         })
         .unwrap_or(0.0)
+}
+
+/// The widgets that are visible (on the current page of every ancestor
+/// frame), rebuilt only when the snapshot or the pages change, not per
+/// message.
+#[derive(Debug, Default)]
+pub struct VisibleSet {
+    key: Option<(u64, Vec<FramePage>)>,
+    set: BTreeSet<WidgetId>,
+}
+
+impl VisibleSet {
+    pub fn refresh(&mut self, show: &Show, rt: &RuntimeSnapshot) -> &BTreeSet<WidgetId> {
+        let fresh = matches!(&self.key, Some((seq, pages))
+            if *seq == rt.seq && *pages == rt.state.frame_pages);
+        if !fresh {
+            self.set = show.virtual_console.visible(&rt.state.frame_pages);
+            self.key = Some((rt.seq, rt.state.frame_pages.clone()));
+        }
+        &self.set
+    }
+}
+
+/// Whether a mapping target acts now: widgets (and page buttons of a frame)
+/// that are not visible are ignored.
+pub fn target_is_live(target: &InputTarget, visible: &BTreeSet<WidgetId>) -> bool {
+    match target {
+        InputTarget::Widget { id }
+        | InputTarget::FramePageNext { frame: id }
+        | InputTarget::FramePagePrevious { frame: id } => visible.contains(id),
+        _ => true,
+    }
 }
 
 impl Mapper {
@@ -191,11 +224,31 @@ impl Mapper {
             return Vec::new();
         };
         let mut out = Vec::new();
+        let visible = self.visible.refresh(show, rt);
+        let mut live_seen = false;
         for m in show
             .input_mappings
             .iter()
             .filter(|m| m.device == device && m.message == key)
         {
+            if !target_is_live(&m.target, visible) {
+                // The page changed while the control was held: the widget
+                // it pressed still gets its release, so nothing sticks.
+                if let InputTarget::Widget { id } = &m.target {
+                    let held = self
+                        .pressed
+                        .get(&(device.to_owned(), key.clone()))
+                        .copied()
+                        .unwrap_or(false);
+                    if held && value < 0.5 {
+                        out.push(Command::WidgetRelease { id: *id });
+                        // Handled: the widget of the new page sees no edge.
+                        self.pressed.insert((device.to_owned(), key.clone()), false);
+                    }
+                }
+                continue;
+            }
+            live_seen = true;
             let k = (device.to_owned(), key.clone());
             let is_button_like = matches!(key, InputMessage::MidiNote { .. })
                 || matches!(&m.target, InputTarget::TapTempo | InputTarget::Blackout);
@@ -215,6 +268,16 @@ impl Mapper {
                         out.push(Command::SetBlackout {
                             on: !rt.state.blackout,
                         });
+                    }
+                }
+                InputTarget::FramePageNext { frame } => {
+                    if edge(&mut self.pressed).0 {
+                        out.push(Command::FramePageNext { frame: *frame });
+                    }
+                }
+                InputTarget::FramePagePrevious { frame } => {
+                    if edge(&mut self.pressed).0 {
+                        out.push(Command::FramePagePrevious { frame: *frame });
                     }
                 }
                 InputTarget::GrandMaster => {
@@ -253,6 +316,10 @@ impl Mapper {
                     }
                 }
             }
+        }
+        if !live_seen && value < 0.5 {
+            // Nothing acts on this control now: forget that it was held.
+            self.pressed.remove(&(device.to_owned(), key));
         }
         out
     }

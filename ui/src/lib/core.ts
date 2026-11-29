@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
   AreaCalibration,
   ChaserTimes,
@@ -197,6 +197,9 @@ export const padFromFocus = (x: number, y: number, zoom: number): [number, numbe
 
 /** Where a zoom knob shows a zoom (0 the whole area, 1 the smallest focus); from the core. */
 export const knobFromZoom = (zoom: number): number => knob_from_zoom(zoom);
+
+/** Whether a frame on page `current` can go a page forward or back (not at the ends unless circular); from the core. */
+export const canStepPage = (pages: number, circular: boolean, current: number, forward: boolean): boolean => frame_can_step(pages, circular, current, forward);
 
 /** Brightness (0..1) of a color as a matrix on the dimmer reads it: its brightest component; from the core. */
 export const colorLevel = (c: Color): number => color_level(c.r, c.g, c.b);

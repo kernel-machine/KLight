@@ -317,6 +317,18 @@ pub enum Command {
         id: WidgetId,
         value: f32,
     },
+    /// A frame shows its next page (runtime; allowed in Show mode).
+    FramePageNext {
+        frame: WidgetId,
+    },
+    FramePagePrevious {
+        frame: WidgetId,
+    },
+    /// A frame shows page `page` (0-based; out of range is an error).
+    FrameSetPage {
+        frame: WidgetId,
+        page: u16,
+    },
     /// An XY pad moved: `x` (left to right) and `y` (bottom to top), both
     /// 0..=1, where the pad covers every place the focus can be.
     WidgetSetPosition {

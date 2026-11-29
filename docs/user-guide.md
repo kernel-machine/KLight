@@ -88,6 +88,18 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   that also sets it keeps the lights at least that bright.
 - **Virtual Console**: in Design mode add and move widgets; in Show mode the
   widgets are live and the structure is locked.
+  A *Frame* (or *Solo frame*) can have **pages**: set *Pages* in its panel
+  (and optionally *Page names*, comma separated, and *Circular* so the last
+  page goes on to the first). Its header then shows ◀ and ▶ with the page
+  ("2/4" or its name). Only the widgets of the page showing are visible and
+  active; the others are hidden, and what they started keeps running. New
+  widgets are added on the page the selected frame is showing. The page is
+  shared by every client and changes in Show mode too, but it is not saved:
+  every frame starts on its first page when the show loads. A page cannot be
+  removed while widgets still sit on it. On a MIDI controller, the same key
+  can be mapped to a widget of each page (it drives the one of the page
+  showing, and its LED follows), and *Next page* / *Previous page* can be
+  mapped to a frame's keys; their LEDs light while the frame can move.
 - **Simple Desk**: tap a group or some fixtures, then an intention (intensity,
   color, position in degrees, fan, gobo, strobe in Hz). Save as a scene or
   update a palette.

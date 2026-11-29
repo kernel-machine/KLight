@@ -4,7 +4,7 @@
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
-  import { padFromFocus, knobFromZoom, widgetLight } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetLight, canStepPage } from '../lib/core';
 
   let {
     widget,
@@ -32,6 +32,12 @@
   const level = $derived(
     widget.kind.type === 'slider' && widget.kind.mode === 'GrandMaster' ? (app.s.runtime?.state.grand_master ?? 1) : (active?.level ?? 0),
   );
+
+  // Pages: the current one belongs to the core, so every client shows the same.
+  const paged = $derived(widget.kind.type === 'frame' || widget.kind.type === 'solo_frame' ? widget.kind : null);
+  const page = $derived(app.s.runtime?.state.frame_pages.find((f) => f.frame === widget.id)?.page ?? 0);
+  const pageName = $derived(paged ? paged.page_names[page]?.trim() || `${page + 1}/${paged.pages}` : '');
+  const canStep = (forward: boolean) => !!paged && canStepPage(paged.pages, paged.circular, page, forward);
 
   // Focus of the area a pad or knob moves: where it is going (solid) and where it is (hollow).
   const focus = $derived(p.area === null ? null : (app.s.runtime?.state.area_focus.find((a) => a.area === p.area) ?? null));
@@ -186,7 +192,14 @@
 >
   {#if widget.kind.type === 'frame' || widget.kind.type === 'solo_frame'}
     <div class="label">{p.label}{widget.kind.type === 'solo_frame' ? ' (solo)' : ''}</div>
-    {#each widget.children as c (c.id)}
+    {#if paged && paged.pages > 1}
+      <div class="pager" role="group" aria-label="Pages of {p.label || 'frame'}" onpointerdown={(e) => e.stopPropagation()}>
+        <button aria-label="Previous page" disabled={!canStep(false)} onclick={() => run({ type: 'frame_page_previous', frame: widget.id })}>◀</button>
+        <span class="page" data-testid="frame-page-{widget.id}">{pageName}</span>
+        <button aria-label="Next page" disabled={!canStep(true)} onclick={() => run({ type: 'frame_page_next', frame: widget.id })}>▶</button>
+      </div>
+    {/if}
+    {#each widget.children.filter((c) => c.props.page === page) as c (c.id)}
       <VcWidget widget={c} {design} {selected} {onselect} {onmove} {onresize} />
     {/each}
   {:else if widget.kind.type === 'xy_pad'}
@@ -273,6 +286,9 @@
   .w.button.on { background: var(--c); color: #000; font-weight: 700; }
   .w.beat { background: color-mix(in srgb, var(--c) 55%, var(--panel-2)); }
   .w.beat.down { background: var(--c); color: #000; }
+  .pager { position: absolute; top: 2px; right: 4px; display: flex; align-items: center; gap: 4px; z-index: 3; }
+  .pager button { padding: 0 6px; min-width: 0; line-height: 18px; }
+  .pager .page { font-size: 0.8em; min-width: 3em; text-align: center; }
   .w.frame, .w.solo_frame { justify-content: flex-start; background: color-mix(in srgb, var(--panel) 80%, transparent); }
   .w.label { border: none; background: transparent; }
   .sel { outline: 2px dashed var(--warn); }
