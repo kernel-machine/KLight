@@ -19,11 +19,16 @@ use klight_model::vc::{
 use klight_model::*;
 
 fn bank(count: u16, mode: SliderMode, binding: FaderBankBinding) -> Command {
+    paged_bank(1, count, mode, binding)
+}
+
+fn paged_bank(pages: u16, count: u16, mode: SliderMode, binding: FaderBankBinding) -> Command {
     Command::AddFaderBank {
         parent: None,
         page: 0,
         x: 40,
         y: 50,
+        pages,
         count,
         width: 70,
         height: 220,
@@ -74,7 +79,7 @@ fn a_bank_on_a_group_is_a_frame_of_bound_faders_and_a_release_button() {
             .iter()
             .map(|w| (w.props.label.as_str(), w.props.channel))
             .collect::<Vec<_>>(),
-        vec![("Fader 1", of(DIM1, 0)), ("Fader 2", of(DIM2, 0))]
+        vec![("Dim 1", of(DIM1, 0)), ("Dim 2", of(DIM2, 0))]
     );
     for w in &faders {
         assert_eq!((w.props.width, w.props.height), (70, 220));
@@ -220,6 +225,7 @@ fn a_bank_goes_on_a_page_of_a_frame() {
         page,
         x: 0,
         y: 24,
+        pages: 1,
         count: 2,
         width: 70,
         height: 200,
@@ -331,6 +337,259 @@ fn the_core_tells_how_many_faders_a_binding_can_fill() {
             .collect::<Vec<_>>(),
         vec![(Attribute::Dimmer, 0, 2)]
     );
+}
+
+// ---------------------------------------------------------------- pages
+
+/// The faders of each page of a bank, by label.
+fn by_page(frame: &Widget) -> Vec<Vec<String>> {
+    let WidgetKind::Frame { pages, .. } = frame.kind else {
+        panic!("a bank is a frame");
+    };
+    (0..pages)
+        .map(|page| {
+            sliders(frame)
+                .iter()
+                .filter(|w| w.props.page == page)
+                .map(|w| w.props.label.clone())
+                .collect()
+        })
+        .collect()
+}
+
+fn release_buttons(frame: &Widget) -> Vec<&Widget> {
+    frame
+        .children
+        .iter()
+        .filter(|w| matches!(w.kind, WidgetKind::Button { .. }))
+        .collect()
+}
+
+fn unbound(pages: u16, count: u16) -> (Engine, Widget) {
+    let mut e = engine(test_show());
+    ok(
+        &mut e,
+        1,
+        paged_bank(pages, count, SliderMode::Channel, FaderBankBinding::None),
+    );
+    let frame = only_frame(&e);
+    (e, frame)
+}
+
+fn inside(frame: &Widget) {
+    for w in &frame.children {
+        assert!(w.props.x >= 0 && w.props.y >= 0);
+        assert!(w.props.x as u32 + w.props.width <= frame.props.width);
+        assert!(w.props.y as u32 + w.props.height <= frame.props.height);
+    }
+}
+
+#[test]
+fn the_faders_are_spread_over_the_pages_in_order() {
+    let (e, frame) = unbound(2, 10);
+    let names =
+        |r: std::ops::RangeInclusive<u16>| r.map(|i| format!("Fader {i}")).collect::<Vec<_>>();
+    assert_eq!(by_page(&frame), vec![names(1..=5), names(6..=10)]);
+    let faders = sliders(&frame);
+    // Each page is laid out from the top left, in the same places.
+    assert_eq!(
+        (faders[5].props.x, faders[5].props.y),
+        (faders[0].props.x, faders[0].props.y)
+    );
+    inside(&frame);
+    let mut ids = Vec::new();
+    e.show().virtual_console.for_each(&mut |w| ids.push(w.id));
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 13, "the frame, ten faders and two buttons");
+    assert_eq!(e.snapshot().undo_depth, 1);
+}
+
+#[test]
+fn pages_that_do_not_divide_take_one_more_first() {
+    let (_, frame) = unbound(4, 10);
+    assert_eq!(
+        by_page(&frame).iter().map(Vec::len).collect::<Vec<_>>(),
+        vec![3, 3, 2, 2]
+    );
+    let (_, frame) = unbound(4, 32);
+    assert!(by_page(&frame).iter().all(|p| p.len() == 8));
+    let faders = sliders(&frame);
+    assert_eq!(faders[7].props.y, faders[0].props.y, "one row of eight");
+}
+
+#[test]
+fn a_page_holds_rows_of_eight_and_the_frame_fits_the_fullest() {
+    let (_, frame) = unbound(2, 20);
+    let faders = sliders(&frame);
+    assert!(faders[8].props.y > faders[0].props.y, "a second row");
+    assert!(release_buttons(&frame)
+        .iter()
+        .all(|b| b.props.y > faders[8].props.y));
+    inside(&frame);
+}
+
+#[test]
+fn a_paged_frame_is_wide_enough_for_its_title_and_page_buttons() {
+    let (_, frame) = unbound(2, 2);
+    assert!(frame.props.width >= 240, "{}", frame.props.width);
+    inside(&frame);
+}
+
+#[test]
+fn every_page_has_a_button_that_releases_the_whole_bank() {
+    let (mut e, frame) = unbound(2, 2);
+    let buttons = release_buttons(&frame);
+    assert_eq!(
+        buttons.iter().map(|b| b.props.page).collect::<Vec<_>>(),
+        vec![0, 1]
+    );
+    let faders: Vec<WidgetId> = sliders(&frame).iter().map(|w| w.id).collect();
+    let second_button = buttons[1].id;
+    let mut console = e.show().virtual_console.clone();
+    for (i, w) in console.widgets[0].children.iter_mut().take(2).enumerate() {
+        w.props.channel = Some(ChannelBinding::Raw {
+            universe: U1,
+            address: 300 + i as u16,
+        });
+    }
+    ok(&mut e, 2, Command::SetVirtualConsole { console });
+    let move_up = |id| Command::WidgetSetValue { id, value: 1.0 };
+    ok(&mut e, 3, move_up(faders[0]));
+    ok(&mut e, 4, Command::FramePageNext { frame: frame.id });
+    ok(&mut e, 5, move_up(faders[1]));
+    ok(&mut e, 6, Command::WidgetPress { id: second_button });
+    e.tick(6);
+    assert!(e.snapshot().state.channels.is_empty());
+}
+
+#[test]
+fn learning_each_page_maps_the_same_controls_without_warnings() {
+    let (mut e, frame) = unbound(2, 4);
+    let faders: Vec<WidgetId> = sliders(&frame).iter().map(|w| w.id).collect();
+    ok(&mut e, 2, learn(frame.id, cc(48)));
+    ok(&mut e, 3, Command::FramePageNext { frame: frame.id });
+    let outcome = ok(&mut e, 4, learn(frame.id, cc(48)));
+    assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
+    assert_eq!(
+        mapped(&e),
+        vec![
+            (cc(48), on(faders[0])),
+            (cc(49), on(faders[1])),
+            (cc(48), on(faders[2])),
+            (cc(49), on(faders[3])),
+        ]
+    );
+}
+
+#[test]
+fn a_bank_with_an_empty_page_or_none_is_refused() {
+    let mut e = engine(test_show());
+    for (pages, count) in [(0, 2), (3, 2)] {
+        assert!(matches!(
+            err(
+                &mut e,
+                1,
+                paged_bank(pages, count, SliderMode::Channel, FaderBankBinding::None)
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+    }
+    assert!(e.show().virtual_console.widgets.is_empty());
+}
+
+// ---------------------------------------------------------------- names
+
+fn names_of(show: Show, count: u16, binding: FaderBankBinding) -> (String, Vec<String>) {
+    let mut e = engine(show);
+    ok(&mut e, 1, channel_bank(count, binding));
+    let frame = only_frame(&e);
+    let faders = sliders(&frame)
+        .iter()
+        .map(|w| w.props.label.clone())
+        .collect();
+    (frame.props.label.clone(), faders)
+}
+
+fn group_of(group: GroupId, attribute: Attribute) -> FaderBankBinding {
+    FaderBankBinding::Group {
+        group,
+        attribute,
+        index: 0,
+    }
+}
+
+#[test]
+fn a_bank_on_a_group_is_named_after_the_channel_and_its_faders_after_the_lights() {
+    let (frame, faders) = names_of(test_show(), 2, group_of(G_SPOTS, Attribute::Shutter));
+    assert_eq!(frame, "Shutter");
+    assert_eq!(faders, ["Spot 1", "Spot 2"]);
+}
+
+#[test]
+fn heads_of_one_light_are_told_apart_and_differing_channel_names_give_the_attribute() {
+    let (frame, faders) = names_of(test_show(), 4, group_of(G_PIXELS, Attribute::Red));
+    // The channels are "Red 1" to "Red 4": what they share is the attribute.
+    assert_eq!(frame, "Red");
+    assert_eq!(faders, ["Bar · 1", "Bar · 2", "Bar · 3", "Bar · 4"]);
+}
+
+#[test]
+fn a_bank_on_a_fixture_is_named_after_it_and_its_faders_after_the_channels() {
+    let binding = FaderBankBinding::Fixture {
+        fixture: SPOT1,
+        first_channel: 0,
+    };
+    let (frame, faders) = names_of(test_show(), 3, binding);
+    assert_eq!(frame, "Spot 1");
+    assert_eq!(faders, ["Pan", "Tilt", "Color Wheel"]);
+}
+
+#[test]
+fn channels_with_the_same_name_are_told_apart_by_their_place() {
+    let mut show = test_show();
+    for d in &mut show.definitions {
+        for c in &mut d.channels {
+            if c.name == "Gobo Wheel" {
+                c.name = "Color Wheel".into();
+            }
+        }
+    }
+    // The mode names its channels by index, so renaming is enough.
+    let binding = FaderBankBinding::Fixture {
+        fixture: SPOT1,
+        first_channel: 2,
+    };
+    let (_, faders) = names_of(show, 3, binding);
+    assert_eq!(faders, ["Tilt", "Color Wheel (5)", "Color Wheel (6)"]);
+}
+
+#[test]
+fn a_bank_of_functions_names_each_fader_after_its_function() {
+    let mut e = engine(test_show());
+    for id in [1, 2] {
+        ok(
+            &mut e,
+            0,
+            Command::SetFunction {
+                function: scene(id, Vec::new(), 0),
+            },
+        );
+    }
+    ok(
+        &mut e,
+        1,
+        bank(
+            2,
+            SliderMode::Playback,
+            FaderBankBinding::Functions {
+                functions: vec![FunctionId(2), FunctionId(1)],
+            },
+        ),
+    );
+    let frame = only_frame(&e);
+    assert_eq!(frame.props.label, "Fader bank");
+    assert_eq!(by_page(&frame), vec![vec!["scene 2", "scene 1"]]);
 }
 
 // ---------------------------------------------------------------- learn

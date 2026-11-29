@@ -354,68 +354,168 @@ pub fn fixture_channels(
 
 // ---------------------------------------------------------------- banks
 
-/// What one fader of a new bank is bound to.
-type Bound = (Option<ChannelBinding>, Option<FunctionId>);
+/// What one fader of a new bank is bound to, and its name.
+struct Item {
+    channel: Option<ChannelBinding>,
+    function: Option<FunctionId>,
+    name: String,
+}
 
-/// What a binding can give the faders of a bank, in order (`None`: nothing in
+/// What a binding gives the faders of a bank, in order.
+struct Items {
+    /// Name of the frame, when what the faders are bound to has one.
+    title: Option<String>,
+    faders: Vec<Item>,
+}
+
+/// An attribute as words ("ColorWheel": "Color Wheel").
+fn attribute_name(attribute: Attribute) -> String {
+    let mut out = String::new();
+    for c in format!("{attribute:?}").chars() {
+        if c.is_uppercase() && !out.is_empty() {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn fixture_name(show: &Show, fixture: FixtureId) -> String {
+    show.fixture(fixture)
+        .map_or_else(|| fixture.0.to_string(), |f| f.name.clone())
+}
+
+fn channel_item(fixture: FixtureId, channel: u16, name: String) -> Item {
+    Item {
+        channel: Some(ChannelBinding::FixtureChannel { fixture, channel }),
+        function: None,
+        name,
+    }
+}
+
+/// The channel of each member of a group that has it: the faders are named
+/// after the lights, the frame after the channel.
+fn group_items(
+    show: &Show,
+    compiled: &CompiledShow,
+    group: GroupId,
+    attribute: Attribute,
+    index: u16,
+) -> Result<Items, String> {
+    let g = show
+        .group(group)
+        .ok_or_else(|| format!("there is no group {}", group.0))?;
+    // (fixture, head, address in the mode, name of the channel)
+    let mut found: Vec<(FixtureId, u16, u16, String)> = Vec::new();
+    for m in &g.members {
+        let Ok(f) = playable(show, compiled, m.fixture) else {
+            continue;
+        };
+        let Some(slot) = head_slot(f, m.head, attribute, index) else {
+            continue;
+        };
+        let Some(offset) = f.profile.slots.get(usize::from(slot)).map(|s| s.offset) else {
+            continue;
+        };
+        // Heads may share a channel of the whole fixture.
+        if !found
+            .iter()
+            .any(|(id, _, o, _)| (*id, *o) == (m.fixture, offset))
+        {
+            found.push((m.fixture, m.head, offset, channel_name(show, f, slot)));
+        }
+    }
+    // The name the channels share, else the one of the attribute.
+    let title = found
+        .first()
+        .map(|(.., name)| name)
+        .filter(|first| !first.is_empty() && found.iter().all(|(.., name)| name == *first))
+        .cloned()
+        .unwrap_or_else(|| attribute_name(attribute));
+    let faders = found
+        .iter()
+        .map(|&(fixture, head, offset, _)| {
+            let mut name = fixture_name(show, fixture);
+            if found.iter().filter(|(id, ..)| *id == fixture).count() > 1 {
+                name = format!("{name} \u{b7} {}", u32::from(head) + 1);
+            }
+            channel_item(fixture, offset, name)
+        })
+        .collect();
+    Ok(Items {
+        title: Some(title),
+        faders,
+    })
+}
+
+/// Consecutive channels of a fixture: the faders are named after the
+/// channels, the frame after the fixture.
+fn fixture_items(
+    show: &Show,
+    compiled: &CompiledShow,
+    fixture: FixtureId,
+    first_channel: u16,
+) -> Result<Items, String> {
+    let channels = fixture_channels(show, compiled, fixture);
+    // Also says why a fixture has none to give.
+    playable(show, compiled, fixture)?;
+    let faders = channels
+        .iter()
+        .filter(|c| c.channel >= first_channel)
+        .map(|c| {
+            let place = u32::from(c.channel) + 1;
+            let name = if c.name.is_empty() {
+                format!("Channel {place}")
+            } else if channels.iter().filter(|o| o.name == c.name).count() > 1 {
+                format!("{} ({place})", c.name)
+            } else {
+                c.name.clone()
+            };
+            channel_item(fixture, c.channel, name)
+        })
+        .collect();
+    Ok(Items {
+        title: Some(fixture_name(show, fixture)),
+        faders,
+    })
+}
+
+/// What a binding can give the faders of a bank (`None`: nothing in
 /// particular, any number of faders).
 fn bank_items(
     show: &Show,
     compiled: &CompiledShow,
     binding: &FaderBankBinding,
-) -> Result<Option<Vec<Bound>>, String> {
-    let channel = |fixture, channel| {
-        (
-            Some(ChannelBinding::FixtureChannel { fixture, channel }),
-            None,
-        )
-    };
+) -> Result<Option<Items>, String> {
     Ok(match binding {
         FaderBankBinding::None => None,
         &FaderBankBinding::Group {
             group,
             attribute,
             index,
-        } => {
-            let g = show
-                .group(group)
-                .ok_or_else(|| format!("there is no group {}", group.0))?;
-            let mut items: Vec<Bound> = Vec::new();
-            for m in &g.members {
-                let Ok(f) = playable(show, compiled, m.fixture) else {
-                    continue;
-                };
-                let offset = head_slot(f, m.head, attribute, index)
-                    .and_then(|s| f.profile.slots.get(usize::from(s)))
-                    .map(|s| s.offset);
-                if let Some(offset) = offset {
-                    let item = channel(m.fixture, offset);
-                    if !items.contains(&item) {
-                        items.push(item);
-                    }
-                }
-            }
-            Some(items)
-        }
+        } => Some(group_items(show, compiled, group, attribute, index)?),
         &FaderBankBinding::Fixture {
             fixture,
             first_channel,
-        } => {
-            let f = playable(show, compiled, fixture)?;
-            Some(
-                f.profile
-                    .slots
-                    .iter()
-                    .filter(|s| s.offset >= first_channel)
-                    .map(|s| channel(fixture, s.offset))
-                    .collect(),
-            )
-        }
+        } => Some(fixture_items(show, compiled, fixture, first_channel)?),
         FaderBankBinding::Functions { functions } => {
-            if let Some(missing) = functions.iter().find(|&&f| show.function(f).is_none()) {
-                return Err(format!("there is no function {}", missing.0));
-            }
-            Some(functions.iter().map(|&f| (None, Some(f))).collect())
+            let faders = functions
+                .iter()
+                .map(|&id| {
+                    let f = show
+                        .function(id)
+                        .ok_or_else(|| format!("there is no function {}", id.0))?;
+                    Ok(Item {
+                        channel: None,
+                        function: Some(id),
+                        name: f.name.clone(),
+                    })
+                })
+                .collect::<Result<_, String>>()?;
+            Some(Items {
+                title: None,
+                faders,
+            })
         }
     })
 }
@@ -425,7 +525,7 @@ pub fn bank_capacity(show: &Show, compiled: &CompiledShow, binding: &FaderBankBi
     match bank_items(show, compiled, binding) {
         Ok(None) => MAX_BANK_FADERS,
         Ok(Some(items)) => {
-            u16::try_from(items.len()).map_or(MAX_BANK_FADERS, |n| n.min(MAX_BANK_FADERS))
+            u16::try_from(items.faders.len()).map_or(MAX_BANK_FADERS, |n| n.min(MAX_BANK_FADERS))
         }
         Err(_) => 0,
     }
@@ -437,6 +537,8 @@ const GAP: u32 = 10;
 /// Room for the title of the frame.
 const HEADER: u32 = 24;
 const BUTTON: (u32, u32) = (120, 40);
+/// Narrowest frame with pages: room for its title next to the page buttons.
+const PAGED_WIDTH: u32 = 240;
 /// Smallest and largest side of a fader of a bank.
 const FADER_SIDES: std::ops::RangeInclusive<u32> = 30..=1000;
 
@@ -444,7 +546,10 @@ const FADER_SIDES: std::ops::RangeInclusive<u32> = 30..=1000;
 pub struct Bank<'a> {
     pub x: i32,
     pub y: i32,
+    /// Page of the parent the bank goes on.
     pub page: u16,
+    /// Pages of the bank itself.
+    pub pages: u16,
     pub count: u16,
     pub width: u32,
     pub height: u32,
@@ -470,9 +575,17 @@ fn widget(id: u32, kind: WidgetKind, label: String, area: (u32, u32, u32, u32)) 
     }
 }
 
-/// The frame of a new bank: its faders in rows, numbered from 1, and for
-/// channel faders the button that releases them. Ids are `first_id` for the
-/// frame and the following ones for what is in it.
+/// The page and the place on it of each of `count` faders spread over `pages`
+/// pages in order, as evenly as they go (the first pages take one more).
+fn spread(count: u16, pages: u16) -> impl Iterator<Item = (u16, u16)> {
+    let (each, more) = (count / pages.max(1), count % pages.max(1));
+    (0..pages)
+        .flat_map(move |page| (0..each + u16::from(page < more)).map(move |place| (page, place)))
+}
+
+/// The frame of a new bank: its faders over its pages, in rows, and for
+/// channel faders on every page the button that releases them. Ids are
+/// `first_id` for the frame and the following ones for what is in it.
 pub fn fader_bank(
     show: &Show,
     compiled: &CompiledShow,
@@ -481,6 +594,12 @@ pub fn fader_bank(
 ) -> Result<Widget, String> {
     if bank.count == 0 || bank.count > MAX_BANK_FADERS {
         return Err(format!("a bank has 1 to {MAX_BANK_FADERS} faders"));
+    }
+    if bank.pages == 0 || bank.pages > bank.count {
+        return Err(format!(
+            "{} faders go on 1 to {} pages",
+            bank.count, bank.count
+        ));
     }
     if !FADER_SIDES.contains(&bank.width) || !FADER_SIDES.contains(&bank.height) {
         return Err(format!(
@@ -503,60 +622,80 @@ pub fn fader_bank(
     }
     let items = bank_items(show, compiled, bank.binding)?;
     if let Some(items) = &items {
-        if items.len() < usize::from(bank.count) {
+        if items.faders.len() < usize::from(bank.count) {
             return Err(format!(
                 "{} faders asked, but there is something for {} only",
                 bank.count,
-                items.len()
+                items.faders.len()
             ));
         }
     }
-    let columns = bank.count.min(PER_ROW);
-    let rows = bank.count.div_ceil(PER_ROW);
-    let at = |i: u16| {
-        (
-            GAP + u32::from(i % PER_ROW) * (bank.width + GAP),
-            HEADER + u32::from(i / PER_ROW) * (bank.height + GAP),
-        )
+    let mut next_id = first_id;
+    let mut id = || {
+        next_id = next_id.saturating_add(1);
+        next_id
     };
-    let mut children: Vec<Widget> = (0..bank.count)
-        .map(|i| {
-            let (x, y) = at(i);
-            let mut w = widget(
-                first_id.saturating_add(1 + u32::from(i)),
-                WidgetKind::Slider { mode: bank.mode },
-                format!("Fader {}", i + 1),
-                (x, y, bank.width, bank.height),
+    let mut children: Vec<Widget> = spread(bank.count, bank.pages)
+        .zip(0..bank.count)
+        .map(|((page, place), i)| {
+            let item = items.as_ref().and_then(|b| b.faders.get(usize::from(i)));
+            let name = item
+                .map(|item| item.name.clone())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| format!("Fader {}", i + 1));
+            let at = (
+                GAP + u32::from(place % PER_ROW) * (bank.width + GAP),
+                HEADER + u32::from(place / PER_ROW) * (bank.height + GAP),
             );
-            if let Some((channel, function)) = items.as_ref().and_then(|b| b.get(usize::from(i))) {
-                w.props.channel = *channel;
-                w.function = *function;
+            let mut w = widget(
+                id(),
+                WidgetKind::Slider { mode: bank.mode },
+                name,
+                (at.0, at.1, bank.width, bank.height),
+            );
+            w.props.page = page;
+            if let Some(item) = item {
+                w.props.channel = item.channel;
+                w.function = item.function;
             }
             w
         })
         .collect();
-    let mut width = GAP + u32::from(columns) * (bank.width + GAP);
-    let mut height = HEADER + u32::from(rows) * (bank.height + GAP);
+    // The fullest page sets the size of the frame.
+    let most = bank.count.div_ceil(bank.pages);
+    let mut width = GAP + u32::from(most.min(PER_ROW)) * (bank.width + GAP);
+    let mut height = HEADER + u32::from(most.div_ceil(PER_ROW)) * (bank.height + GAP);
+    if bank.pages > 1 {
+        width = width.max(PAGED_WIDTH);
+    }
     if channels {
         width = width.max(BUTTON.0 + 2 * GAP);
-        children.push(widget(
-            first_id.saturating_add(1 + u32::from(bank.count)),
-            WidgetKind::Button {
-                action: ButtonAction::ReleaseBank,
-            },
-            "Release bank".into(),
-            (GAP, height, BUTTON.0, BUTTON.1),
-        ));
+        for page in 0..bank.pages {
+            let mut button = widget(
+                id(),
+                WidgetKind::Button {
+                    action: ButtonAction::ReleaseBank,
+                },
+                "Release bank".into(),
+                (GAP, height, BUTTON.0, BUTTON.1),
+            );
+            button.props.page = page;
+            children.push(button);
+        }
         height += BUTTON.1 + GAP;
     }
+    let title = items
+        .and_then(|items| items.title)
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| "Fader bank".into());
     let mut frame = widget(
         first_id,
         WidgetKind::Frame {
-            pages: 1,
+            pages: bank.pages,
             circular: false,
             page_names: Vec::new(),
         },
-        "Fader bank".into(),
+        title,
         (0, 0, width, height),
     );
     frame.props.x = bank.x;

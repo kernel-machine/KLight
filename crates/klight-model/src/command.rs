@@ -76,6 +76,10 @@ pub enum OperatingMode {
     Show,
 }
 
+fn one_page() -> u16 {
+    1
+}
+
 /// Controls that operators and automation may compete for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -201,6 +205,9 @@ pub enum Command {
         page: u16,
         x: i32,
         y: i32,
+        /// Pages of the new frame, over which the faders are spread.
+        #[serde(default = "one_page")]
+        pages: u16,
         count: u16,
         /// Size of each fader.
         width: u32,
