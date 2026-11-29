@@ -171,7 +171,10 @@ position and beam the last palette button pressed wins, and removing it gives
 back the one pressed before, or what plays below. The button is lit while its
 palette is applied and, with no color of its own, shows the palette's color.
 *Stop all* removes the palettes too, and in a solo frame a palette button takes
-the place of its siblings like any other button.
+the place of its siblings like any other button. Palettes are made in the
+Simple Desk: select some fixtures, set the value, pick the palette kind under
+*Update palette* and press *New palette*. A palette button can apply it to any
+group, not only the one it was stored from.
 
 While a fader is not taken it shows what its channel is getting from below (for
 a group, from its first light).
