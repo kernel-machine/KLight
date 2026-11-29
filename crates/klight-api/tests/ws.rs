@@ -283,6 +283,9 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
     ws.send(Message::Text(r#"{"type":"hello","name":"test"}"#.into()))
         .await
         .unwrap();
+    // Only a client the server has registered is pushed changes, and the
+    // snapshot says it is: a change before that would only be in the snapshot.
+    while !matches!(next_msg(&mut ws).await, ServerMessage::Snapshot { .. }) {}
 
     // Far sooner than the half-second status: the change is pushed.
     async fn status_with<S>(ws: &mut S, expected: usize) -> Vec<TakeoverInfo>
