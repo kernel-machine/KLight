@@ -881,6 +881,17 @@ test('virtual console: widgets are resized by their bottom right corner', async 
   const drag = async (w: Locator, dx: number, dy: number) => {
     const handle = w.locator(':scope > .resize');
     await handle.scrollIntoViewIfNeeded();
+    // Wait for the layout to settle: a corner measured while the widget is
+    // still being laid out misses the handle on a slow runner.
+    let last = '';
+    await expect
+      .poll(async () => {
+        const now = JSON.stringify(await handle.boundingBox());
+        const settled = now === last;
+        last = now;
+        return settled;
+      })
+      .toBe(true);
     const box = (await handle.boundingBox())!;
     const [x, y] = [box.x + box.width - 5, box.y + box.height - 5];
     await page.mouse.move(x, y);
