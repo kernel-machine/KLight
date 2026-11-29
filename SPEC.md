@@ -499,6 +499,18 @@ and blackout still apply to intensity channels, position limits to pan and tilt.
   a restart (a release that was fading stays released), not part of the show,
   not undoable, allowed in Show mode.
 
+**Fader names.** A slider says what it moves. When a console edit changes that
+(its channel binding, its function, or its mode) the core gives it the name of
+what it moves now, in the same undo step: "fixture · channel" for a channel of a
+fixture (with its place in the mode when two have the same name, "(fine)" for a
+fine byte alone), "group · channel" for a channel of a group, "DMX
+universe.address" for a raw address, the name of the function for a playback or
+submaster fader, and "Fader" when it moves nothing that has a name. It only
+replaces a label the operator has not chosen: an empty one, "Fader", "Fader N",
+or a name this rule or a bank gives for what the slider moved before. A label
+changed by the same edit is kept. Renaming a fixture, group or function later
+renames no fader.
+
 **Fader bank.** `AddFaderBank` creates, in one undo step, a plain `Frame` with N
 (1 to 64) sliders in the chosen mode and size, laid out in rows of up to eight.
 There is no new widget kind: afterwards they are ordinary widgets. The sliders
