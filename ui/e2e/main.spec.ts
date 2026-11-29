@@ -2202,6 +2202,29 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   await midi(20, 0);
   await expect(page.getByText(/^Faders mapped from /)).toBeVisible();
 
+  // The control of the third fader also drives the grand master (mappings are
+  // edited in Design mode).
+  const mappings = (change: 'share' | 'restore') =>
+    page.evaluate(async (change) => {
+      const ws = new WebSocket(`ws://${location.host}/ws`);
+      await new Promise<void>((resolve, reject) => {
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'error') reject(new Error(JSON.stringify(m.error)));
+          if (m.type === 'ack') resolve();
+          if (m.type !== 'snapshot') return;
+          type Mapping = { id: number };
+          const others = (m.show.input_mappings as Mapping[]).filter((x) => x.id !== 1000);
+          const shared = { id: 1000, device: 'desk', message: { type: 'midi_cc', channel: 0, controller: 22 }, target: { type: 'grand_master' } };
+          const next = change === 'share' ? [...others, shared] : others;
+          ws.send(JSON.stringify({ type: 'command', id: 1, command: { type: 'set_input_mappings', mappings: next } }));
+        };
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'mappings' }));
+      });
+      ws.close();
+    }, change);
+  await mappings('share');
+
   // Show mode: fader 2 is moved and lights up; the DMX monitor shows it.
   await page.getByRole('button', { name: 'Design mode' }).click();
   await expect(second).not.toHaveClass(/\btaken\b/);
@@ -2215,10 +2238,20 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   await page.getByRole('button', { name: 'Close' }).click();
 
   // The controller: its third fader (CC 22) catches the value and takes over.
+  // The grand master, at full, is caught on its own: moving the control fast
+  // takes the fader along to the end.
   const third = bank.locator('.w.slider', { hasText: 'Bank dimmer 3' });
-  await midi(22, 0);
-  await midi(22, 127);
+  await page.evaluate(async () => {
+    const { bridge } = window as unknown as { bridge: WebSocket };
+    for (let step = 0; step <= 16; step++) {
+      const value = Math.min(127, step * 8);
+      bridge.send(JSON.stringify({ type: 'midi_in', device: 'desk', bytes: [0xb0, 22, value] }));
+      await new Promise((r) => setTimeout(r, 4));
+    }
+  });
   await expect(third).toHaveClass(/\btaken\b/);
+  await expect.poll(async () => (await channels()).find((c) => c.address === 403)?.value).toBe(255);
+  expect((await runtime(page)).state.grand_master).toBe(1);
 
   // The Simple Desk names the fader holding the channel.
   await page.getByRole('button', { name: 'Simple Desk' }).click();
@@ -2239,6 +2272,8 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
 
   // A bank on two pages: the four faders go two by two.
   await page.getByRole('button', { name: 'SHOW mode' }).click();
+  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await mappings('restore');
   await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
   await page.getByRole('button', { name: 'Fader bank…' }).click();
   await dialog.getByLabel('Bind to').selectOption('group');

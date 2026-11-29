@@ -177,10 +177,62 @@ impl SoftTakeover {
     }
 }
 
+/// One takeover of a control: its device, its message and its number among
+/// those of the control (see [`takeovers_of`]).
+type TakeoverKey = (String, InputMessage, usize);
+
+/// Whether a target is a level a control has to catch before it moves it.
+fn is_level(show: &Show, target: &InputTarget) -> bool {
+    match target {
+        InputTarget::GrandMaster => true,
+        InputTarget::Widget { id } => show
+            .virtual_console
+            .find(*id)
+            .is_some_and(|w| matches!(w.kind, WidgetKind::Slider { .. } | WidgetKind::Knob)),
+        _ => false,
+    }
+}
+
+/// The takeovers a control needs, each with the targets that use it. Targets
+/// that can be on screen at the same time need one each: what the control is
+/// doing on one says nothing about another. Widgets that never are (on
+/// different pages) share one, as the control drives whichever is showing.
+fn takeovers_of<'a>(
+    show: &'a Show,
+    device: &str,
+    message: &InputMessage,
+) -> Vec<Vec<&'a InputTarget>> {
+    let mut takeovers: Vec<Vec<&InputTarget>> = Vec::new();
+    for m in &show.input_mappings {
+        if m.device != device || m.message != *message || !is_level(show, &m.target) {
+            continue;
+        }
+        let apart = |other: &&InputTarget| match (&m.target, *other) {
+            (InputTarget::Widget { id: a }, InputTarget::Widget { id: b }) => {
+                a == b || show.virtual_console.never_shown_together(*a, *b)
+            }
+            _ => false,
+        };
+        match takeovers.iter_mut().find(|t| t.iter().all(apart)) {
+            Some(shared) => shared.push(&m.target),
+            None => takeovers.push(vec![&m.target]),
+        }
+    }
+    takeovers
+}
+
+/// The number of the takeover `target` uses.
+fn takeover_of(takeovers: &[Vec<&InputTarget>], target: &InputTarget) -> usize {
+    takeovers
+        .iter()
+        .position(|t| t.contains(&target))
+        .unwrap_or_default()
+}
+
 /// Stateful translator (soft takeover and button edges per control).
 #[derive(Debug, Default)]
 pub struct Mapper {
-    takeover: BTreeMap<(String, InputMessage), SoftTakeover>,
+    takeover: BTreeMap<TakeoverKey, SoftTakeover>,
     pressed: BTreeMap<(String, InputMessage), bool>,
     /// The widgets each held control pressed: its release goes to exactly
     /// those, whatever page is showing by then.
@@ -188,10 +240,10 @@ pub struct Mapper {
     visible: VisibleSet,
     /// The values the layers below give the channel faders (from the core).
     levels: Vec<(WidgetId, f32)>,
-    /// The channel fader each control is catching or driving, with the times
+    /// The channel fader each takeover is catching or driving, with the times
     /// it had lost its channels: another one, or one more, and the control
     /// has to catch up again.
-    catching: BTreeMap<(String, InputMessage), (WidgetId, u32)>,
+    catching: BTreeMap<TakeoverKey, (WidgetId, u32)>,
 }
 
 fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
@@ -291,23 +343,18 @@ impl Mapper {
     }
 
     /// The value a control has to catch on a channel fader: the fader's own
-    /// while it is taken, else the one its channel is given from below. A
-    /// control that has just taken it keeps it while the snapshot that says so
-    /// is on its way.
-    fn channel_value(
-        &self,
-        rt: &RuntimeSnapshot,
-        key: &(String, InputMessage),
-        id: WidgetId,
-    ) -> f32 {
+    /// while it is taken, else the one its channel is given from below. For a
+    /// control that has just caught it, while the snapshot that says so is on
+    /// its way, it stays the value it caught: anything else would pass for a
+    /// change made elsewhere once the snapshot shows an older value it sent.
+    fn channel_value(&self, rt: &RuntimeSnapshot, key: &TakeoverKey, id: WidgetId) -> f32 {
         if let Some(f) = rt.state.faders.iter().find(|f| f.widget == id && f.taken) {
             return f.level;
         }
         if self.catching.get(key) == Some(&(id, releases(rt, id))) {
-            if let Some(st) = self.takeover.get(key).filter(|st| st.engaged) {
-                if let Some(sent) = st.last_input {
-                    return sent;
-                }
+            let caught = self.takeover.get(key).filter(|st| st.engaged);
+            if let Some(seen) = caught.and_then(|st| st.last_seen) {
+                return seen;
             }
         }
         self.levels
@@ -337,7 +384,9 @@ impl Mapper {
             if !matches!(w.kind, WidgetKind::Slider { .. } | WidgetKind::Knob) {
                 continue;
             }
-            let key = (m.device.clone(), m.message.clone());
+            let takeovers = takeovers_of(show, &m.device, &m.message);
+            let number = takeover_of(&takeovers, &m.target);
+            let key = (m.device.clone(), m.message.clone(), number);
             let physical = if w.is_channel_fader() {
                 let current = self.channel_value(rt, &key, *id);
                 let fresh = self.catching.get(&key) == Some(&(*id, releases(rt, *id)));
@@ -372,9 +421,9 @@ impl Mapper {
 
     /// Forget takeover state (e.g. after a device reconnects).
     pub fn reset_device(&mut self, device: &str) {
-        self.takeover.retain(|(d, _), _| d != device);
+        self.takeover.retain(|(d, ..), _| d != device);
         self.pressed.retain(|(d, _), _| d != device);
-        self.catching.retain(|(d, _), _| d != device);
+        self.catching.retain(|(d, ..), _| d != device);
     }
 
     pub fn translate(
@@ -406,6 +455,10 @@ impl Mapper {
                 }
             }
         }
+        let takeovers = takeovers_of(show, device, &key);
+        // The takeovers of this control that this message moves.
+        let mut fed = BTreeSet::new();
+        let takeover_key = |number| (device.to_owned(), key.clone(), number);
         for m in show
             .input_mappings
             .iter()
@@ -447,7 +500,9 @@ impl Mapper {
                     }
                 }
                 InputTarget::GrandMaster => {
-                    let st = self.takeover.entry(k.clone()).or_default();
+                    let number = takeover_of(&takeovers, &m.target);
+                    fed.insert(number);
+                    let st = self.takeover.entry(takeover_key(number)).or_default();
                     if let Some(v) = st.feed(value, rt.state.grand_master) {
                         out.push(Command::SetGrandMaster { level: v });
                     }
@@ -458,21 +513,24 @@ impl Mapper {
                     };
                     match &w.kind {
                         WidgetKind::Slider { .. } | WidgetKind::Knob if !is_button_like => {
+                            let number = takeover_of(&takeovers, &m.target);
+                            fed.insert(number);
+                            let t = takeover_key(number);
                             let current = if w.is_channel_fader() {
                                 let now = (*id, releases(rt, *id));
-                                if self.catching.insert(k.clone(), now) != Some(now) {
-                                    self.takeover.entry(k.clone()).or_default().let_go();
+                                if self.catching.insert(t.clone(), now) != Some(now) {
+                                    self.takeover.entry(t.clone()).or_default().let_go();
                                 }
-                                self.channel_value(rt, &k, *id)
+                                self.channel_value(rt, &t, *id)
                             } else {
                                 // Back from a channel fader: what engaged it
                                 // there says nothing about this one.
-                                if self.catching.remove(&k).is_some() {
-                                    self.takeover.entry(k.clone()).or_default().let_go();
+                                if self.catching.remove(&t).is_some() {
+                                    self.takeover.entry(t.clone()).or_default().let_go();
                                 }
                                 widget_value(show, rt, *id)
                             };
-                            let st = self.takeover.entry(k.clone()).or_default();
+                            let st = self.takeover.entry(t).or_default();
                             if let Some(v) = st.feed(value, current) {
                                 out.push(Command::WidgetSetValue { id: *id, value: v });
                             }
@@ -496,6 +554,13 @@ impl Mapper {
                     }
                 }
             }
+        }
+        // The control moved without driving these (their widgets are not
+        // showing): it has to catch them again, from where it is now.
+        for number in (0..takeovers.len()).filter(|n| !fed.contains(n)) {
+            let st = self.takeover.entry(takeover_key(number)).or_default();
+            st.let_go();
+            st.last_input = Some(value);
         }
         if !live_seen && value < 0.5 {
             // Nothing acts on this control now: forget that it was held.

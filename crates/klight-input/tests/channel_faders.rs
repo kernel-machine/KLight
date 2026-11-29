@@ -201,6 +201,150 @@ fn it_stays_engaged_while_the_snapshot_lags_and_the_value_below_moves() {
     assert_eq!(r.send(20, taken(unit(10))), moved(A, 20));
 }
 
+/// Regression (review of #16): moved at a normal speed, a control sends several
+/// messages before the snapshot shows the first of them. Those older values
+/// were taken for a change made elsewhere, so the fader let go of the control
+/// and only a very slow movement could keep it.
+#[test]
+fn it_follows_a_control_that_moves_faster_than_the_snapshot() {
+    let up: Vec<u8> = (0..=127).step_by(3).collect();
+    let down: Vec<u8> = (0..=127).rev().step_by(3).collect();
+    for (name, sweep) in [("up", up), ("down", down)] {
+        for lag in [1, 3, 10] {
+            let mut r = Rig::new(show());
+            r.below(0.5, 0.0);
+            // The values taken, in order: the snapshot shows them `lag` late.
+            let mut sent: Vec<u8> = Vec::new();
+            for &value in &sweep {
+                let shown = sent
+                    .len()
+                    .checked_sub(lag)
+                    .map_or(FREE, |i| taken(unit(sent[i])));
+                let commands = r.send(value, shown);
+                // The mapper also looks between two messages.
+                assert!(
+                    commands.is_empty() || r.waiting(shown).is_empty(),
+                    "{name}, lag {lag}, at {value}: a ghost on a caught fader"
+                );
+                if !sent.is_empty() || !commands.is_empty() {
+                    assert_eq!(commands, moved(A, value), "{name}, lag {lag}");
+                    sent.push(value);
+                }
+            }
+            assert!(sent.len() > 15, "{name}: caught half way");
+        }
+    }
+}
+
+/// A show where one control drives two faders that are on screen together:
+/// the channel fader of the first page and a fader outside the frame.
+fn shared_control(second: SliderMode) -> Show {
+    const OUTSIDE: WidgetId = WidgetId(3);
+    let mut show = show_with(second);
+    let frame = &mut show.virtual_console.widgets[0];
+    let mut outside = frame.children.pop().unwrap();
+    assert_eq!(outside.id, OUTSIDE);
+    outside.props.page = 0;
+    show.virtual_console.widgets.push(outside);
+    show
+}
+
+/// Regression (review of #16): the two shared one takeover, so each message
+/// compared the control with itself and only a very slow movement, landing
+/// right on a value, could take a fader.
+#[test]
+fn a_control_driving_two_faders_catches_each_one_at_any_speed() {
+    for second in [SliderMode::Channel, SliderMode::Playback] {
+        let mut r = Rig::new(shared_control(second));
+        // The channel fader waits at 0.5; the other one at 0 if it is a
+        // playback fader (nothing playing), else at 0.8.
+        r.below(0.5, 0.8);
+        let other_at = if second == SliderMode::Channel {
+            100
+        } else {
+            0
+        };
+        let mut a = FREE;
+        let mut b = FREE;
+        let (mut first, mut other) = (Vec::new(), Vec::new());
+        for value in [0, 20, 40, 60, 80, 110, 127] {
+            for command in r.send_on(0, value, a, b) {
+                let Command::WidgetSetValue { id, value: v } = command else {
+                    panic!("{command:?}");
+                };
+                assert_eq!(v, unit(value));
+                if id == A {
+                    a = taken(v);
+                    first.push(value);
+                } else {
+                    // A playback fader shows its value as its function's level,
+                    // which this snapshot does not carry: it stays at 0.
+                    if second == SliderMode::Channel {
+                        b = taken(v);
+                    }
+                    other.push(value);
+                }
+            }
+        }
+        assert_eq!(first, vec![80, 110, 127], "{second:?}");
+        let caught: Vec<u8> = [0, 20, 40, 60, 80, 110, 127]
+            .into_iter()
+            .filter(|&v| v >= other_at)
+            .collect();
+        assert_eq!(other, caught, "{second:?}");
+    }
+}
+
+#[test]
+fn a_shared_control_shows_how_far_it_is_from_the_fader_it_has_not_caught() {
+    let mut r = Rig::new(shared_control(SliderMode::Channel));
+    r.below(0.0, 0.8);
+    assert_eq!(r.send(0, FREE), moved(A, 0));
+    assert_eq!(r.send(30, taken(unit(0))), moved(A, 30));
+    assert_eq!(
+        r.waiting(taken(unit(30))),
+        vec![Waiting {
+            widget: B,
+            physical: unit(30)
+        }]
+    );
+}
+
+#[test]
+fn a_shared_control_moved_while_a_fader_is_hidden_must_catch_it_again() {
+    let mut r = Rig::new(shared_control(SliderMode::Channel));
+    r.below(0.0, 1.0);
+    // The fader of the first page is caught at the bottom.
+    assert_eq!(r.send(0, FREE), moved(A, 0));
+    // On the second page it is hidden, and the control moves to the middle.
+    assert_eq!(r.send_on(1, 60, taken(unit(0)), FREE), vec![]);
+    // Back: it shows where the control is now, before it moves again.
+    let ghosts = r.waiting(taken(unit(0)));
+    assert_eq!(
+        ghosts.first(),
+        Some(&Waiting {
+            widget: A,
+            physical: unit(60)
+        })
+    );
+    // The fader is still at the bottom, and must not jump.
+    assert_eq!(r.send_on(0, 64, taken(unit(0)), FREE), vec![]);
+    assert_eq!(r.send_on(0, 0, taken(unit(0)), FREE), moved(A, 0));
+}
+
+#[test]
+fn faders_of_different_pages_share_the_takeover_of_their_control() {
+    let mut show = show_with(SliderMode::Playback);
+    show.virtual_console.widgets[0].children[0].kind = WidgetKind::Slider {
+        mode: SliderMode::Playback,
+    };
+    let mut r = Rig::new(show);
+    // Nothing plays: both faders are at the bottom, where the control is.
+    assert_eq!(r.send_on(0, 0, FREE, FREE), moved(A, 0));
+    // On the other page it goes on from there, however fast.
+    assert_eq!(r.send_on(1, 40, FREE, FREE), moved(B, 40));
+}
+
 #[test]
 fn after_a_release_the_control_must_reach_the_value_of_the_channel_again() {
     let mut r = Rig::new(show());
