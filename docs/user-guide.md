@@ -133,6 +133,11 @@ still apply.
 
 A 16-bit channel (such as pan with its fine channel) is driven as a whole.
 
+The slider **takes the name of what it moves** when you bind it: "Spot 1 · Pan",
+"Pars · Strobe", "DMX 1.300", or, for a *Playback* or *Submaster* slider, the
+name of its function. Change the binding and the name follows; unbind it and it
+is "Fader" again. A name you typed yourself is never replaced.
+
 **Taking and releasing.** A fader does nothing until you move it: then it takes
 its channels and lights up. *Release* under the fader gives the channels back to
 what plays below, at once or in the fader's *Release fade* (in beats). A *Button*

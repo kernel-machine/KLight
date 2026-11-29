@@ -2255,5 +2255,24 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   await paged.getByRole('button', { name: 'Next page' }).click();
   await expect(names).toHaveText(['Bank dimmer 3', 'Bank dimmer 4']);
   await expect(paged.locator('.w.button', { hasText: 'Release bank' })).toBeVisible();
+
+  // A single slider is named after what it is bound to, until it is given a name.
+  await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
+  await page.getByRole('button', { name: 'Slider', exact: true }).click();
+  const label = page.getByLabel('Label', { exact: true });
+  await expect(label).toHaveValue('Fader');
+  await page.getByLabel('Mode').selectOption('Channel');
+  const binding = page.getByLabel('Channel binding');
+  await binding.selectOption('group_channel');
+  await expect(label).toHaveValue('Front · Intensity');
+  await binding.selectOption('raw');
+  await expect(label).toHaveValue('DMX 1.1');
+  await binding.selectOption('');
+  await expect(label).toHaveValue('Fader');
+  await label.fill('Strobes');
+  await label.press('Tab');
+  await binding.selectOption('raw');
+  await expect(page.getByLabel('DMX address')).toHaveValue('1');
+  await expect(label).toHaveValue('Strobes');
   await page.evaluate(() => (window as unknown as { bridge: WebSocket }).bridge.close());
 });
