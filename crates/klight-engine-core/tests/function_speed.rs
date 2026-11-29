@@ -277,6 +277,21 @@ fn the_speed_is_restored_after_a_restart() {
     assert_eq!(pixel_at(&mut again, 650 * MS), Some(1));
 }
 
+#[test]
+fn a_saved_speed_out_of_range_is_restored_at_one_with_a_warning() {
+    let mut e = rig();
+    ok(&mut e, 0, Command::StartFunction { id: FX });
+    let mut state = e.snapshot().state.clone();
+    for a in &mut state.active {
+        a.speed = 0.0;
+    }
+    let mut again = rig();
+    let warnings = again.restore(100 * MS, &state);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("speed"), "{warnings:?}");
+    assert_eq!(active(&again, FX).unwrap().speed, 1.0);
+}
+
 // ---- Widgets ----
 
 const BTN: WidgetId = WidgetId(1);
@@ -352,6 +367,59 @@ fn a_speed_fader_goes_from_a_quarter_to_four_times() {
     assert_eq!(set(&mut e, 0.5), 1.0);
     assert_eq!(set(&mut e, 0.75), 2.0);
     assert_eq!(set(&mut e, 1.0), 4.0);
+    err(
+        &mut e,
+        0,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: f32::NAN,
+        },
+    );
+}
+
+#[test]
+fn a_speed_button_needs_a_speed_a_function_can_run_at() {
+    let mut e = rig();
+    for factor in [0.0, 0.03, 32.0, f32::NAN] {
+        let props = WidgetProps {
+            speed: factor,
+            ..WidgetProps::default()
+        };
+        let widget = Widget {
+            id: BTN,
+            kind: WidgetKind::Button {
+                action: ButtonAction::Speed,
+            },
+            props,
+            function: Some(FX),
+            children: Vec::new(),
+        };
+        err(
+            &mut e,
+            0,
+            Command::SetVirtualConsole {
+                console: VirtualConsole {
+                    widgets: vec![widget],
+                },
+            },
+        );
+    }
+    // The ends of the range are fine.
+    console(&mut e, 16.0);
+    console(&mut e, 1.0 / 16.0);
+}
+
+#[test]
+fn a_speed_fader_on_a_stopped_function_does_nothing() {
+    let mut e = rig();
+    console(&mut e, 2.0);
+    // Moving the fader while the function is stopped is not an error: there
+    // is just nothing to speed up.
+    for value in [0.0, 0.5, 1.0] {
+        ok(&mut e, 0, Command::WidgetSetValue { id: FADER, value });
+    }
+    assert!(active(&e, FX).is_none());
+    // A value out of range is still refused.
     err(
         &mut e,
         0,

@@ -179,6 +179,28 @@ impl EffectOverrides {
         }
         out
     }
+
+    /// The same without the controls the effect `kind` does not have (it was
+    /// edited since they were set): they would still change its output, with
+    /// no control on the widget to put them back.
+    pub fn applicable_to(self, kind: &FunctionKind) -> Self {
+        let mut out = Self::new(self.function);
+        let all = [
+            self.size.map(EffectOverride::Size),
+            self.opening.map(EffectOverride::Opening),
+            self.color1.map(EffectOverride::Color1),
+            self.color2.map(EffectOverride::Color2),
+            self.chase_width.map(EffectOverride::ChaseWidth),
+            self.spread.map(EffectOverride::Spread),
+            self.level.map(EffectOverride::Level),
+        ];
+        for o in all.into_iter().flatten() {
+            if o.applies_to(kind) {
+                out.set(o);
+            }
+        }
+        out
+    }
 }
 
 /// A control of an animation widget a MIDI or OSC control can be mapped to

@@ -300,7 +300,7 @@
         max="1"
         step="0.005"
         value={level}
-        disabled={design}
+        disabled={design || (speedFader && !playing)}
         class="fader vertical"
         oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })}
       />

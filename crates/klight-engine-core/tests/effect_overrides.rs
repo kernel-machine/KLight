@@ -274,6 +274,49 @@ fn controls_the_effect_does_not_have_and_bad_values_are_errors() {
 }
 
 #[test]
+fn overrides_the_effect_no_longer_has_are_dropped_when_it_is_edited() {
+    let mut e = rig();
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    set(&mut e, CHASE, EffectOverride::Color1(Color::GREEN));
+    set(&mut e, CHASE, EffectOverride::ChaseWidth(2));
+    set(&mut e, CHASE, EffectOverride::Level(0.5));
+    let mut kind = matrix(MatrixAlgorithm::Chase {
+        color: RED,
+        background: BLUE,
+        width: 1,
+    });
+    if let FunctionKind::MatrixEffect(m) = &mut kind {
+        m.controls = MatrixControls::Dimmer;
+    }
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: function(CHASE, kind),
+        },
+    );
+    // A dimmer effect has no colors: the one set stops counting, the others
+    // stay.
+    let o = &e.snapshot().state.effect_overrides;
+    assert_eq!(o.len(), 1);
+    assert_eq!(o[0].color1, None);
+    assert_eq!(o[0].chase_width, Some(2));
+    assert_eq!(o[0].level, Some(0.5));
+}
+
+#[test]
+fn two_entries_for_one_effect_are_reported_when_restoring() {
+    let mut e = rig();
+    set(&mut e, CHASE, EffectOverride::Level(0.5));
+    let mut state = e.snapshot().state.clone();
+    state.effect_overrides.push(state.effect_overrides[0]);
+    let mut again = rig();
+    let warnings = again.restore(0, &state);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(again.snapshot().state.effect_overrides.len(), 1);
+}
+
+#[test]
 fn a_dimmer_matrix_has_no_colors() {
     let mut e = rig();
     let mut kind = matrix(MatrixAlgorithm::Chase {

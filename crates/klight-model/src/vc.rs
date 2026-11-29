@@ -179,6 +179,10 @@ pub enum SliderMode {
     Speed,
 }
 
+/// The speeds a function can run at (SPEC §7.6, *Function speed*).
+pub const SPEED_MIN: f32 = 1.0 / 16.0;
+pub const SPEED_MAX: f32 = 16.0;
+
 /// The speed a fader at `value` (0..1) sets: ¼ at 0, 1 at ½, 4 at 1.
 pub fn speed_from_fader(value: f32) -> f32 {
     let v = if value.is_finite() {
@@ -526,6 +530,24 @@ impl VirtualConsole {
             None
         }
         walk(&self.widgets, id)
+    }
+
+    /// The `Speed` buttons whose factor is not one a function can run at: a
+    /// press of one would only fail.
+    pub fn bad_speed_buttons(&self) -> Vec<&Widget> {
+        let mut out = Vec::new();
+        self.for_each(&mut |w| {
+            let speed_button = matches!(
+                w.kind,
+                WidgetKind::Button {
+                    action: ButtonAction::Speed
+                }
+            );
+            if speed_button && !(SPEED_MIN..=SPEED_MAX).contains(&w.props.speed) {
+                out.push(w);
+            }
+        });
+        out
     }
 
     /// The widgets that sit on a page their parent frame does not have (they

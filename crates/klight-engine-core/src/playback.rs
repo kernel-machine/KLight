@@ -305,9 +305,7 @@ pub struct Playback {
 
 /// Speed 1 of a function clock, in fixed point: powers of two are exact.
 pub const SPEED_ONE: u64 = 1 << 16;
-/// The speeds the core accepts (SPEC §7.6, *Function speed*).
-pub const SPEED_MIN: f32 = 1.0 / 16.0;
-pub const SPEED_MAX: f32 = 16.0;
+pub use klight_model::vc::{SPEED_MAX, SPEED_MIN};
 
 /// Fixed point rate of a speed; `None` outside the accepted range.
 pub fn speed_rate(speed: f32) -> Option<u64> {

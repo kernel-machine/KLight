@@ -435,14 +435,20 @@ impl Engine {
     fn recompile(&mut self) {
         self.prune_frame_pages();
         // Overrides of a function that is no longer an effect go.
+        // The controls the effect lost go too.
         let show = &self.show;
-        self.rt.overrides.retain(|o| {
-            show.function(o.function).is_some_and(|f| {
-                matches!(
-                    f.kind,
-                    FunctionKind::MovementEffect(_) | FunctionKind::MatrixEffect(_)
-                )
-            })
+        self.rt.overrides.retain_mut(|o| {
+            let Some(f) = show.function(o.function) else {
+                return false;
+            };
+            if !matches!(
+                f.kind,
+                FunctionKind::MovementEffect(_) | FunctionKind::MatrixEffect(_)
+            ) {
+                return false;
+            }
+            *o = o.applicable_to(&f.kind);
+            true
         });
         let compiled = Arc::new(CompiledShow::build(&self.show));
         let n = compiled.channel_count();
@@ -537,7 +543,10 @@ impl Engine {
                     state.current = state.current.filter(|&c| c < new.cues.len());
                     if let Some(cue) = state.current.and_then(|c| new.cues.get(c)) {
                         let mut inst = SceneInstance::default();
-                        inst.rebind(cue.scene.clone(), now, bpm, base, channels);
+                        // On the playback's own clock, which a speed change
+                        // or a pause has moved away from the show's.
+                        let at = p.clock.us(now);
+                        inst.rebind(cue.scene.clone(), at, bpm, base, channels);
                         p.instances.push(inst);
                     }
                     state.list = new;
@@ -1112,7 +1121,7 @@ impl Engine {
                     *s = show;
                     // A file is loaded as it is, but widgets on a page their
                     // frame does not have can never be shown: say so.
-                    let warnings = s
+                    let mut warnings: Vec<String> = s
                         .virtual_console
                         .widgets_beyond_pages()
                         .iter()
@@ -1124,6 +1133,12 @@ impl Engine {
                             )
                         })
                         .collect();
+                    warnings.extend(s.virtual_console.bad_speed_buttons().iter().map(|w| {
+                        format!(
+                            "console widget {}: speed x{} is out of range (1/16 to 16)",
+                            w.id.0, w.props.speed
+                        )
+                    }));
                     Ok(warnings)
                 });
                 self.rt.frame_pages.clear();
@@ -1644,6 +1659,17 @@ impl Engine {
                     if let Some(e) = console_binding_error(s, &compiled, &console) {
                         return Err(CommandError::invalid(e));
                     }
+                    let bad = console.bad_speed_buttons();
+                    if !bad.is_empty() {
+                        let list: Vec<String> = bad
+                            .iter()
+                            .map(|w| format!("{} (x{})", w.id.0, w.props.speed))
+                            .collect();
+                        return Err(CommandError::invalid(format!(
+                            "speed buttons need a factor from 1/16 to 16: {}",
+                            list.join(", ")
+                        )));
+                    }
                     let lost = console.widgets_beyond_pages();
                     if !lost.is_empty() {
                         let list: Vec<String> = lost
@@ -2157,7 +2183,12 @@ impl Engine {
                         let f = w
                             .function
                             .ok_or_else(|| CommandError::invalid("slider has no function"))?;
-                        self.set_function_speed(f, speed_from_fader(v))?;
+                        // A fader is dragged continuously: while the function
+                        // is stopped there is nothing to speed up, and that
+                        // is not an error.
+                        if self.is_active(f) {
+                            self.set_function_speed(f, speed_from_fader(v))?;
+                        }
                     }
                     SliderMode::Playback | SliderMode::Submaster => {
                         let f = w
@@ -2785,6 +2816,11 @@ impl Engine {
                 }
                 if let Some(rate) = speed_rate(a.speed) {
                     p.set_rate(rate, now, ctx.music);
+                } else {
+                    warnings.push(format!(
+                        "function {} has speed {} (1/16 to 16): restored at x1",
+                        id.0, a.speed
+                    ));
                 }
                 if a.paused {
                     p.toggle_pause(now, ctx.music);
@@ -2797,7 +2833,12 @@ impl Engine {
             let known = self.effect_kind(o.function).is_ok();
             if known && !self.rt.overrides.iter().any(|x| x.function == o.function) {
                 self.rt.overrides.push(o);
-            } else if !known {
+            } else if known {
+                warnings.push(format!(
+                    "effect {} has overrides twice: the first one is kept",
+                    o.function.0
+                ));
+            } else {
                 warnings.push(format!(
                     "effect {} not found: overrides dropped",
                     o.function.0
