@@ -887,6 +887,7 @@ impl Engine {
             Command::StartFunction { id }
             | Command::StopFunction { id }
             | Command::SetFunctionLevel { id, .. }
+            | Command::SetFunctionSpeed { id, .. }
             | Command::CueGo { id }
             | Command::CueBack { id }
             | Command::CuePause { id }
@@ -1754,6 +1755,14 @@ impl Engine {
         }
     }
 
+    /// Sets the speed of a running function (SPEC §7.6, *Function speed*).
+    fn set_function_speed(&mut self, id: FunctionId, speed: f32) -> Result<(), CommandError> {
+        let rate = speed_rate(speed)
+            .ok_or_else(|| CommandError::invalid(format!("speed {speed} (1/16 to 16)")))?;
+        self.with_playback(id, |p, _, ctx| p.set_rate(rate, ctx.now_us, ctx.music))
+            .ok_or_else(|| CommandError::not_found(format!("running function {}", id.0)))
+    }
+
     fn ctx_parts(&mut self) -> (Ctx<'_>, &mut Vec<Playback>, &mut Vec<SceneInstance>) {
         let rt = &mut self.rt;
         (
@@ -2251,6 +2260,7 @@ impl Engine {
                     self.rt.pending_levels.insert(id, level);
                 }
             }
+            Command::SetFunctionSpeed { id, speed } => self.set_function_speed(id, speed)?,
             Command::CueGo { id } => self.cue_go(id)?,
             Command::CueBack { id } => {
                 self.with_playback(id, |p, pool, ctx| p.cue_back(pool, ctx))

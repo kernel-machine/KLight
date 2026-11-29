@@ -243,6 +243,11 @@ pub enum Command {
         id: FunctionId,
         level: f32,
     },
+    /// Speed of a running function, `1/16..=16` (SPEC §7.6, *Function speed*).
+    SetFunctionSpeed {
+        id: FunctionId,
+        speed: f32,
+    },
     CueGo {
         id: FunctionId,
     },
