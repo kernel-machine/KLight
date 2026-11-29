@@ -468,6 +468,39 @@ like any button, allowed in Show mode, not undoable, not saved):
   the console, never the channels set in the Simple Desk, which has its own
   clear.
 
+**Palette buttons.** A button can apply a palette to a group live, without
+a scene: action `Palette` (press applies, press again removes) or
+`PaletteFlash` (applied while held). The button names the palette, the group
+and a fade (`palette`, `group`, `fade` in the widget properties, milliseconds
+or beats, default 0). All core rules, mappable to MIDI, allowed in Show mode,
+not undoable, not part of the show.
+- The values are those of the palette for each member of the group (its own
+  entry, otherwise the generic one, fans spread over the group order),
+  converted as scene values are (calibration, orientation, physical to DMX).
+  They go into the **live palettes** layer (§8.2), above effects and below the
+  programmer: a color palette button overrides a running color effect and the
+  scenes, while the programmer, the preview and the raw channels stay above it.
+- Inside the layer intensity is HTP and every other attribute is LTP: the
+  button pressed last wins on the channels it writes. Removing one gives each
+  of its channels back to the latest other applied button that writes it, or
+  to the layers below.
+- The fade applies both ways: intensity fades from 0 in and to 0 out, other
+  fadeable channels from what was there to the palette and back to what is
+  below; channels that cannot fade (wheels, gobos) switch when the button is
+  pressed and stay until the end of the fade out. Pressing again during the
+  fade out applies it again from where it is.
+- The button is **lit** while it is applied (not during its fade out). Which
+  buttons are applied is runtime state, published to clients and restored
+  after a restart without fade. A `Palette` press without a palette or group,
+  or naming unknown ones, is an error.
+- In a `SoloFrame`, pressing any child removes the palettes of the other
+  children and a palette button stops their functions. `StopAll` removes the
+  applied palettes too, with their fades. Editing the palette or the group
+  updates an applied button at once; changing or deleting the button removes
+  it at once.
+- For a color palette the button takes the palette color on screen unless it
+  has its own color.
+
 A button is **lit** while its function runs (`Restart`, `Next` and `Previous`
 are momentary and never lit; `Pause` is described above). It is also lit while a running
 chaser step or collection plays its function (paused state if that one is
@@ -610,12 +643,13 @@ operator releases it.
 ### 8.2 Layers (bottom to top)
 1. Base cues / scenes / chasers
 2. Effects (EFX, matrices)
-3. Programmer (Simple Desk, manual changes)
-4. Preview: scene values an editor is trying out (`SetPreview`), replacing what
+3. Live palettes: palettes applied by console buttons (§7.6)
+4. Programmer (Simple Desk, manual changes)
+5. Preview: scene values an editor is trying out (`SetPreview`), replacing what
    the layers below give those channels. It is not part of the show or of the
    saved state, only exists in Design mode, and ends by itself unless sent again
    within 3 s, so that an editor that goes away leaves nothing on the lights.
-5. Grand master and blackout
+6. Grand master and blackout
 
 Raw channels, set in the Simple Desk or held by console channel faders (§7.6),
 stay above the preview. A raw channel being released with a fade moves from its

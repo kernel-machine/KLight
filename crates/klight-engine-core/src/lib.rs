@@ -10,6 +10,7 @@ pub mod effects;
 pub mod engine;
 pub mod faders;
 pub mod frame;
+pub mod live;
 pub mod music;
 pub mod playback;
 pub mod preview;

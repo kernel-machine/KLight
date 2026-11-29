@@ -2,6 +2,8 @@
 import type { AreaId } from "./AreaId";
 import type { ChannelBinding } from "./ChannelBinding";
 import type { FocusPreset } from "./FocusPreset";
+import type { GroupId } from "./GroupId";
+import type { PaletteId } from "./PaletteId";
 import type { Rgb8 } from "./Rgb8";
 import type { TimeValue } from "./TimeValue";
 
@@ -34,4 +36,16 @@ channel: ChannelBinding | null,
 /**
  * Time a channel fader takes to give its channels back (0: at once).
  */
-release_fade: TimeValue, };
+release_fade: TimeValue, 
+/**
+ * The palette a palette button applies.
+ */
+palette: PaletteId | null, 
+/**
+ * The group a palette button applies it to.
+ */
+group: GroupId | null, 
+/**
+ * Fade in and out of a palette button (0: at once).
+ */
+fade: TimeValue, };

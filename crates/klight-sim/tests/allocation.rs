@@ -625,3 +625,115 @@ fn paused_and_stepped_playbacks_do_not_allocate_in_the_tick() {
     }
     assert_eq!(allocations, 0, "tick allocated {allocations} times");
 }
+
+#[test]
+fn applied_and_fading_palettes_do_not_allocate_in_the_tick() {
+    use klight_model::palette::{Palette, PaletteKind};
+    use klight_model::vc::ButtonAction;
+    let mut e = engine(test_show());
+    let base = scene(
+        1,
+        vec![
+            explicit(group(G_PIXELS), intensity(1.0)),
+            explicit(group(G_DIMMERS), intensity(0.3)),
+        ],
+        0,
+    );
+    ok(&mut e, 0, Command::SetFunction { function: base });
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(1) });
+    let palettes = [
+        (
+            1,
+            PaletteKind::Color,
+            AttributeValue::Color { color: Color::RED },
+        ),
+        (
+            2,
+            PaletteKind::Color,
+            AttributeValue::Color { color: Color::BLUE },
+        ),
+        (3, PaletteKind::Intensity, intensity(0.8)),
+        (
+            4,
+            PaletteKind::Position,
+            AttributeValue::Position {
+                pan: 90.0,
+                tilt: 45.0,
+            },
+        ),
+    ];
+    for (id, kind, value) in palettes {
+        let palette = Palette {
+            id: PaletteId(id),
+            name: format!("p{id}"),
+            kind,
+            generic: vec![value],
+            per_fixture: vec![],
+        };
+        ok(&mut e, 0, Command::SetPalette { palette });
+    }
+    let groups = [G_PIXELS, G_PIXELS, G_DIMMERS, G_SPOTS];
+    let widgets = (1..=4u32)
+        .zip(groups)
+        .map(|(id, group)| Widget {
+            id: WidgetId(id),
+            kind: WidgetKind::Button {
+                action: ButtonAction::Palette,
+            },
+            props: WidgetProps {
+                palette: Some(PaletteId(id)),
+                group: Some(group),
+                fade: TimeValue::Ms(2000),
+                ..WidgetProps::default()
+            },
+            function: None,
+            children: Vec::new(),
+        })
+        .collect();
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole { widgets },
+        },
+    );
+    let press = |e: &mut klight_engine_core::Engine, t, id| {
+        ok(e, t, Command::WidgetPress { id: WidgetId(id) });
+        ok(e, t, Command::WidgetRelease { id: WidgetId(id) });
+    };
+    let mut t = 0u64;
+    // Every button pressed once beforehand: the live list has its room.
+    for id in 1..=4 {
+        press(&mut e, t, id);
+    }
+    for _ in 0..10 {
+        t += 22_727;
+        e.tick(t);
+    }
+    let ticks = |e: &mut klight_engine_core::Engine, t: &mut u64, n| {
+        *t += 22_727;
+        e.tick(*t);
+        count(|| {
+            for _ in 0..n {
+                *t += 22_727;
+                e.tick(*t);
+            }
+        })
+    };
+    let mut allocations = 0;
+    // Fading in, applied, fading out, removed, again and again, and pressed
+    // again in another order (the last one pressed wins).
+    for round in 0..3u32 {
+        allocations += ticks(&mut e, &mut t, 40);
+        for id in [2, 1, 4, 3] {
+            press(&mut e, t, id);
+        }
+        allocations += ticks(&mut e, &mut t, 40);
+        allocations += ticks(&mut e, &mut t, 100);
+        for id in [1, 2, 3, 4].into_iter().skip(round as usize % 2) {
+            press(&mut e, t, id);
+        }
+        allocations += ticks(&mut e, &mut t, 150);
+    }
+    assert_eq!(allocations, 0, "tick allocated {allocations} times");
+}

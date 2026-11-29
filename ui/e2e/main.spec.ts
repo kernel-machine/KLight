@@ -2378,3 +2378,71 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
   await expect(label).toHaveValue('Strobes');
   await page.evaluate(() => (window as unknown as { bridge: WebSocket }).bridge.close());
 });
+
+test('palette buttons: a palette on a group, shown in its color and applied from the console', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  // A red palette and a group to apply it to, sent by a second client.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(`ws://${location.host}/ws`);
+        const commands = [
+          { type: 'set_mode', mode: 'Design', pin: null },
+          { type: 'set_palette', palette: { id: 900, name: 'Red wash', kind: 'Color', generic: [{ type: 'color', color: { r: 1, g: 0, b: 0 } }], per_fixture: [] } },
+          { type: 'set_group', group: { id: 900, name: 'Palette group', members: [], grid_width: 0, grid_height: 0 } },
+        ];
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'palettes' }));
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'snapshot') commands.forEach((command, i) => ws.send(JSON.stringify({ type: 'command', id: 900 + i, command })));
+          if (m.type === 'error') reject(new Error(JSON.stringify(m.error)));
+          if (m.type === 'ack' && m.id === 900 + commands.length - 1) {
+            ws.close();
+            resolve();
+          }
+        };
+      }),
+  );
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  const toolbar = page.locator('.toolbar');
+  await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
+  await toolbar.getByRole('button', { name: 'Button', exact: true }).click();
+  await page.getByLabel('Label', { exact: true }).fill('Red wash button');
+  await page.getByLabel('Label', { exact: true }).press('Tab');
+  const button = page.locator('.w.button', { hasText: 'Red wash button' });
+  await expect(button).toBeVisible();
+
+  // The palette fields show only for a palette action.
+  await expect(page.getByLabel('Palette', { exact: true })).toHaveCount(0);
+  await page.getByLabel('Action').selectOption('Palette');
+  await page.getByLabel('Palette', { exact: true }).selectOption('Red wash');
+  await page.getByLabel('Group', { exact: true }).selectOption('Palette group');
+  // With no color of its own, the button takes the palette's.
+  await expect(button).toHaveAttribute('style', /--c: ?rgb\(255, ?0, ?0\)/);
+
+  // Pressed in Show mode, it is applied; pressed again, removed.
+  const applied = async () => ((await runtime(page)).state.palettes as number[]).length;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const ws = new WebSocket(`ws://${location.host}/ws`);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'mode' }));
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'snapshot') ws.send(JSON.stringify({ type: 'command', id: 1, command: { type: 'set_mode', mode: 'Show', pin: null } }));
+          if (m.type === 'ack' || m.type === 'error') {
+            ws.close();
+            resolve();
+          }
+        };
+      }),
+  );
+  await expect(page.getByRole('button', { name: 'SHOW mode' })).toBeVisible();
+  await button.click();
+  await expect.poll(applied).toBe(1);
+  await expect(button).toHaveClass(/\bon\b/);
+  await button.click();
+  await expect.poll(applied).toBe(0);
+});

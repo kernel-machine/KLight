@@ -21,7 +21,7 @@ use klight_model::vc::{widget_light, Widget, WidgetKind, WidgetLight};
 use klight_model::{
     ActiveFunction, AreaId, ChannelRef, Color, FixtureId, FunctionCategory, FunctionId, GroupId,
     GroupLayout, MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TimeValue,
-    UniverseId,
+    UniverseId, WidgetId,
 };
 use wasm_bindgen::prelude::*;
 
@@ -496,7 +496,7 @@ pub fn frame_can_step(pages: u16, circular: bool, current: u16, forward: bool) -
 #[wasm_bindgen]
 pub fn widgets_never_shown_together(console: &str, a: u32, b: u32) -> bool {
     serde_json::from_str::<klight_model::vc::VirtualConsole>(console)
-        .is_ok_and(|c| c.never_shown_together(klight_model::WidgetId(a), klight_model::WidgetId(b)))
+        .is_ok_and(|c| c.never_shown_together(WidgetId(a), WidgetId(b)))
 }
 
 /// `[left, right, bottom, top]`: the degrees at which a head calibrated as the
@@ -742,18 +742,31 @@ pub fn beat_flash_bits(beat: f64, bpm: f64, beats_per_bar: u8) -> u8 {
     u8::from(f.on) | (u8::from(f.down) << 1)
 }
 
-fn widget_light_json(widget: &str, blackout: bool, active: &str) -> Result<WidgetLight, String> {
+fn widget_light_json(
+    widget: &str,
+    blackout: bool,
+    active: &str,
+    palettes: &str,
+) -> Result<WidgetLight, String> {
     let widget: Widget = parse(widget, "widget")?;
     let active: Vec<ActiveFunction> = parse(active, "active functions")?;
-    Ok(widget_light(&widget, blackout, &active))
+    let palettes: Vec<WidgetId> = parse(palettes, "applied palettes")?;
+    Ok(widget_light(&widget, blackout, &active, &palettes))
 }
 
 /// Whether a widget is lit: 0 = off, 1 = on, 2 = paused. `widget` is a JSON
-/// `Widget`, `active` a JSON `ActiveFunction[]`. The engine uses the same
-/// function for controller LEDs.
+/// `Widget`, `active` a JSON `ActiveFunction[]`, `palettes` the JSON ids of
+/// the applied palette buttons. The engine uses the same function for
+/// controller LEDs.
 #[wasm_bindgen]
-pub fn widget_light_code(widget: &str, blackout: bool, active: &str) -> Result<u8, JsError> {
-    let light = widget_light_json(widget, blackout, active).map_err(|e| JsError::new(&e))?;
+pub fn widget_light_code(
+    widget: &str,
+    blackout: bool,
+    active: &str,
+    palettes: &str,
+) -> Result<u8, JsError> {
+    let light =
+        widget_light_json(widget, blackout, active, palettes).map_err(|e| JsError::new(&e))?;
     Ok(match light {
         WidgetLight::Off => 0,
         WidgetLight::On => 1,
@@ -836,14 +849,20 @@ mod tests {
         };
         let active = r#"[{"id":10,"level":1,"position":0,"paused":false,"playing":[1]}]"#;
         assert_eq!(
-            widget_light_json(&button(1), false, active),
+            widget_light_json(&button(1), false, active, "[]"),
             Ok(WidgetLight::On)
         );
         assert_eq!(
-            widget_light_json(&button(2), false, active),
+            widget_light_json(&button(2), false, active, "[]"),
             Ok(WidgetLight::Off)
         );
-        assert!(widget_light_json("{", false, "[]").is_err());
+        let palette = r#"{"id":5,"kind":{"type":"button","action":"Palette"},"props":{"x":0,"y":0,"width":100,"height":70,"label":"P","color":null},"function":null}"#;
+        assert_eq!(
+            widget_light_json(palette, false, "[]", "[5]"),
+            Ok(WidgetLight::On)
+        );
+        assert!(widget_light_json("{", false, "[]", "[]").is_err());
+        assert!(widget_light_json(palette, false, "[]", "{").is_err());
     }
 
     #[test]

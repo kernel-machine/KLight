@@ -523,7 +523,7 @@ pub fn widget_state(
             WidgetState::Inactive
         };
     }
-    match widget_light(w, rt.state.blackout, &rt.state.active) {
+    match widget_light(w, rt.state.blackout, &rt.state.active, &rt.state.palettes) {
         WidgetLight::Off => WidgetState::Inactive,
         WidgetLight::On => WidgetState::Active,
         WidgetLight::Paused => WidgetState::Armed,
@@ -824,19 +824,9 @@ colors = [ { value = 0, color = "#000000" }, { value = 5, color = "#ff0000" }, {
             id: klight_model::WidgetId(id),
             kind,
             props: WidgetProps {
-                area: None,
-                glide: Default::default(),
-                focus: None,
-                x: 0,
-                y: 0,
                 width: 10,
                 height: 10,
-                label: String::new(),
-                color: None,
-                page: 0,
-                show_zoom: true,
-                channel: None,
-                release_fade: Default::default(),
+                ..WidgetProps::default()
             },
             function: None,
             children: Vec::new(),

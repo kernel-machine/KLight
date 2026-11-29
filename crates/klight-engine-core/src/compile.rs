@@ -271,6 +271,8 @@ pub struct CompiledShow {
     pub intensity_addr: Vec<[bool; UNIVERSE_SIZE]>,
     /// The channel faders of the console.
     pub faders: Vec<crate::faders::CompiledFader>,
+    /// The palette buttons of the console.
+    pub palette_buttons: Vec<crate::live::CompiledPaletteButton>,
 }
 
 const MAX_WARNINGS: usize = 200;
@@ -445,6 +447,7 @@ impl CompiledShow {
         }
 
         crate::faders::compile_faders(show, &mut c);
+        crate::live::compile_palette_buttons(show, &mut c);
 
         for conflict in validate::address_conflicts(show) {
             c.warn(format!(
