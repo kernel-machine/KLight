@@ -3,6 +3,7 @@ import type { ActiveFunction } from "./ActiveFunction";
 import type { AreaFocus } from "./AreaFocus";
 import type { ChannelFader } from "./ChannelFader";
 import type { ChannelOverride } from "./ChannelOverride";
+import type { EffectOverrides } from "./EffectOverrides";
 import type { FramePage } from "./FramePage";
 import type { OperatingMode } from "./OperatingMode";
 import type { ProgrammerEntry } from "./ProgrammerEntry";
@@ -33,4 +34,9 @@ faders: Array<ChannelFader>,
  * The palette buttons applied, in the order they were pressed (the last
  * one wins).
  */
-palettes: Array<WidgetId>, };
+palettes: Array<WidgetId>, 
+/**
+ * What the animation widgets changed in the effects, by function
+ * (SPEC §7.6, *Animation widget*).
+ */
+effect_overrides: Array<EffectOverrides>, };

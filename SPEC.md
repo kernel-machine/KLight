@@ -414,7 +414,7 @@ Types for v1 (parity with QLC+):
 - Containers: `Frame` and `SoloFrame` (only one active child), both with pages
   (see *Frame pages* below).
 - Controls: `Button`, `Slider` (playback / submaster / grand master / channel,
-  see *Channel faders* below), `Knob`,
+  see *Channel faders* below / speed, see *Function speed* below), `Knob`,
   `XYPad`, `SpeedDial` (tap tempo, multipliers). The UI does not offer new
   speed dials: tempo is tapped from the global control. Shows that already
   contain one keep working.
@@ -425,14 +425,15 @@ Types for v1 (parity with QLC+):
   cannot move) or no movement on the area plays (`area_is_driven`, core); a `Knob` bound to an area sets its zoom; a button
   resets the focus or recalls a saved one (center and zoom stored in the
   widget), lit while the focus is there. Their glide is set in the widget. They hold the focus of their area for the operator, like the direct commands, so automation cannot take it back.
-- Playback: `CueListWidget`, `AnimationWidget` (matrix control).
+- Playback: `CueListWidget`, `AnimationWidget` (live control of a movement
+  or matrix effect, see *Animation widget* below).
 - Informational: `Label`, `Clock`.
 
 **Behaviours** (e.g. SoloFrame exclusivity, cue advance) are core rules, not UI rules.
 
 Only these widgets act on a function: buttons that act on one (`Toggle`,
-`Flash`, `Restart`, `Pause`, `Next`, `Previous`), playback
-and submaster sliders, knobs without an area, `CueListWidget` and
+`Flash`, `Restart`, `Pause`, `Next`, `Previous`, `Speed`), playback,
+submaster and speed sliders, knobs without an area, `CueListWidget` and
 `AnimationWidget` (`uses_function`, core). Design mode offers the function only
 there. Any other widget keeps the function it had, which does nothing until a
 change of action, mode or area uses it again.
@@ -464,6 +465,10 @@ like any button, allowed in Show mode, not undoable, not saved):
   there). Next on a stopped function in a `SoloFrame` stops the other children
   like `Toggle`. Any other kind
   of function, or Previous on a function that is not running, is an error.
+- **Speed**: sets the speed of the running function to the button's factor
+  (`speed` in the widget properties, default 1; the UI offers ¼, ½, 1, 2, 4).
+  Lit while the function runs at that speed. A function that is not running
+  is an error.
 - **Release all** (see *Channel faders*) only releases the channel faders of
   the console, never the channels set in the Simple Desk, which has its own
   clear.
@@ -500,6 +505,49 @@ not undoable, not part of the show.
   it at once.
 - For a color palette the button takes the palette color on screen unless it
   has its own color.
+
+**Function speed.** Every running function has a speed, a runtime factor
+(`speed` in its `ActiveFunction`, default 1; the core accepts 1/16..=16,
+finite, anything else is an error), set with `SetFunctionSpeed { id,
+speed }`, a `Speed` button or a `Slider` in **Speed** mode (bound to the
+function; its value 0..1 maps to ¼..4 on a log scale, ½ is 1). All core
+rules, allowed in Show mode, not undoable, not saved; it is part of the
+runtime state, restored after a restart, and goes back to 1 when the
+function stops.
+- It scales everything the function plays in time: effect cycles, chaser
+  holds and fades, cue fades and auto-follow times, and what a chaser step or
+  collection plays (they inherit it). ×2 plays twice as fast; for times in
+  beats twice per beat period, still locked to the global tempo (§8.4).
+- A change of speed never makes the function jump: each running function
+  has its own clock, which runs at its speed from where it is. A pause is
+  that clock stopped. At speed 1 the clock is the show clock. Speeds that
+  are powers of two are exact: an effect in beats that goes 1 → 2 → 1 with
+  the changes on beats is back on the beat grid.
+
+**Animation widget.** An `AnimationWidget` bound to a movement or matrix
+effect controls it live: Start/Stop, its speed (as above) and, for a
+movement, **size** (scale of width and height, 0..2) and **opening** (the
+width of a fan, 0..2); for a matrix, **color 1** and **color 2** (the two
+colors of the pattern, in the order the matrix editor carries them:
+color/background, from/to), **chase width** (1..16), **spread** of a
+rainbow (0.25..4) and **level** (0..1, scales its output). The widget shows
+only the controls the effect has (no colors in dimmer mode or for a
+rainbow, chase width only for a chase, spread only for a rainbow, opening
+only for a fan) and a **Reset**.
+- These are **live overrides**, not edits: runtime state kept per function
+  (`effect_overrides` in the runtime state, published to clients, also for a
+  stopped function), set with
+  `SetEffectOverride { id, value }` (value: the control and its value) and cleared with
+  `ResetEffectOverrides { id }`. Values are clamped to the ranges
+  above. They are not saved and not undoable; the saved effect never
+  changes, so the FX editor shows the saved values. Reset goes back to them.
+- Overrides are kept while the show runs, also while the function is
+  stopped and when it starts again (a tweak survives re-triggering), until
+  Reset or a show load. They are restored after a restart. They apply
+  wherever the function plays (alone, as a chaser step or in a collection).
+- Each control is mappable to MIDI/OSC (`InputTarget::Animation { widget,
+  control }`), the continuous ones with soft takeover like faders (§10.1);
+  colors are not continuous: they are set from palette color presets.
 
 A button is **lit** while its function runs (`Restart`, `Next` and `Previous`
 are momentary and never lit; `Pause` is described above). It is also lit while a running

@@ -265,7 +265,7 @@ describe('mappingConflicts', () => {
   });
 
   it('does not count a widget on another page of the same frame as a conflict', () => {
-    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, fade: { ms: 0 } });
+    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 } });
     const button = (id: number, page: number): Widget => ({ id, kind: { type: 'button', action: 'Toggle' }, props: props(page), function: null, children: [] });
     const console: VirtualConsole = {
       widgets: [{ id: 1, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: props(0), function: null, children: [button(4, 0), button(6, 1), button(7, 0)] }, button(8, 0)],
@@ -278,10 +278,16 @@ describe('mappingConflicts', () => {
     // Without the console nothing is known: the warning stays.
     expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 6 }).others.map((x) => x.id)).toEqual([1]);
   });
+
+  it('counts the controls of an animation widget as that widget', () => {
+    const animated: InputMapping[] = [{ id: 9, device: 'pad', message: note, target: { type: 'animation', widget: 4, control: 'level' } }];
+    expect(mappingConflicts(animated, 'pad', note, { type: 'animation', widget: 4, control: 'level' })).toEqual({ same: true, others: [] });
+    expect(mappingConflicts(animated, 'pad', note, { type: 'animation', widget: 4, control: 'speed' }).others.map((x) => x.id)).toEqual([9]);
+  });
 });
 
 describe('frameKind', () => {
-  const child = (page: number): Widget => ({ id: page + 10, kind: { type: 'label' }, props: { x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, fade: { ms: 0 } }, function: null, children: [] });
+  const child = (page: number): Widget => ({ id: page + 10, kind: { type: 'label' }, props: { x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 } }, function: null, children: [] });
   const frame = (kind: Widget['kind'], pages: number[]): Widget => ({ ...child(0), id: 1, kind, children: pages.map(child) });
   // Regression: switching to solo frame and back reset a frame to one page.
   it('keeps the pages a frame needs', () => {
@@ -351,7 +357,7 @@ describe('names of copies', () => {
 });
 
 describe('describeInputTarget (from the core)', () => {
-  const props = { x: 0, y: 0, width: 100, height: 70, color: null, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, fade: { ms: 0 } };
+  const props = { x: 0, y: 0, width: 100, height: 70, color: null, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 } };
   const fader: Widget = { id: 8, kind: { type: 'slider', mode: 'Playback' }, props: { ...props, label: 'Fader', page: 1 }, function: null, children: [] };
   const frame: Widget = { id: 7, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: { ...props, label: 'Looks', page: 0 }, function: null, children: [fader] };
   const console_ = { ...show([]), virtual_console: { widgets: [frame] } };

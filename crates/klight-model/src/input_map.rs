@@ -44,6 +44,11 @@ pub enum InputTarget {
     FaderRelease {
         fader: WidgetId,
     },
+    /// A control of an animation widget.
+    Animation {
+        widget: WidgetId,
+        control: crate::overrides::AnimationControl,
+    },
 }
 
 impl InputTarget {
@@ -53,7 +58,8 @@ impl InputTarget {
             InputTarget::Widget { id }
             | InputTarget::FramePageNext { frame: id }
             | InputTarget::FramePagePrevious { frame: id }
-            | InputTarget::FaderRelease { fader: id } => Some(*id),
+            | InputTarget::FaderRelease { fader: id }
+            | InputTarget::Animation { widget: id, .. } => Some(*id),
             InputTarget::GrandMaster | InputTarget::Blackout | InputTarget::TapTempo => None,
         }
     }

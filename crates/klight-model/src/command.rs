@@ -243,6 +243,21 @@ pub enum Command {
         id: FunctionId,
         level: f32,
     },
+    /// Changes one control of a movement or matrix effect, live
+    /// (SPEC §7.6, *Animation widget*).
+    SetEffectOverride {
+        id: FunctionId,
+        value: crate::overrides::EffectOverride,
+    },
+    /// Back to the saved effect.
+    ResetEffectOverrides {
+        id: FunctionId,
+    },
+    /// Speed of a running function, `1/16..=16` (SPEC §7.6, *Function speed*).
+    SetFunctionSpeed {
+        id: FunctionId,
+        speed: f32,
+    },
     CueGo {
         id: FunctionId,
     },

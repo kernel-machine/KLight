@@ -10,6 +10,7 @@ pub mod function;
 pub mod ids;
 pub mod input_map;
 pub mod inspect;
+pub mod overrides;
 pub mod palette;
 pub mod patch;
 pub mod runtime;
@@ -33,6 +34,7 @@ pub use function::{
     Timing, ValueSource,
 };
 pub use ids::*;
+pub use overrides::{first_color, second_color, AnimationControl, EffectOverride, EffectOverrides};
 pub use palette::{Palette, PaletteKind};
 pub use patch::{
     Area, AreaCalibration, AreaEdge, FixtureArea, FixtureGroup, GroupLayout, GroupMember,

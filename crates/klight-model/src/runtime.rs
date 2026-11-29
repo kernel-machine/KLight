@@ -57,6 +57,10 @@ pub fn beat_flash(beat: f64, bpm: f64, beats_per_bar: u8) -> BeatFlash {
     }
 }
 
+fn speed_one() -> f32 {
+    1.0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ActiveFunction {
@@ -67,6 +71,9 @@ pub struct ActiveFunction {
     pub position: Option<u32>,
     #[serde(default)]
     pub paused: bool,
+    /// Speed factor (SPEC §7.6, *Function speed*); 1 when absent.
+    #[serde(default = "speed_one")]
+    pub speed: f32,
     /// Functions played inside this one: the current step of a chaser and the
     /// members of a collection (itself running, or as that step).
     #[serde(default)]
@@ -210,6 +217,10 @@ pub struct RuntimeState {
     /// one wins).
     #[serde(default)]
     pub palettes: Vec<crate::ids::WidgetId>,
+    /// What the animation widgets changed in the effects, by function
+    /// (SPEC §7.6, *Animation widget*).
+    #[serde(default)]
+    pub effect_overrides: Vec<crate::overrides::EffectOverrides>,
 }
 
 impl Default for RuntimeState {
@@ -231,6 +242,7 @@ impl Default for RuntimeState {
             frame_pages: Vec::new(),
             faders: Vec::new(),
             palettes: Vec::new(),
+            effect_overrides: Vec::new(),
         }
     }
 }

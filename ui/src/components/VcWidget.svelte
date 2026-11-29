@@ -4,7 +4,7 @@
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
-  import { padFromFocus, knobFromZoom, widgetLight, canStepPage, areaIsDriven } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
 
   let {
     widget,
@@ -48,15 +48,36 @@
   const channelFader = $derived(widget.kind.type === 'slider' && widget.kind.mode === 'Channel');
   const fader = $derived(channelFader ? app.s.runtime?.state.faders.find((f) => f.widget === widget.id) : undefined);
   const taken = $derived(fader?.taken ?? false);
+  // A speed fader sits where the function's speed is (1 in the middle).
+  const speedFader = $derived(widget.kind.type === 'slider' && widget.kind.mode === 'Speed');
+  const speed = $derived(active?.speed ?? 1);
   const level = $derived(
     channelFader
       ? taken
         ? fader!.level
         : (app.s.faderLevels.get(widget.id) ?? 0)
-      : widget.kind.type === 'slider' && widget.kind.mode === 'GrandMaster'
-        ? (app.s.runtime?.state.grand_master ?? 1)
-        : (active?.level ?? 0),
+      : speedFader
+        ? faderAtSpeed(speed)
+        : widget.kind.type === 'slider' && widget.kind.mode === 'GrandMaster'
+          ? (app.s.runtime?.state.grand_master ?? 1)
+          : (active?.level ?? 0),
   );
+  const speedText = (v: number) => `×${+v.toFixed(2)}`;
+
+  // An animation widget: the controls its effect has, from the core, and where
+  // each one is now (the effect as it plays, not as it is saved).
+  const effectOverrides = $derived(app.s.runtime?.state.effect_overrides?.find((o) => o.function === widget.function) ?? null);
+  const animation = $derived(
+    widget.kind.type === 'animation' && widget.function !== null && app.s.show ? animationControls(app.s.show, widget.function) : [],
+  );
+  const animationValue = (control: (typeof animation)[number]['control']) =>
+    app.s.show && widget.function !== null ? animationPosition(app.s.show, widget.function, control, effectOverrides, speed) : 0;
+  function animate(control: (typeof animation)[number]['control'], v: number) {
+    if (!app.s.show || widget.function === null) return;
+    const command = animationCommand(app.s.show, widget.function, control, v);
+    if (command) run(command);
+  }
+  const playing = $derived(!!active);
 
   // Pages: the current one belongs to the core, so every client shows the same.
   const paged = $derived(widget.kind.type === 'frame' || widget.kind.type === 'solo_frame' ? widget.kind : null);
@@ -279,17 +300,40 @@
         max="1"
         step="0.005"
         value={level}
-        disabled={design}
+        disabled={design || (speedFader && !playing)}
         class="fader vertical"
         oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })}
       />
       {#if ghost !== null}<div class="ghost" data-testid="takeover-ghost" style="--p:{ghost}"></div>{/if}
     </div>
-    <div class="val">{Math.round(level * 100)}%</div>
+    <div class="val">{speedFader ? speedText(speed) : `${Math.round(level * 100)}%`}</div>
     {#if channelFader}
       <button class="release" disabled={design || !taken} aria-label="Release {p.label || 'fader'}"
         onpointerdown={(e) => !design && e.stopPropagation()}
         onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}>Release</button>
+    {/if}
+  {:else if widget.kind.type === 'animation'}
+    <div class="label" title={p.label}>{p.label}</div>
+    {#if animation.length === 0}
+      <div class="hint">Pick a movement or matrix effect</div>
+    {:else}
+      <div class="anim" role="group" aria-label="Controls of {p.label || 'animation'}" onpointerdown={(e) => !design && e.stopPropagation()}>
+        {#each animation as c (c.control)}
+          {#if c.control === 'start_stop'}
+            <button class:lit={playing} disabled={design} aria-pressed={playing} aria-label="Start or stop {p.label || 'animation'}"
+              onclick={() => run({ type: playing ? 'stop_function' : 'start_function', id: widget.function! })}>{playing ? 'Stop' : 'Start'}</button>
+          {:else if c.control === 'reset'}
+            <button disabled={design} aria-label="Reset {p.label || 'animation'}" onclick={() => run({ type: 'reset_effect_overrides', id: widget.function! })}>Reset</button>
+          {:else}
+            <label class="ctl">
+              <span>{c.label}{c.control === 'speed' ? ` ${speedText(speed)}` : ''}</span>
+              <input type="range" min="0" max="1" step="0.005" disabled={design || (c.control === 'speed' && !playing)}
+                aria-label="{c.label} of {p.label || 'animation'}" value={animationValue(c.control)}
+                oninput={(e) => animate(c.control, Number(e.currentTarget.value))} />
+            </label>
+          {/if}
+        {/each}
+      </div>
     {/if}
   {:else if widget.kind.type === 'cue_list'}
     <div class="label">{p.label}</div>
@@ -352,6 +396,11 @@
   /* A fader is narrow and its name says what it moves: two lines at most, the
      whole of it as a tooltip. */
   .w.slider > .label { flex: none; max-width: 100%; box-sizing: border-box; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .anim { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: center; padding: 0 6px 4px; width: 100%; box-sizing: border-box; overflow: auto; }
+  .anim button { padding: 0 8px; line-height: 20px; }
+  .anim button.lit { background: var(--c); color: #000; font-weight: 700; }
+  .ctl { display: flex; flex-direction: column; font-size: 10px; color: var(--muted); min-width: 70px; flex: 1; }
+  .ctl input { width: 100%; }
   .big { font-size: 22px; font-weight: 700; }
   .val { font-size: 11px; color: var(--muted); }
   .fader-box { position: relative; flex: 1; min-height: 0; width: min(52px, calc(100% - 8px)); }

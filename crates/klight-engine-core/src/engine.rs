@@ -14,8 +14,8 @@ use klight_model::runtime::{
 };
 use klight_model::validate::{self, PatchError};
 use klight_model::vc::{
-    step_page, ButtonAction, ChannelBinding, FramePage, SliderMode, VirtualConsole, Widget,
-    WidgetKind,
+    speed_from_fader, step_page, ButtonAction, ChannelBinding, FramePage, SliderMode,
+    VirtualConsole, Widget, WidgetKind,
 };
 use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
@@ -23,6 +23,7 @@ use klight_model::{
     Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
     Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
 };
+use klight_model::{EffectOverride, EffectOverrides};
 
 use crate::compile::{
     CompiledFunction, CompiledMatrix, CompiledMovement, CompiledShow, LogicalChannel, Merge, Role,
@@ -36,7 +37,8 @@ use crate::frame::{DmxFrame, FrameSlot};
 use crate::live::{self, LivePalette};
 use crate::music::MusicClock;
 use crate::playback::{
-    scale, ChaserState, Ctx, CueState, Layer, Playback, PlaybackKind, SceneInstance,
+    scale, speed_rate, ChaserState, Ctx, CueState, FnClock, Layer, Playback, PlaybackKind,
+    SceneInstance,
 };
 use crate::raw::{self, apply_raw_channels, RawChannel, RawUniverse};
 use crate::scene_edit::add_scene_members;
@@ -77,6 +79,8 @@ struct Runtime {
     palettes: Layer,
     /// The palette buttons applied or fading out, in the order pressed.
     live: Vec<LivePalette>,
+    /// What the animation widgets changed in the effects, by function.
+    overrides: Vec<EffectOverrides>,
     /// Work layer to merge the scenes of a collection.
     mix: Layer,
     programmer: Layer,
@@ -244,6 +248,7 @@ impl Engine {
                 effects: Layer::default(),
                 palettes: Layer::default(),
                 live: Vec::with_capacity(64),
+                overrides: Vec::with_capacity(64),
                 mix: Layer::default(),
                 programmer: Layer::default(),
                 programmer_entries: Vec::new(),
@@ -315,7 +320,8 @@ impl Engine {
                         id: p.id,
                         level: f32::from(p.level) / 65535.0,
                         position: p.position(),
-                        paused: p.paused_since.is_some(),
+                        paused: p.clock.is_paused(),
+                        speed: p.clock.speed(),
                         playing,
                     }
                 })
@@ -384,6 +390,7 @@ impl Engine {
                 .filter(|l| l.applied)
                 .map(|l| l.widget)
                 .collect(),
+            effect_overrides: self.rt.overrides.clone(),
         }
     }
 
@@ -427,6 +434,22 @@ impl Engine {
 
     fn recompile(&mut self) {
         self.prune_frame_pages();
+        // Overrides of a function that is no longer an effect go.
+        // The controls the effect lost go too.
+        let show = &self.show;
+        self.rt.overrides.retain_mut(|o| {
+            let Some(f) = show.function(o.function) else {
+                return false;
+            };
+            if !matches!(
+                f.kind,
+                FunctionKind::MovementEffect(_) | FunctionKind::MatrixEffect(_)
+            ) {
+                return false;
+            }
+            *o = o.applicable_to(&f.kind);
+            true
+        });
         let compiled = Arc::new(CompiledShow::build(&self.show));
         let n = compiled.channel_count();
         self.rt.base.resize(n);
@@ -496,12 +519,7 @@ impl Engine {
             };
             let channels = &self.compiled.channels;
             let base = &self.rt.base;
-            let ctx = Ctx {
-                now_us: now,
-                music: &self.rt.music,
-                base,
-                channels,
-            };
+            let ctx = Ctx::new(now, &self.rt.music, base, channels);
             match (&mut p.kind, cf) {
                 (PlaybackKind::Scene(s), CompiledFunction::Scene(new)) => {
                     *s = new.clone();
@@ -525,7 +543,10 @@ impl Engine {
                     state.current = state.current.filter(|&c| c < new.cues.len());
                     if let Some(cue) = state.current.and_then(|c| new.cues.get(c)) {
                         let mut inst = SceneInstance::default();
-                        inst.rebind(cue.scene.clone(), now, bpm, base, channels);
+                        // On the playback's own clock, which a speed change
+                        // or a pause has moved away from the show's.
+                        let at = p.clock.us(now);
+                        inst.rebind(cue.scene.clone(), at, bpm, base, channels);
                         p.instances.push(inst);
                     }
                     state.list = new;
@@ -890,6 +911,9 @@ impl Engine {
             Command::StartFunction { id }
             | Command::StopFunction { id }
             | Command::SetFunctionLevel { id, .. }
+            | Command::SetFunctionSpeed { id, .. }
+            | Command::SetEffectOverride { id, .. }
+            | Command::ResetEffectOverrides { id }
             | Command::CueGo { id }
             | Command::CueBack { id }
             | Command::CuePause { id }
@@ -1097,7 +1121,7 @@ impl Engine {
                     *s = show;
                     // A file is loaded as it is, but widgets on a page their
                     // frame does not have can never be shown: say so.
-                    let warnings = s
+                    let mut warnings: Vec<String> = s
                         .virtual_console
                         .widgets_beyond_pages()
                         .iter()
@@ -1109,9 +1133,18 @@ impl Engine {
                             )
                         })
                         .collect();
+                    warnings.extend(s.virtual_console.bad_speed_buttons().iter().map(|w| {
+                        format!(
+                            "console widget {}: speed x{} is out of range (1/16 to 16)",
+                            w.id.0, w.props.speed
+                        )
+                    }));
                     Ok(warnings)
                 });
                 self.rt.frame_pages.clear();
+                if r.is_ok() {
+                    self.rt.overrides.clear();
+                }
                 // Loading a show takes nothing: what the faders held is free
                 // (the channels of the Simple Desk stay).
                 if r.is_ok() {
@@ -1626,6 +1659,17 @@ impl Engine {
                     if let Some(e) = console_binding_error(s, &compiled, &console) {
                         return Err(CommandError::invalid(e));
                     }
+                    let bad = console.bad_speed_buttons();
+                    if !bad.is_empty() {
+                        let list: Vec<String> = bad
+                            .iter()
+                            .map(|w| format!("{} (x{})", w.id.0, w.props.speed))
+                            .collect();
+                        return Err(CommandError::invalid(format!(
+                            "speed buttons need a factor from 1/16 to 16: {}",
+                            list.join(", ")
+                        )));
+                    }
                     let lost = console.widgets_beyond_pages();
                     if !lost.is_empty() {
                         let list: Vec<String> = lost
@@ -1757,15 +1801,69 @@ impl Engine {
         }
     }
 
+    /// The effect function an animation widget can change.
+    fn effect_kind(&self, id: FunctionId) -> Result<&FunctionKind, CommandError> {
+        let f = self
+            .show
+            .function(id)
+            .ok_or_else(|| CommandError::not_found(format!("function {}", id.0)))?;
+        match f.kind {
+            FunctionKind::MovementEffect(_) | FunctionKind::MatrixEffect(_) => Ok(&f.kind),
+            _ => Err(CommandError::invalid(format!(
+                "function {} is not a movement or matrix effect",
+                id.0
+            ))),
+        }
+    }
+
+    /// Changes one control of an effect, live (SPEC §7.6, *Animation widget*).
+    fn set_effect_override(
+        &mut self,
+        id: FunctionId,
+        value: EffectOverride,
+    ) -> Result<(), CommandError> {
+        if !value.applies_to(self.effect_kind(id)?) {
+            return Err(CommandError::invalid(format!(
+                "function {} has no such control",
+                id.0
+            )));
+        }
+        let value = value
+            .clamped()
+            .ok_or_else(|| CommandError::invalid("not a number"))?;
+        let i = match self.rt.overrides.iter().position(|o| o.function == id) {
+            Some(i) => i,
+            None => {
+                self.rt.overrides.push(EffectOverrides::new(id));
+                self.rt.overrides.len() - 1
+            }
+        };
+        let set = self.rt.overrides.get_mut(i).is_some_and(|o| o.set(value));
+        if set {
+            Ok(())
+        } else {
+            Err(CommandError::invalid("not a number"))
+        }
+    }
+
+    fn reset_effect_overrides(&mut self, id: FunctionId) -> Result<(), CommandError> {
+        self.effect_kind(id)?;
+        self.rt.overrides.retain(|o| o.function != id);
+        Ok(())
+    }
+
+    /// Sets the speed of a running function (SPEC §7.6, *Function speed*).
+    fn set_function_speed(&mut self, id: FunctionId, speed: f32) -> Result<(), CommandError> {
+        let rate = speed_rate(speed)
+            .ok_or_else(|| CommandError::invalid(format!("speed {speed} (1/16 to 16)")))?;
+        self.with_playback(id, |p, _, ctx| p.set_rate(rate, ctx.now_us, ctx.music))
+            .ok_or_else(|| CommandError::not_found(format!("running function {}", id.0)))
+    }
+
     fn ctx_parts(&mut self) -> (Ctx<'_>, &mut Vec<Playback>, &mut Vec<SceneInstance>) {
         let rt = &mut self.rt;
         (
-            Ctx {
-                now_us: self.now_us,
-                music: &rt.music,
-                base: &rt.base,
-                channels: &self.compiled.channels,
-            },
+            Ctx::new(self.now_us, &rt.music, &rt.base, &self.compiled.channels),
             &mut rt.playbacks,
             &mut rt.pool,
         )
@@ -1833,8 +1931,7 @@ impl Engine {
             stopping: false,
             started_us: now,
             started_beat,
-            paused_since: None,
-            paused_beat: 0,
+            clock: FnClock::SHOW,
             groups: 0,
             effect_until: None,
         };
@@ -2000,6 +2097,12 @@ impl Engine {
                             CommandError::not_found(format!("active function {}", f.0))
                         })?;
                 }
+                ButtonAction::Speed => {
+                    let f = w
+                        .function
+                        .ok_or_else(|| CommandError::invalid("button has no function"))?;
+                    self.set_function_speed(f, w.props.speed)?;
+                }
                 ButtonAction::Next | ButtonAction::Previous => {
                     let f = w
                         .function
@@ -2076,6 +2179,17 @@ impl Engine {
                 match mode {
                     SliderMode::GrandMaster => self.rt.grand_master = v,
                     SliderMode::Channel => self.move_channel_fader(id, v)?,
+                    SliderMode::Speed => {
+                        let f = w
+                            .function
+                            .ok_or_else(|| CommandError::invalid("slider has no function"))?;
+                        // A fader is dragged continuously: while the function
+                        // is stopped there is nothing to speed up, and that
+                        // is not an error.
+                        if self.is_active(f) {
+                            self.set_function_speed(f, speed_from_fader(v))?;
+                        }
+                    }
                     SliderMode::Playback | SliderMode::Submaster => {
                         let f = w
                             .function
@@ -2234,7 +2348,7 @@ impl Engine {
             return self.start_function(id);
         }
         self.with_playback(id, |p, pool, ctx| {
-            if p.paused_since.is_some() {
+            if p.clock.is_paused() {
                 p.toggle_pause(ctx.now_us, ctx.music);
             } else {
                 p.cue_go(pool, ctx);
@@ -2260,6 +2374,9 @@ impl Engine {
                     self.rt.pending_levels.insert(id, level);
                 }
             }
+            Command::SetFunctionSpeed { id, speed } => self.set_function_speed(id, speed)?,
+            Command::SetEffectOverride { id, value } => self.set_effect_override(id, value)?,
+            Command::ResetEffectOverrides { id } => self.reset_effect_overrides(id)?,
             Command::CueGo { id } => self.cue_go(id)?,
             Command::CueBack { id } => {
                 self.with_playback(id, |p, pool, ctx| p.cue_back(pool, ctx))
@@ -2470,12 +2587,7 @@ impl Engine {
         // 1. Advance playbacks.
         {
             let rt = &mut self.rt;
-            let ctx = Ctx {
-                now_us: now,
-                music: &rt.music,
-                base: &rt.base,
-                channels: &self.compiled.channels,
-            };
+            let ctx = Ctx::new(now, &rt.music, &rt.base, &self.compiled.channels);
             for p in rt.playbacks.iter_mut() {
                 if p.advance(&mut rt.pool, &ctx) {
                     self.dirty = true;
@@ -2525,9 +2637,11 @@ impl Engine {
             };
             let beat = p.render_beat(now, &self.rt.music);
             let turns = |period| cycle_turns(period, start_us, start_beat, t, beat);
-            let remaining = p.effect_until.map(|until| until.saturating_sub(now));
+            let remaining = p.effect_until.map(|until| until.saturating_sub(t));
             let base = &self.rt.base;
             let focus = &self.rt.focus;
+            let overrides = &self.rt.overrides;
+            let of = |f: FunctionId| overrides.iter().find(|o| o.function == f);
             let movement = |m: &CompiledMovement, layer: &mut Layer| {
                 let size = movement_size(&m.effect, bpm, t.saturating_sub(start_us), remaining);
                 let focus = m
@@ -2536,6 +2650,7 @@ impl Engine {
                     .map_or(Focus::WHOLE, |f| f.now);
                 render_movement(
                     m,
+                    of(m.function),
                     turns(m.effect.period),
                     size,
                     focus,
@@ -2554,7 +2669,7 @@ impl Engine {
                     remaining,
                 );
                 let level = scale(p.level, f32_to16(size));
-                render_matrix(m, turns(e.period), level, channels, layer);
+                render_matrix(m, of(m.function), turns(e.period), level, channels, layer);
             };
             let effects = &mut self.rt.effects;
             let collection = match &p.kind {
@@ -2699,9 +2814,35 @@ impl Engine {
                     }
                     _ => p.snap(&ctx),
                 }
+                if let Some(rate) = speed_rate(a.speed) {
+                    p.set_rate(rate, now, ctx.music);
+                } else {
+                    warnings.push(format!(
+                        "function {} has speed {} (1/16 to 16): restored at x1",
+                        id.0, a.speed
+                    ));
+                }
                 if a.paused {
                     p.toggle_pause(now, ctx.music);
                 }
+            }
+        }
+        self.rt.overrides.clear();
+        for o in &state.effect_overrides {
+            let o = o.clamped();
+            let known = self.effect_kind(o.function).is_ok();
+            if known && !self.rt.overrides.iter().any(|x| x.function == o.function) {
+                self.rt.overrides.push(o);
+            } else if known {
+                warnings.push(format!(
+                    "effect {} has overrides twice: the first one is kept",
+                    o.function.0
+                ));
+            } else {
+                warnings.push(format!(
+                    "effect {} not found: overrides dropped",
+                    o.function.0
+                ));
             }
         }
         self.rt.live.clear();

@@ -162,6 +162,25 @@ a cue list does Go or Back; a paused chaser runs again). A chaser that loops
 wraps at its ends; one that does not stays on the first or last step.
 These buttons can be mapped to a controller like any other.
 
+**Function speed.** Every running function can be played faster or slower than
+the tempo, from 1/16 to 16 times, without losing its place: going to ×2 and back
+to ×1 leaves it on the beat. A button set to *Speed* sets the function to the
+factor chosen in its properties (×¼, ½, 1, 2, 4) and is lit while the function
+runs at that factor (to go back, use a second *Speed* button set to ×1). A slider in *Speed* mode
+shows and sets the speed of its function: ×1 is in the middle, ×¼ at the bottom
+and ×4 at the top. Speed only applies to a running function, and stopping it
+puts it back to ×1.
+
+**Animation widget.** The *Animation* widget (Design mode, toolbar) controls a
+movement or matrix effect while it plays, without changing the saved effect. It
+shows only the controls its effect has: *Start*/*Stop*, *Reset*, *Speed*, and,
+for a movement, *Size* and *Opening*; for a matrix, *Chase width*, *Spread* and
+*Level*. What you move lasts until you press *Reset*, load another show or
+delete the effect; it is not saved with the show and cannot be undone, and the
+FX editor keeps showing the saved values. Each control can be mapped to a fader,
+knob or key with *Learn* in the widget's properties; a fader catches the
+effect's current value before it moves it.
+
 **Palette buttons.** A button set to *Palette (toggle)* or *Palette (flash)*
 applies a palette to a group, with its own fade, without a function: the first
 press applies it, the next removes it (a flash one is applied while held). An

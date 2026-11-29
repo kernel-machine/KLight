@@ -48,4 +48,8 @@ group: GroupId | null,
 /**
  * Fade in and out of a palette button (0: at once).
  */
-fade: TimeValue, };
+fade: TimeValue, 
+/**
+ * Factor a `Speed` button sets (SPEC §7.6, *Function speed*).
+ */
+speed: number, };
