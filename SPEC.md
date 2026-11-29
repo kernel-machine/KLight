@@ -430,13 +430,39 @@ Types for v1 (parity with QLC+):
 
 **Behaviours** (e.g. SoloFrame exclusivity, cue advance) are core rules, not UI rules.
 
-Only these widgets act on a function: `Toggle` and `Flash` buttons, playback
+Only these widgets act on a function: buttons that act on one (`Toggle`,
+`Flash`, `Restart`, `Pause`, `Next`, `Previous`), playback
 and submaster sliders, knobs without an area, `CueListWidget` and
 `AnimationWidget` (`uses_function`, core). Design mode offers the function only
 there. Any other widget keeps the function it had, which does nothing until a
 change of action, mode or area uses it again.
 
-A button is **lit** while its function runs. It is also lit while a running
+**Button actions on a function.** Besides `Toggle` and `Flash`, a button can
+be bound to a function with these actions (all core rules, mappable to MIDI
+like any button, allowed in Show mode, not undoable, not saved):
+- **Restart**: starts the function from the beginning. A running one is
+  stopped and started again with the same level (a chaser goes back to its first
+  step, an effect restarts its cycle, a single shot plays again); a stopped one
+  just starts. In a `SoloFrame` it stops the other children like `Toggle`.
+- **Pause**: toggles the pause of the running function, frozen where it is: an
+  effect keeps its phase (beat-locked ones too: the cycle resumes where it
+  stopped, not on the beat grid of the moment), a chaser keeps its step, its
+  fade and the time left in its hold, a cue list keeps its auto-follow time. A
+  function that is not running is an error. The button is lit as **paused**
+  (`WidgetLight::Paused`) while the function is paused and off otherwise.
+- **Next** / **Previous**: the next or previous step of a chaser, or cue of a
+  cue list, without the cue list widget. A chaser steps through its list in
+  order and wraps only when it loops (a single shot or a ping-pong chaser stays
+  on the first and the last step); the step fades in with its own fade and
+  lasts its full hold. A cue list does what its Go and Back do (Next on a
+  stopped one starts it; Previous on the first cue stays there). Any other kind
+  of function, or Previous on a function that is not running, is an error.
+- **Release all** (see *Channel faders*) only releases the channel faders of
+  the console, never the channels set in the Simple Desk, which has its own
+  clear.
+
+A button is **lit** while its function runs (`Restart`, `Next` and `Previous`
+are momentary and never lit; `Pause` is described above). It is also lit while a running
 chaser step or collection plays its function (paused state if that one is
 paused), both on screen and on controller LEDs; pressing it still starts or
 stops the function itself.
