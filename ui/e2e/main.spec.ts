@@ -2420,7 +2420,7 @@ test('palette buttons: a palette on a group, shown in its color and applied from
   await page.getByLabel('Palette', { exact: true }).selectOption('Red wash');
   await page.getByLabel('Group', { exact: true }).selectOption('Palette group');
   // With no color of its own, the button takes the palette's.
-  await expect(button).toHaveAttribute('style', /--c:rgb\(255,0,0\)/);
+  await expect(button).toHaveAttribute('style', /--c: ?rgb\(255, ?0, ?0\)/);
 
   // Pressed in Show mode, it is applied; pressed again, removed.
   const applied = async () => ((await runtime(page)).state.palettes as number[]).length;
