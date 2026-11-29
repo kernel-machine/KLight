@@ -839,6 +839,11 @@ test('the function is offered only to the widgets that use one', async ({ page }
   await expect(field).toHaveAccessibleName('Function: Step A');
   await action.selectOption('Flash');
   await expect(field).toBeVisible();
+  // Restart, Pause, Next and Previous act on the function: it is offered too.
+  for (const acting of ['Restart', 'Pause', 'Next', 'Previous']) {
+    await action.selectOption(acting);
+    await expect(field).toHaveAccessibleName('Function: Step A');
+  }
   await remove.click();
 
   await toolbar.getByRole('button', { name: 'Slider', exact: true }).click();
@@ -2119,10 +2124,6 @@ test('soft takeover: a see-through cursor shows the physical fader until it reac
 test('channel faders: a bank on the dimmers of a group, taken by moving, mapped to a controller and released', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
-  const mode = page.getByRole('button', { name: /^(SHOW|Design) mode$/ });
-  if (/SHOW/.test((await mode.textContent()) ?? '')) await mode.click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
-
   // Four dimmers of their own at 401-404, in a group, and nothing playing on
   // them. A second client sends the commands, and stays as a MIDI bridge.
   await page.evaluate(async () => {
@@ -2150,6 +2151,9 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
         waiting.set(n, (error) => (error ? reject(new Error(JSON.stringify(error))) : resolve()));
         ws.send(JSON.stringify({ type: 'command', id: n, command }));
       });
+    // The engine may still be in Show mode (the button label says 'Design'
+    // until the state arrives): set it here, not from what the page shows.
+    await send({ type: 'set_mode', mode: 'Design', pin: null });
     const dimmer = show.fixtures.find((f) => f.definition === 'Generic/Dimmer')!;
     const first = Math.max(...show.fixtures.map((f) => f.id)) + 1;
     for (let i = 0; i < 4; i++) {
@@ -2163,6 +2167,8 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
     await send({ type: 'set_grand_master', level: 1 });
     await send({ type: 'set_blackout', on: false });
   });
+
+  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
 
   // The bank, created and bound in one step.
   await page.getByRole('button', { name: 'Virtual Console' }).click();

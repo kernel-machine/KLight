@@ -14,16 +14,17 @@ use klight_model::{
 };
 
 use crate::compile::{CompiledMatrix, CompiledMovement, LogicalChannel, NO_CHANNEL};
-use crate::music::{beats_to_fixed, MusicClock};
+use crate::music::beats_to_fixed;
 use crate::playback::{scale, Layer};
 
-/// Position in the cycle, in turns (fractional part is the phase).
+/// Position in the cycle, in turns (fractional part is the phase), at `now_us`
+/// and on beat `now_beat` (fixed point).
 pub fn cycle_turns(
     period: TimeValue,
     started_us: u64,
     started_beat: u64,
     now_us: u64,
-    music: &MusicClock,
+    now_beat: u64,
 ) -> f64 {
     match period {
         TimeValue::Ms(ms) if ms > 0 => {
@@ -34,7 +35,7 @@ pub fn cycle_turns(
             if len == 0 {
                 return 0.0;
             }
-            music.beat_at(now_us).saturating_sub(started_beat) as f64 / len as f64
+            now_beat.saturating_sub(started_beat) as f64 / len as f64
         }
         TimeValue::Ms(_) => 0.0,
     }

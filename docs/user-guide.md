@@ -152,6 +152,16 @@ last one you touch wins, and releasing a channel in the desk (or *Release
 universe*, or clearing the programmer) frees the fader at once. Loading a show
 takes nothing, and changing what a fader drives releases it.
 
+**Buttons that act on a function.** Besides *Toggle* and *Flash*, a button with
+a function can be set to *Restart* (plays it again from the start: a chaser from
+its first step, an effect from the beginning of its cycle; it starts the function
+if it is stopped), *Pause* (freezes it where it is and the next press goes on
+from the same point, even if the tempo changed meanwhile; the button lights as
+paused while it is) and *Next step* / *Previous step* (a chaser moves one step,
+a cue list does Go or Back; a paused chaser runs again). A chaser that loops
+wraps at its ends; one that does not stays on the first or last step.
+These buttons can be mapped to a controller like any other.
+
 While a fader is not taken it shows what its channel is getting from below (for
 a group, from its first light).
 

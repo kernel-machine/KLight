@@ -492,3 +492,136 @@ fn steady_state_tick_does_not_allocate() {
     });
     assert_eq!(n, 0, "tick allocated {n} times");
 }
+
+/// Paused, resumed, restarted and stepped playbacks tick without allocating
+/// too (the commands themselves may; the ticks after them may not).
+#[test]
+fn paused_and_stepped_playbacks_do_not_allocate_in_the_tick() {
+    use klight_model::vc::ButtonAction;
+    let mut e = engine(test_show());
+    for (id, d) in [(4, DIM1), (5, DIM2)] {
+        ok(
+            &mut e,
+            0,
+            Command::SetFunction {
+                function: scene(id, vec![explicit(fixture(d), intensity(1.0))], 0),
+            },
+        );
+    }
+    let chase = |hold| {
+        FunctionKind::Chaser(Chaser {
+            steps: [4, 5]
+                .map(|id| ChaserStep {
+                    scene: FunctionId(id),
+                    hold: None,
+                    fade: None,
+                })
+                .to_vec(),
+            hold,
+            // No fade: a step that fades its scene out allocates while it
+            // does (also when it is not a button that moved it).
+            fade: TimeValue::ZERO,
+            direction: Direction::Forward,
+            run_mode: RunMode::Loop,
+        })
+    };
+    let effect = FunctionKind::MatrixEffect(MatrixEffect {
+        group: G_PIXELS,
+        algorithm: MatrixAlgorithm::Chase {
+            color: Color::RED,
+            background: Color::BLACK,
+            width: 1,
+        },
+        period: TimeValue::Beats(4.0),
+        direction: Direction::Forward,
+        axis: MatrixAxis::Horizontal,
+        controls: MatrixControls::Color,
+        run_mode: RunMode::Loop,
+        fade_in: TimeValue::ZERO,
+        fade_out: TimeValue::ZERO,
+    });
+    for (id, kind) in [
+        (6, chase(TimeValue::Ms(100_000))),
+        (7, chase(TimeValue::Beats(200.0))),
+        (8, effect),
+    ] {
+        ok(
+            &mut e,
+            0,
+            Command::SetFunction {
+                function: Function {
+                    id: FunctionId(id),
+                    folder: None,
+                    name: "f".into(),
+                    kind,
+                },
+            },
+        );
+    }
+    let button = |id, action, function| Widget {
+        id: WidgetId(id),
+        kind: WidgetKind::Button { action },
+        props: WidgetProps::default(),
+        function: Some(FunctionId(function)),
+        children: Vec::new(),
+    };
+    let mut widgets = Vec::new();
+    for (n, f) in [6, 7, 8].into_iter().enumerate() {
+        let n = n as u32 * 10;
+        widgets.push(button(n + 1, ButtonAction::Pause, f));
+        widgets.push(button(n + 2, ButtonAction::Restart, f));
+        widgets.push(button(n + 3, ButtonAction::Next, f));
+    }
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole { widgets },
+        },
+    );
+    let mut t = 0u64;
+    for f in [6, 7, 8] {
+        ok(&mut e, t, Command::StartFunction { id: FunctionId(f) });
+    }
+    let press = |e: &mut klight_engine_core::Engine, t, id| {
+        ok(e, t, Command::WidgetPress { id: WidgetId(id) });
+        ok(e, t, Command::WidgetRelease { id: WidgetId(id) });
+    };
+    for _ in 0..10 {
+        t += 22_727;
+        e.tick(t);
+    }
+    // The first tick after a command publishes the new state, which may
+    // allocate; the ones after it are the steady state.
+    let ticks = |e: &mut klight_engine_core::Engine, t: &mut u64, n| {
+        *t += 22_727;
+        e.tick(*t);
+        count(|| {
+            for _ in 0..n {
+                *t += 22_727;
+                e.tick(*t);
+            }
+        })
+    };
+    let mut allocations = 0;
+    // Holds outlast the run: a chaser stepping on its own is not what is
+    // measured here. Running, then paused, resumed, restarted and stepped, again and
+    // again, long enough for steps and cycles to come round.
+    for _ in 0..3 {
+        allocations += ticks(&mut e, &mut t, 100);
+        for n in [1, 11, 21] {
+            press(&mut e, t, n);
+        }
+        allocations += ticks(&mut e, &mut t, 300);
+        for n in [1, 11, 21] {
+            press(&mut e, t, n);
+        }
+        allocations += ticks(&mut e, &mut t, 100);
+        // An effect has no steps to go through.
+        for n in [3, 13, 2, 12, 22] {
+            press(&mut e, t, n);
+        }
+        allocations += ticks(&mut e, &mut t, 300);
+    }
+    assert_eq!(allocations, 0, "tick allocated {allocations} times");
+}
