@@ -490,7 +490,9 @@ and blackout still apply to intensity channels, position limits to pan and tilt.
   release starts. One fader or every channel fader inside a frame is released by
   `ReleaseWidgetChannels`, all of them by `ReleaseAllWidgetChannels`; buttons do
   the same with the actions **Release bank** (the faders of the button's frame)
-  and **Release all**. Both leave the channels set in the Simple Desk alone.
+  and **Release all**. Both leave the channels set in the Simple Desk alone. A
+  controller can press those buttons, and the release button of each fader
+  (§10).
 - **Shared with the Simple Desk.** The last one to touch a channel wins. The
   desk shows which fader holds a channel; releasing it there (one channel, the
   universe or the whole programmer) frees it at once. A fader that holds no
@@ -661,8 +663,9 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   any of its ancestors, is not the current one) is ignored. So the same
   controller key or fader drives different widgets on different pages. The set
   of visible widgets is rebuilt when the pages or the console change, not per
-  message. Learning a control already mapped to a widget on another page of
-  the same frame is not a conflict (`VirtualConsole::never_shown_together`,
+  message. Learning a control already mapped to a widget (or to the release
+  button of a fader) on another page of the same frame is not a conflict
+  (`VirtualConsole::never_shown_together`,
   exposed to the UI through the wasm crate); anything else still warns. A
   warning names what the control already drives and where it is
   (`VirtualConsole::describe_target`, exposed the same way): the frames holding
@@ -671,6 +674,11 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   Page next/previous are mappable (`FramePageNext`,
   `FramePagePrevious` targets); a mapping to a frame that is not visible is
   ignored like any other.
+  A press of a control acts on everything visible it is mapped to.
+- **Release button of a channel fader** (§7.6): mappable on its own
+  (`FaderRelease` target). A press does what the button under the fader does;
+  it is ignored while the fader is not visible. Its LED is on while the fader
+  is taken, so there is something to release, and off otherwise.
 - **MIDI learn**: the client asks the core for learn mode; the core answers
   with the first message received.
 - **Hot-plug** with recognition by name/ID and restoration of the mapping.
@@ -690,11 +698,6 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   that value. Once caught, the control keeps driving the fader at any speed:
   the state the core publishes trails behind its movement, and seeing there a
   value the control has sent is not a change made elsewhere.
-- **Learn bank**: one MIDI learn on a fader maps it to the control received and
-  the faders after it in the same frame page to the following controller (or
-  note) numbers (core command `MapFaderBank`, one undo step; it replaces what
-  those faders had on that device and warns about controls used elsewhere,
-  naming what each one already drives).
 - **Time sources** (feeding the musical clock §8.4): tap tempo from any
   mapped input, incoming MIDI clock. Other sources (Ableton Link, DJ
   software) arrive as external processes through the API (§17).
