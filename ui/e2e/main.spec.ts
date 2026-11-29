@@ -839,8 +839,8 @@ test('the function is offered only to the widgets that use one', async ({ page }
   await expect(field).toHaveAccessibleName('Function: Step A');
   await action.selectOption('Flash');
   await expect(field).toBeVisible();
-  // Restart, Pause, Next and Previous act on the function: it is offered too.
-  for (const acting of ['Restart', 'Pause', 'Next', 'Previous']) {
+  // Speed, Restart, Pause, Next and Previous act on the function: it is offered too.
+  for (const acting of ['Speed', 'Restart', 'Pause', 'Next', 'Previous']) {
     await action.selectOption(acting);
     await expect(field).toHaveAccessibleName('Function: Step A');
   }
@@ -2445,4 +2445,122 @@ test('palette buttons: a palette on a group, shown in its color and applied from
   await expect(button).toHaveClass(/\bon\b/);
   await button.click();
   await expect.poll(applied).toBe(0);
+});
+
+/** The show as a second client is first told it. */
+async function showOf(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<{ virtual_console: { widgets: Array<{ function: number | null }> } }>((resolve, reject) => {
+        const ws = new WebSocket(`ws://${location.host}/ws`);
+        ws.onerror = () => reject(new Error('show'));
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'e2e-show' }));
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'snapshot') {
+            ws.close();
+            resolve(m.show);
+          }
+        };
+      }),
+  );
+}
+
+/** Sends commands as a second client and waits for each to be acknowledged. */
+async function sendCommands(page: Page, commands: object[]) {
+  await page.evaluate(
+    (list) =>
+      new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(`ws://${location.host}/ws`);
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'e2e' }));
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'snapshot') list.forEach((command, i) => ws.send(JSON.stringify({ type: 'command', id: 700 + i, command })));
+          if (m.type === 'error') reject(new Error(JSON.stringify(m.error)));
+          if (m.type === 'ack' && m.id === 700 + list.length - 1) {
+            ws.close();
+            resolve();
+          }
+        };
+      }),
+    commands,
+  );
+}
+
+test('animation widget: the controls of a matrix effect, a live level, a speed and a reset that leave the saved effect alone', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await sendCommands(page, [{ type: 'set_mode', mode: 'Design', pin: null }]);
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+  await page.getByRole('button', { name: 'New matrix effect', exact: true }).click();
+  await expect(page.locator('.matrix .cell')).not.toHaveCount(0);
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  await expect.poll(async () => (await runtime(page)).state.mode).toBe('Design');
+
+  await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
+  await page.locator('.toolbar').getByRole('button', { name: 'Animation', exact: true }).click();
+  const widget = page.locator('.w.animation');
+  await expect(widget).toBeVisible();
+  // Only effects that move or draw can be chosen.
+  await page.getByRole('button', { name: /^Function: / }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(/^Select Matrix \d+$/).first().check();
+  await dialog.getByRole('button', { name: 'Assign' }).click();
+  await expect(widget.getByRole('button', { name: /^Start or stop/ })).toBeVisible();
+  await expect(widget.getByRole('button', { name: /^Reset/ })).toBeVisible();
+  await expect(widget.getByRole('slider', { name: /^Level of/ })).toBeVisible();
+  // A matrix has no size or opening.
+  await expect(widget.getByRole('slider', { name: /^(Size|Opening) of/ })).toHaveCount(0);
+
+  const before = JSON.stringify(await showOf(page));
+  await sendCommands(page, [{ type: 'set_mode', mode: 'Show', pin: null }]);
+  await expect.poll(async () => (await runtime(page)).state.mode).toBe('Show');
+
+  // Start it: the speed fader wakes up and the level is live.
+  const start = widget.getByRole('button', { name: /^Start or stop/ });
+  await start.click();
+  await expect.poll(async () => (await runtime(page)).state.active.length).toBe(1);
+  await widget.getByRole('slider', { name: /^Level of/ }).fill('0.25');
+  await expect.poll(async () => (await runtime(page)).state.effect_overrides.length).toBe(1);
+  expect((await runtime(page)).state.effect_overrides[0].level).toBeCloseTo(0.25, 2);
+  await widget.getByRole('slider', { name: /^Speed of/ }).fill('1');
+  await expect.poll(async () => (await runtime(page)).state.active[0].speed).toBeGreaterThan(3.9);
+
+  // Reset clears what was moved; the saved effect never changed.
+  await widget.getByRole('button', { name: /^Reset/ }).click();
+  await expect.poll(async () => (await runtime(page)).state.effect_overrides.length).toBe(0);
+  expectJSON.stringify(await showOf(page)).toBe(before);
+});
+
+test('speed button: sets the speed of a running function and lights while it holds', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await sendCommands(page, [{ type: 'set_mode', mode: 'Design', pin: null }]);
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+  await page.getByRole('button', { name: 'New matrix effect', exact: true }).click();
+  await expect(page.locator('.matrix .cell')).not.toHaveCount(0);
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  await expect.poll(async () => (await runtime(page)).state.mode).toBe('Design');
+
+  await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
+  await page.locator('.toolbar').getByRole('button', { name: 'Button', exact: true }).click();
+  await page.getByLabel('Label', { exact: true }).fill('Double speed');
+  await page.getByLabel('Label', { exact: true }).press('Tab');
+  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('Speed');
+  await page.getByRole('combobox', { name: 'Speed factor' }).selectOption('2');
+  await page.getByRole('button', { name: /^Function: / }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(/^Select Matrix \d+$/).first().check();
+  await dialog.getByRole('button', { name: 'Assign' }).click();
+
+  await sendCommands(page, [{ type: 'set_mode', mode: 'Show', pin: null }]);
+  await expect.poll(async () => (await runtime(page)).state.mode).toBe('Show');
+  const button = page.locator('.w.button', { hasText: 'Double speed' });
+  // Not running: nothing to speed up, and the button is dark.
+  await expect(button).not.toHaveClass(/(^| )on( |$)/);
+  const fn = (await showOf(page)).virtual_console.widgets.at(-1)!.function as number;
+  await sendCommands(page, [{ type: 'start_function', id: fn }]);
+  await button.click();
+  await expect.poll(async () => (await runtime(page)).state.active[0].speed).toBe(2);
+  await expect(button).toHaveClass(/(^| )on( |$)/);
 });
