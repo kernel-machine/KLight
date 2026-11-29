@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::fixture_def::Attribute;
 use crate::fixture_def::Rgb8;
 use crate::function::TimeValue;
-use crate::ids::{AreaId, FixtureId, FunctionId, GroupId, UniverseId, WidgetId};
+use crate::ids::{AreaId, FixtureId, FunctionId, GroupId, PaletteId, UniverseId, WidgetId};
 use crate::input_map::InputTarget;
 use crate::runtime::ActiveFunction;
 
@@ -28,19 +28,29 @@ pub enum WidgetLight {
 /// lit while their [function](Widget::bound_function) runs; a button that
 /// starts it ([`ButtonAction::Toggle`] or [`ButtonAction::Flash`]) is also lit
 /// while a running chaser or collection plays it. The function's own state wins
-/// over theirs, and a running one over a paused one.
-pub fn widget_light(widget: &Widget, blackout: bool, active: &[ActiveFunction]) -> WidgetLight {
-    if matches!(
-        widget.kind,
-        WidgetKind::Button {
-            action: ButtonAction::Blackout
-        }
-    ) {
-        return if blackout {
+/// over theirs, and a running one over a paused one. A palette button is lit
+/// while it is applied (listed in `palettes`).
+pub fn widget_light(
+    widget: &Widget,
+    blackout: bool,
+    active: &[ActiveFunction],
+    palettes: &[WidgetId],
+) -> WidgetLight {
+    let on = |lit: bool| {
+        if lit {
             WidgetLight::On
         } else {
             WidgetLight::Off
-        };
+        }
+    };
+    match widget.kind {
+        WidgetKind::Button {
+            action: ButtonAction::Blackout,
+        } => return on(blackout),
+        WidgetKind::Button { action } if action.is_palette() => {
+            return on(palettes.contains(&widget.id));
+        }
+        _ => {}
     }
     let Some(f) = widget.bound_function() else {
         return WidgetLight::Off;
@@ -117,6 +127,18 @@ pub enum ButtonAction {
     Next,
     /// The previous step of a chaser or cue of a cue list.
     Previous,
+    /// Applies the widget's palette to its group, press again removes it
+    /// (the live palettes layer).
+    Palette,
+    /// Applies the widget's palette to its group while held.
+    PaletteFlash,
+}
+
+impl ButtonAction {
+    /// Whether the button applies a palette.
+    pub fn is_palette(self) -> bool {
+        matches!(self, ButtonAction::Palette | ButtonAction::PaletteFlash)
+    }
 }
 
 /// A focus a button recalls: the center and zoom of the sub-rectangle of an
@@ -348,6 +370,15 @@ pub struct WidgetProps {
     /// Time a channel fader takes to give its channels back (0: at once).
     #[serde(default)]
     pub release_fade: TimeValue,
+    /// The palette a palette button applies.
+    #[serde(default)]
+    pub palette: Option<PaletteId>,
+    /// The group a palette button applies it to.
+    #[serde(default)]
+    pub group: Option<GroupId>,
+    /// Fade in and out of a palette button (0: at once).
+    #[serde(default)]
+    pub fade: TimeValue,
 }
 
 fn default_true() -> bool {
@@ -370,6 +401,9 @@ impl Default for WidgetProps {
             show_zoom: true,
             channel: None,
             release_fade: TimeValue::ZERO,
+            palette: None,
+            group: None,
+            fade: TimeValue::ZERO,
         }
     }
 }
@@ -687,7 +721,7 @@ mod tests {
     }
 
     fn light(kind: WidgetKind, active: &[ActiveFunction]) -> WidgetLight {
-        widget_light(&widget(kind), false, active)
+        widget_light(&widget(kind), false, active, &[])
     }
 
     #[test]
@@ -748,7 +782,7 @@ mod tests {
         }
         let mut zoom_knob = widget(WidgetKind::Knob);
         zoom_knob.props.area = Some(AreaId(1));
-        assert_eq!(widget_light(&zoom_knob, false, &own), WidgetLight::Off);
+        assert_eq!(widget_light(&zoom_knob, false, &own, &[]), WidgetLight::Off);
     }
 
     #[test]
@@ -784,6 +818,8 @@ mod tests {
             slider(SliderMode::Channel),
             button(ButtonAction::ReleaseBank),
             button(ButtonAction::ReleaseAll),
+            button(ButtonAction::Palette),
+            button(ButtonAction::PaletteFlash),
             (WidgetKind::Knob, Some(AreaId(1))),
             (WidgetKind::XyPad, None),
             (WidgetKind::SpeedDial, None),
@@ -804,7 +840,26 @@ mod tests {
     fn blackout_buttons_follow_the_blackout_only() {
         let blackout = widget(button(ButtonAction::Blackout));
         let own = [running(SCENE, None, false)];
-        assert_eq!(widget_light(&blackout, false, &own), WidgetLight::Off);
-        assert_eq!(widget_light(&blackout, true, &[]), WidgetLight::On);
+        assert_eq!(widget_light(&blackout, false, &own, &[]), WidgetLight::Off);
+        assert_eq!(widget_light(&blackout, true, &[], &[]), WidgetLight::On);
+    }
+
+    #[test]
+    fn palette_buttons_light_while_applied_only() {
+        let own = [running(SCENE, None, false)];
+        for action in [ButtonAction::Palette, ButtonAction::PaletteFlash] {
+            let w = widget(button(action));
+            assert_eq!(widget_light(&w, true, &own, &[]), WidgetLight::Off);
+            assert_eq!(widget_light(&w, false, &[], &[w.id]), WidgetLight::On);
+            assert_eq!(
+                widget_light(&w, false, &[], &[WidgetId(2)]),
+                WidgetLight::Off
+            );
+        }
+        let toggle = widget(button(ButtonAction::Toggle));
+        assert_eq!(
+            widget_light(&toggle, false, &[], &[toggle.id]),
+            WidgetLight::Off
+        );
     }
 }

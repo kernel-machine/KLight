@@ -33,6 +33,7 @@ use crate::effects::{
 };
 use crate::faders::{self, ChannelBytes, CompiledFader, FaderTarget};
 use crate::frame::{DmxFrame, FrameSlot};
+use crate::live::{self, LivePalette};
 use crate::music::MusicClock;
 use crate::playback::{
     scale, ChaserState, Ctx, CueState, Layer, Playback, PlaybackKind, SceneInstance,
@@ -72,6 +73,10 @@ struct Runtime {
     pool: Vec<SceneInstance>,
     base: Layer,
     effects: Layer,
+    /// Palettes applied by console buttons (SPEC §8.2, layer 3).
+    palettes: Layer,
+    /// The palette buttons applied or fading out, in the order pressed.
+    live: Vec<LivePalette>,
     /// Work layer to merge the scenes of a collection.
     mix: Layer,
     programmer: Layer,
@@ -237,6 +242,8 @@ impl Engine {
                 pool: Vec::with_capacity(256),
                 base: Layer::default(),
                 effects: Layer::default(),
+                palettes: Layer::default(),
+                live: Vec::with_capacity(64),
                 mix: Layer::default(),
                 programmer: Layer::default(),
                 programmer_entries: Vec::new(),
@@ -370,6 +377,13 @@ impl Engine {
                     releases: f.releases,
                 })
                 .collect(),
+            palettes: self
+                .rt
+                .live
+                .iter()
+                .filter(|l| l.applied)
+                .map(|l| l.widget)
+                .collect(),
         }
     }
 
@@ -417,6 +431,7 @@ impl Engine {
         let n = compiled.channel_count();
         self.rt.base.resize(n);
         self.rt.effects.resize(n);
+        self.rt.palettes.resize(n);
         self.rt.mix.resize(n);
         self.rt.programmer.resize(n);
         self.rt.preview.resize(n);
@@ -452,6 +467,7 @@ impl Engine {
             .collect();
         let old = std::mem::replace(&mut self.compiled, compiled);
         self.rebind_faders(&old);
+        self.rebind_palettes(&old);
         // The focus of the areas that remain stays where it is.
         let old_focus = std::mem::take(&mut self.rt.focus);
         self.rt.focus = self
@@ -629,6 +645,76 @@ impl Engine {
         self.sync_faders();
     }
 
+    /// After a recompile: a palette button that changed, or can no longer be
+    /// applied, is removed at once. A changed palette or group only changes
+    /// its values.
+    fn rebind_palettes(&mut self, old: &CompiledShow) {
+        let compiled = &self.compiled;
+        self.rt.live.retain(|l| {
+            let new = compiled.palette_button(l.widget);
+            new.is_some_and(|b| b.error.is_none())
+                && new.map(|b| b.key) == old.palette_button(l.widget).map(|b| b.key)
+        });
+    }
+
+    /// The fade of a palette button that can be applied.
+    fn palette_fade(&self, id: WidgetId) -> Result<u64, CommandError> {
+        let b = self
+            .compiled
+            .palette_button(id)
+            .ok_or_else(|| CommandError::not_found(id))?;
+        if let Some(e) = &b.error {
+            return Err(CommandError::invalid(e.clone()));
+        }
+        Ok(b.key.fade.to_micros(self.rt.music.bpm()))
+    }
+
+    /// Applies a palette button (on top of the others), or with `toggle`
+    /// removes it if it is applied.
+    fn press_palette(&mut self, id: WidgetId, toggle: bool, fade_us: u64) {
+        let now = self.now_us;
+        match self.rt.live.iter().position(|l| l.widget == id) {
+            Some(i) => {
+                let Some(l) = self.rt.live.get_mut(i) else {
+                    return;
+                };
+                if toggle && l.applied {
+                    l.turn(false, now, fade_us);
+                    return;
+                }
+                l.turn(true, now, fade_us);
+                // The last one pressed wins.
+                if let Some(tail) = self.rt.live.get_mut(i..) {
+                    tail.rotate_left(1);
+                }
+            }
+            None => self.rt.live.push(LivePalette {
+                widget: id,
+                applied: true,
+                start: 0,
+                since_us: now,
+                fade_us,
+            }),
+        }
+    }
+
+    /// Removes an applied palette button with its fade.
+    fn remove_palette(&mut self, id: WidgetId) {
+        let fade_us = self
+            .compiled
+            .palette_button(id)
+            .map_or(0, |b| b.key.fade.to_micros(self.rt.music.bpm()));
+        let now = self.now_us;
+        for l in self
+            .rt
+            .live
+            .iter_mut()
+            .filter(|l| l.widget == id && l.applied)
+        {
+            l.turn(false, now, fade_us);
+        }
+    }
+
     /// Brings `taken` up to date with who holds the raw channels.
     fn sync_faders(&mut self) {
         let states = &mut self.rt.faders;
@@ -741,7 +827,12 @@ impl Engine {
 
     /// What each fader that is not taken would have to catch.
     fn meter_faders(&self, now_us: u64) {
-        let layers = [&self.rt.base, &self.rt.effects, &self.rt.programmer];
+        let layers = [
+            &self.rt.base,
+            &self.rt.effects,
+            &self.rt.palettes,
+            &self.rt.programmer,
+        ];
         for (fader, meter) in self.compiled.faders.iter().zip(self.meters.iter()) {
             let below = fader.underneath.map_or(0.0, |u| {
                 let value = |ch: u32| {
@@ -1803,6 +1894,9 @@ impl Engine {
             if sibling.id == widget {
                 continue;
             }
+            if matches!(sibling.kind, WidgetKind::Button { action } if action.is_palette()) {
+                self.remove_palette(sibling.id);
+            }
             if let Some(f) = sibling.bound_function() {
                 let _ = self.stop_function(f);
             }
@@ -1922,6 +2016,11 @@ impl Engine {
                     }
                     self.step_function(f, forward)?;
                 }
+                ButtonAction::Palette | ButtonAction::PaletteFlash => {
+                    let fade = self.palette_fade(id)?;
+                    self.stop_solo_siblings(id);
+                    self.press_palette(id, *action == ButtonAction::Palette, fade);
+                }
                 ButtonAction::Blackout => self.rt.blackout = !self.rt.blackout,
                 ButtonAction::StopAll => self.stop_all(),
                 ButtonAction::TapTempo => self.rt.music.tap(self.now_us),
@@ -1960,6 +2059,12 @@ impl Engine {
                     let _ = self.stop_function(f);
                 }
             }
+            (
+                WidgetKind::Button {
+                    action: ButtonAction::PaletteFlash,
+                },
+                Command::WidgetRelease { .. },
+            ) => self.remove_palette(id),
             (WidgetKind::CueList, Command::WidgetPress { .. }) => {
                 let f = w
                     .function
@@ -2056,6 +2161,16 @@ impl Engine {
             .collect();
         for id in ids {
             let _ = self.stop_function(id);
+        }
+        let applied: Vec<WidgetId> = self
+            .rt
+            .live
+            .iter()
+            .filter(|l| l.applied)
+            .map(|l| l.widget)
+            .collect();
+        for id in applied {
+            self.remove_palette(id);
         }
     }
 
@@ -2474,10 +2589,28 @@ impl Engine {
             }
         }
 
+        // Applied palettes, over what the scenes and effects give.
+        // A button leaves the published state when its fade out starts:
+        // nothing to publish when it ends.
+        self.rt.live.retain(|l| !l.finished(now));
+        live::render(
+            &self.rt.live,
+            &self.compiled.palette_buttons,
+            now,
+            channels,
+            [&self.rt.base, &self.rt.effects],
+            &mut self.rt.palettes,
+        );
+
         // 3. Merge and write frames.
         merge(
             channels,
-            [&self.rt.base, &self.rt.effects, &self.rt.programmer],
+            [
+                &self.rt.base,
+                &self.rt.effects,
+                &self.rt.palettes,
+                &self.rt.programmer,
+            ],
             &self.rt.preview,
             f32_to16(self.rt.grand_master),
             self.rt.blackout,
@@ -2569,6 +2702,22 @@ impl Engine {
                 if a.paused {
                     p.toggle_pause(now, ctx.music);
                 }
+            }
+        }
+        self.rt.live.clear();
+        for &id in &state.palettes {
+            match self.palette_fade(id) {
+                Ok(_) if !self.rt.live.iter().any(|l| l.widget == id) => {
+                    self.rt.live.push(LivePalette {
+                        widget: id,
+                        applied: true,
+                        start: u16::MAX,
+                        since_us: self.now_us,
+                        fade_us: 0,
+                    });
+                }
+                Ok(_) => {}
+                Err(e) => warnings.push(format!("could not restore palette button {}: {e}", id.0)),
             }
         }
         self.sync_faders();
@@ -2810,7 +2959,7 @@ pub fn hold_position_limits(channels: &[LogicalChannel], frames: &mut [DmxFrame]
 
 /// What the layers give a channel, before grand master, blackout and virtual
 /// dimmers.
-fn layer_value(lc: &LogicalChannel, ch: usize, layers: [&Layer; 3], over: &Layer) -> u16 {
+fn layer_value(lc: &LogicalChannel, ch: usize, layers: [&Layer; 4], over: &Layer) -> u16 {
     if let Some(v) = over.get(ch) {
         return v;
     }
@@ -2833,7 +2982,7 @@ fn layer_value(lc: &LogicalChannel, ch: usize, layers: [&Layer; 3], over: &Layer
 /// then virtual dimmers.
 pub fn merge(
     channels: &[LogicalChannel],
-    layers: [&Layer; 3],
+    layers: [&Layer; 4],
     over: &Layer,
     grand_master: u16,
     blackout: bool,

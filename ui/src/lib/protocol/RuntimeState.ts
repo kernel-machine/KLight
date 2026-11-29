@@ -7,6 +7,7 @@ import type { FramePage } from "./FramePage";
 import type { OperatingMode } from "./OperatingMode";
 import type { ProgrammerEntry } from "./ProgrammerEntry";
 import type { TempoStatus } from "./TempoStatus";
+import type { WidgetId } from "./WidgetId";
 
 /**
  * Persistable runtime state.
@@ -27,4 +28,9 @@ frame_pages: Array<FramePage>,
 /**
  * Every channel fader of the console.
  */
-faders: Array<ChannelFader>, };
+faders: Array<ChannelFader>, 
+/**
+ * The palette buttons applied, in the order they were pressed (the last
+ * one wins).
+ */
+palettes: Array<WidgetId>, };

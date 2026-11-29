@@ -206,6 +206,10 @@ pub struct RuntimeState {
     /// Every channel fader of the console.
     #[serde(default)]
     pub faders: Vec<ChannelFader>,
+    /// The palette buttons applied, in the order they were pressed (the last
+    /// one wins).
+    #[serde(default)]
+    pub palettes: Vec<crate::ids::WidgetId>,
 }
 
 impl Default for RuntimeState {
@@ -226,6 +230,7 @@ impl Default for RuntimeState {
             area_focus: Vec::new(),
             frame_pages: Vec::new(),
             faders: Vec::new(),
+            palettes: Vec::new(),
         }
     }
 }

@@ -391,3 +391,28 @@ fn frame_pages_load_from_the_v5_example_and_default_to_one_page() {
         WidgetKind::SoloFrame { pages: 1, circular: false, page_names } if page_names.is_empty()
     ));
 }
+
+#[test]
+fn palette_buttons_load_from_the_v5_example() {
+    use klight_model::vc::{ButtonAction, WidgetKind};
+    use klight_model::{GroupId, PaletteId, TimeValue, WidgetId};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/show_v5.json");
+    let show = parse_show_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let console = &show.virtual_console;
+    let toggle = console.find(WidgetId(14)).unwrap();
+    assert_eq!(
+        toggle.kind,
+        WidgetKind::Button {
+            action: ButtonAction::Palette
+        }
+    );
+    assert_eq!(toggle.props.palette, Some(PaletteId(1)));
+    assert_eq!(toggle.props.group, Some(GroupId(1)));
+    assert_eq!(toggle.props.fade, TimeValue::Ms(500));
+    // Without a fade it is applied at once.
+    let flash = console.find(WidgetId(15)).unwrap();
+    assert_eq!(flash.props.fade, TimeValue::ZERO);
+    // Buttons saved before palette buttons existed have neither.
+    let previous = console.find(WidgetId(13)).unwrap();
+    assert_eq!((previous.props.palette, previous.props.group), (None, None));
+}

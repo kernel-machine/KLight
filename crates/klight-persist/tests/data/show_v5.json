@@ -511,6 +511,20 @@
             "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
             "function": 1,
             "children": []
+          },
+          {
+            "id": 14,
+            "kind": { "type": "button", "action": "Palette" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "Red", "color": null, "palette": 1, "group": 1, "fade": { "ms": 500 } },
+            "function": null,
+            "children": []
+          },
+          {
+            "id": 15,
+            "kind": { "type": "button", "action": "PaletteFlash" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null, "palette": 1, "group": 1 },
+            "function": null,
+            "children": []
           }
         ]
           }
