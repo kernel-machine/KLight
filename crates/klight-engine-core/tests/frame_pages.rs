@@ -11,6 +11,7 @@
 mod common;
 
 use common::*;
+use klight_model::input_map::InputTarget;
 use klight_model::vc::{ButtonAction, VirtualConsole, Widget, WidgetKind, WidgetProps};
 use klight_model::*;
 
@@ -435,4 +436,95 @@ fn widgets_of_a_frame_without_pages_or_outside_frames_can_be_shown_together() {
     assert!(!c.never_shown_together(WidgetId(1), WidgetId(2)));
     assert!(!c.never_shown_together(WidgetId(1), WidgetId(4)));
     assert!(!c.never_shown_together(WidgetId(4), WidgetId(5)));
+}
+
+/// [`console`] with a name on everything but the nested button, and a plain
+/// frame holding one button beside it.
+fn named_console() -> VirtualConsole {
+    fn name(widgets: &mut [Widget]) {
+        for w in widgets {
+            w.props.label = match w.id {
+                OUTER => "Outer",
+                INNER => "Inner",
+                FIRST => "Fader",
+                SECOND => "Fader",
+                WidgetId(6) => "Looks",
+                WidgetId(7) => "Fader",
+                _ => "",
+            }
+            .into();
+            name(&mut w.children);
+        }
+    }
+    let mut c = console();
+    c.widgets.push(frame(
+        WidgetId(6),
+        1,
+        false,
+        vec![button(WidgetId(7), 0, 1)],
+    ));
+    c.widgets.push(button(WidgetId(8), 0, 1));
+    name(&mut c.widgets);
+    c.widgets[2].props.label = "Fader".into();
+    c
+}
+
+fn described(c: &VirtualConsole, id: u32) -> String {
+    c.describe_target(&InputTarget::Widget { id: WidgetId(id) })
+}
+
+#[test]
+fn a_widget_is_described_with_the_frames_and_pages_it_is_on() {
+    let c = named_console();
+    // Four widgets called "Fader", told apart by where they are.
+    assert_eq!(described(&c, 8), r#"Widget "Fader""#);
+    assert_eq!(described(&c, 7), r#"Widget "Fader" (in "Looks")"#);
+    assert_eq!(described(&c, 3), r#"Widget "Fader" (in "Outer", page 1)"#);
+    assert_eq!(described(&c, 4), r#"Widget "Fader" (in "Outer", page 2)"#);
+    // Without a name of its own, from the closest frame out.
+    assert_eq!(
+        described(&c, 5),
+        r#"Widget 5 (in "Inner", page 2, inside "Outer", page 2)"#
+    );
+    assert_eq!(described(&c, 99), "Widget 99 (not on the console)");
+}
+
+#[test]
+fn pages_and_frames_are_called_by_their_names_when_they_have_one() {
+    let mut c = named_console();
+    c.widgets[0].kind = WidgetKind::SoloFrame {
+        pages: 2,
+        circular: false,
+        page_names: vec!["Wash".into(), String::new()],
+    };
+    assert_eq!(
+        described(&c, 3),
+        r#"Widget "Fader" (in "Outer", page "Wash")"#
+    );
+    assert_eq!(described(&c, 4), r#"Widget "Fader" (in "Outer", page 2)"#);
+    c.widgets[0].props.label = String::new();
+    assert_eq!(described(&c, 4), r#"Widget "Fader" (in frame 1, page 2)"#);
+}
+
+#[test]
+fn the_other_targets_of_a_control_are_described_too() {
+    let c = named_console();
+    let of = |t| c.describe_target(&t);
+    assert_eq!(of(InputTarget::GrandMaster), "Grand master");
+    assert_eq!(of(InputTarget::Blackout), "Blackout");
+    assert_eq!(of(InputTarget::TapTempo), "Tap tempo");
+    assert_eq!(
+        of(InputTarget::FramePageNext { frame: OUTER }),
+        r#"Next page of "Outer""#
+    );
+    assert_eq!(
+        of(InputTarget::FramePagePrevious { frame: INNER }),
+        r#"Previous page of "Inner" (in "Outer", page 2)"#
+    );
+    assert_eq!(
+        of(InputTarget::FramePageNext {
+            frame: WidgetId(99)
+        }),
+        "Next page of frame 99"
+    );
 }

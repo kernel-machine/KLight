@@ -99,11 +99,14 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   removed while widgets still sit on it. On a MIDI controller, the same key
   can be mapped to a widget of each page (it drives the one of the page
   showing, and its LED follows; learning it for the second page does not
-  warn that it is already mapped), and *Next page* / *Previous page* can be
-  mapped to a frame's keys; their LEDs light while the frame can move.
+  warn that it is already mapped to the first), and *Next page* / *Previous
+  page* can be mapped to a frame's keys; their LEDs light while the frame can
+  move. A control that also drives something else on screen at the same time
+  does warn, saying what and where, for example *Widget "Fader" (in "Solo
+  frame", page 1)*: remove that mapping if you do not want both to move.
   A fader or knob mapped to a controller does not take effect until the
-  physical control reaches the widget's value (so nothing jumps, for instance
-  after a page change). Meanwhile a see-through cursor on the widget shows
+  physical control reaches or crosses the widget's value, at any speed (so
+  nothing jumps, for instance after a page change). Meanwhile a see-through cursor on the widget shows
   where the physical control is and follows it; it goes away once the control
   catches the value and takes over.
 - **Simple Desk**: tap a group or some fixtures, then an intention (intensity,

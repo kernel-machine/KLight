@@ -291,6 +291,15 @@ impl ShowView {
         })
     }
 
+    /// What the JSON `InputTarget` of a mapping drives and where it is on the
+    /// console, in the words of the engine's warnings; empty if invalid.
+    pub fn describe_input_target(&self, target: &str) -> String {
+        serde_json::from_str(target).map_or_else(
+            |_| String::new(),
+            |t| self.show.virtual_console.describe_target(&t),
+        )
+    }
+
     /// JSON `SceneFixtureChannels[]`: all the channels of the fixtures a
     /// scene drives, with their values; undefined if the function is not a
     /// scene.

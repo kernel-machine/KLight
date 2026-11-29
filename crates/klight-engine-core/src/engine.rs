@@ -2694,19 +2694,27 @@ fn map_faders(show: &mut Show, row: &[WidgetId], device: &str, first: &InputMess
         .unwrap_or(0);
     let mut added = Vec::with_capacity(row.len());
     for (&id, message) in row.iter().zip(messages) {
-        let elsewhere = show.input_mappings.iter().any(|m| {
-            m.device == device
-                && m.message == message
-                && !matches!(m.target, InputTarget::Widget { id: other }
-                    if show.virtual_console.never_shown_together(id, other))
-        });
-        if elsewhere {
+        let elsewhere = show
+            .input_mappings
+            .iter()
+            .filter(|m| {
+                m.device == device
+                    && m.message == message
+                    && !matches!(m.target, InputTarget::Widget { id: other }
+                        if show.virtual_console.never_shown_together(id, other))
+            })
+            .map(|m| show.virtual_console.describe_target(&m.target))
+            .collect::<Vec<_>>();
+        if !elsewhere.is_empty() {
             let control = match message {
                 InputMessage::MidiCc { controller, .. } => format!("controller {controller}"),
                 InputMessage::MidiNote { note, .. } => format!("note {note}"),
                 InputMessage::Osc { .. } => continue,
             };
-            warnings.push(format!("{control} on {device} is also mapped elsewhere"));
+            warnings.push(format!(
+                "{control} on {device} is also mapped to {}",
+                elsewhere.join(", ")
+            ));
         }
         last = last.saturating_add(1);
         added.push(InputMapping {

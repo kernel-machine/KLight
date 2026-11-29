@@ -216,7 +216,7 @@
         <option value="grand_master">Grand master</option>
         <option value="blackout">Blackout</option>
         <option value="tap_tempo">Tap tempo</option>
-        {#each allWidgets() as w (w.id)}<option value={`w:${w.id}`}>Widget "{w.props.label}"</option>{/each}
+        {#each allWidgets() as w (w.id)}<option value={`w:${w.id}`}>{describeTarget({ type: 'widget', id: w.id })}</option>{/each}
       </select>
       {#if learning}
         <span class="muted">Waiting for input…</span>

@@ -28,6 +28,7 @@ import type {
   Color,
   FixtureGroup,
   FixtureInfo,
+  InputTarget,
   Scene,
   SceneFixtureChannels,
   SceneLights,
@@ -134,6 +135,11 @@ export function channelChoices(show: Show, group: number): ChannelChoice[] {
 /** The channels of a fixture (a 16-bit one once), to bind channel faders to; from the core. */
 export function fixtureChannelChoices(show: Show, fixture: number): FixtureChannelChoice[] {
   return JSON.parse(view(show).view.fixture_channel_choices(fixture)) as FixtureChannelChoice[];
+}
+
+/** What a mapping drives and where it is on the console, as the engine words it. */
+export function describeInputTarget(show: Show, target: InputTarget): string {
+  return view(show).view.describe_input_target(JSON.stringify(target));
 }
 
 /** How many faders a bank with this binding can have (0: none), as the engine accepts. */

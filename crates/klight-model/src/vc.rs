@@ -9,6 +9,7 @@ use crate::fixture_def::Attribute;
 use crate::fixture_def::Rgb8;
 use crate::function::TimeValue;
 use crate::ids::{AreaId, FixtureId, FunctionId, GroupId, UniverseId, WidgetId};
+use crate::input_map::InputTarget;
 use crate::runtime::ActiveFunction;
 
 /// Whether a widget is lit, on screen and on controller LEDs.
@@ -488,6 +489,76 @@ impl VirtualConsole {
         }
         pa.iter()
             .any(|(frame, page)| pb.iter().any(|(f, p)| f == frame && p != page))
+    }
+
+    /// What a mapping drives, in words, with where it is on the console:
+    /// widgets with the same label are told apart by their frames and pages.
+    pub fn describe_target(&self, target: &InputTarget) -> String {
+        match target {
+            InputTarget::Widget { id } => match self.find(*id) {
+                Some(w) if w.props.label.is_empty() => {
+                    format!("Widget {}{}", id.0, self.location(*id))
+                }
+                Some(w) => format!("Widget \"{}\"{}", w.props.label, self.location(*id)),
+                None => format!("Widget {} (not on the console)", id.0),
+            },
+            InputTarget::GrandMaster => "Grand master".into(),
+            InputTarget::Blackout => "Blackout".into(),
+            InputTarget::TapTempo => "Tap tempo".into(),
+            InputTarget::FramePageNext { frame } => {
+                format!(
+                    "Next page of {}{}",
+                    self.frame_name(*frame),
+                    self.location(*frame)
+                )
+            }
+            InputTarget::FramePagePrevious { frame } => format!(
+                "Previous page of {}{}",
+                self.frame_name(*frame),
+                self.location(*frame)
+            ),
+        }
+    }
+
+    /// A frame by its quoted label, or by its number without one.
+    fn frame_name(&self, id: WidgetId) -> String {
+        match self.find(id).map(|w| w.props.label.as_str()) {
+            Some(label) if !label.is_empty() => format!("\"{label}\""),
+            _ => format!("frame {}", id.0),
+        }
+    }
+
+    /// ` (in "Inner", inside "Outer", page 2)`: the frames holding widget
+    /// `id`, from the closest, with the page of each paged one. Empty for a
+    /// widget outside frames.
+    fn location(&self, id: WidgetId) -> String {
+        let mut parts = Vec::new();
+        let mut child = id;
+        while let (Some(frame), Some(w)) = (self.parent_of(child), self.find(child)) {
+            let mut part = self.frame_name(frame.id);
+            if let WidgetKind::Frame {
+                pages, page_names, ..
+            }
+            | WidgetKind::SoloFrame {
+                pages, page_names, ..
+            } = &frame.kind
+            {
+                if *pages > 1 {
+                    let page = w.props.page;
+                    match page_names.get(usize::from(page)).filter(|n| !n.is_empty()) {
+                        Some(name) => part.push_str(&format!(", page \"{name}\"")),
+                        None => part.push_str(&format!(", page {}", u32::from(page) + 1)),
+                    }
+                }
+            }
+            parts.push(part);
+            child = frame.id;
+        }
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!(" (in {})", parts.join(", inside "))
+        }
     }
 
     /// The widgets that are visible and active when each frame shows the page

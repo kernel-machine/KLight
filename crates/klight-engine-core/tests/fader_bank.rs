@@ -704,6 +704,48 @@ fn learning_a_bank_warns_about_controls_used_elsewhere() {
     assert_eq!(e.show().input_mappings.len(), 4);
 }
 
+/// Review of #16: "mapped elsewhere" did not say where, and every fader of the
+/// console was called "Fader".
+#[test]
+fn the_warning_of_a_bank_says_what_the_control_drives_and_where() {
+    let (mut e, frame) = unbound(2, 4);
+    let faders: Vec<WidgetId> = sliders(&frame).iter().map(|w| w.id).collect();
+    let mut console = e.show().virtual_console.clone();
+    // Another frame, on screen with the bank, holding a fader.
+    let mut other = console.widgets[0].clone();
+    other.id = WidgetId(100);
+    other.props.label = "Solo".into();
+    other.children.truncate(1);
+    other.children[0].id = WidgetId(101);
+    console.widgets.push(other);
+    ok(&mut e, 2, Command::SetVirtualConsole { console });
+    let mapping = |id, message, target| InputMapping {
+        id: MappingId(id),
+        device: "pad".into(),
+        message,
+        target,
+    };
+    ok(
+        &mut e,
+        3,
+        Command::SetInputMappings {
+            mappings: vec![
+                mapping(1, cc(48), on(WidgetId(101))),
+                mapping(2, cc(48), InputTarget::GrandMaster),
+                // On the other page of the bank: never on screen together.
+                mapping(3, cc(49), on(faders[2])),
+            ],
+        },
+    );
+    let outcome = ok(&mut e, 4, learn(frame.id, cc(48)));
+    assert_eq!(
+        outcome.warnings,
+        vec![
+            r#"controller 48 on pad is also mapped to Widget "Fader 1" (in "Solo", page 1), Grand master"#
+        ]
+    );
+}
+
 #[test]
 fn learning_a_bank_beyond_the_last_control_or_with_osc_is_refused() {
     let (mut e, frame, _) = three_faders();

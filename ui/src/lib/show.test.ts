@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { beatFlash } from './beat';
-import { channelMap, colorSequence, frameFromFunctions, frameKind, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
+import { channelMap, colorSequence, describeInputTarget, frameFromFunctions, frameKind, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
 import { sceneValueColor } from './core';
 import type { InputMapping, Show, VirtualConsole, Widget } from './protocol';
 
@@ -350,12 +350,19 @@ describe('names of copies', () => {
   });
 });
 
-describe('describeInputTarget for page buttons', () => {
-  it('names the frame the page button belongs to', async () => {
-    const { describeInputTarget } = await import('./show');
-    const w = { id: 7, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: { label: 'Looks' }, function: null, children: [] };
-    const show = { virtual_console: { widgets: [w] } } as unknown as Show;
-    expect(describeInputTarget(show, { type: 'frame_page_next', frame: 7 })).toBe('Next page of "Looks"');
-    expect(describeInputTarget(show, { type: 'frame_page_previous', frame: 7 })).toBe('Previous page of "Looks"');
+describe('describeInputTarget (from the core)', () => {
+  const props = { x: 0, y: 0, width: 100, height: 70, color: null, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 } };
+  const fader: Widget = { id: 8, kind: { type: 'slider', mode: 'Playback' }, props: { ...props, label: 'Fader', page: 1 }, function: null, children: [] };
+  const frame: Widget = { id: 7, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: { ...props, label: 'Looks', page: 0 }, function: null, children: [fader] };
+  const console_ = { ...show([]), virtual_console: { widgets: [frame] } };
+
+  it('names the frame the page button belongs to', () => {
+    expect(describeInputTarget(console_, { type: 'frame_page_next', frame: 7 })).toBe('Next page of "Looks"');
+    expect(describeInputTarget(console_, { type: 'frame_page_previous', frame: 7 })).toBe('Previous page of "Looks"');
+  });
+
+  it('says where a widget is', () => {
+    expect(describeInputTarget(console_, { type: 'widget', id: 8 })).toBe('Widget "Fader" (in "Looks", page 2)');
+    expect(describeInputTarget(console_, { type: 'grand_master' })).toBe('Grand master');
   });
 });

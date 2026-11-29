@@ -34,6 +34,7 @@ export {
   colorSequence,
   colorToHex,
   conflictsWith,
+  describeInputTarget,
   fixtureInfo,
   footprint,
   hasColorMixing,
@@ -197,17 +198,6 @@ export function describeInputMessage(m: InputMessage): string {
 /** Widgets of the virtual console, frames' children included. */
 export function allWidgets(widgets: Widget[]): Widget[] {
   return widgets.flatMap((w) => [w, ...allWidgets(w.children)]);
-}
-
-/** What a mapping drives, e.g. 'Widget "Red"' or "Grand master". */
-export function describeInputTarget(show: Show, t: InputTarget): string {
-  if (t.type === 'widget') return `Widget "${allWidgets(show.virtual_console.widgets).find((w) => w.id === t.id)?.props.label ?? t.id}"`;
-  if (t.type === 'frame_page_next' || t.type === 'frame_page_previous') {
-    const frame = allWidgets(show.virtual_console.widgets).find((w) => w.id === t.frame)?.props.label ?? t.frame;
-    return `${t.type === 'frame_page_next' ? 'Next' : 'Previous'} page of "${frame}"`;
-  }
-  const label = t.type.replace(/_/g, ' ');
-  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
