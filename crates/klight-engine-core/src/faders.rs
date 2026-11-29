@@ -4,8 +4,8 @@
 
 use klight_model::inspect::{ChannelChoice, FixtureChannelChoice};
 use klight_model::vc::{
-    ButtonAction, ChannelBinding, FaderBankBinding, SliderMode, Widget, WidgetKind, WidgetProps,
-    MAX_BANK_FADERS,
+    ButtonAction, ChannelBinding, FaderBankBinding, SliderMode, VirtualConsole, Widget, WidgetKind,
+    WidgetProps, MAX_BANK_FADERS,
 };
 use klight_model::{
     Attribute, FixtureId, FunctionId, GroupId, Show, TimeValue, WidgetId, UNIVERSE_SIZE,
@@ -352,6 +352,159 @@ pub fn fixture_channels(
         .collect()
 }
 
+// ---------------------------------------------------------------- names
+
+/// What a slider is called when it moves nothing with a name.
+const PLAIN_LABEL: &str = "Fader";
+
+/// A label nobody chose: empty, "Fader" or "Fader N".
+fn is_plain(label: &str) -> bool {
+    label.is_empty()
+        || label.strip_prefix(PLAIN_LABEL).is_some_and(|rest| {
+            rest.is_empty()
+                || rest
+                    .strip_prefix(' ')
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
+/// What a slider moves, as far as its name goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moves {
+    Nothing,
+    Channel(ChannelBinding),
+    Function(FunctionId),
+}
+
+fn moves(w: &Widget) -> Moves {
+    match w.kind {
+        WidgetKind::Slider {
+            mode: SliderMode::Channel,
+        } => w.props.channel.map_or(Moves::Nothing, Moves::Channel),
+        WidgetKind::Slider { .. } => w.bound_function().map_or(Moves::Nothing, Moves::Function),
+        _ => Moves::Nothing,
+    }
+}
+
+/// The name of a channel of a fixture: with its place in the mode when two
+/// have the same, "Channel N" without one.
+fn channel_label(channels: &[FixtureChannelChoice], c: &FixtureChannelChoice) -> String {
+    let place = u32::from(c.channel) + 1;
+    if c.name.is_empty() {
+        format!("Channel {place}")
+    } else if channels.iter().filter(|o| o.name == c.name).count() > 1 {
+        format!("{} ({place})", c.name)
+    } else {
+        c.name.clone()
+    }
+}
+
+/// The head of a fixture as a bank tells it from the others.
+fn head_name(fixture: &str, head: u32) -> String {
+    format!("{fixture} \u{b7} {}", head + 1)
+}
+
+/// The names of a channel of a fixture: the one a slider takes, then those a
+/// bank gives its faders.
+fn fixture_channel_names(
+    show: &Show,
+    compiled: &CompiledShow,
+    fixture: FixtureId,
+    channel: u16,
+) -> Vec<String> {
+    let Ok(f) = playable(show, compiled, fixture) else {
+        return Vec::new();
+    };
+    let slots = &f.profile.slots;
+    let Some((slot, s)) = slots
+        .iter()
+        .enumerate()
+        .find(|(_, s)| s.offset == channel || s.fine == Some(channel))
+    else {
+        return Vec::new();
+    };
+    let channels = fixture_channels(show, compiled, fixture);
+    let Some(choice) = channels.iter().find(|c| c.channel == s.offset) else {
+        return Vec::new();
+    };
+    let mut label = channel_label(&channels, choice);
+    if s.offset != channel {
+        label.push_str(" (fine)");
+    }
+    let name = fixture_name(show, fixture);
+    let mut out = vec![format!("{name} \u{b7} {label}"), label, name.clone()];
+    out.extend(
+        (0u32..)
+            .zip(&f.profile.heads)
+            .filter(|(_, h)| h.slots.iter().any(|&i| usize::from(i) == slot))
+            .map(|(head, _)| head_name(&name, head)),
+    );
+    out
+}
+
+/// The names of what a slider moves: the first is the one it takes, the
+/// others are what a bank may have called it. Empty when it has none.
+fn names(show: &Show, compiled: &CompiledShow, moves: Moves) -> Vec<String> {
+    let mut out = match moves {
+        Moves::Nothing => Vec::new(),
+        Moves::Function(id) => show
+            .function(id)
+            .map(|f| f.name.clone())
+            .into_iter()
+            .collect(),
+        Moves::Channel(ChannelBinding::FixtureChannel { fixture, channel }) => {
+            fixture_channel_names(show, compiled, fixture, channel)
+        }
+        Moves::Channel(ChannelBinding::GroupChannel {
+            group,
+            attribute,
+            index,
+        }) => show
+            .group(group)
+            .map(|g| {
+                let channel = group_items(show, compiled, group, attribute, index)
+                    .ok()
+                    .and_then(|items| items.title)
+                    .unwrap_or_else(|| attribute_name(attribute));
+                format!("{} \u{b7} {channel}", g.name)
+            })
+            .into_iter()
+            .collect(),
+        Moves::Channel(ChannelBinding::Raw { universe, address }) => {
+            vec![format!("DMX {}.{address}", universe.0)]
+        }
+    };
+    out.retain(|name| !name.is_empty());
+    out
+}
+
+/// Names the sliders of `console` that move something else than in the show:
+/// those whose label nobody chose, and that this edit does not relabel.
+pub fn name_faders(show: &Show, compiled: &CompiledShow, console: &mut VirtualConsole) {
+    fn walk(show: &Show, compiled: &CompiledShow, widgets: &mut [Widget]) {
+        for w in widgets {
+            walk(show, compiled, &mut w.children);
+            if !matches!(w.kind, WidgetKind::Slider { .. }) {
+                continue;
+            }
+            let before = show.virtual_console.find(w.id);
+            let moved = before.map_or(Moves::Nothing, moves);
+            let now = moves(w);
+            let label = &w.props.label;
+            if now == moved || before.is_some_and(|b| b.props.label != *label) {
+                continue;
+            }
+            if is_plain(label) || names(show, compiled, moved).contains(label) {
+                w.props.label = names(show, compiled, now)
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| PLAIN_LABEL.into());
+            }
+        }
+    }
+    walk(show, compiled, &mut console.widgets);
+}
+
 // ---------------------------------------------------------------- banks
 
 /// What one fader of a new bank is bound to, and its name.
@@ -437,7 +590,7 @@ fn group_items(
         .map(|&(fixture, head, offset, _)| {
             let mut name = fixture_name(show, fixture);
             if found.iter().filter(|(id, ..)| *id == fixture).count() > 1 {
-                name = format!("{name} \u{b7} {}", u32::from(head) + 1);
+                name = head_name(&name, u32::from(head));
             }
             channel_item(fixture, offset, name)
         })
@@ -462,17 +615,7 @@ fn fixture_items(
     let faders = channels
         .iter()
         .filter(|c| c.channel >= first_channel)
-        .map(|c| {
-            let place = u32::from(c.channel) + 1;
-            let name = if c.name.is_empty() {
-                format!("Channel {place}")
-            } else if channels.iter().filter(|o| o.name == c.name).count() > 1 {
-                format!("{} ({place})", c.name)
-            } else {
-                c.name.clone()
-            };
-            channel_item(fixture, c.channel, name)
-        })
+        .map(|c| channel_item(fixture, c.channel, channel_label(&channels, c)))
         .collect();
     Ok(Items {
         title: Some(fixture_name(show, fixture)),

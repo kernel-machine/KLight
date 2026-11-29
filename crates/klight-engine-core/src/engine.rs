@@ -1525,7 +1525,7 @@ impl Engine {
                 let row = self.fader_row(widget)?;
                 self.edit(|s| map_faders(s, &row, &device, &message))
             }
-            Command::SetVirtualConsole { console } => {
+            Command::SetVirtualConsole { mut console } => {
                 let compiled = self.compiled.clone();
                 self.edit(|s| {
                     let mut unknown = Vec::new();
@@ -1554,6 +1554,8 @@ impl Engine {
                             list.join(", ")
                         )));
                     }
+                    // Against the console it replaces, still in the show.
+                    faders::name_faders(s, &compiled, &mut console);
                     s.virtual_console = console;
                     Ok(Vec::new())
                 })
