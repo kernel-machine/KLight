@@ -22,7 +22,7 @@ pub enum InputMessage {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputTarget {
@@ -44,6 +44,19 @@ pub enum InputTarget {
     FaderRelease {
         fader: WidgetId,
     },
+}
+
+impl InputTarget {
+    /// The widget the target sits on; `None` for the global ones.
+    pub fn widget(&self) -> Option<WidgetId> {
+        match self {
+            InputTarget::Widget { id }
+            | InputTarget::FramePageNext { frame: id }
+            | InputTarget::FramePagePrevious { frame: id }
+            | InputTarget::FaderRelease { fader: id } => Some(*id),
+            InputTarget::GrandMaster | InputTarget::Blackout | InputTarget::TapTempo => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

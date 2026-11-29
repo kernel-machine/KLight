@@ -19,6 +19,8 @@
   const USUAL = 8;
 
   const show = $derived(app.s.show!);
+  /** Fixtures and groups with a channel to bind to. */
+  const fixtures = $derived(show.fixtures.filter((f) => fixtureChannelChoices(show, f.id).length));
   const groups = $derived(show.groups.filter((g) => channelChoices(show, g.id).length));
 
   let mode = $state<SliderMode>('Channel');
@@ -30,10 +32,13 @@
   let picking = $state(false);
 
   const capacity = $derived(bankCapacity(show, binding));
-  const countValid = $derived(count >= 1 && count <= capacity);
+  /** A field holds anything typed in it: the engine takes whole numbers only. */
+  const whole = (n: number, from: number, to: number) => Number.isInteger(n) && n >= from && n <= to;
+  const countValid = $derived(whole(count, 1, capacity));
   /** Every page has a fader at least. */
-  const pagesValid = $derived(pages >= 1 && pages <= count);
-  const valid = $derived(countValid && pagesValid);
+  const pagesValid = $derived(whole(pages, 1, count));
+  const sizeValid = $derived(whole(width, 30, 1000) && whole(height, 30, 1000));
+  const valid = $derived(countValid && pagesValid && sizeValid);
 
   /** Takes a binding, with as many faders as it has something for. */
   function bind(next: FaderBankBinding) {
@@ -53,7 +58,7 @@
       const c = g && channelChoices(show, g.id)[0];
       if (g && c) bind({ type, group: g.id, attribute: c.attribute, index: c.index });
     } else if (type === 'fixture') {
-      const f = show.fixtures.find((f) => fixtureChannelChoices(show, f.id).length);
+      const f = fixtures[0];
       if (f) bind({ type, fixture: f.id, first_channel: 0 });
     } else if (type === 'functions') {
       picking = true;
@@ -80,7 +85,7 @@
       <option value="none">Nothing yet</option>
       {#if mode === 'Channel'}
         <option value="group" disabled={!groups.length}>A channel of each light of a group</option>
-        <option value="fixture" disabled={!show.fixtures.length}>Consecutive channels of a fixture</option>
+        <option value="fixture" disabled={!fixtures.length}>Consecutive channels of a fixture</option>
       {:else}
         <option value="functions" disabled={!show.functions.length}>Functions, one per fader</option>
       {/if}
@@ -96,7 +101,7 @@
     {:else if binding.type === 'fixture'}
       {@const b = binding}
       <label>Fixture <select aria-label="Fixture" value={b.fixture} onchange={(e) => bind({ ...b, fixture: Number(e.currentTarget.value), first_channel: 0 })}>
-        {#each show.fixtures as f (f.id)}<option value={f.id}>{f.name}</option>{/each}</select></label>
+        {#each fixtures as f (f.id)}<option value={f.id}>{f.name}</option>{/each}</select></label>
       <label>First channel <select aria-label="First channel" value={b.first_channel} onchange={(e) => bind({ ...b, first_channel: Number(e.currentTarget.value) })}>
         {#each fixtureChannelChoices(show, b.fixture) as c (c.channel)}<option value={c.channel}>{c.channel + 1}: {c.name}</option>{/each}</select></label>
     {:else if binding.type === 'functions'}
@@ -112,8 +117,9 @@
       <label>Fader width <input type="number" min="30" max="1000" step="10" style="width:80px" bind:value={width} /></label>
       <label>Fader height <input type="number" min="30" max="1000" step="10" style="width:80px" bind:value={height} /></label>
     </div>
-    {#if !countValid}<p class="muted">Between 1 and {capacity} faders.</p>
-    {:else if !pagesValid}<p class="muted">Between 1 and {count} pages.</p>{/if}
+    {#if !countValid}<p class="muted">Between 1 and {capacity} faders, a whole number.</p>
+    {:else if !pagesValid}<p class="muted">Between 1 and {count} pages, a whole number.</p>
+    {:else if !sizeValid}<p class="muted">A fader is 30 to 1000 wide and high, in whole numbers.</p>{/if}
 
     <div class="row end">
       <button onclick={onclose}>Cancel</button>

@@ -1485,8 +1485,8 @@ impl Engine {
                     } else if page != 0 {
                         return Err(CommandError::invalid("the console has no pages"));
                     }
-                    let mut last = 0;
-                    s.virtual_console.for_each(&mut |w| last = last.max(w.id.0));
+                    let before = s.virtual_console.ids();
+                    let last = before.last().map_or(0, |id| id.0);
                     let bank = faders::fader_bank(
                         s,
                         &compiled,
@@ -1513,6 +1513,7 @@ impl Engine {
                                 .push(bank);
                         }
                     }
+                    s.drop_stale_mappings(&before);
                     Ok(Vec::new())
                 })
             }
@@ -1547,7 +1548,9 @@ impl Engine {
                     }
                     // Against the console it replaces, still in the show.
                     faders::name_faders(s, &compiled, &mut console);
+                    let before = s.virtual_console.ids();
                     s.virtual_console = console;
+                    s.drop_stale_mappings(&before);
                     Ok(Vec::new())
                 })
             }
@@ -1840,8 +1843,6 @@ impl Engine {
         Ok(())
     }
 
-    /// The faders a bank is mapped to from `widget`: a slider and the sliders
-    /// after it on its page, or those on the page a frame shows.
     fn apply_widget(
         &mut self,
         source: &CommandSource,

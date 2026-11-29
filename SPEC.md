@@ -675,6 +675,11 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   `FramePagePrevious` targets); a mapping to a frame that is not visible is
   ignored like any other.
   A press of a control acts on everything visible it is mapped to.
+- **Mappings of widgets** live as long as the widget. Deleting a widget removes,
+  in the same undo step, every mapping that drives it (its release button and
+  page buttons included, and those of the widgets inside a deleted frame). A
+  newly created widget starts with none, even if the show holds a mapping for
+  its id.
 - **Release button of a channel fader** (§7.6): mappable on its own
   (`FaderRelease` target). A press does what the button under the fader does;
   it is ignored while the fader is not visible. Its LED is on while the fader

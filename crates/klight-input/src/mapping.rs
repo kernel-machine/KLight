@@ -177,9 +177,9 @@ impl SoftTakeover {
     }
 }
 
-/// One takeover of a control: its device, its message and its number among
-/// those of the control (see [`takeovers_of`]).
-type TakeoverKey = (String, InputMessage, usize);
+/// One takeover of a control: its device, its message and the target it is
+/// remembered under (see [`takeover_id`]).
+type TakeoverKey = (String, InputMessage, InputTarget);
 
 /// Whether a target is a level a control has to catch before it moves it.
 fn is_level(show: &Show, target: &InputTarget) -> bool {
@@ -221,12 +221,21 @@ fn takeovers_of<'a>(
     takeovers
 }
 
-/// The number of the takeover `target` uses.
-fn takeover_of(takeovers: &[Vec<&InputTarget>], target: &InputTarget) -> usize {
+/// What a takeover is remembered under: the first, in the order of targets, of
+/// those sharing it. Its place among the takeovers of the control would not do,
+/// as that changes when a mapping is removed or moved.
+fn representative<'a>(takeover: &[&'a InputTarget]) -> Option<&'a InputTarget> {
+    takeover.iter().copied().min()
+}
+
+/// What the takeover `target` uses is remembered under.
+fn takeover_id(takeovers: &[Vec<&InputTarget>], target: &InputTarget) -> InputTarget {
     takeovers
         .iter()
-        .position(|t| t.contains(&target))
-        .unwrap_or_default()
+        .find(|t| t.contains(&target))
+        .and_then(|t| representative(t))
+        .unwrap_or(target)
+        .clone()
 }
 
 /// Stateful translator (soft takeover and button edges per control).
@@ -386,8 +395,8 @@ impl Mapper {
                 continue;
             }
             let takeovers = takeovers_of(show, &m.device, &m.message);
-            let number = takeover_of(&takeovers, &m.target);
-            let key = (m.device.clone(), m.message.clone(), number);
+            let remembered = takeover_id(&takeovers, &m.target);
+            let key = (m.device.clone(), m.message.clone(), remembered);
             let physical = if w.is_channel_fader() {
                 let current = self.channel_value(rt, &key, *id);
                 let fresh = self.catching.get(&key) == Some(&(*id, releases(rt, *id)));
@@ -457,9 +466,16 @@ impl Mapper {
             }
         }
         let takeovers = takeovers_of(show, device, &key);
+        let ids: BTreeSet<&InputTarget> =
+            takeovers.iter().filter_map(|t| representative(t)).collect();
+        // A takeover the control no longer has is forgotten: if it comes back,
+        // the control may be anywhere by then.
+        let kept = |(d, m, id): &TakeoverKey| d != device || *m != key || ids.contains(id);
+        self.takeover.retain(|k, _| kept(k));
+        self.catching.retain(|k, _| kept(k));
         // The takeovers of this control that this message moves.
         let mut fed = BTreeSet::new();
-        let takeover_key = |number| (device.to_owned(), key.clone(), number);
+        let takeover_key = |id| (device.to_owned(), key.clone(), id);
         // Whether this message presses the control or lets go of it, worked out
         // once: everything the control is mapped to acts on the same press.
         let pressed_now = value >= 0.5;
@@ -516,9 +532,9 @@ impl Mapper {
                     }
                 }
                 InputTarget::GrandMaster => {
-                    let number = takeover_of(&takeovers, &m.target);
-                    fed.insert(number);
-                    let st = self.takeover.entry(takeover_key(number)).or_default();
+                    let id = takeover_id(&takeovers, &m.target);
+                    fed.insert(id.clone());
+                    let st = self.takeover.entry(takeover_key(id)).or_default();
                     if let Some(v) = st.feed(value, rt.state.grand_master) {
                         out.push(Command::SetGrandMaster { level: v });
                     }
@@ -529,9 +545,9 @@ impl Mapper {
                     };
                     match &w.kind {
                         WidgetKind::Slider { .. } | WidgetKind::Knob if !is_button_like => {
-                            let number = takeover_of(&takeovers, &m.target);
-                            fed.insert(number);
-                            let t = takeover_key(number);
+                            let remembered = takeover_id(&takeovers, &m.target);
+                            fed.insert(remembered.clone());
+                            let t = takeover_key(remembered);
                             let current = if w.is_channel_fader() {
                                 let now = (*id, releases(rt, *id));
                                 if self.catching.insert(t.clone(), now) != Some(now) {
@@ -573,8 +589,8 @@ impl Mapper {
         }
         // The control moved without driving these (their widgets are not
         // showing): it has to catch them again, from where it is now.
-        for number in (0..takeovers.len()).filter(|n| !fed.contains(n)) {
-            let st = self.takeover.entry(takeover_key(number)).or_default();
+        for &id in ids.iter().filter(|id| !fed.contains(**id)) {
+            let st = self.takeover.entry(takeover_key(id.clone())).or_default();
             st.let_go();
             st.last_input = Some(value);
         }

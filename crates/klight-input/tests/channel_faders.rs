@@ -444,6 +444,43 @@ fn a_fader_that_went_away_and_came_back_must_be_caught_again() {
     assert_eq!(r.send(3, FREE), vec![]);
 }
 
+/// Regression (review of #16): a takeover was remembered by its place among
+/// those of the control, so removing or moving a mapping gave it to another
+/// fader.
+#[test]
+fn a_takeover_stays_with_its_fader_when_the_mappings_change() {
+    let remove: fn(&mut Show) = |show| {
+        show.input_mappings.remove(0);
+    };
+    let swap: fn(&mut Show) = |show| show.input_mappings.swap(0, 1);
+    for change in [remove, swap] {
+        let mut r = Rig::new(shared_control(SliderMode::Channel));
+        // The first fader is far up and never caught; the one outside is.
+        r.below(1.0, unit(20));
+        assert_eq!(r.send_on(0, 0, FREE, FREE), vec![]);
+        assert_eq!(r.send_on(0, 30, FREE, FREE), moved(B, 30));
+        change(&mut r.show);
+        assert_eq!(
+            r.send_on(0, 40, FREE, taken(unit(30))),
+            moved(B, 40),
+            "still caught"
+        );
+    }
+}
+
+#[test]
+fn a_mapping_that_was_removed_and_made_again_has_to_catch_up() {
+    let mut r = Rig::new(show());
+    r.below(0.0, 0.0);
+    assert_eq!(r.send(0, FREE), moved(A, 0));
+    assert_eq!(r.send(10, taken(unit(0))), moved(A, 10));
+    // The control is moved away while it drives nothing.
+    let mappings = std::mem::take(&mut r.show.input_mappings);
+    assert_eq!(r.send(100, taken(unit(10))), vec![]);
+    r.show.input_mappings = mappings;
+    assert_eq!(r.send(101, taken(unit(10))), vec![]);
+}
+
 // ---------------------------------------------------------------- release
 
 const OUTSIDE: WidgetId = WidgetId(4);

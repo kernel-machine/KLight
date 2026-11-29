@@ -598,6 +598,15 @@ impl VirtualConsole {
         out
     }
 
+    /// The ids of all the widgets, at any depth.
+    pub fn ids(&self) -> BTreeSet<WidgetId> {
+        let mut out = BTreeSet::new();
+        self.for_each(&mut |w| {
+            out.insert(w.id);
+        });
+        out
+    }
+
     pub fn for_each<'a>(&'a self, f: &mut impl FnMut(&'a Widget)) {
         fn walk<'a>(ws: &'a [Widget], f: &mut impl FnMut(&'a Widget)) {
             for w in ws {

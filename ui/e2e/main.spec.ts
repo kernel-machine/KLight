@@ -2301,6 +2301,19 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
   await dialog.getByLabel('Group', { exact: true }).selectOption({ label: 'Bank dimmers' });
   await dialog.getByLabel('Pages', { exact: true }).fill('5');
   await expect(dialog.getByRole('button', { name: 'Create bank' })).toBeDisabled();
+  // Only whole numbers make a bank.
+  await dialog.getByLabel('Pages', { exact: true }).fill('1');
+  for (const [field, wrong, right] of [
+    ['Faders', '2.5', '4'],
+    ['Pages', '1.5', '1'],
+    ['Fader width', '70.5', '70'],
+    ['Fader height', '220.5', '220'],
+  ]) {
+    await dialog.getByLabel(field, { exact: true }).fill(wrong);
+    await expect(dialog.getByRole('button', { name: 'Create bank' }), field).toBeDisabled();
+    await dialog.getByLabel(field, { exact: true }).fill(right);
+    await expect(dialog.getByRole('button', { name: 'Create bank' }), field).toBeEnabled();
+  }
   await dialog.getByLabel('Pages', { exact: true }).fill('2');
   await dialog.getByRole('button', { name: 'Create bank' }).click();
   await expect(dialog).toHaveCount(0);
@@ -2321,6 +2334,33 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
   const binding = page.getByLabel('Channel binding');
   await binding.selectOption('group_channel');
   await expect(label).toHaveValue('Front · Intensity');
+  // A group with no lights has no channel to drive: it is not offered.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(`ws://${location.host}/ws`);
+        const set = (id: number, name: string, members: unknown[]) =>
+          ws.send(JSON.stringify({ type: 'command', id, command: { type: 'set_group', group: { id, name, members, grid_width: 0, grid_height: 0 } } }));
+        ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'groups' }));
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          if (m.type === 'snapshot') {
+            const front = (m.show.groups as Array<{ name: string; members: unknown[] }>).find((g) => g.name === 'Front')!;
+            set(1000, 'No lights', []);
+            // Listed after the empty one: once it shows, both have arrived.
+            set(1001, 'Front again', front.members);
+          }
+          if (m.type === 'error') reject(new Error(JSON.stringify(m.error)));
+          if (m.type === 'ack' && m.id === 1001) {
+            ws.close();
+            resolve();
+          }
+        };
+      }),
+  );
+  const groupOptions = page.getByLabel('Group', { exact: true }).locator('option');
+  await expect(groupOptions.filter({ hasText: 'Front again' })).toHaveCount(1);
+  await expect(groupOptions.filter({ hasText: 'No lights' })).toHaveCount(0);
   await binding.selectOption('raw');
   await expect(label).toHaveValue('DMX 1.1');
   await binding.selectOption('');

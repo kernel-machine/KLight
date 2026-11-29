@@ -109,6 +109,7 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   nothing jumps, for instance after a page change). Meanwhile a see-through cursor on the widget shows
   where the physical control is and follows it; it goes away once the control
   catches the value and takes over.
+  Deleting a widget deletes its mappings too (*Undo* brings both back).
 - **Simple Desk**: tap a group or some fixtures, then an intention (intensity,
   color, position in degrees, fan, gobo, strobe in Hz). Save as a scene or
   update a palette. A DMX channel held by a channel fader of the console shows
