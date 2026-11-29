@@ -60,6 +60,14 @@ pub fn widget_light(
         WidgetKind::Button {
             action: ButtonAction::Restart | ButtonAction::Next | ButtonAction::Previous,
         } => return WidgetLight::Off,
+        // Lit while the function runs at its factor.
+        WidgetKind::Button {
+            action: ButtonAction::Speed,
+        } => {
+            return on(active
+                .iter()
+                .any(|a| a.id == f && (a.speed - widget.props.speed).abs() < 1e-3));
+        }
         // Lit only while the function is paused.
         WidgetKind::Button {
             action: ButtonAction::Pause,
@@ -132,6 +140,8 @@ pub enum ButtonAction {
     Palette,
     /// Applies the widget's palette to its group while held.
     PaletteFlash,
+    /// Sets the speed of the running function to the widget's `speed`.
+    Speed,
 }
 
 impl ButtonAction {
@@ -164,6 +174,27 @@ pub enum SliderMode {
     /// Sets DMX channels directly, over everything (the raw channel layer of
     /// the Simple Desk).
     Channel,
+    /// Sets the speed of the attached function: ¼ to 4 on a log scale, 1 in
+    /// the middle ([`speed_from_fader`]).
+    Speed,
+}
+
+/// The speed a fader at `value` (0..1) sets: ¼ at 0, 1 at ½, 4 at 1.
+pub fn speed_from_fader(value: f32) -> f32 {
+    let v = if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    (4.0 * v - 2.0).exp2()
+}
+
+/// Where a fader sits for `speed` (the inverse of [`speed_from_fader`]).
+pub fn fader_from_speed(speed: f32) -> f32 {
+    if !speed.is_finite() || speed <= 0.0 {
+        return 0.5;
+    }
+    ((speed.log2() + 2.0) / 4.0).clamp(0.0, 1.0)
 }
 
 /// What a slider in [`SliderMode::Channel`] drives. The core turns it into
@@ -321,10 +352,14 @@ impl WidgetKind {
                         | ButtonAction::Pause
                         | ButtonAction::Next
                         | ButtonAction::Previous
+                        | ButtonAction::Speed
                 )
             }
             WidgetKind::Slider { mode } => {
-                matches!(mode, SliderMode::Playback | SliderMode::Submaster)
+                matches!(
+                    mode,
+                    SliderMode::Playback | SliderMode::Submaster | SliderMode::Speed
+                )
             }
             // A knob bound to an area sets its zoom instead.
             WidgetKind::Knob => area.is_none(),
@@ -379,6 +414,13 @@ pub struct WidgetProps {
     /// Fade in and out of a palette button (0: at once).
     #[serde(default)]
     pub fade: TimeValue,
+    /// Factor a `Speed` button sets (SPEC §7.6, *Function speed*).
+    #[serde(default = "speed_one")]
+    pub speed: f32,
+}
+
+fn speed_one() -> f32 {
+    1.0
 }
 
 fn default_true() -> bool {
@@ -404,6 +446,7 @@ impl Default for WidgetProps {
             palette: None,
             group: None,
             fade: TimeValue::ZERO,
+            speed: 1.0,
         }
     }
 }

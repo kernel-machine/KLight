@@ -11,6 +11,10 @@ mod common;
 use common::*;
 use klight_engine_core::Engine;
 use klight_model::function::{Direction, RunMode};
+use klight_model::vc::{
+    widget_light, ButtonAction, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetLight,
+    WidgetProps,
+};
 use klight_model::*;
 
 const CHASE: FunctionId = FunctionId(10);
@@ -271,4 +275,89 @@ fn the_speed_is_restored_after_a_restart() {
     assert_eq!(active(&again, FX).unwrap().speed, 2.0);
     // Restored without its phase: 2 s a cycle from the restore on.
     assert_eq!(pixel_at(&mut again, 650 * MS), Some(1));
+}
+
+// ---- Widgets ----
+
+const BTN: WidgetId = WidgetId(1);
+const FADER: WidgetId = WidgetId(2);
+
+fn console(e: &mut Engine, factor: f32) {
+    let props = WidgetProps {
+        speed: factor,
+        ..WidgetProps::default()
+    };
+    let widgets = vec![
+        Widget {
+            id: BTN,
+            kind: WidgetKind::Button {
+                action: ButtonAction::Speed,
+            },
+            props,
+            function: Some(FX),
+            children: Vec::new(),
+        },
+        Widget {
+            id: FADER,
+            kind: WidgetKind::Slider {
+                mode: SliderMode::Speed,
+            },
+            props: WidgetProps::default(),
+            function: Some(FX),
+            children: Vec::new(),
+        },
+    ];
+    ok(
+        e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole { widgets },
+        },
+    );
+}
+
+fn light(e: &Engine, id: WidgetId) -> WidgetLight {
+    let w = e.show().virtual_console.find(id).unwrap().clone();
+    widget_light(&w, false, &e.snapshot().state.active, &[])
+}
+
+#[test]
+fn a_speed_button_sets_its_factor_and_is_lit_while_it_holds() {
+    let mut e = rig();
+    console(&mut e, 2.0);
+    // Nothing to speed up.
+    err(&mut e, 0, Command::WidgetPress { id: BTN });
+    ok(&mut e, 0, Command::StartFunction { id: FX });
+    assert_eq!(light(&e, BTN), WidgetLight::Off);
+    ok(&mut e, 0, Command::WidgetPress { id: BTN });
+    ok(&mut e, 0, Command::WidgetRelease { id: BTN });
+    assert_eq!(active(&e, FX).unwrap().speed, 2.0);
+    assert_eq!(light(&e, BTN), WidgetLight::On);
+    assert_eq!(pixel_at(&mut e, 600 * MS), Some(1));
+    speed(&mut e, 600 * MS, FX, 1.0);
+    assert_eq!(light(&e, BTN), WidgetLight::Off);
+}
+
+#[test]
+fn a_speed_fader_goes_from_a_quarter_to_four_times() {
+    let mut e = rig();
+    console(&mut e, 2.0);
+    ok(&mut e, 0, Command::StartFunction { id: FX });
+    let set = |e: &mut Engine, value| {
+        ok(e, 0, Command::WidgetSetValue { id: FADER, value });
+        active(e, FX).unwrap().speed
+    };
+    assert_eq!(set(&mut e, 0.0), 0.25);
+    assert_eq!(set(&mut e, 0.25), 0.5);
+    assert_eq!(set(&mut e, 0.5), 1.0);
+    assert_eq!(set(&mut e, 0.75), 2.0);
+    assert_eq!(set(&mut e, 1.0), 4.0);
+    err(
+        &mut e,
+        0,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: f32::NAN,
+        },
+    );
 }

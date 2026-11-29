@@ -14,8 +14,8 @@ use klight_model::runtime::{
 };
 use klight_model::validate::{self, PatchError};
 use klight_model::vc::{
-    step_page, ButtonAction, ChannelBinding, FramePage, SliderMode, VirtualConsole, Widget,
-    WidgetKind,
+    speed_from_fader, step_page, ButtonAction, ChannelBinding, FramePage, SliderMode,
+    VirtualConsole, Widget, WidgetKind,
 };
 use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
@@ -2000,6 +2000,12 @@ impl Engine {
                             CommandError::not_found(format!("active function {}", f.0))
                         })?;
                 }
+                ButtonAction::Speed => {
+                    let f = w
+                        .function
+                        .ok_or_else(|| CommandError::invalid("button has no function"))?;
+                    self.set_function_speed(f, w.props.speed)?;
+                }
                 ButtonAction::Next | ButtonAction::Previous => {
                     let f = w
                         .function
@@ -2076,6 +2082,12 @@ impl Engine {
                 match mode {
                     SliderMode::GrandMaster => self.rt.grand_master = v,
                     SliderMode::Channel => self.move_channel_fader(id, v)?,
+                    SliderMode::Speed => {
+                        let f = w
+                            .function
+                            .ok_or_else(|| CommandError::invalid("slider has no function"))?;
+                        self.set_function_speed(f, speed_from_fader(v))?;
+                    }
                     SliderMode::Playback | SliderMode::Submaster => {
                         let f = w
                             .function

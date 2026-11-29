@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use klight_model::input_map::{InputMessage, InputTarget};
-use klight_model::vc::{FramePage, SliderMode, WidgetKind};
+use klight_model::vc::{fader_from_speed, FramePage, SliderMode, WidgetKind};
 use klight_model::{Command, RuntimeSnapshot, Show, WidgetId};
 
 use crate::midi::MidiEvent;
@@ -265,6 +265,20 @@ fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
                 },
                 _,
             ) => rt.state.grand_master,
+            // A speed fader sits where the function's speed is (1 when it
+            // is not running).
+            (
+                WidgetKind::Slider {
+                    mode: SliderMode::Speed,
+                },
+                Some(f),
+            ) => fader_from_speed(
+                rt.state
+                    .active
+                    .iter()
+                    .find(|a| a.id == f)
+                    .map_or(1.0, |a| a.speed),
+            ),
             (_, Some(f)) => rt
                 .state
                 .active
