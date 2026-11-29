@@ -191,12 +191,25 @@ pub struct InputInfo {
     pub events: u64,
 }
 
+/// A fader or knob widget whose physical control has not caught up with it:
+/// the UI draws a ghost cursor at `physical` until it does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct TakeoverInfo {
+    pub widget: klight_model::WidgetId,
+    /// Where the physical control is, 0..1.
+    pub physical: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SystemStatus {
     pub jitter: JitterInfo,
     pub outputs: Vec<OutputInfo>,
     pub inputs: Vec<InputInfo>,
+    /// Controls still travelling to the value of their widget (soft takeover).
+    #[serde(default)]
+    pub takeovers: Vec<TakeoverInfo>,
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     pub last_autosave_ms: Option<u64>,
     pub autosave_error: Option<String>,

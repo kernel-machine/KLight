@@ -14,7 +14,7 @@ use klight_model::input_map::{InputDeviceKind, InputMessage};
 use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show};
 
 use crate::feedback::{ControllerProfile, FeedbackTime, FeedbackTracker};
-use crate::mapping::{InputEvent, Mapper};
+use crate::mapping::{InputEvent, Mapper, Waiting};
 use crate::midi::{self, MidiEvent};
 
 /// What the input subsystem needs from the engine process.
@@ -79,6 +79,8 @@ struct Shared {
     #[cfg(feature = "midi")]
     outputs: Mutex<BTreeMap<String, midir::MidiOutputConnection>>,
     bridges: Mutex<BTreeMap<String, ClientId>>,
+    /// Faders and knobs whose physical control has not caught up yet.
+    waiting: Mutex<Vec<Waiting>>,
 }
 
 pub struct InputManager {
@@ -169,6 +171,16 @@ impl InputManager {
             .unwrap_or_default();
         v.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()));
         v
+    }
+
+    /// The faders and knobs whose physical control has not caught them yet,
+    /// with where the control is.
+    pub fn waiting(&self) -> Vec<Waiting> {
+        self.shared
+            .waiting
+            .lock()
+            .map(|w| w.clone())
+            .unwrap_or_default()
     }
 
     pub fn statuses(&self) -> Vec<InputDeviceStatus> {
@@ -347,6 +359,12 @@ fn mapper_loop<H: InputHost + ?Sized>(
             let rt = host.runtime();
             let blink_on = (start.elapsed().as_millis() / 250).is_multiple_of(2);
             let beat = host.beat();
+            let waiting = mapper.waiting(&show, &rt);
+            if let Ok(mut w) = shared.waiting.lock() {
+                if *w != waiting {
+                    *w = waiting;
+                }
+            }
             // A show change needs no resync: only differences are sent, and
             // controls that lost their mapping are darkened by the tracker.
             let profiles = shared

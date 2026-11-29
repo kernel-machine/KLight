@@ -2,8 +2,13 @@
 import type { InputInfo } from "./InputInfo";
 import type { JitterInfo } from "./JitterInfo";
 import type { OutputInfo } from "./OutputInfo";
+import type { TakeoverInfo } from "./TakeoverInfo";
 
-export type SystemStatus = { jitter: JitterInfo, outputs: Array<OutputInfo>, inputs: Array<InputInfo>, last_autosave_ms: number | null, autosave_error: string | null, clients: number, 
+export type SystemStatus = { jitter: JitterInfo, outputs: Array<OutputInfo>, inputs: Array<InputInfo>, 
+/**
+ * Controls still travelling to the value of their widget (soft takeover).
+ */
+takeovers: Array<TakeoverInfo>, last_autosave_ms: number | null, autosave_error: string | null, clients: number, 
 /**
  * Current musical beat position.
  */

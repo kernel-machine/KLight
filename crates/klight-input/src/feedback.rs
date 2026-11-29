@@ -5,10 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use klight_fixtures::qxi::InputProfileDef;
 use klight_model::input_map::{InputMessage, InputTarget, LedBehavior};
-use klight_model::vc::{widget_light, WidgetKind, WidgetLight};
+use klight_model::vc::{step_page, widget_light, WidgetKind, WidgetLight};
 use klight_model::{Rgb8, RuntimeSnapshot, Show};
 use serde::Deserialize;
 
+use crate::mapping::{target_is_live, VisibleSet};
 use crate::midi::{control_change, note_on};
 
 impl From<bool> for WidgetState {
@@ -536,6 +537,7 @@ pub struct FeedbackTracker {
     /// LEDs of unmapped controls still to be darkened after (re)start; `None`
     /// until the first update.
     clear_queue: Option<Vec<InputMessage>>,
+    visible: VisibleSet,
 }
 
 impl FeedbackTracker {
@@ -569,12 +571,35 @@ impl FeedbackTracker {
             .unwrap_or_default();
         // A control mapped more than once shows its first mapping only;
         // rendering both would flip the LED (and send twice) on every update.
+        // Only mappings that act now are shown: on another page a control
+        // goes dark, or shows what its other mapping does.
+        let visible = self.visible.refresh(show, rt);
+        let live = |m: &&klight_model::input_map::InputMapping| {
+            m.device == device && target_is_live(&m.target, visible)
+        };
         let mut rendered: BTreeSet<&InputMessage> = BTreeSet::new();
-        for m in show.input_mappings.iter().filter(|m| m.device == device) {
+        for m in show.input_mappings.iter().filter(live) {
             if matches!(m.target, InputTarget::GrandMaster) || !rendered.insert(&m.message) {
                 continue;
             }
             let (state, color) = match m.target {
+                InputTarget::FramePageNext { frame } | InputTarget::FramePagePrevious { frame } => {
+                    let forward = matches!(m.target, InputTarget::FramePageNext { .. });
+                    let can_move = show
+                        .virtual_console
+                        .find(frame)
+                        .and_then(|w| w.kind.page_layout())
+                        .is_some_and(|l| {
+                            let current = rt
+                                .state
+                                .frame_pages
+                                .iter()
+                                .find(|p| p.frame == frame)
+                                .map_or(0, |p| p.page);
+                            step_page(current, l, forward).is_some()
+                        });
+                    (WidgetState::from(can_move), Rgb8::new(255, 255, 255))
+                }
                 InputTarget::Widget { id } => (
                     widget_state(show, rt, id, time.beat),
                     show.virtual_console
@@ -613,7 +638,7 @@ impl FeedbackTracker {
         let mapped_now: Vec<&InputMessage> = show
             .input_mappings
             .iter()
-            .filter(|m| m.device == device)
+            .filter(live)
             .map(|m| &m.message)
             .collect();
         let queue = self.clear_queue.get_or_insert_with(|| {
@@ -638,7 +663,8 @@ impl FeedbackTracker {
         let mapped: Vec<&InputMessage> = show
             .input_mappings
             .iter()
-            .filter(|m| m.device == device && !matches!(m.target, InputTarget::GrandMaster))
+            .filter(live)
+            .filter(|m| !matches!(m.target, InputTarget::GrandMaster))
             .map(|m| &m.message)
             .collect();
         let stale: Vec<InputMessage> = self

@@ -14,7 +14,7 @@ pub use feedback::{
     Behavior, ControllerProfile, FeedbackTime, FeedbackTracker, Look, ProfileKind, WidgetState,
 };
 pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned};
-pub use mapping::{InputEvent, Mapper, SoftTakeover};
+pub use mapping::{InputEvent, Mapper, SoftTakeover, Waiting};
 
 /// Loads every QLC+ input profile (`*.qxi`) of a directory, keyed by file
 /// name without extension. Controllers without any feedback, and files that

@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
   AreaCalibration,
   AreaEdge,
@@ -35,6 +35,7 @@ import type {
   MovementReach,
   PatchedFixture,
   Show,
+  VirtualConsole,
 } from './protocol';
 
 export async function initCore(): Promise<void> {
@@ -226,6 +227,12 @@ export const padFromFocus = (x: number, y: number, zoom: number): [number, numbe
 
 /** Where a zoom knob shows a zoom (0 the whole area, 1 the smallest focus); from the core. */
 export const knobFromZoom = (zoom: number): number => knob_from_zoom(zoom);
+
+/** Whether a frame on page `current` can go a page forward or back (not at the ends unless circular); from the core. */
+export const canStepPage = (pages: number, circular: boolean, current: number, forward: boolean): boolean => frame_can_step(pages, circular, current, forward);
+
+/** Whether two widgets can never be shown together (different pages of a frame holding both); from the core. */
+export const widgetsNeverShownTogether = (console: VirtualConsole, a: number, b: number): boolean => widgets_never_shown_together(JSON.stringify(console), a, b);
 
 /** Brightness (0..1) of a color as a matrix on the dimmer reads it: its brightest component; from the core. */
 export const colorLevel = (c: Color): number => color_level(c.r, c.g, c.b);

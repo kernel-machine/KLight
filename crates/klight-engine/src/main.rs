@@ -287,6 +287,7 @@ fn run(args: Args) -> Result<(), String> {
                         events: i.events,
                     })
                     .collect(),
+                takeovers: Vec::new(),
                 last_autosave_ms: a.last_show_save_ms,
                 autosave_error: a.last_error,
                 clients: 0,
@@ -324,6 +325,19 @@ fn run(args: Args) -> Result<(), String> {
         }),
         ports: None,
         input_profiles: None,
+        takeovers: Some({
+            let inputs = inputs.clone();
+            Arc::new(move || {
+                inputs
+                    .waiting()
+                    .into_iter()
+                    .map(|w| klight_api::TakeoverInfo {
+                        widget: w.widget,
+                        physical: w.physical,
+                    })
+                    .collect()
+            })
+        }),
     };
     let api_hooks = ApiHooks {
         input_profiles: Some({

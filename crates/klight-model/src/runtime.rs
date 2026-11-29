@@ -178,6 +178,9 @@ pub struct RuntimeState {
     /// The focus of every area of the show.
     #[serde(default)]
     pub area_focus: Vec<AreaFocus>,
+    /// The current page of every frame of the console.
+    #[serde(default)]
+    pub frame_pages: Vec<crate::vc::FramePage>,
 }
 
 impl Default for RuntimeState {
@@ -196,6 +199,7 @@ impl Default for RuntimeState {
             },
             channels: Vec::new(),
             area_focus: Vec::new(),
+            frame_pages: Vec::new(),
         }
     }
 }

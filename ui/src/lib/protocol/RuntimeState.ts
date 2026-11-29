@@ -2,6 +2,7 @@
 import type { ActiveFunction } from "./ActiveFunction";
 import type { AreaFocus } from "./AreaFocus";
 import type { ChannelOverride } from "./ChannelOverride";
+import type { FramePage } from "./FramePage";
 import type { OperatingMode } from "./OperatingMode";
 import type { ProgrammerEntry } from "./ProgrammerEntry";
 import type { TempoStatus } from "./TempoStatus";
@@ -17,4 +18,8 @@ channels: Array<ChannelOverride>,
 /**
  * The focus of every area of the show.
  */
-area_focus: Array<AreaFocus>, };
+area_focus: Array<AreaFocus>, 
+/**
+ * The current page of every frame of the console.
+ */
+frame_pages: Array<FramePage>, };

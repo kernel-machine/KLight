@@ -411,7 +411,8 @@ size, label, **color**), bindings (function, input, feedback) and **runtime
 state** managed by the core.
 
 Types for v1 (parity with QLC+):
-- Containers: `Frame` (with pages), `SoloFrame` (only one active child).
+- Containers: `Frame` and `SoloFrame` (only one active child), both with pages
+  (see *Frame pages* below).
 - Controls: `Button`, `Slider` (level / playback / submaster), `Knob`,
   `XYPad`, `SpeedDial` (tap tempo, multipliers). The UI does not offer new
   speed dials: tempo is tapped from the global control. Shows that already
@@ -432,6 +433,29 @@ A button is **lit** while its function runs. It is also lit while a running
 chaser step or collection plays its function (paused state if that one is
 paused), both on screen and on controller LEDs; pressing it still starts or
 stops the function itself.
+
+**Frame pages.** A `Frame` or `SoloFrame` has N pages (default 1), optional
+page names and a *circular* flag. Its header shows ◀ ▶ and "2/4" (or the page
+name); not circular, the buttons stop at the ends, circular they wrap. The
+**current page of every frame is core runtime state**, shared by all clients,
+not saved, not undoable and allowed in Show mode (commands `FramePageNext`,
+`FramePagePrevious`, `FrameSetPage`; a page out of range is a typed error).
+Every frame starts on page 0 when the show loads.
+- A widget belongs to a page of its parent (`props.page`). Only the widgets of
+  the current page are **visible and active**; a frame on a hidden page hides
+  all its children, recursively. The core refuses to press or move a widget
+  that is not visible (releasing is always allowed, so a flash button held
+  while the page changes lets go). A solo frame is exclusive among **all** its
+  children, on every page: pressing a button stops the functions of the other
+  children even when their page is not showing. A show file with a widget on a
+  page its frame does not have loads with a warning (such a widget can never be
+  shown).
+- Functions started from a page keep running when the page changes; buttons on
+  the new page light for what is already running.
+- A fader that is brought back by a page change takes over softly (§10).
+- Design mode: setting `pages` below the current page clamps it; the edit is
+  refused, listing the widgets, while widgets still sit on a page that would
+  go away. New widgets go on the current page of the frame they are added to.
 
 In Design mode every widget, inside frames too, is resized by dragging its
 bottom right corner, in steps of 10 px.
@@ -553,11 +577,25 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
 - **Global** inputs, not tied to universes (intentional difference from QLC+).
 - Every device (MIDI, OSC) has its own thread, translates messages into
   `Command`s through the **mappings stored in the show**, and queues them.
+- An input mapped to a widget that is **not visible** (its page, or the page of
+  any of its ancestors, is not the current one) is ignored. So the same
+  controller key or fader drives different widgets on different pages. The set
+  of visible widgets is rebuilt when the pages or the console change, not per
+  message. Learning a control already mapped to a widget on another page of
+  the same frame is not a conflict (`VirtualConsole::never_shown_together`,
+  exposed to the UI through the wasm crate); anything else still warns.
+  Page next/previous are mappable (`FramePageNext`,
+  `FramePagePrevious` targets); a mapping to a frame that is not visible is
+  ignored like any other.
 - **MIDI learn**: the client asks the core for learn mode; the core answers
   with the first message received.
 - **Hot-plug** with recognition by name/ID and restoration of the mapping.
 - **Soft takeover** for faders and knobs: a physical control takes effect
-  only after it has "caught" the current value.
+  only after it has "caught" the current value. While it has not, the mapper
+  reports where the control is (`Mapper::waiting`, per visible fader or knob
+  widget) and the API publishes it in `SystemStatus.takeovers`, pushed as
+  soon as it changes; clients draw a see-through cursor at that position on
+  the widget until the control catches the value, and then remove it.
 - **Time sources** (feeding the musical clock §8.4): tap tempo from any
   mapped input, incoming MIDI clock. Other sources (Ableton Link, DJ
   software) arrive as external processes through the API (§17).
@@ -582,6 +620,12 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   (it is lit, §7.6; default: the profile's own "on" channel) and for
   **widget off** (default: LED off). A third state (armed / next) with its own
   behaviour is future work: for now it blinks between the two.
+- **Pages and LEDs**: only the mappings of visible widgets are fed back. When
+  the page changes, a control used by the old page and not by the new one is
+  sent its **off** state, a control of the new page its current state and
+  color, and a control used by both is just overwritten (no flicker to off).
+  The messages go out together, within the per-device rate limit of the
+  profile. A page button lights while it can move (always when circular).
 - Widget **states** → color variants: inactive (dim), active (full),
   next/armed (blinking).
 - Send **only differences**, with a per-device rate limit.
@@ -717,7 +761,8 @@ of the fixtures of the scene (core `scene_channels`), as in the Simple Desk;
 moving one sets that channel by hand when the fader is let go (one undo step
 per move), and × releases it.
 
-Purely local preferences (zoom, theme, current page) stay in the client.
+Purely local preferences (zoom, theme) stay in the client. The current page of
+a frame is not one: it belongs to the core (§7.6).
 
 ---
 

@@ -2,4 +2,12 @@
 import type { ButtonAction } from "./ButtonAction";
 import type { SliderMode } from "./SliderMode";
 
-export type WidgetKind = { "type": "frame", pages: number, } | { "type": "solo_frame" } | { "type": "button", action: ButtonAction, } | { "type": "slider", mode: SliderMode, } | { "type": "knob" } | { "type": "xy_pad" } | { "type": "speed_dial" } | { "type": "cue_list" } | { "type": "animation" } | { "type": "label" } | { "type": "clock" };
+export type WidgetKind = { "type": "frame", pages: number, 
+/**
+ * The last page goes on to the first and back.
+ */
+circular: boolean, 
+/**
+ * Optional names shown instead of "n/N"; missing ones are numbers.
+ */
+page_names: Array<string>, } | { "type": "solo_frame", pages: number, circular: boolean, page_names: Array<string>, } | { "type": "button", action: ButtonAction, } | { "type": "slider", mode: SliderMode, } | { "type": "knob" } | { "type": "xy_pad" } | { "type": "speed_dial" } | { "type": "cue_list" } | { "type": "animation" } | { "type": "label" } | { "type": "clock" };
