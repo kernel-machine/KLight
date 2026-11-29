@@ -49,6 +49,7 @@ fn fan(group: GroupId) -> MovementEffect {
         mirror: MovementMirror::None,
         run_mode: RunMode::Loop,
         relative: false,
+        area: None,
         fade_in: TimeValue::ZERO,
         fade_out: TimeValue::ZERO,
     }

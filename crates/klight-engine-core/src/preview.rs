@@ -14,7 +14,7 @@ use crate::compile::{
     CompiledFixture, CompiledFunction, CompiledShow, SceneEntry, COARSE_BYTE, FINE_BYTE, NO_ADDR,
     NO_CHANNEL,
 };
-use crate::effects::movement_path_point;
+use crate::effects::{area_to_degrees, movement_path_point, Focus};
 
 /// All the channels of the fixtures of a scene (its lights, and any other its
 /// values drive), with their target values,
@@ -162,7 +162,15 @@ const REACH_SAMPLES: u32 = 720;
 /// beyond its range stops at its limit, as [`degrees_to_dmx16`] clamps.
 ///
 /// [`degrees_to_dmx16`]: klight_fixtures::convert::degrees_to_dmx16
-pub fn movement_reach(show: &Show, compiled: &CompiledShow, m: &MovementEffect) -> MovementReach {
+///
+/// For a movement on an area the shape is in the units of the area, and each
+/// head converts it with its own calibration and the `focus`.
+pub fn movement_reach(
+    show: &Show,
+    compiled: &CompiledShow,
+    m: &MovementEffect,
+    focus: Focus,
+) -> MovementReach {
     // How far the shape goes on each axis, at any phase, mirrored or not. A
     // relative shape is measured as if the scenes left the heads at the
     // center of their range.
@@ -206,8 +214,19 @@ pub fn movement_reach(show: &Show, compiled: &CompiledShow, m: &MovementEffect) 
             name,
             moves: moving.is_some(),
             mirrored: moving.is_some_and(|h| h.mirrored),
+            calibrated: m.area.is_none() || moving.is_some_and(|h| h.area.is_some()),
         });
         let Some(h) = moving else { continue };
+        // What this head draws, in degrees: the shape, or the shape of the
+        // area as the head is calibrated for it.
+        let (pan_span, tilt_span) = if m.area.is_some() {
+            let Some(cal) = h.area else { continue };
+            let lo = area_to_degrees(&cal, focus.apply((pan_span.0, tilt_span.0)));
+            let hi = area_to_degrees(&cal, focus.apply((pan_span.1, tilt_span.1)));
+            ((lo.0, hi.0), (lo.1, hi.1))
+        } else {
+            (pan_span, tilt_span)
+        };
         let limits = patched.and_then(|f| f.position_limits);
         // The effect's pan goes to the tilt channel when the axes are swapped.
         let (pan_channel, pan_range, tilt_channel, tilt_range) = if h.orientation.swap_pan_tilt {

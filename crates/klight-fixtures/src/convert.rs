@@ -124,6 +124,24 @@ pub fn orient_pan_tilt(o: Orientation, pan: f32, tilt: f32) -> (f32, f32) {
     }
 }
 
+/// The pan and tilt of the show frame for the angles of the pan channel and
+/// of the tilt channel (the inverse of [`orient_pan_tilt`]).
+pub fn unorient_pan_tilt(o: Orientation, pan_channel: f32, tilt_channel: f32) -> (f32, f32) {
+    let (pan, tilt) = if o.swap_pan_tilt {
+        (tilt_channel, pan_channel)
+    } else {
+        (pan_channel, tilt_channel)
+    };
+    (
+        if o.effective_invert_pan() { -pan } else { pan },
+        if o.effective_invert_tilt() {
+            -tilt
+        } else {
+            tilt
+        },
+    )
+}
+
 /// The lowest and highest DMX value (16 bit) the pan channel and the tilt
 /// channel of a fixture may have so that it stays inside `limits`, which are
 /// in the frame of the show: turned by the orientation like the angles are,
@@ -509,6 +527,26 @@ pub fn strobe_dmx(ch: &klight_model::ChannelDef, hz: f32) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unorienting_undoes_orienting_for_every_orientation() {
+        for bits in 0u8..16 {
+            let o = Orientation {
+                invert_pan: bits & 1 != 0,
+                invert_tilt: bits & 2 != 0,
+                swap_pan_tilt: bits & 4 != 0,
+                upside_down: bits & 8 != 0,
+            };
+            let (pan, tilt) = orient_pan_tilt(o, 12.5, -33.0);
+            assert_eq!(unorient_pan_tilt(o, pan, tilt), (12.5, -33.0), "{o:?}");
+        }
+        // A swapped fixture: what the show calls pan is on the tilt channel.
+        let swapped = Orientation {
+            swap_pan_tilt: true,
+            ..Orientation::default()
+        };
+        assert_eq!(orient_pan_tilt(swapped, 10.0, 20.0), (20.0, 10.0));
+    }
 
     #[test]
     fn degrees_center_and_edges() {

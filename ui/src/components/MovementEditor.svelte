@@ -9,7 +9,7 @@
   import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { fxDraft } from '../lib/fxDraft.svelte';
-  import { movementReach } from '../lib/core';
+  import { switchMovementArea, movementReach, WHOLE_AREA } from '../lib/core';
   import FxHeader from './FxHeader.svelte';
   import FxTiming from './FxTiming.svelte';
   import type { Function as Fn, MovementEffect, MovementMirror, MovementShape } from '../lib/protocol';
@@ -30,7 +30,12 @@
   });
 
   // Heads, ranges and clipping from the core, for the draft as it is drawn.
-  const reach = $derived(draft ? movementReach(show, $state.snapshot(draft) as MovementEffect) : null);
+  // On an area the shape is drawn in the area (-1..1 on each side), seen
+  // through the live focus of that area.
+  const areas = $derived(show.areas ?? []);
+  const focus = $derived(draft?.area != null ? (app.s.runtime?.state.area_focus?.find((a) => a.area === draft!.area) ?? null) : null);
+  const reach = $derived(draft ? movementReach(show, $state.snapshot(draft) as MovementEffect, focus ? { x: focus.x, y: focus.y, zoom: focus.zoom } : WHOLE_AREA) : null);
+  const uncalibrated = $derived(reach?.heads.filter((h) => draft?.area != null && !h.calibrated) ?? []);
   const moving = $derived(reach?.heads.filter((h) => h.moves).length ?? 0);
 
   const SHAPES: Array<[MovementShape['type'], string]> = [
@@ -69,8 +74,25 @@
     if (draft) draft.shape = { ...draft.shape, [key]: value } as MovementShape;
   }
 
+  function setArea(value: string) {
+    if (!draft) return;
+    const next = value === '' ? null : Number(value);
+    const plain = $state.snapshot(draft) as MovementEffect;
+    if (next === plain.area) return;
+    // The core moves the shape through degrees, using the first calibrated head of the group as reference.
+    Object.assign(draft, switchMovementArea(show, plain, next));
+    commit();
+  }
+
   // A relative shape is placed by an offset from where the scenes put the heads.
-  const sliders = $derived([
+  const onArea = $derived(draft?.area != null);
+  const sliders = $derived(onArea ? ([
+    { key: 'center_pan', label: 'Center X', min: -1, max: 1 },
+    { key: 'center_tilt', label: 'Center Y', min: -1, max: 1 },
+    { key: 'width', label: draft?.shape.type === 'fan' ? 'Opening' : 'Width', min: 0, max: 2 },
+    { key: 'height', label: 'Height', min: 0, max: 2 },
+    { key: 'rotation', label: 'Rotation', min: -180, max: 180 },
+  ] as const) : [
     { key: 'center_pan', label: draft?.relative ? 'Offset pan' : 'Center pan', min: -LIMITS.pan, max: LIMITS.pan },
     { key: 'center_tilt', label: draft?.relative ? 'Offset tilt' : 'Center tilt', min: -LIMITS.tilt, max: LIMITS.tilt },
     { key: 'width', label: draft?.shape.type === 'fan' ? 'Opening' : 'Width', min: 0, max: LIMITS.width },
@@ -107,6 +129,8 @@
       <MovementPreview
         efx={draft}
         {reach}
+        {focus}
+        areaName={areas.find((a) => a.id === draft?.area)?.name ?? null}
         bpm={app.s.runtime?.state.tempo.bpm ?? 120}
         onedit={(edit) => Object.assign(draft!, edit)}
         oncommit={commit}
@@ -122,6 +146,9 @@
         </p>
       {:else if reach.pan_limit !== null || reach.tilt_limit !== null}
         <p class="muted small">The lights reach pan {range(reach.pan_limit) ?? 'any'}, tilt {range(reach.tilt_limit) ?? 'any'}; the shaded area is out of reach.</p>
+      {/if}
+      {#if uncalibrated.length}
+        <p class="notice warn" role="status">Not calibrated for {areas.find((a) => a.id === draft?.area)?.name}: {uncalibrated.map((h) => h.name).join(', ')}. They stay still; calibrate them in Fixtures.</p>
       {/if}
       {#if reach.heads.length}
         <ol class="heads" aria-label="Heads in order">
@@ -141,8 +168,18 @@
             {#each show.groups as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
           </select>
         </label>
+        {#if areas.length}
+          <label class="fx-field">
+            <span>Area</span>
+            <select aria-label="Movement area" value={draft.area ?? ''} onchange={(e) => setArea(e.currentTarget.value)}>
+              <option value="">None (degrees)</option>
+              {#each areas as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+            </select>
+          </label>
+          <span class="muted" style="font-size:0.85em">Switching keeps the shape where the first calibrated head of the group has it; the other heads follow their own calibration.</span>
+        {/if}
         <label class="check" title="The shape is added to the position the scenes give each head; the center becomes an offset from there">
-          <input type="checkbox" checked={draft.relative} onchange={(e) => { draft!.relative = e.currentTarget.checked; commit(); }} />
+          <input type="checkbox" checked={draft.relative} disabled={onArea} onchange={(e) => { draft!.relative = e.currentTarget.checked; commit(); }} />
           Relative to the position of the scenes
         </label>
       </section>
@@ -194,8 +231,8 @@
         {#each sliders as s (s.key)}
           <label class="slider">
             <span>{s.label}</span>
-            <input type="range" min={s.min} max={s.max} step="0.5" bind:value={draft[s.key]} onchange={commit} />
-            <input type="number" min={s.min} max={s.max} step="0.5" bind:value={draft[s.key]} onchange={commit} class="num" />°
+            <input type="range" min={s.min} max={s.max} step={onArea && s.key !== 'rotation' ? 0.01 : 0.5} bind:value={draft[s.key]} onchange={commit} />
+            <input type="number" min={s.min} max={s.max} step={onArea && s.key !== 'rotation' ? 0.01 : 0.5} bind:value={draft[s.key]} onchange={commit} class="num" />{onArea && s.key !== "rotation" ? "" : "°"}
           </label>
         {/each}
       </section>

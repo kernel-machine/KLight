@@ -9,7 +9,8 @@ use klight_fixtures::convert::{
 };
 use klight_model::function::{Direction, MovementShape, RunMode};
 use klight_model::{
-    Color, MatrixAlgorithm, MatrixAxis, MatrixControls, MatrixEffect, MovementEffect, TimeValue,
+    AreaCalibration, AreaId, Color, GroupId, MatrixAlgorithm, MatrixAxis, MatrixControls,
+    MatrixEffect, MovementEffect, Show, TimeValue,
 };
 
 use crate::compile::{CompiledMatrix, CompiledMovement, LogicalChannel, NO_CHANNEL};
@@ -172,7 +173,10 @@ pub fn movement_t(e: &MovementEffect, turns: f64, phase: f32) -> f32 {
 /// height, rotated, mirrored left to right for a mirrored head, and scaled by
 /// `size` (0..=1, the fades).
 fn place(e: &MovementEffect, (x, y): (f32, f32), mirrored: bool, size: f32) -> (f32, f32) {
-    let (dx, dy) = (x * e.width / 2.0, y * e.height / 2.0);
+    // Written on an area, width and height are a fraction of it, and the
+    // area spans -1..1: the shape is twice that in its units.
+    let units = if e.area.is_some() { 2.0 } else { 1.0 };
+    let (dx, dy) = (x * e.width / 2.0 * units, y * e.height / 2.0 * units);
     let angle = if e.rotation.is_finite() {
         e.rotation.to_radians()
     } else {
@@ -216,9 +220,180 @@ pub fn movement_offset(
     place(e, head_shape_point(e.shape, t, spread), mirrored, size)
 }
 
+/// The focus of an area as the engine plays it: the center and the zoom of
+/// the sub-rectangle, in the units of the area (-1..1 on each axis).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Focus {
+    pub x: f32,
+    pub y: f32,
+    pub zoom: f32,
+}
+
+impl Focus {
+    /// The whole area.
+    pub const WHOLE: Focus = Focus {
+        x: 0.0,
+        y: 0.0,
+        zoom: 1.0,
+    };
+
+    /// A point of the area, as the focus sees it: `(0, 0)` is the center of
+    /// the focus and `(1, 1)` its upper right corner.
+    pub fn apply(self, (x, y): (f32, f32)) -> (f32, f32) {
+        (self.x + x * self.zoom, self.y + y * self.zoom)
+    }
+}
+
+/// Pan and tilt, in degrees, of a point of an area (-1..1 on each axis) for
+/// a head calibrated as `cal`.
+pub fn area_to_degrees(cal: &AreaCalibration, (x, y): (f32, f32)) -> (f32, f32) {
+    (
+        cal.center_pan + x * cal.half_pan,
+        cal.center_tilt + y * cal.half_tilt,
+    )
+}
+
+/// The point of an area (-1..1 on each axis) where a head calibrated as `cal`
+/// points when it is at `pan` and `tilt` degrees.
+pub fn degrees_to_area(cal: &AreaCalibration, (pan, tilt): (f32, f32)) -> (f32, f32) {
+    (
+        (pan - cal.center_pan) / cal.half_pan,
+        (tilt - cal.center_tilt) / cal.half_tilt,
+    )
+}
+
+/// `e`, with the direction and the rotation turned the other way when the head
+/// is calibrated with one axis backwards: the area is then a mirror of the
+/// degrees, and the same shape runs the other way round in it.
+fn mirror_if(e: &MovementEffect, cal: &AreaCalibration) -> MovementEffect {
+    let mut m = e.clone();
+    if cal.is_mirrored() {
+        m.direction = match e.direction {
+            Direction::Forward => Direction::Backward,
+            Direction::Backward => Direction::Forward,
+        };
+        m.rotation = -e.rotation;
+    }
+    m
+}
+
+/// The movement `e`, written in degrees, written on `area` instead as seen by
+/// a head calibrated as `cal`: the same shape in the same place (a rotation
+/// turns in the units of the area, so it follows the area from here on).
+pub fn movement_on_area(e: &MovementEffect, area: AreaId, cal: &AreaCalibration) -> MovementEffect {
+    let (center_pan, center_tilt) = degrees_to_area(cal, (e.center_pan, e.center_tilt));
+    MovementEffect {
+        area: Some(area),
+        relative: false,
+        center_pan,
+        center_tilt,
+        width: e.width / (2.0 * cal.half_pan.abs()),
+        height: e.height / (2.0 * cal.half_tilt.abs()),
+        ..mirror_if(e, cal)
+    }
+}
+
+/// The movement `e`, written on an area, written in degrees for a head
+/// calibrated as `cal` (the inverse of [`movement_on_area`]).
+pub fn movement_in_degrees(e: &MovementEffect, cal: &AreaCalibration) -> MovementEffect {
+    let (center_pan, center_tilt) = area_to_degrees(cal, (e.center_pan, e.center_tilt));
+    MovementEffect {
+        area: None,
+        center_pan,
+        center_tilt,
+        width: e.width * 2.0 * cal.half_pan.abs(),
+        height: e.height * 2.0 * cal.half_tilt.abs(),
+        ..mirror_if(e, cal)
+    }
+}
+
+/// Whether a movement written on `area` is playing (itself, or inside a
+/// chaser or a collection that runs): only then do the heads follow the focus
+/// of the area.
+pub fn area_is_driven(show: &Show, active: &[klight_model::ActiveFunction], area: AreaId) -> bool {
+    let on_area = |id: klight_model::FunctionId| {
+        matches!(
+            show.function(id).map(|f| &f.kind),
+            Some(klight_model::FunctionKind::MovementEffect(m)) if m.area == Some(area)
+        )
+    };
+    active
+        .iter()
+        .any(|a| on_area(a.id) || a.playing.iter().any(|p| on_area(*p)))
+}
+
+/// Calibration used to read a shape in degrees when no head of its group has
+/// one for the area it was written on.
+const FALLBACK_CALIBRATION: AreaCalibration = AreaCalibration {
+    center_pan: 0.0,
+    center_tilt: 0.0,
+    half_pan: 90.0,
+    half_tilt: 45.0,
+};
+
+/// The calibration of the first head of the movement's group that has one for
+/// `area`.
+fn group_calibration(show: &Show, group: GroupId, area: AreaId) -> Option<AreaCalibration> {
+    show.group(group)?
+        .members
+        .iter()
+        .find_map(|m| show.fixture(m.fixture)?.area(area).copied())
+}
+
+/// `e` moved to be written on `next` (None: in degrees), through degrees so
+/// the shape stays in the same place where a head is calibrated. The first
+/// calibrated head of the group is the reference, so the other heads change
+/// shape with it. A shape that a poor calibration puts outside the area is
+/// kept where the controls reach (the center within the area, the sizes
+/// within twice it). The result is never relative.
+pub fn switch_movement_area(
+    show: &Show,
+    e: &MovementEffect,
+    next: Option<AreaId>,
+) -> MovementEffect {
+    if e.area == next {
+        return e.clone();
+    }
+    let degrees = match e.area {
+        None => e.clone(),
+        Some(from) => movement_in_degrees(
+            e,
+            &group_calibration(show, e.group, from).unwrap_or(FALLBACK_CALIBRATION),
+        ),
+    };
+    let mut out = match next {
+        None => degrees,
+        Some(area) => match group_calibration(show, e.group, area) {
+            Some(cal) => {
+                let on = movement_on_area(&degrees, area, &cal);
+                MovementEffect {
+                    center_pan: on.center_pan.clamp(-1.0, 1.0),
+                    center_tilt: on.center_tilt.clamp(-1.0, 1.0),
+                    width: on.width.clamp(0.0, 2.0),
+                    height: on.height.clamp(0.0, 2.0),
+                    ..on
+                }
+            }
+            // Nobody to read the shape from: the middle of the area.
+            None => MovementEffect {
+                area: Some(area),
+                center_pan: 0.0,
+                center_tilt: 0.0,
+                width: 0.5,
+                height: 0.5,
+                ..degrees
+            },
+        },
+    };
+    out.area = next;
+    out.relative = false;
+    out
+}
+
 /// Pan/tilt in degrees (before the fixture orientation, and before the
 /// position below for a relative effect) of a head with phase offset `phase`
-/// at cycle position `turns`. Shared with the UI preview.
+/// at cycle position `turns`. Shared with the UI preview. For a movement on
+/// an area, the point of the area (-1..1) before its focus.
 pub fn movement_point(
     e: &MovementEffect,
     turns: f64,
@@ -278,6 +453,7 @@ pub fn render_movement(
     m: &CompiledMovement,
     turns: f64,
     size: f32,
+    focus: Focus,
     below: &Layer,
     channels: &[LogicalChannel],
     layer: &mut Layer,
@@ -286,7 +462,16 @@ pub fn render_movement(
     for h in &m.heads {
         let (dx, dy) =
             movement_offset(e, movement_t(e, turns, h.phase), h.mirrored, size, h.spread);
-        let (mut pan, mut tilt) = (e.center_pan + dx, e.center_tilt + dy);
+        let point = (e.center_pan + dx, e.center_tilt + dy);
+        let (mut pan, mut tilt) = if e.area.is_some() {
+            // A head that is not calibrated for the area does not follow.
+            let Some(cal) = &h.area else {
+                continue;
+            };
+            area_to_degrees(cal, focus.apply(point))
+        } else {
+            point
+        };
         if h.orientation.effective_invert_pan() {
             pan = -pan;
         }

@@ -36,13 +36,19 @@ fn circle(group: GroupId, center_tilt: f32, height: f32) -> MovementEffect {
         mirror: MovementMirror::None,
         run_mode: klight_model::function::RunMode::Loop,
         relative: false,
+        area: None,
         fade_in: TimeValue::ZERO,
         fade_out: TimeValue::ZERO,
     }
 }
 
 fn reach(show: &Show, m: &MovementEffect) -> MovementReach {
-    movement_reach(show, &CompiledShow::build(show), m)
+    movement_reach(
+        show,
+        &CompiledShow::build(show),
+        m,
+        klight_engine_core::effects::Focus::WHOLE,
+    )
 }
 
 #[test]

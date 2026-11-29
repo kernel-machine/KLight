@@ -111,6 +111,7 @@ fn steady_state_tick_does_not_allocate() {
                     mirror: MovementMirror::Alternate,
                     run_mode: klight_model::function::RunMode::PingPong,
                     relative: true,
+                    area: None,
                     fade_in: TimeValue::Beats(2.0),
                     fade_out: TimeValue::ZERO,
                 }),
@@ -275,6 +276,7 @@ fn steady_state_tick_does_not_allocate() {
                         mirror: MovementMirror::None,
                         run_mode: klight_model::function::RunMode::Loop,
                         relative: false,
+                        area: None,
                         fade_in: TimeValue::ZERO,
                         fade_out: TimeValue::ZERO,
                     }),
@@ -309,7 +311,72 @@ fn steady_state_tick_does_not_allocate() {
             },
         },
     );
-    for id in [1, 2, 3, 6, 7, 8, 11, 12, 13, 14, 15] {
+    // A movement on an area, with the focus gliding through the whole run.
+    ok(
+        &mut e,
+        0,
+        Command::AddArea {
+            name: "Room".into(),
+        },
+    );
+    let room = klight_model::AreaId(1);
+    for (fixture, center_pan) in [(SPOT1, 10.0), (SPOT2, -30.0)] {
+        ok(
+            &mut e,
+            0,
+            Command::SetAreaCalibration {
+                fixture,
+                area: room,
+                calibration: Some(klight_model::AreaCalibration {
+                    center_pan,
+                    center_tilt: -10.0,
+                    half_pan: 40.0,
+                    half_tilt: 20.0,
+                }),
+            },
+        );
+    }
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: Function {
+                id: FunctionId(16),
+                folder: None,
+                name: "room".into(),
+                kind: FunctionKind::MovementEffect(MovementEffect {
+                    group: G_SPOTS,
+                    shape: MovementShape::Circle,
+                    center_pan: 0.0,
+                    center_tilt: 0.0,
+                    width: 0.8,
+                    height: 0.8,
+                    period: TimeValue::Beats(4.0),
+                    phase_spread: 90.0,
+                    direction: Direction::Forward,
+                    rotation: 0.0,
+                    mirror: MovementMirror::None,
+                    run_mode: klight_model::function::RunMode::Loop,
+                    relative: false,
+                    area: Some(room),
+                    fade_in: TimeValue::ZERO,
+                    fade_out: TimeValue::ZERO,
+                }),
+            },
+        },
+    );
+    ok(
+        &mut e,
+        0,
+        Command::SetAreaFocus {
+            area: room,
+            x: 0.4,
+            y: -0.3,
+            zoom: 0.2,
+            glide: TimeValue::Ms(120_000),
+        },
+    );
+    for id in [1, 2, 3, 6, 7, 8, 11, 12, 13, 14, 15, 16] {
         ok(&mut e, 0, Command::StartFunction { id: FunctionId(id) });
     }
     ok(

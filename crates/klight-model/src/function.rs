@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attributes::{AttributeKind, AttributeValue, Color};
 use crate::fixture_def::Attribute;
-use crate::ids::{FixtureId, FolderId, FunctionId, GroupId, PaletteId};
+use crate::ids::{AreaId, FixtureId, FolderId, FunctionId, GroupId, PaletteId};
 
 /// A duration, either absolute or locked to the musical clock.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -350,6 +350,11 @@ pub struct MovementEffect {
     /// at `center_*`.
     #[serde(default)]
     pub relative: bool,
+    /// The area of the room the movement is written on: the center is then
+    /// -1..1 on each axis and the width and height a fraction of the area
+    /// (see SPEC §7.5). `None` is degrees.
+    #[serde(default)]
+    pub area: Option<AreaId>,
     /// The size grows from nothing to full when the effect starts, and
     /// shrinks back to the center when it is stopped.
     #[serde(default)]

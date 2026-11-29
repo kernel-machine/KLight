@@ -112,6 +112,7 @@ fn a_movement_stays_inside_the_limits_through_the_whole_cycle() {
         mirror: MovementMirror::None,
         run_mode: RunMode::Loop,
         relative: false,
+        area: None,
         fade_in: TimeValue::ZERO,
         fade_out: TimeValue::ZERO,
     };
@@ -269,6 +270,7 @@ fn a_head_with_one_byte_of_pan_and_tilt_is_held_inside_too() {
             tilt_min: -10.0,
             tilt_max: 10.0,
         }),
+        areas: Vec::new(),
     });
     s.definitions.push(basic);
     let mut e = engine(s);

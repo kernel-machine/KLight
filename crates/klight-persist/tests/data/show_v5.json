@@ -23,6 +23,12 @@
       "grid_height": 0
     }
   ],
+  "areas": [
+    {
+      "id": 1,
+      "name": "Dance floor"
+    }
+  ],
   "palettes": [
     {
       "id": 1,
@@ -341,6 +347,37 @@
         },
         "period": {
           "ms": 2000
+        }
+      }
+    },
+    {
+      "id": 11,
+      "name": "Floor circle",
+      "kind": {
+        "type": "movement_effect",
+        "group": 1,
+        "shape": {
+          "type": "circle"
+        },
+        "center_pan": 0.25,
+        "center_tilt": -0.5,
+        "width": 0.6,
+        "height": 0.4,
+        "period": {
+          "beats": 4.0
+        },
+        "phase_spread": 0.0,
+        "direction": "Forward",
+        "rotation": 0.0,
+        "mirror": "none",
+        "run_mode": "Loop",
+        "relative": false,
+        "area": 1,
+        "fade_in": {
+          "ms": 0
+        },
+        "fade_out": {
+          "ms": 0
         }
       }
     }

@@ -49,6 +49,7 @@ fn patch(
         orientation: Orientation::default(),
         calibration: None,
         position_limits: None,
+        areas: Vec::new(),
     }
 }
 

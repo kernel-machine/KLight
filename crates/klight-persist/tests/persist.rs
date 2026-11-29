@@ -40,6 +40,65 @@ fn every_schema_version_example_loads() {
 }
 
 #[test]
+fn areas_and_calibrations_survive_a_save_and_a_load() {
+    use klight_model::function::{Direction, MovementShape, RunMode};
+    use klight_model::*;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("areas.klight.json");
+    let mut show = sample_show();
+    show.areas.push(Area {
+        id: AreaId(1),
+        name: "Dance floor".into(),
+    });
+    show.fixtures.push(PatchedFixture {
+        id: FixtureId(1),
+        name: "Spot".into(),
+        definition: DefinitionKey::new("Test", "Spot"),
+        mode: "Basic".into(),
+        universe: UniverseId(1),
+        address: 1,
+        orientation: Orientation::default(),
+        calibration: None,
+        position_limits: None,
+        areas: vec![FixtureArea {
+            area: AreaId(1),
+            calibration: AreaCalibration {
+                center_pan: 12.5,
+                center_tilt: -30.0,
+                half_pan: 40.0,
+                half_tilt: 20.0,
+            },
+        }],
+    });
+    show.functions.push(Function {
+        id: FunctionId(1),
+        folder: None,
+        name: "Floor".into(),
+        kind: FunctionKind::MovementEffect(MovementEffect {
+            group: GroupId(1),
+            shape: MovementShape::Circle,
+            center_pan: 0.25,
+            center_tilt: -0.5,
+            width: 0.6,
+            height: 0.4,
+            period: TimeValue::Beats(4.0),
+            phase_spread: 0.0,
+            direction: Direction::Forward,
+            rotation: 0.0,
+            mirror: MovementMirror::None,
+            run_mode: RunMode::Loop,
+            relative: false,
+            area: Some(AreaId(1)),
+            fade_in: TimeValue::ZERO,
+            fade_out: TimeValue::ZERO,
+        }),
+    });
+    save_show(&path, &show, 3).unwrap();
+    let loaded = load_show(&path).unwrap();
+    assert_eq!(loaded.show, show);
+}
+
+#[test]
 fn save_load_roundtrip_and_backups() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("show.klight.json");
@@ -151,6 +210,26 @@ fn runtime_state_roundtrip() {
     };
     save_runtime(&path, &state).unwrap();
     assert_eq!(load_runtime(&path).unwrap(), state);
+}
+
+#[test]
+fn the_focus_of_the_areas_is_not_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("runtime.json");
+    let state = RuntimeState {
+        area_focus: vec![klight_model::runtime::AreaFocus {
+            area: AreaId(1),
+            x: 0.5,
+            y: 0.0,
+            zoom: 0.5,
+            target_x: 0.5,
+            target_y: 0.0,
+            target_zoom: 0.5,
+        }],
+        ..RuntimeState::default()
+    };
+    save_runtime(&path, &state).unwrap();
+    assert!(load_runtime(&path).unwrap().area_focus.is_empty());
 }
 
 #[test]

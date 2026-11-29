@@ -4,7 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::fixture_def::Rgb8;
-use crate::ids::{FunctionId, WidgetId};
+use crate::function::TimeValue;
+use crate::ids::{AreaId, FunctionId, WidgetId};
 use crate::runtime::ActiveFunction;
 
 /// Whether a widget is lit, on screen and on controller LEDs.
@@ -81,6 +82,20 @@ pub enum ButtonAction {
     Blackout,
     StopAll,
     TapTempo,
+    /// Back to the whole area of the widget, gliding in its glide time.
+    ResetFocus,
+    /// To the focus the widget keeps, gliding in its glide time.
+    RecallFocus,
+}
+
+/// A focus a button recalls: the center and zoom of the sub-rectangle of an
+/// area (see [`crate::AreaFocus`]).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FocusPreset {
+    pub x: f32,
+    pub y: f32,
+    pub zoom: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -119,7 +134,7 @@ pub enum WidgetKind {
     Clock,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct WidgetProps {
     pub x: i32,
@@ -131,6 +146,41 @@ pub struct WidgetProps {
     /// Page of the parent frame the widget belongs to.
     #[serde(default)]
     pub page: u16,
+    /// Area whose focus the widget moves: an XY pad moves its center, a knob
+    /// sets its zoom, and the focus buttons act on it.
+    #[serde(default)]
+    pub area: Option<AreaId>,
+    /// Time the focus takes to get there (0: at once).
+    #[serde(default)]
+    pub glide: TimeValue,
+    /// The focus a [`ButtonAction::RecallFocus`] button goes to.
+    #[serde(default)]
+    pub focus: Option<FocusPreset>,
+    /// Whether an XY pad shows its zoom fader next to the pad.
+    #[serde(default = "default_true")]
+    pub show_zoom: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for WidgetProps {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            label: String::new(),
+            color: None,
+            page: 0,
+            area: None,
+            glide: TimeValue::default(),
+            focus: None,
+            show_zoom: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

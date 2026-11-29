@@ -3,7 +3,7 @@
   import { LearnCancelled } from '../lib/client';
   import { editQueue } from '../lib/queue';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, mappingConflicts, nextId } from '../lib/show';
-  import type { ButtonAction, SliderMode, VirtualConsole, Widget, WidgetKind } from '../lib/protocol';
+  import type { ButtonAction, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
   import FrameFromScenes from '../components/FrameFromScenes.svelte';
   import FunctionPickerDialog from '../components/FunctionPickerDialog.svelte';
@@ -39,6 +39,25 @@
     });
   }
 
+  const GLIDES: Array<[string, TimeValue]> = [
+    ['At once', { ms: 0 }],
+    ['1 s', { ms: 1000 }],
+    ['2 s', { ms: 2000 }],
+    ['1 beat', { beats: 1 }],
+    ['2 beats', { beats: 2 }],
+    ['4 beats', { beats: 4 }],
+  ];
+  /** Changes properties of a widget; the values are read before the edit is queued. */
+  function setProps(id: number, patch: Partial<Widget['props']>) {
+    update(id, (x) => ({ ...x, props: { ...x.props, ...patch } }));
+  }
+  /** Keeps the focus the area has now (where it is going) on a Recall focus button. */
+  function storeFocus(w: Widget) {
+    const f = app.s.runtime?.state.area_focus.find((a) => a.area === w.props.area);
+    if (!f) return;
+    update(w.id, (x) => ({ ...x, props: { ...x.props, focus: { x: f.target_x, y: f.target_y, zoom: f.target_zoom } } }));
+  }
+
   function update(id: number, f: (w: Widget) => Widget) {
     saveVc((widgets) => mapTree(widgets, (w) => (w.id === id ? f(w) : w)));
   }
@@ -48,7 +67,7 @@
     const w: Widget = {
       id,
       kind,
-      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0 },
+      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true },
       function: null,
       children: [],
     };
@@ -154,6 +173,23 @@
     c ? `#${[c.r, c.g, c.b].map((v) => v.toString(16).padStart(2, '0')).join('')}` : '#4f9dff';
 </script>
 
+{#snippet areaProps(w: Widget)}
+  <label>Area <select aria-label="Focus area" value={w.props.area ?? ''} onchange={(e) => setProps(w.id, { area: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
+    <option value="">{w.kind.type === 'knob' ? 'Playback level' : '— none —'}</option>{#each show.areas ?? [] as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></label>
+  <label>Glide <select aria-label="Focus glide" value={JSON.stringify(w.props.glide)} onchange={(e) => setProps(w.id, { glide: JSON.parse(e.currentTarget.value) as TimeValue })}>
+    {#each GLIDES as [label, value] (label)}<option value={JSON.stringify(value)}>{label}</option>{/each}</select></label>
+  {#if w.kind.type === 'xy_pad'}
+    <label><input type="checkbox" aria-label="Show zoom" checked={w.props.show_zoom} onchange={(e) => setProps(w.id, { show_zoom: e.currentTarget.checked })} /> Show zoom</label>
+  {/if}
+  {#if w.kind.type === 'button' && w.kind.action === 'RecallFocus'}
+    {@const stored = w.props.focus}
+    <div class="row">
+      <span class="grow muted">{stored ? `Stored: ${stored.zoom < 1 ? `${Math.round((1 / stored.zoom) * 10) / 10}× zoom` : 'whole area'}` : 'Nothing stored'}</span>
+      <button disabled={w.props.area === null} onclick={() => storeFocus(w)}>Store current focus</button>
+    </div>
+  {/if}
+{/snippet}
+
 <div class="vc">
   {#if framePicker}
     <FrameFromScenes oncreate={createSceneFrame} onclose={() => (framePicker = false)} />
@@ -164,6 +200,7 @@
       <button onclick={() => add({ type: 'button', action: 'Toggle' }, DEFAULT_BUTTON_LABEL)}>Button</button>
       <button onclick={() => add({ type: 'slider', mode: 'Playback' }, 'Fader', 70, 220)}>Slider</button>
       <button onclick={() => add({ type: 'knob' }, 'Knob', 100, 130)}>Knob</button>
+      <button onclick={() => add({ type: 'xy_pad' }, 'Focus', 220, 160)} disabled={!(show.areas ?? []).length} title="Moves the live focus of an area (create areas in Fixtures)">Focus pad</button>
       <button onclick={() => add({ type: 'cue_list' }, 'Cue list', 140, 90)}>Cue list</button>
       <button onclick={() => add({ type: 'frame', pages: 1 }, 'Frame', 360, 240)}>Frame</button>
       <button onclick={() => add({ type: 'solo_frame' }, 'Solo frame', 360, 240)}>Solo frame</button>
@@ -191,27 +228,33 @@
       {@const w = selected}
       <aside class="panel col props">
         <h2>Widget {w.id}</h2>
-        <label>Label <input value={w.props.label} onchange={(e) => update(w.id, (x) => ({ ...x, props: { ...x.props, label: e.currentTarget.value } }))} /></label>
+        <label>Label <input value={w.props.label} onchange={(e) => setProps(w.id, { label: e.currentTarget.value })} /></label>
         <div class="row">
-          <label>W <input type="number" value={w.props.width} style="width:70px" onchange={(e) => update(w.id, (x) => ({ ...x, props: { ...x.props, width: Number(e.currentTarget.value) } }))} /></label>
-          <label>H <input type="number" value={w.props.height} style="width:70px" onchange={(e) => update(w.id, (x) => ({ ...x, props: { ...x.props, height: Number(e.currentTarget.value) } }))} /></label>
+          <label>W <input type="number" value={w.props.width} style="width:70px" onchange={(e) => setProps(w.id, { width: Number(e.currentTarget.value) })} /></label>
+          <label>H <input type="number" value={w.props.height} style="width:70px" onchange={(e) => setProps(w.id, { height: Number(e.currentTarget.value) })} /></label>
         </div>
-        <label>Color <input type="color" value={rgbHex(w.props.color)} onchange={(e) => update(w.id, (x) => ({ ...x, props: { ...x.props, color: hexToRgb8(e.currentTarget.value) } }))} /></label>
+        <label>Color <input type="color" value={rgbHex(w.props.color)} onchange={(e) => setProps(w.id, { color: hexToRgb8(e.currentTarget.value) })} /></label>
         {#if w.kind.type === 'frame' || w.kind.type === 'solo_frame'}
-          <label>Type <select value={w.kind.type} onchange={(e) => update(w.id, (x) => ({ ...x, kind: frameKind(x, e.currentTarget.value === 'solo_frame' ? 'solo_frame' : 'frame') }))}>
+          <label>Type <select value={w.kind.type} onchange={(e) => { const solo = e.currentTarget.value === 'solo_frame'; update(w.id, (x) => ({ ...x, kind: frameKind(x, solo ? 'solo_frame' : 'frame') })); }}>
             <option value="frame">Frame</option><option value="solo_frame">Solo frame (one at a time)</option></select></label>
         {/if}
         {#if w.kind.type === 'button'}
           {@const k = w.kind}
-          <label>Action <select value={k.action} onchange={(e) => update(w.id, (x) => ({ ...x, kind: { ...k, action: e.currentTarget.value as ButtonAction } }))}>
-            <option>Toggle</option><option>Flash</option><option>Blackout</option><option>StopAll</option><option>TapTempo</option></select></label>
+          <label>Action <select value={k.action} onchange={(e) => { const action = e.currentTarget.value as ButtonAction; update(w.id, (x) => ({ ...x, kind: { ...k, action } })); }}>
+            <option value="Toggle">Toggle</option><option value="Flash">Flash</option><option value="Blackout">Blackout</option><option value="StopAll">StopAll</option><option value="TapTempo">TapTempo</option><option value="ResetFocus">Reset focus</option><option value="RecallFocus">Recall focus</option></select></label>
+        {/if}
+        {#if w.kind.type === 'xy_pad' || (w.kind.type === 'knob' && w.props.area !== null) || (w.kind.type === 'button' && (w.kind.action === 'ResetFocus' || w.kind.action === 'RecallFocus'))}
+          {@render areaProps(w)}
+        {:else if w.kind.type === 'knob'}
+          <label>Area <select aria-label="Focus area" value="" onchange={(e) => e.currentTarget.value && setProps(w.id, { area: Number(e.currentTarget.value) })}>
+            <option value="">Playback level</option>{#each show.areas ?? [] as a (a.id)}<option value={a.id}>Zoom of {a.name}</option>{/each}</select></label>
         {/if}
         {#if w.kind.type === 'slider'}
           {@const k = w.kind}
-          <label>Mode <select value={k.mode} onchange={(e) => update(w.id, (x) => ({ ...x, kind: { ...k, mode: e.currentTarget.value as SliderMode } }))}>
+          <label>Mode <select value={k.mode} onchange={(e) => { const mode = e.currentTarget.value as SliderMode; update(w.id, (x) => ({ ...x, kind: { ...k, mode } })); }}>
             <option>Playback</option><option>Submaster</option><option>GrandMaster</option></select></label>
         {/if}
-        {#if !['frame', 'solo_frame', 'label', 'clock', 'speed_dial'].includes(w.kind.type)}
+        {#if !['frame', 'solo_frame', 'label', 'clock', 'speed_dial', 'xy_pad'].includes(w.kind.type) && !(w.kind.type === 'knob' && w.props.area !== null) && !(w.kind.type === 'button' && ['ResetFocus', 'RecallFocus'].includes(w.kind.action))}
           {@const fn = show.functions.find((x) => x.id === w.function)}
           {@const fnName = fn?.name ?? (w.function === null ? '— none —' : `#${w.function} (missing)`)}
           <div class="col function">
@@ -254,7 +297,7 @@
             {/if}
           </div>
         {/if}
-        <button class="danger" onclick={() => { saveVc((widgets) => mapTree(widgets, (x) => (x.id === w.id ? null : x))); selectedId = null; }}>Delete widget</button>
+        <button class="danger" onclick={() => { const id = w.id; saveVc((widgets) => mapTree(widgets, (x) => (x.id === id ? null : x))); selectedId = null; }}>Delete widget</button>
       </aside>
     {/if}
   </div>

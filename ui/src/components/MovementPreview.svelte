@@ -17,12 +17,17 @@
   let {
     efx,
     reach,
+    focus = null,
+    areaName = null,
     bpm,
     onedit,
     oncommit,
   }: {
     efx: MovementEffect;
     reach: MovementReach;
+    /** Live focus of the movement's area (null: the whole area). */
+    focus?: { x: number; y: number; zoom: number } | null;
+    areaName?: string | null;
     bpm: number;
     /** A value changed by dragging or with the keys (drawn at once). */
     onedit: (edit: Edit) => void;
@@ -30,6 +35,10 @@
     oncommit: () => void;
   } = $props();
 
+  // On an area the drawing is the area itself (-1..1 each way), not degrees.
+  const onArea = $derived(efx.area != null);
+  const lim = $derived(onArea ? { pan: 1, tilt: 1, width: 2, height: 2 } : LIMITS);
+  const unit = $derived(onArea ? '' : '°');
   let fullRange = $state(false);
   let turns = $state(0);
 
@@ -66,8 +75,9 @@
   });
   const farthest = (span: [number, number] | null, fallback: number) => (span ? Math.max(Math.abs(span[0]), Math.abs(span[1])) : fallback);
   const fitted = $derived.by(() => {
+    if (onArea) return { x: -2.2, y: -1.1, w: 4.4, h: 2.2 };
     if (fullRange) {
-      const hx = Math.max(farthest(reach.pan_limit, LIMITS.pan), farthest(reach.tilt_limit, LIMITS.tilt) * 2) * 1.05;
+      const hx = Math.max(farthest(reach.pan_limit, lim.pan), farthest(reach.tilt_limit, lim.tilt) * 2) * 1.05;
       return { x: -hx, y: -hx / 2, w: hx * 2, h: hx };
     }
     const all = [...path, ...mirroredPath];
@@ -89,6 +99,7 @@
   const dots = $derived(geometry.heads(turns, count));
   const stroke = $derived(box.w / 300);
   const ticks = $derived.by(() => {
+    if (onArea) return { step: 1, xs: [] as number[] };
     const step = box.w > 300 ? 90 : box.w > 120 ? 30 : 10;
     const out: number[] = [];
     for (let v = Math.ceil(box.x / step) * step; v <= box.x + box.w; v += step) out.push(v);
@@ -96,7 +107,7 @@
   });
   /** Outside what the lights reach: shaded (even-odd: the box minus the reach). */
   const outside = $derived.by(() => {
-    if (reach.pan_limit === null && reach.tilt_limit === null) return null;
+    if (onArea || (reach.pan_limit === null && reach.tilt_limit === null)) return null;
     const [x0, x1, y0, y1] = [box.x, box.x + box.w, -(box.y + box.h), -box.y];
     const { pan: p, tilt: t } = reachBox;
     // SVG y grows downwards: the tilt of the reach is drawn upside down.
@@ -110,7 +121,7 @@
   let svg = $state<SVGSVGElement>();
   let dragging: { part: Part; dx: number; dy: number; id: number } | null = null;
 
-  const round = (v: number) => Math.round(v * 2) / 2;
+  const round = (v: number) => (onArea ? Math.round(v * 100) / 100 : Math.round(v * 2) / 2);
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
   /** Pointer position in degrees (pan, tilt). */
@@ -145,11 +156,11 @@
     if (!at) return;
     const [pan, tilt] = [at[0] - dragging.dx, at[1] - dragging.dy];
     if (dragging.part === 'center') {
-      onedit({ center_pan: round(clamp(pan, -LIMITS.pan, LIMITS.pan)), center_tilt: round(clamp(tilt, -LIMITS.tilt, LIMITS.tilt)) });
+      onedit({ center_pan: round(clamp(pan, -lim.pan, lim.pan)), center_tilt: round(clamp(tilt, -lim.tilt, lim.tilt)) });
     } else if (dragging.part === 'width') {
-      onedit({ width: round(clamp(2 * Math.abs(pan - efx.center_pan), 0, LIMITS.width)) });
+      onedit({ width: round(clamp(2 * Math.abs(pan - efx.center_pan), 0, lim.width)) });
     } else {
-      onedit({ height: round(clamp(2 * Math.abs(tilt - efx.center_tilt), 0, LIMITS.height)) });
+      onedit({ height: round(clamp(2 * Math.abs(tilt - efx.center_tilt), 0, lim.height)) });
     }
   }
 
@@ -161,17 +172,17 @@
   }
 
   function key(part: Part, e: KeyboardEvent) {
-    const step = e.shiftKey ? 10 : 1;
+    const step = onArea ? (e.shiftKey ? 0.1 : 0.01) : e.shiftKey ? 10 : 1;
     const dir = ({ ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[e.key];
     if (!dir) return;
     e.preventDefault();
     const [x, y] = [dir[0] * step, dir[1] * step];
     if (part === 'center') {
-      onedit({ center_pan: clamp(efx.center_pan + x, -LIMITS.pan, LIMITS.pan), center_tilt: clamp(efx.center_tilt + y, -LIMITS.tilt, LIMITS.tilt) });
+      onedit({ center_pan: clamp(efx.center_pan + x, -lim.pan, lim.pan), center_tilt: clamp(efx.center_tilt + y, -lim.tilt, lim.tilt) });
     } else if (part === 'width') {
-      onedit({ width: clamp(efx.width + 2 * (x || y), 0, LIMITS.width) });
+      onedit({ width: clamp(efx.width + 2 * (x || y), 0, lim.width) });
     } else {
-      onedit({ height: clamp(efx.height + 2 * (y || x), 0, LIMITS.height) });
+      onedit({ height: clamp(efx.height + 2 * (y || x), 0, lim.height) });
     }
     oncommit();
   }
@@ -192,6 +203,13 @@
       <line x1={v} y1={-(box.y + box.h)} x2={v} y2={-box.y} class="grid" stroke-width={stroke / 2} />
       <text x={v} y={-box.y - stroke * 2} font-size={stroke * 8} class="label">{v}°</text>
     {/each}
+    {#if onArea}
+      <rect x="-1" y="-1" width="2" height="2" class="area" stroke-width={stroke} data-area-rect />
+      <text x="-0.97" y="-0.88" font-size={stroke * 9} class="area-label">{areaName ?? 'Area'}</text>
+      {#if focus && (focus.zoom < 1 || focus.x !== 0 || focus.y !== 0)}
+        <rect x={focus.x - focus.zoom} y={-(focus.y + focus.zoom)} width={focus.zoom * 2} height={focus.zoom * 2} class="focus" data-focus-rect />
+      {/if}
+    {/if}
     <line x1={box.x} y1="0" x2={box.x + box.w} y2="0" class="axis" stroke-width={stroke / 1.5} />
     <line x1="0" y1={-(box.y + box.h)} x2="0" y2={-box.y} class="axis" stroke-width={stroke / 1.5} />
     {#if outside}
@@ -229,9 +247,9 @@
   </svg>
   <div class="row legend">
     <span class="muted">
-      Drag the center or the edges · pan horizontal, tilt vertical (degrees){#if efx.relative} · relative: drawn as if the scenes left the heads in the middle{/if}{#if anyMirrored} · dashed: the mirrored heads{/if}
+      Drag the center or the edges · {onArea ? 'drawn in the area; dashed: the live focus' : 'pan horizontal, tilt vertical (degrees)'}{#if efx.relative} · relative: drawn as if the scenes left the heads in the middle{/if}{#if anyMirrored} · dashed: the mirrored heads{/if}
     </span>
-    <label class="row"><input type="checkbox" bind:checked={fullRange} /> Full range</label>
+    {#if !onArea}<label class="row"><input type="checkbox" bind:checked={fullRange} /> Full range</label>{/if}
   </div>
 </div>
 
@@ -242,6 +260,9 @@
   .axis { stroke: var(--muted); }
   .label { fill: var(--muted); text-anchor: middle; }
   .unreachable { fill: color-mix(in srgb, var(--danger, #e5484d) 14%, transparent); stroke: color-mix(in srgb, var(--danger, #e5484d) 60%, transparent); stroke-dasharray: 2 2; stroke-width: 0.3; vector-effect: non-scaling-stroke; }
+  .area { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--muted); }
+  .area-label { fill: var(--muted); }
+  .focus { fill: none; stroke: var(--warn); stroke-dasharray: 4 3; stroke-width: 2; vector-effect: non-scaling-stroke; }
   .shape { stroke: var(--accent); }
   .shape.clipped { stroke: var(--warn); }
   .shape.mirrored { stroke-dasharray: 3 2; opacity: 0.7; vector-effect: non-scaling-stroke; stroke-width: 1.5; }

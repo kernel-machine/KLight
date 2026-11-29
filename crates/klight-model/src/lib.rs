@@ -35,11 +35,13 @@ pub use function::{
 pub use ids::*;
 pub use palette::{Palette, PaletteKind};
 pub use patch::{
-    FixtureGroup, GroupLayout, GroupMember, Orientation, OutputAssignment, OutputKind,
-    PatchedFixture, PositionLimits, Universe, UNIVERSE_SIZE,
+    Area, AreaCalibration, AreaEdge, FixtureArea, FixtureGroup, GroupLayout, GroupMember,
+    Orientation, OutputAssignment, OutputKind, PatchedFixture, PositionLimits, Universe,
+    MIN_AREA_HALF, UNIVERSE_SIZE,
 };
 pub use runtime::{
-    beat_flash, ActiveFunction, BeatFlash, ChannelOverride, ProgrammerEntry, RuntimeSnapshot,
-    RuntimeState, TempoSource, TempoStatus,
+    beat_flash, clamp_focus, focus_from_pad, knob_from_zoom, pad_from_focus, zoom_from_knob,
+    ActiveFunction, AreaFocus, BeatFlash, ChannelOverride, ProgrammerEntry, RuntimeSnapshot,
+    RuntimeState, TempoSource, TempoStatus, MIN_FOCUS_ZOOM,
 };
 pub use show::{Show, ShowSettings, SCHEMA_VERSION};
