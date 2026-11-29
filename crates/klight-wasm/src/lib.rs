@@ -17,11 +17,13 @@ use klight_engine_core::preview::{movement_reach, scene_channels};
 use klight_engine_core::{faders, scene_edit};
 use klight_fixtures::color_sequence;
 use klight_model::inspect::{self, SceneFixtureChannels, SceneLights};
-use klight_model::vc::{widget_light, Widget, WidgetKind, WidgetLight};
+use klight_model::vc::{
+    fader_from_speed, speed_from_fader, widget_light, Widget, WidgetKind, WidgetLight,
+};
 use klight_model::{
-    ActiveFunction, AreaId, ChannelRef, Color, FixtureId, FunctionCategory, FunctionId, GroupId,
-    GroupLayout, MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TimeValue,
-    UniverseId, WidgetId,
+    ActiveFunction, AnimationControl, AreaId, ChannelRef, Color, Command, EffectOverrides,
+    FixtureId, FunctionCategory, FunctionId, GroupId, GroupLayout, MatrixEffect, MovementEffect,
+    Rgb8, Scene, SceneValue, Show, Target, TimeValue, UniverseId, WidgetId,
 };
 use wasm_bindgen::prelude::*;
 
@@ -298,6 +300,68 @@ impl ShowView {
             |_| String::new(),
             |t| self.show.virtual_console.describe_target(&t),
         )
+    }
+
+    /// JSON `[{control, label, level}]`: the controls of an animation widget
+    /// the effect `function` has, in the order they are shown (`level`: a
+    /// fader, not a button). Empty if it is not a movement or matrix effect.
+    pub fn animation_controls(&self, function: u32) -> String {
+        let Some(f) = self.show.function(FunctionId(function)) else {
+            return "[]".into();
+        };
+        let list: Vec<_> = AnimationControl::ALL
+            .iter()
+            .filter(|c| c.applies_to(&f.kind))
+            .map(|c| {
+                serde_json::json!({
+                    "control": c,
+                    "label": c.label(),
+                    "level": c.is_level(),
+                })
+            })
+            .collect();
+        to_json(&list)
+    }
+
+    /// Where the fader of an animation `control` (JSON `AnimationControl`)
+    /// sits for `function` as it plays: `overrides` is the JSON
+    /// `EffectOverrides` it has, if any (else `null`), `speed` its speed.
+    pub fn animation_position(
+        &self,
+        function: u32,
+        control: &str,
+        overrides: &str,
+        speed: f32,
+    ) -> f32 {
+        let Ok(control) = serde_json::from_str::<AnimationControl>(control) else {
+            return 0.0;
+        };
+        if control == AnimationControl::Speed {
+            return fader_from_speed(speed);
+        }
+        let o: Option<EffectOverrides> = serde_json::from_str(overrides).unwrap_or(None);
+        self.show
+            .function(FunctionId(function))
+            .map_or(0.0, |f| control.position(&f.kind, o.as_ref()))
+    }
+
+    /// JSON `Command` that sets the animation `control` (JSON
+    /// `AnimationControl`) of `function` from a fader at `v` (0..1), or
+    /// the empty string for a button.
+    pub fn animation_command(&self, function: u32, control: &str, v: f32) -> String {
+        let id = FunctionId(function);
+        let Ok(control) = serde_json::from_str::<AnimationControl>(control) else {
+            return String::new();
+        };
+        if control == AnimationControl::Speed {
+            return to_json(&Command::SetFunctionSpeed {
+                id,
+                speed: speed_from_fader(v),
+            });
+        }
+        control.override_at(v).map_or_else(String::new, |value| {
+            to_json(&Command::SetEffectOverride { id, value })
+        })
     }
 
     /// JSON `SceneFixtureChannels[]`: all the channels of the fixtures a
@@ -754,6 +818,18 @@ fn widget_light_json(
     Ok(widget_light(&widget, blackout, &active, &palettes))
 }
 
+/// The speed factor a speed fader at `v` (0..1) sets, as the engine reads it.
+#[wasm_bindgen]
+pub fn speed_at_fader(v: f32) -> f32 {
+    speed_from_fader(v)
+}
+
+/// Where a speed fader sits for a function running at `speed`.
+#[wasm_bindgen]
+pub fn fader_at_speed(speed: f32) -> f32 {
+    fader_from_speed(speed)
+}
+
 /// Whether a widget is lit: 0 = off, 1 = on, 2 = paused. `widget` is a JSON
 /// `Widget`, `active` a JSON `ActiveFunction[]`, `palettes` the JSON ids of
 /// the applied palette buttons. The engine uses the same function for
@@ -912,6 +988,57 @@ mod tests {
         assert_eq!(view.fixture_channel_choices(1), "[]");
         assert_eq!(view.bank_capacity(r#"{"type":"none"}"#), 64);
         assert_eq!(view.bank_capacity("{"), 0);
+    }
+
+    #[test]
+    fn animation_controls_follow_the_effect() {
+        use klight_model::function::{Direction, RunMode};
+        use klight_model::*;
+        let mut show = Show::new("t");
+        show.functions.push(Function {
+            id: FunctionId(7),
+            folder: None,
+            name: "chase".into(),
+            kind: FunctionKind::MatrixEffect(MatrixEffect {
+                group: GroupId(1),
+                algorithm: MatrixAlgorithm::Chase {
+                    color: Color::RED,
+                    background: Color::BLACK,
+                    width: 4,
+                },
+                period: TimeValue::Ms(1000),
+                direction: Direction::Forward,
+                axis: MatrixAxis::Horizontal,
+                controls: MatrixControls::Color,
+                run_mode: RunMode::Loop,
+                fade_in: TimeValue::ZERO,
+                fade_out: TimeValue::ZERO,
+            }),
+        });
+        let view = ShowView::from_json(&serde_json::to_string(&show).unwrap()).unwrap();
+        let controls: Vec<serde_json::Value> =
+            serde_json::from_str(&view.animation_controls(7)).unwrap();
+        let names: Vec<_> = controls
+            .iter()
+            .map(|c| c["control"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            ["start_stop", "reset", "speed", "chase_width", "level"]
+        );
+        assert_eq!(view.animation_controls(99), "[]");
+        // The saved width of 4 is at 3/15; speed 1 is in the middle.
+        let at = |c: &str, o: &str, speed| view.animation_position(7, c, o, speed);
+        assert!((at("\"chase_width\"", "null", 1.0) - 0.2).abs() < 1e-6);
+        assert!((at("\"speed\"", "null", 1.0) - 0.5).abs() < 1e-6);
+        assert_eq!(at("\"level\"", r#"{"function":7,"level":0.25}"#, 1.0), 0.25);
+        let cmd = view.animation_command(7, "\"level\"", 0.5);
+        assert_eq!(
+            cmd,
+            r#"{"type":"set_effect_override","id":7,"value":{"field":"level","value":0.5}}"#
+        );
+        assert!(view.animation_command(7, "\"reset\"", 0.5).is_empty());
+        assert!(view.animation_command(7, "nonsense", 0.5).is_empty());
     }
 
     #[test]

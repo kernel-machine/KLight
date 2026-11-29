@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, widget_uses_function, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
   AreaCalibration,
   AreaEdge,
@@ -17,6 +17,9 @@ import type {
   CoveredValue,
   LightLook,
   ActiveFunction,
+  AnimationControl,
+  Command,
+  EffectOverrides,
   FunctionCategory,
   Widget,
   WidgetKind,
@@ -141,6 +144,36 @@ export function fixtureChannelChoices(show: Show, fixture: number): FixtureChann
 export function describeInputTarget(show: Show, target: InputTarget): string {
   return view(show).view.describe_input_target(JSON.stringify(target));
 }
+
+/** A control of an animation widget the effect has, as the engine lists them. */
+export interface AnimationControlInfo {
+  control: AnimationControl;
+  label: string;
+  /** A fader, not a button. */
+  level: boolean;
+}
+
+/** The controls of an animation widget for this effect (empty if it is not a movement or matrix). */
+export function animationControls(show: Show, fn: number): AnimationControlInfo[] {
+  return JSON.parse(view(show).view.animation_controls(fn)) as AnimationControlInfo[];
+}
+
+/** Where the fader of a control sits for the effect as it plays (0..1). */
+export function animationPosition(show: Show, fn: number, control: AnimationControl, overrides: EffectOverrides | null, speed: number): number {
+  return view(show).view.animation_position(fn, JSON.stringify(control), JSON.stringify(overrides), speed);
+}
+
+/** The command a fader at `v` sends for a control, or null for a button. */
+export function animationCommand(show: Show, fn: number, control: AnimationControl, v: number): Command | null {
+  const json = view(show).view.animation_command(fn, JSON.stringify(control), v);
+  return json === '' ? null : (JSON.parse(json) as Command);
+}
+
+/** The speed factor a speed fader at `v` (0..1) sets. */
+export const speedAtFader = (v: number): number => speed_at_fader(v);
+
+/** Where a speed fader sits for this speed factor (0..1). */
+export const faderAtSpeed = (speed: number): number => fader_at_speed(speed);
 
 /** How many faders a bank with this binding can have (0: none), as the engine accepts. */
 export function bankCapacity(show: Show, binding: FaderBankBinding): number {
