@@ -7,18 +7,22 @@ use std::sync::Arc;
 
 use klight_fixtures::convert::dmx16_to_degrees;
 use klight_fixtures::{unorient_pan_tilt, Resolved};
+use klight_model::input_map::{InputMapping, InputMessage, InputTarget};
 use klight_model::palette::FixturePaletteValues;
 use klight_model::runtime::{
-    clamp_focus, focus_from_pad, zoom_from_knob, ActiveFunction, AreaFocus, ChannelOverride,
-    ProgrammerEntry, RuntimeSnapshot, RuntimeState,
+    clamp_focus, focus_from_pad, zoom_from_knob, ActiveFunction, AreaFocus, ChannelFader,
+    ChannelOverride, ProgrammerEntry, RuntimeSnapshot, RuntimeState,
 };
 use klight_model::validate::{self, PatchError};
-use klight_model::vc::{step_page, ButtonAction, FramePage, SliderMode, WidgetKind};
+use klight_model::vc::{
+    step_page, ButtonAction, ChannelBinding, FramePage, SliderMode, VirtualConsole, Widget,
+    WidgetKind,
+};
 use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
     CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
-    Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
-    Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
+    Function, FunctionId, FunctionKind, MappingId, OperatingMode, Palette, PaletteId, Scene,
+    SceneValue, Show, Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
 };
 
 use crate::compile::{
@@ -28,13 +32,15 @@ use crate::compile::{
 use crate::effects::{
     cycle_turns, effect_size, movement_size, render_matrix, render_movement, Focus,
 };
+use crate::faders::{self, ChannelBytes, CompiledFader, FaderTarget};
 use crate::frame::{DmxFrame, FrameSlot};
 use crate::music::MusicClock;
 use crate::playback::{
     scale, ChaserState, Ctx, CueState, Layer, Playback, PlaybackKind, SceneInstance,
 };
+use crate::raw::{self, apply_raw_channels, RawChannel, RawUniverse};
 use crate::scene_edit::add_scene_members;
-use crate::shared::{EngineShared, UniverseOutput};
+use crate::shared::{EngineShared, FaderMeter, UniverseOutput};
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
@@ -77,8 +83,10 @@ struct Runtime {
     preview_members: Vec<Target>,
     /// When the preview ends unless renewed; `None` without one.
     preview_until: Option<u64>,
-    /// Raw Simple Desk channels per universe (parallel to `compiled.universes`).
-    raw: Vec<[u16; UNIVERSE_SIZE]>,
+    /// Raw channels per universe (parallel to `compiled.universes`).
+    raw: Vec<RawUniverse>,
+    /// The channel faders, in the order of `compiled.faders`.
+    faders: Vec<FaderState>,
     merged: Vec<u16>,
     music: MusicClock,
     holds: BTreeMap<ControlKey, u8>,
@@ -90,6 +98,30 @@ struct Runtime {
     focus: Vec<FocusSlot>,
     /// The page each paged frame shows (frames on page 0 are not listed).
     frame_pages: Vec<FramePage>,
+}
+
+/// A channel fader as it stands.
+#[derive(Debug, Clone, Copy)]
+struct FaderState {
+    widget: WidgetId,
+    level: f32,
+    taken: bool,
+    /// Times it lost its channels.
+    releases: u32,
+    /// Work flag of [`Engine::sync_faders`].
+    holds: bool,
+}
+
+impl FaderState {
+    fn new(widget: WidgetId) -> Self {
+        Self {
+            widget,
+            level: 0.0,
+            taken: false,
+            releases: 0,
+            holds: false,
+        }
+    }
 }
 
 /// Where a fixture points on each axis (`None`: it does not move on it).
@@ -163,6 +195,9 @@ pub struct Engine {
     rt: Runtime,
     frames: Vec<DmxFrame>,
     outputs: Vec<Arc<FrameSlot>>,
+    /// The meters published in `shared.faders`, in the order of
+    /// `compiled.faders`.
+    meters: Arc<Vec<FaderMeter>>,
     scratch: Vec<Resolved>,
     scratch_pairs: Vec<(u32, u16)>,
     dirty: bool,
@@ -211,6 +246,7 @@ impl Engine {
                 preview_members: Vec::new(),
                 preview_until: None,
                 raw: Vec::new(),
+                faders: Vec::new(),
                 merged: Vec::new(),
                 music: MusicClock::new(120.0),
                 holds: BTreeMap::new(),
@@ -221,6 +257,7 @@ impl Engine {
             },
             frames: Vec::new(),
             outputs: Vec::new(),
+            meters: Arc::new(Vec::new()),
             scratch: Vec::with_capacity(64),
             scratch_pairs: Vec::with_capacity(64),
             dirty: true,
@@ -312,14 +349,26 @@ impl Engine {
                 .iter()
                 .zip(&self.rt.raw)
                 .flat_map(|(u, raw)| {
-                    raw.iter()
-                        .enumerate()
-                        .filter(|(_, v)| **v != RAW_UNSET)
-                        .map(move |(i, v)| ChannelOverride {
+                    raw.iter().enumerate().filter_map(move |(i, c)| {
+                        Some(ChannelOverride {
                             universe: *u,
                             address: u16::try_from(i + 1).unwrap_or(u16::MAX),
-                            value: u8::try_from(*v).unwrap_or(u8::MAX),
+                            value: c.value?,
+                            widget: c.by,
+                            releasing: c.release.is_some(),
                         })
+                    })
+                })
+                .collect(),
+            faders: self
+                .rt
+                .faders
+                .iter()
+                .map(|f| ChannelFader {
+                    widget: f.widget,
+                    level: f.level,
+                    taken: f.taken,
+                    releases: f.releases,
                 })
                 .collect(),
         }
@@ -399,10 +448,11 @@ impl Engine {
                 self.compiled
                     .universe_index(*id)
                     .and_then(|i| old_raw.get(i).copied())
-                    .unwrap_or([RAW_UNSET; UNIVERSE_SIZE])
+                    .unwrap_or_else(raw::free_universe)
             })
             .collect();
-        self.compiled = compiled;
+        let old = std::mem::replace(&mut self.compiled, compiled);
+        self.rebind_faders(&old);
         // The focus of the areas that remain stays where it is.
         let old_focus = std::mem::take(&mut self.rt.focus);
         self.rt.focus = self
@@ -530,6 +580,214 @@ impl Engine {
         self.rt.preview.clear();
     }
 
+    // ------------------------------------------------------------ channel faders
+
+    /// After a recompile: a fader keeps its channels only if it still drives
+    /// exactly the same ones.
+    fn rebind_faders(&mut self, old: &CompiledShow) {
+        fn targets(c: &CompiledShow, widget: WidgetId) -> Option<&[FaderTarget]> {
+            c.faders
+                .iter()
+                .find(|f| f.widget == widget)
+                .map(|f| f.targets.as_slice())
+        }
+        let compiled = &self.compiled;
+        // Whatever a changed fader holds, releasing included.
+        for c in self.rt.raw.iter_mut().flatten() {
+            if c.by
+                .is_some_and(|w| targets(compiled, w) != targets(old, w))
+            {
+                *c = RawChannel::FREE;
+            }
+        }
+        let old_states = std::mem::take(&mut self.rt.faders);
+        self.rt.faders = compiled
+            .faders
+            .iter()
+            .map(|f| {
+                old_states
+                    .iter()
+                    .find(|s| s.widget == f.widget)
+                    .copied()
+                    .unwrap_or_else(|| FaderState::new(f.widget))
+            })
+            .collect();
+        self.meters = Arc::new(
+            compiled
+                .faders
+                .iter()
+                .map(|f| {
+                    let level = self
+                        .meters
+                        .iter()
+                        .find(|m| m.widget == f.widget)
+                        .map_or(0.0, FaderMeter::level);
+                    FaderMeter::new(f.widget, level)
+                })
+                .collect(),
+        );
+        self.shared.faders.store(self.meters.clone());
+        self.sync_faders();
+    }
+
+    /// Brings `taken` up to date with who holds the raw channels.
+    fn sync_faders(&mut self) {
+        let states = &mut self.rt.faders;
+        states.iter_mut().for_each(|s| s.holds = false);
+        for widget in self.rt.raw.iter().flatten().filter_map(RawChannel::holder) {
+            if let Some(s) = states.iter_mut().find(|s| s.widget == widget) {
+                s.holds = true;
+            }
+        }
+        for s in states {
+            if s.taken && !s.holds {
+                s.releases = s.releases.wrapping_add(1);
+            }
+            s.taken = s.holds;
+        }
+    }
+
+    fn compiled_fader(&self, widget: WidgetId) -> Option<&CompiledFader> {
+        self.compiled.faders.iter().find(|f| f.widget == widget)
+    }
+
+    /// A channel fader was moved: it takes its channels at `value`.
+    fn move_channel_fader(&mut self, widget: WidgetId, value: f32) -> Result<(), CommandError> {
+        let compiled = self.compiled.clone();
+        let fader = compiled
+            .faders
+            .iter()
+            .find(|f| f.widget == widget)
+            .filter(|f| !f.targets.is_empty())
+            .ok_or_else(|| CommandError::invalid("the fader is not bound to a channel"))?;
+        for t in &fader.targets {
+            let Some(universe) = compiled
+                .universe_index(t.universe)
+                .and_then(|i| self.rt.raw.get_mut(i))
+            else {
+                continue;
+            };
+            if t.fine == NO_ADDR {
+                let byte = (value * 255.0).round() as u8;
+                raw::take_byte(universe, t.coarse, byte, widget);
+            } else {
+                raw::take_pair(universe, t.coarse, t.fine, f32_to16(value), widget);
+            }
+        }
+        if let Some(s) = self.rt.faders.iter_mut().find(|s| s.widget == widget) {
+            s.level = value;
+        }
+        Ok(())
+    }
+
+    /// Releases channel faders, each in its release fade. Those an operator
+    /// holds are left alone by a source of lower priority; it is told so when
+    /// that leaves it nothing to release.
+    fn release_faders(
+        &mut self,
+        source: &CommandSource,
+        widgets: &[WidgetId],
+    ) -> Result<(), CommandError> {
+        let priority = source.priority();
+        let (mut held, mut free) = (false, false);
+        let bpm = self.rt.music.bpm();
+        for &widget in widgets {
+            if !self.rt.faders.iter().any(|s| s.widget == widget && s.taken) {
+                continue;
+            }
+            let key = ControlKey::Widget(widget);
+            if self.rt.holds.get(&key).is_some_and(|&p| p > priority) {
+                held = true;
+                continue;
+            }
+            free = true;
+            let len = self
+                .compiled_fader(widget)
+                .map_or(0, |f| f.release_fade.to_micros(bpm));
+            for universe in &mut self.rt.raw {
+                raw::release(universe, widget, self.now_us, len);
+            }
+        }
+        if held && !free {
+            return Err(CommandError::Overridden);
+        }
+        Ok(())
+    }
+
+    /// The channel faders a release of `widget` is about: itself, or every
+    /// one inside it.
+    fn faders_of(&self, widget: WidgetId) -> Result<Vec<WidgetId>, CommandError> {
+        let w = self
+            .show
+            .virtual_console
+            .find(widget)
+            .ok_or_else(|| CommandError::not_found(widget))?;
+        if !w.is_channel_fader() && w.kind.page_layout().is_none() {
+            return Err(CommandError::invalid(
+                "the widget is not a channel fader or a frame",
+            ));
+        }
+        let mut out = Vec::new();
+        w.for_each(&mut |w| {
+            if w.is_channel_fader() {
+                out.push(w.id);
+            }
+        });
+        Ok(out)
+    }
+
+    fn all_faders(&self) -> Vec<WidgetId> {
+        self.rt.faders.iter().map(|f| f.widget).collect()
+    }
+
+    /// What each fader that is not taken would have to catch.
+    fn meter_faders(&self, now_us: u64) {
+        let layers = [&self.rt.base, &self.rt.effects, &self.rt.programmer];
+        for (fader, meter) in self.compiled.faders.iter().zip(self.meters.iter()) {
+            let below = fader.underneath.map_or(0.0, |u| {
+                let value = |ch: u32| {
+                    self.compiled.channels.get(ch as usize).map_or(0, |lc| {
+                        layer_value(lc, ch as usize, layers, &self.rt.preview)
+                    })
+                };
+                let mut v = value(u.channel);
+                if let Some(Role::Color { vdim }) = self
+                    .compiled
+                    .channels
+                    .get(u.channel as usize)
+                    .map(|c| c.role)
+                {
+                    if vdim != NO_CHANNEL {
+                        v = scale(v, value(vdim));
+                    }
+                }
+                let [high, low] = v.to_be_bytes();
+                match u.bytes {
+                    ChannelBytes::Both => f32::from(v) / 65535.0,
+                    ChannelBytes::Coarse => f32::from(high) / 255.0,
+                    ChannelBytes::Fine => f32::from(low) / 255.0,
+                }
+            });
+            meter.set(self.releasing_level(fader, now_us, below).unwrap_or(below));
+        }
+    }
+
+    /// Where a fader being released is on its way to `below`.
+    fn releasing_level(&self, fader: &CompiledFader, now_us: u64, below: f32) -> Option<f32> {
+        let t = fader.targets.first()?;
+        let universe = self.rt.raw.get(self.compiled.universe_index(t.universe)?)?;
+        let byte = |a: u16| universe.get(usize::from(a));
+        let high = byte(t.coarse).filter(|c| c.by == Some(fader.widget))?;
+        let release = high.release?;
+        let held = match byte(t.fine) {
+            Some(fine) => {
+                f32::from(u16::from_be_bytes([high.value?, fine.value.unwrap_or(0)])) / 65535.0
+            }
+            None => f32::from(high.value?) / 255.0,
+        };
+        Some(held + (below - held) * release.progress(now_us))
+    }
+
     // --------------------------------------------------------------- commands
 
     fn control_key(cmd: &Command) -> Option<ControlKey> {
@@ -577,6 +835,8 @@ impl Engine {
             Command::SetPreview { .. } | Command::ClearPreview
         );
         let result = self.apply_inner(&env.source, env.command);
+        // Whatever the command did to the raw channels, even if it failed.
+        self.sync_faders();
         if result.is_ok() && !preview {
             self.dirty = true;
         }
@@ -762,6 +1022,16 @@ impl Engine {
                     Ok(warnings)
                 });
                 self.rt.frame_pages.clear();
+                // Loading a show takes nothing: what the faders held is free
+                // (the channels of the Simple Desk stay).
+                if r.is_ok() {
+                    for c in self.rt.raw.iter_mut().flatten() {
+                        if c.by.is_some() {
+                            *c = RawChannel::FREE;
+                        }
+                    }
+                    self.rt.faders.iter_mut().for_each(|f| f.level = 0.0);
+                }
                 r
             }
             Command::SetShowName { name } => self.edit(|s| {
@@ -799,6 +1069,11 @@ impl Engine {
                     .map(|f| f.id)
                     .collect();
                 s.fixtures.retain(|f| f.universe != id);
+                unbind(&mut s.virtual_console.widgets, &|b| match *b {
+                    ChannelBinding::FixtureChannel { fixture, .. } => removed.contains(&fixture),
+                    ChannelBinding::Raw { universe, .. } => universe == id,
+                    ChannelBinding::GroupChannel { .. } => false,
+                });
                 leave_scenes(s, |t| match t {
                     Target::Fixture { id } => removed.contains(id),
                     _ => false,
@@ -900,6 +1175,9 @@ impl Engine {
                 }
                 s.fixtures.retain(|f| f.id != id);
                 leave_scenes(s, |t| *t == Target::Fixture { id });
+                unbind(&mut s.virtual_console.widgets, &|b| {
+                    matches!(*b, ChannelBinding::FixtureChannel { fixture, .. } if fixture == id)
+                });
                 for g in &mut s.groups {
                     g.members.retain(|m| m.fixture != id);
                 }
@@ -927,6 +1205,9 @@ impl Engine {
                 }
                 s.groups.retain(|g| g.id != id);
                 leave_scenes(s, |t| *t == Target::Group { id });
+                unbind(&mut s.virtual_console.widgets, &|b| {
+                    matches!(*b, ChannelBinding::GroupChannel { group, .. } if group == id)
+                });
                 Ok(Vec::new())
             }),
             Command::AddArea { name } => self.edit(|s| {
@@ -1177,33 +1458,104 @@ impl Engine {
                 s.functions.retain(|f| f.id != id);
                 Ok(Vec::new())
             }),
-            Command::SetVirtualConsole { console } => self.edit(|s| {
-                let mut unknown = Vec::new();
-                console.for_each(&mut |w| {
-                    if w.props.area.is_some_and(|a| s.area(a).is_none()) {
-                        unknown.push(w.id.0.to_string());
+            Command::AddFaderBank {
+                parent,
+                page,
+                x,
+                y,
+                count,
+                width,
+                height,
+                mode,
+                binding,
+            } => {
+                let compiled = self.compiled.clone();
+                self.edit(|s| {
+                    if let Some(parent) = parent {
+                        let layout = s
+                            .virtual_console
+                            .find(parent)
+                            .ok_or_else(|| CommandError::not_found(parent))?
+                            .kind
+                            .page_layout()
+                            .ok_or_else(|| CommandError::invalid("the widget is not a frame"))?;
+                        if page >= layout.pages {
+                            return Err(CommandError::invalid("the frame does not have that page"));
+                        }
+                    } else if page != 0 {
+                        return Err(CommandError::invalid("the console has no pages"));
                     }
-                });
-                if !unknown.is_empty() {
-                    return Err(CommandError::invalid(format!(
-                        "widgets are on an area that does not exist: {}",
-                        unknown.join(", ")
-                    )));
-                }
-                let lost = console.widgets_beyond_pages();
-                if !lost.is_empty() {
-                    let list: Vec<String> = lost
-                        .iter()
-                        .map(|w| format!("{} (page {})", w.id.0, u32::from(w.props.page) + 1))
-                        .collect();
-                    return Err(CommandError::invalid(format!(
-                        "widgets sit on pages their frame does not have: {}",
-                        list.join(", ")
-                    )));
-                }
-                s.virtual_console = console;
-                Ok(Vec::new())
-            }),
+                    let mut last = 0;
+                    s.virtual_console.for_each(&mut |w| last = last.max(w.id.0));
+                    let bank = faders::fader_bank(
+                        s,
+                        &compiled,
+                        &faders::Bank {
+                            x,
+                            y,
+                            page,
+                            count,
+                            width,
+                            height,
+                            mode,
+                            binding: &binding,
+                        },
+                        last.saturating_add(1),
+                    )
+                    .map_err(CommandError::invalid)?;
+                    match parent {
+                        None => s.virtual_console.widgets.push(bank),
+                        Some(parent) => {
+                            find_mut(&mut s.virtual_console.widgets, parent)
+                                .ok_or_else(|| CommandError::not_found(parent))?
+                                .children
+                                .push(bank);
+                        }
+                    }
+                    Ok(Vec::new())
+                })
+            }
+            Command::MapFaderBank {
+                widget,
+                device,
+                message,
+            } => {
+                let row = self.fader_row(widget)?;
+                self.edit(|s| map_faders(s, &row, &device, &message))
+            }
+            Command::SetVirtualConsole { console } => {
+                let compiled = self.compiled.clone();
+                self.edit(|s| {
+                    let mut unknown = Vec::new();
+                    console.for_each(&mut |w| {
+                        if w.props.area.is_some_and(|a| s.area(a).is_none()) {
+                            unknown.push(w.id.0.to_string());
+                        }
+                    });
+                    if !unknown.is_empty() {
+                        return Err(CommandError::invalid(format!(
+                            "widgets are on an area that does not exist: {}",
+                            unknown.join(", ")
+                        )));
+                    }
+                    if let Some(e) = console_binding_error(s, &compiled, &console) {
+                        return Err(CommandError::invalid(e));
+                    }
+                    let lost = console.widgets_beyond_pages();
+                    if !lost.is_empty() {
+                        let list: Vec<String> = lost
+                            .iter()
+                            .map(|w| format!("{} (page {})", w.id.0, u32::from(w.props.page) + 1))
+                            .collect();
+                        return Err(CommandError::invalid(format!(
+                            "widgets sit on pages their frame does not have: {}",
+                            list.join(", ")
+                        )));
+                    }
+                    s.virtual_console = console;
+                    Ok(Vec::new())
+                })
+            }
             Command::SetInputDevices { devices } => self.edit(|s| {
                 s.input_devices = devices;
                 Ok(Vec::new())
@@ -1493,7 +1845,47 @@ impl Engine {
         Ok(())
     }
 
-    fn apply_widget(&mut self, cmd: Command) -> Result<Vec<String>, CommandError> {
+    /// The faders a bank is mapped to from `widget`: a slider and the sliders
+    /// after it on its page, or those on the page a frame shows.
+    fn fader_row(&self, widget: WidgetId) -> Result<Vec<WidgetId>, CommandError> {
+        let console = &self.show.virtual_console;
+        let w = console
+            .find(widget)
+            .ok_or_else(|| CommandError::not_found(widget))?;
+        let slider = |w: &&Widget| matches!(w.kind, WidgetKind::Slider { .. });
+        let row: Vec<WidgetId> = if w.kind.page_layout().is_some() {
+            let page = self.frame_page(widget);
+            w.children
+                .iter()
+                .filter(slider)
+                .filter(|c| c.props.page == page)
+                .map(|c| c.id)
+                .collect()
+        } else if slider(&w) {
+            let siblings = console
+                .parent_of(widget)
+                .map_or(&console.widgets, |p| &p.children);
+            siblings
+                .iter()
+                .skip_while(|c| c.id != widget)
+                .filter(slider)
+                .filter(|c| c.props.page == w.props.page)
+                .map(|c| c.id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if row.is_empty() {
+            return Err(CommandError::invalid("there are no faders to map"));
+        }
+        Ok(row)
+    }
+
+    fn apply_widget(
+        &mut self,
+        source: &CommandSource,
+        cmd: Command,
+    ) -> Result<Vec<String>, CommandError> {
         let show = self.show.clone();
         let id = match &cmd {
             Command::WidgetPress { id }
@@ -1538,6 +1930,18 @@ impl Engine {
                 ButtonAction::Blackout => self.rt.blackout = !self.rt.blackout,
                 ButtonAction::StopAll => self.stop_all(),
                 ButtonAction::TapTempo => self.rt.music.tap(self.now_us),
+                ButtonAction::ReleaseBank => {
+                    let frame = show
+                        .virtual_console
+                        .parent_of(id)
+                        .ok_or_else(|| CommandError::invalid("the button is not inside a frame"))?;
+                    let faders = self.faders_of(frame.id)?;
+                    self.release_faders(source, &faders)?;
+                }
+                ButtonAction::ReleaseAll => {
+                    let faders = self.all_faders();
+                    self.release_faders(source, &faders)?;
+                }
                 ButtonAction::ResetFocus => {
                     let area = widget_area(w)?;
                     self.go_to_focus(area, Focus::WHOLE, w.props.glide)?;
@@ -1571,6 +1975,7 @@ impl Engine {
                 let v = finite01(value, "value")?;
                 match mode {
                     SliderMode::GrandMaster => self.rt.grand_master = v,
+                    SliderMode::Channel => self.move_channel_fader(id, v)?,
                     SliderMode::Playback | SliderMode::Submaster => {
                         let f = w
                             .function
@@ -1759,7 +2164,18 @@ impl Engine {
             Command::ProgrammerClear => {
                 self.rt.programmer_entries.clear();
                 self.rebuild_programmer();
-                self.rt.raw.iter_mut().for_each(|r| r.fill(RAW_UNSET));
+                self.rt
+                    .raw
+                    .iter_mut()
+                    .for_each(|r| *r = raw::free_universe());
+            }
+            Command::ReleaseWidgetChannels { widget } => {
+                let faders = self.faders_of(widget)?;
+                self.release_faders(source, &faders)?;
+            }
+            Command::ReleaseAllWidgetChannels => {
+                let faders = self.all_faders();
+                self.release_faders(source, &faders)?;
             }
             Command::SetChannel {
                 universe,
@@ -1773,13 +2189,8 @@ impl Engine {
                 if address == 0 || usize::from(address) > UNIVERSE_SIZE {
                     return Err(CommandError::invalid("address must be in 1..=512"));
                 }
-                if let Some(slot) = self
-                    .rt
-                    .raw
-                    .get_mut(i)
-                    .and_then(|r| r.get_mut(usize::from(address) - 1))
-                {
-                    *slot = value.map_or(RAW_UNSET, u16::from);
+                if let Some(universe) = self.rt.raw.get_mut(i) {
+                    raw::set_desk(universe, usize::from(address) - 1, value);
                 }
             }
             Command::ClearChannels { universe } => match universe {
@@ -1789,10 +2200,14 @@ impl Engine {
                         .universe_index(u)
                         .ok_or_else(|| CommandError::not_found(u))?;
                     if let Some(r) = self.rt.raw.get_mut(i) {
-                        r.fill(RAW_UNSET);
+                        *r = raw::free_universe();
                     }
                 }
-                None => self.rt.raw.iter_mut().for_each(|r| r.fill(RAW_UNSET)),
+                None => self
+                    .rt
+                    .raw
+                    .iter_mut()
+                    .for_each(|r| *r = raw::free_universe()),
             },
             Command::SetGrandMaster { level } => {
                 self.rt.grand_master = finite01(level, "grand master")?
@@ -1848,7 +2263,7 @@ impl Engine {
             | Command::WidgetRelease { .. }
             | Command::WidgetSetValue { .. }
             | Command::WidgetSetPosition { .. }) => {
-                return self.apply_widget(cmd);
+                return self.apply_widget(source, cmd);
             }
             Command::SetMode { mode, pin } => {
                 if mode == OperatingMode::Design && source.is_remote() {
@@ -1919,6 +2334,15 @@ impl Engine {
             if f.advance(now) {
                 self.dirty = true;
             }
+        }
+
+        // Releases that are over free their channels.
+        let mut released = false;
+        for universe in &mut self.rt.raw {
+            released |= raw::expire(universe, now);
+        }
+        if released {
+            self.dirty = true;
         }
 
         // 2. Render layers: the scenes first (also those fading out), as a
@@ -2020,9 +2444,11 @@ impl Engine {
             &self.compiled.intensity_addr,
             f32_to16(self.rt.grand_master),
             self.rt.blackout,
+            now,
             &mut self.frames,
         );
         hold_position_limits(channels, &mut self.frames);
+        self.meter_faders(now);
         for (frame, slot) in self.frames.iter().zip(&self.outputs) {
             slot.write(frame);
         }
@@ -2050,19 +2476,7 @@ impl Engine {
         self.rt.music.restore(self.now_us, &state.tempo);
         self.rt.programmer_entries = state.programmer.clone();
         warnings.extend(self.rebuild_programmer());
-        for c in &state.channels {
-            let i = self.compiled.universe_index(c.universe);
-            let slot = i
-                .and_then(|i| self.rt.raw.get_mut(i))
-                .and_then(|r| r.get_mut(usize::from(c.address).wrapping_sub(1)));
-            match slot {
-                Some(s) => *s = u16::from(c.value),
-                None => warnings.push(format!(
-                    "raw channel {}/{} not restored",
-                    c.universe.0, c.address
-                )),
-            }
-        }
+        warnings.extend(self.restore_channels(state));
         for a in &state.active {
             if let Err(e) = self.start_function(a.id) {
                 warnings.push(format!("could not restore function {}: {e}", a.id.0));
@@ -2112,11 +2526,194 @@ impl Engine {
                 }
             }
         }
+        self.sync_faders();
         // Publish right away: nothing may observe (or persist) the
         // pre-restore state once restore() has returned.
         self.publish_snapshot();
         warnings
     }
+
+    /// The raw channels and the faders holding them. A channel that was being
+    /// released stays released.
+    fn restore_channels(&mut self, state: &RuntimeState) -> Vec<String> {
+        let mut warnings = Vec::new();
+        for c in state.channels.iter().filter(|c| !c.releasing) {
+            let address = c.address.wrapping_sub(1);
+            // A fader only gets back a channel it still drives.
+            let drives = c.widget.is_none_or(|w| {
+                self.compiled_fader(w).is_some_and(|f| {
+                    f.targets.iter().any(|t| {
+                        t.universe == c.universe && (t.coarse == address || t.fine == address)
+                    })
+                })
+            });
+            let universe = self
+                .compiled
+                .universe_index(c.universe)
+                .filter(|_| drives && usize::from(address) < UNIVERSE_SIZE)
+                .and_then(|i| self.rt.raw.get_mut(i));
+            match (universe, c.widget) {
+                (Some(u), Some(w)) => raw::take_byte(u, address, c.value, w),
+                (Some(u), None) => raw::set_desk(u, usize::from(address), Some(c.value)),
+                (None, _) => warnings.push(format!(
+                    "raw channel {}/{} not restored",
+                    c.universe.0, c.address
+                )),
+            }
+        }
+        let compiled = self.compiled.clone();
+        for f in &compiled.faders {
+            for t in f.targets.iter().filter(|t| t.fine != NO_ADDR) {
+                let Some(universe) = compiled
+                    .universe_index(t.universe)
+                    .and_then(|i| self.rt.raw.get_mut(i))
+                else {
+                    continue;
+                };
+                let held = |a: u16| universe.get(usize::from(a)).and_then(RawChannel::holder);
+                if held(t.coarse) == Some(f.widget) && held(t.fine) == Some(f.widget) {
+                    raw::join(universe, t.coarse, t.fine);
+                }
+            }
+        }
+        for saved in &state.faders {
+            if let Some(f) = self.rt.faders.iter_mut().find(|f| f.widget == saved.widget) {
+                if saved.level.is_finite() {
+                    f.level = saved.level.clamp(0.0, 1.0);
+                }
+            }
+        }
+        warnings
+    }
+}
+
+/// The widget `id` of a tree, to change it.
+fn find_mut(widgets: &mut [Widget], id: WidgetId) -> Option<&mut Widget> {
+    for w in widgets {
+        if w.id == id {
+            return Some(w);
+        }
+        if let Some(found) = find_mut(&mut w.children, id) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Takes the bindings `gone` picks off the faders.
+fn unbind(widgets: &mut [Widget], gone: &dyn Fn(&ChannelBinding) -> bool) {
+    for w in widgets {
+        if w.props.channel.as_ref().is_some_and(gone) {
+            w.props.channel = None;
+        }
+        unbind(&mut w.children, gone);
+    }
+}
+
+/// Why `console` cannot replace the one of the show: a binding it adds or
+/// changes names something unknown. (Bindings left as they were do not stop an
+/// edit, even if a change of the patch broke them.)
+fn console_binding_error(
+    show: &Show,
+    compiled: &CompiledShow,
+    console: &VirtualConsole,
+) -> Option<String> {
+    let mut error = None;
+    console.for_each(&mut |w| {
+        let Some(binding) = &w.props.channel else {
+            return;
+        };
+        let before = show
+            .virtual_console
+            .find(w.id)
+            .and_then(|w| w.props.channel.as_ref());
+        if error.is_none() && before != Some(binding) {
+            if let Err(e) = faders::resolve(show, compiled, binding) {
+                error = Some(format!("widget {}: {e}", w.id.0));
+            }
+        }
+    });
+    error
+}
+
+/// Maps the faders `row` to consecutive controls of `device` from `first` on,
+/// replacing what they had on it. Warns about controls used elsewhere.
+fn map_faders(show: &mut Show, row: &[WidgetId], device: &str, first: &InputMessage) -> EditResult {
+    if device.is_empty() {
+        return Err(CommandError::invalid("no device"));
+    }
+    let messages = row
+        .iter()
+        .enumerate()
+        .map(|(i, _)| {
+            let next = |from: u8| {
+                u8::try_from(i)
+                    .ok()
+                    .and_then(|i| from.checked_add(i))
+                    .filter(|&n| n <= 127)
+                    .ok_or_else(|| {
+                        CommandError::invalid(format!(
+                            "there are not {} controls from this one up to 127",
+                            row.len()
+                        ))
+                    })
+            };
+            Ok(match *first {
+                InputMessage::MidiCc {
+                    channel,
+                    controller,
+                } => InputMessage::MidiCc {
+                    channel,
+                    controller: next(controller)?,
+                },
+                InputMessage::MidiNote { channel, note } => InputMessage::MidiNote {
+                    channel,
+                    note: next(note)?,
+                },
+                InputMessage::Osc { .. } => {
+                    return Err(CommandError::invalid(
+                        "a bank is learned from a MIDI controller",
+                    ))
+                }
+            })
+        })
+        .collect::<Result<Vec<_>, CommandError>>()?;
+    show.input_mappings.retain(|m| {
+        !(m.device == device && matches!(m.target, InputTarget::Widget { id } if row.contains(&id)))
+    });
+    let mut warnings = Vec::new();
+    let mut last = show
+        .input_mappings
+        .iter()
+        .map(|m| m.id.0)
+        .max()
+        .unwrap_or(0);
+    let mut added = Vec::with_capacity(row.len());
+    for (&id, message) in row.iter().zip(messages) {
+        let elsewhere = show.input_mappings.iter().any(|m| {
+            m.device == device
+                && m.message == message
+                && !matches!(m.target, InputTarget::Widget { id: other }
+                    if show.virtual_console.never_shown_together(id, other))
+        });
+        if elsewhere {
+            let control = match message {
+                InputMessage::MidiCc { controller, .. } => format!("controller {controller}"),
+                InputMessage::MidiNote { note, .. } => format!("note {note}"),
+                InputMessage::Osc { .. } => continue,
+            };
+            warnings.push(format!("{control} on {device} is also mapped elsewhere"));
+        }
+        last = last.saturating_add(1);
+        added.push(InputMapping {
+            id: MappingId(last),
+            device: device.to_owned(),
+            message,
+            target: InputTarget::Widget { id },
+        });
+    }
+    show.input_mappings.extend(added);
+    Ok(warnings)
 }
 
 fn check_palette(p: &Palette) -> Result<(), CommandError> {
@@ -2209,38 +2806,6 @@ fn leave_scenes(show: &mut Show, gone: impl Fn(&Target) -> bool) {
     }
 }
 
-/// Marker for "raw channel not set".
-const RAW_UNSET: u16 = u16::MAX;
-
-/// Simple Desk raw channels override the merged output; intensity
-/// addresses stay subject to grand master and blackout.
-pub fn apply_raw_channels(
-    raw: &[[u16; UNIVERSE_SIZE]],
-    intensity: &[[bool; UNIVERSE_SIZE]],
-    grand_master: u16,
-    blackout: bool,
-    frames: &mut [DmxFrame],
-) {
-    for (u, (r, frame)) in raw.iter().zip(frames.iter_mut()).enumerate() {
-        let class = intensity.get(u);
-        for (i, (v, out)) in r.iter().zip(frame.iter_mut()).enumerate() {
-            if *v == RAW_UNSET {
-                continue;
-            }
-            let is_intensity = class.and_then(|c| c.get(i)).copied().unwrap_or(false);
-            let v8 = u8::try_from(*v).unwrap_or(u8::MAX);
-            *out = if !is_intensity {
-                v8
-            } else if blackout {
-                0
-            } else {
-                u8::try_from((u32::from(v8) * u32::from(grand_master) + 32767) / 65535)
-                    .unwrap_or(u8::MAX)
-            };
-        }
-    }
-}
-
 /// Holds the pan and tilt of the fixtures with position limits inside them in
 /// the frames about to be sent: from whatever layer they come, and from the
 /// raw channels of the Simple Desk, which are written into the frames after
@@ -2278,6 +2843,26 @@ pub fn hold_position_limits(channels: &[LogicalChannel], frames: &mut [DmxFrame]
     }
 }
 
+/// What the layers give a channel, before grand master, blackout and virtual
+/// dimmers.
+fn layer_value(lc: &LogicalChannel, ch: usize, layers: [&Layer; 3], over: &Layer) -> u16 {
+    if let Some(v) = over.get(ch) {
+        return v;
+    }
+    match lc.merge {
+        Merge::Htp => layers
+            .iter()
+            .filter_map(|l| l.get(ch))
+            .max()
+            .unwrap_or(lc.default),
+        Merge::Ltp => layers
+            .iter()
+            .rev()
+            .find_map(|l| l.get(ch))
+            .unwrap_or(lc.default),
+    }
+}
+
 /// Layer merge: HTP for intensity, LTP (top layer wins) for everything
 /// else; what `over` sets replaces the result; then grand master and blackout;
 /// then virtual dimmers.
@@ -2291,19 +2876,7 @@ pub fn merge(
     frames: &mut [DmxFrame],
 ) {
     for (ch, (lc, out)) in channels.iter().zip(merged.iter_mut()).enumerate() {
-        let v = match lc.merge {
-            Merge::Htp => layers
-                .iter()
-                .filter_map(|l| l.get(ch))
-                .max()
-                .unwrap_or(lc.default),
-            Merge::Ltp => layers
-                .iter()
-                .rev()
-                .find_map(|l| l.get(ch))
-                .unwrap_or(lc.default),
-        };
-        let v = over.get(ch).unwrap_or(v);
+        let v = layer_value(lc, ch, layers, over);
         *out = if lc.role.is_intensity() {
             if blackout {
                 0

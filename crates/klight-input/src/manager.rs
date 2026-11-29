@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
 use klight_model::input_map::{InputDeviceKind, InputMessage};
-use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show};
+use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show, WidgetId};
 
 use crate::feedback::{ControllerProfile, FeedbackTime, FeedbackTracker};
 use crate::mapping::{InputEvent, Mapper, Waiting};
@@ -25,6 +25,8 @@ pub trait InputHost: Send + Sync + 'static {
     fn now_us(&self) -> u64;
     /// Current musical beat position (for LEDs that blink on the beat).
     fn beat(&self) -> f64;
+    /// What the layers below give each channel fader (soft takeover).
+    fn fader_levels(&self) -> Vec<(WidgetId, f32)>;
     /// Feedback for a controller attached to a remote client.
     fn send_bridge(&self, client: ClientId, device: &str, bytes: Vec<u8>);
 }
@@ -343,6 +345,7 @@ fn mapper_loop<H: InputHost + ?Sized>(
                             continue;
                         }
                     }
+                    mapper.set_fader_levels(host.fader_levels());
                     for cmd in mapper.translate(&show, &rt, &device, &ev) {
                         host.submit(source.clone(), cmd);
                     }
@@ -359,6 +362,7 @@ fn mapper_loop<H: InputHost + ?Sized>(
             let rt = host.runtime();
             let blink_on = (start.elapsed().as_millis() / 250).is_multiple_of(2);
             let beat = host.beat();
+            mapper.set_fader_levels(host.fader_levels());
             let waiting = mapper.waiting(&show, &rt);
             if let Ok(mut w) = shared.waiting.lock() {
                 if *w != waiting {

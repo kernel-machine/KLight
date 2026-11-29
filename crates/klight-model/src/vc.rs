@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::fixture_def::Attribute;
 use crate::fixture_def::Rgb8;
 use crate::function::TimeValue;
-use crate::ids::{AreaId, FunctionId, WidgetId};
+use crate::ids::{AreaId, FixtureId, FunctionId, GroupId, UniverseId, WidgetId};
 use crate::runtime::ActiveFunction;
 
 /// Whether a widget is lit, on screen and on controller LEDs.
@@ -88,6 +89,10 @@ pub enum ButtonAction {
     ResetFocus,
     /// To the focus the widget keeps, gliding in its glide time.
     RecallFocus,
+    /// Releases the channel faders of the frame the button is in.
+    ReleaseBank,
+    /// Releases every channel fader of the console.
+    ReleaseAll,
 }
 
 /// A focus a button recalls: the center and zoom of the sub-rectangle of an
@@ -110,6 +115,59 @@ pub enum SliderMode {
     Submaster,
     /// Controls the grand master.
     GrandMaster,
+    /// Sets DMX channels directly, over everything (the raw channel layer of
+    /// the Simple Desk).
+    Channel,
+}
+
+/// What a slider in [`SliderMode::Channel`] drives. The core turns it into
+/// DMX addresses when the show compiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChannelBinding {
+    /// A channel of one fixture, by its place (0-based) in the mode: it
+    /// follows a fixture that is re-addressed. The coarse channel of a 16-bit
+    /// pair drives both bytes.
+    FixtureChannel { fixture: FixtureId, channel: u16 },
+    /// The same channel on every member of a group, named by its attribute.
+    GroupChannel {
+        group: GroupId,
+        attribute: Attribute,
+        /// Which one (0-based, in mode order) when a head has several
+        /// channels with the attribute.
+        #[serde(default)]
+        index: u16,
+    },
+    /// One DMX byte (1-based address).
+    Raw { universe: UniverseId, address: u16 },
+}
+
+/// Most faders a bank can be created with.
+pub const MAX_BANK_FADERS: u16 = 64;
+
+/// What the faders of a new bank are bound to: fader *i* takes the *i*-th.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FaderBankBinding {
+    #[default]
+    None,
+    /// The channel of each member of a group that has it.
+    Group {
+        group: GroupId,
+        attribute: Attribute,
+        #[serde(default)]
+        index: u16,
+    },
+    /// Consecutive channels of a fixture, from `first_channel` (0-based in the
+    /// mode); a 16-bit pair counts once.
+    Fixture {
+        fixture: FixtureId,
+        first_channel: u16,
+    },
+    /// Functions, for playback and submaster faders.
+    Functions { functions: Vec<FunctionId> },
 }
 
 fn one_page() -> u16 {
@@ -228,6 +286,12 @@ pub struct WidgetProps {
     /// Whether an XY pad shows its zoom fader next to the pad.
     #[serde(default = "default_true")]
     pub show_zoom: bool,
+    /// What a slider in channel mode drives.
+    #[serde(default)]
+    pub channel: Option<ChannelBinding>,
+    /// Time a channel fader takes to give its channels back (0: at once).
+    #[serde(default)]
+    pub release_fade: TimeValue,
 }
 
 fn default_true() -> bool {
@@ -248,6 +312,8 @@ impl Default for WidgetProps {
             glide: TimeValue::default(),
             focus: None,
             show_zoom: true,
+            channel: None,
+            release_fade: TimeValue::ZERO,
         }
     }
 }
@@ -262,6 +328,23 @@ pub struct Widget {
     pub function: Option<FunctionId>,
     #[serde(default)]
     pub children: Vec<Widget>,
+}
+
+impl Widget {
+    pub fn is_channel_fader(&self) -> bool {
+        matches!(
+            self.kind,
+            WidgetKind::Slider {
+                mode: SliderMode::Channel
+            }
+        )
+    }
+
+    /// The widget and everything inside it, depth first.
+    pub fn for_each<'a>(&'a self, f: &mut impl FnMut(&'a Widget)) {
+        f(self);
+        self.children.iter().for_each(|c| c.for_each(f));
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

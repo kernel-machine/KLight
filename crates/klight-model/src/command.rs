@@ -8,14 +8,14 @@ use crate::function::{Function, FunctionFolder, SceneValue, Target, TimeValue};
 use crate::ids::{
     AreaId, ClientId, FixtureId, FolderId, FunctionId, GroupId, PaletteId, UniverseId, WidgetId,
 };
-use crate::input_map::{InputDeviceConfig, InputMapping};
+use crate::input_map::{InputDeviceConfig, InputMapping, InputMessage};
 use crate::palette::{Palette, PaletteKind};
 use crate::patch::{
     AreaCalibration, AreaEdge, FixtureGroup, OutputAssignment, PatchedFixture, Universe,
 };
 use crate::show::{Show, ShowSettings};
 use crate::validate::{AddressConflict, PatchError};
-use crate::vc::VirtualConsole;
+use crate::vc::{FaderBankBinding, SliderMode, VirtualConsole};
 
 /// Where a command comes from. Determines its priority.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -192,6 +192,31 @@ pub enum Command {
     SetInputMappings {
         mappings: Vec<InputMapping>,
     },
+    /// Creates a frame of `count` sliders (and, for channel faders, a button
+    /// that releases them), bound in order as `binding` says: one undo step.
+    AddFaderBank {
+        /// Frame the bank goes into (`None`: the console itself).
+        parent: Option<WidgetId>,
+        /// Page of the parent.
+        page: u16,
+        x: i32,
+        y: i32,
+        count: u16,
+        /// Size of each fader.
+        width: u32,
+        height: u32,
+        mode: SliderMode,
+        #[serde(default)]
+        binding: FaderBankBinding,
+    },
+    /// Maps a row of faders to consecutive controls, starting with `message`:
+    /// from the slider `widget` on through the sliders after it on its page,
+    /// or all those on the page a frame `widget` shows.
+    MapFaderBank {
+        widget: WidgetId,
+        device: String,
+        message: InputMessage,
+    },
     /// Saves the programmer contents into a scene (new or replacing `id`).
     StoreProgrammerAsScene {
         id: Option<FunctionId>,
@@ -317,6 +342,14 @@ pub enum Command {
         id: WidgetId,
         value: f32,
     },
+    /// Releases the channels a channel fader holds, or every channel fader
+    /// inside a frame, each in its release fade (runtime).
+    ReleaseWidgetChannels {
+        widget: WidgetId,
+    },
+    /// Releases every channel fader of the console; the channels set in the
+    /// Simple Desk stay.
+    ReleaseAllWidgetChannels,
     /// A frame shows its next page (runtime; allowed in Show mode).
     FramePageNext {
         frame: WidgetId,
@@ -375,6 +408,8 @@ impl Command {
                 | Command::SetVirtualConsole { .. }
                 | Command::SetInputDevices { .. }
                 | Command::SetInputMappings { .. }
+                | Command::AddFaderBank { .. }
+                | Command::MapFaderBank { .. }
                 | Command::StoreProgrammerAsScene { .. }
                 | Command::StoreProgrammerInPalette { .. }
                 | Command::Undo

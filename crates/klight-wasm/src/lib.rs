@@ -14,7 +14,7 @@ use klight_engine_core::effects::{
     movement_on_area, movement_path_point, movement_point, Focus,
 };
 use klight_engine_core::preview::{movement_reach, scene_channels};
-use klight_engine_core::scene_edit;
+use klight_engine_core::{faders, scene_edit};
 use klight_fixtures::color_sequence;
 use klight_model::inspect::{self, SceneFixtureChannels, SceneLights};
 use klight_model::vc::{widget_light, WidgetKind, WidgetLight};
@@ -261,6 +261,34 @@ impl ShowView {
             UniverseId(universe),
             address,
         ))
+    }
+
+    /// JSON `ChannelChoice[]`: the channels the heads of a group have, to
+    /// bind channel faders to.
+    pub fn channel_choices(&self, group: u32) -> String {
+        to_json(&faders::channel_choices(
+            &self.show,
+            self.compiled(),
+            GroupId(group),
+        ))
+    }
+
+    /// JSON `FixtureChannelChoice[]`: the channels of a fixture (a 16-bit
+    /// channel once), to bind channel faders to.
+    pub fn fixture_channel_choices(&self, fixture: u32) -> String {
+        to_json(&faders::fixture_channels(
+            &self.show,
+            self.compiled(),
+            FixtureId(fixture),
+        ))
+    }
+
+    /// How many faders a bank with the JSON `FaderBankBinding` can have (0:
+    /// none), as the engine will accept.
+    pub fn bank_capacity(&self, binding: &str) -> u16 {
+        serde_json::from_str(binding).map_or(0, |b| {
+            faders::bank_capacity(&self.show, self.compiled(), &b)
+        })
     }
 
     /// JSON `SceneFixtureChannels[]`: all the channels of the fixtures a
@@ -836,6 +864,16 @@ mod tests {
             .collect();
         assert_eq!(names, ["Red", "Green", "Blue"]);
         assert!(max_sequence_colors() >= 3);
+    }
+
+    #[test]
+    fn fader_bank_choices_come_from_the_core() {
+        let show = serde_json::to_string(&Show::new("t")).unwrap();
+        let view = ShowView::from_json(&show).unwrap();
+        assert_eq!(view.channel_choices(1), "[]");
+        assert_eq!(view.fixture_channel_choices(1), "[]");
+        assert_eq!(view.bank_capacity(r#"{"type":"none"}"#), 64);
+        assert_eq!(view.bank_capacity("{"), 0);
     }
 
     #[test]

@@ -499,6 +499,15 @@ pub fn widget_state(
     let Some(w) = show.virtual_console.find(id) else {
         return WidgetState::Inactive;
     };
+    // A channel fader is on while it holds its channels.
+    if w.is_channel_fader() {
+        return rt
+            .state
+            .faders
+            .iter()
+            .any(|f| f.widget == id && f.taken)
+            .into();
+    }
     // Tempo widgets blink on the beat, like their on-screen lamp.
     if matches!(
         &w.kind,
@@ -582,6 +591,10 @@ impl FeedbackTracker {
             if matches!(m.target, InputTarget::GrandMaster) || !rendered.insert(&m.message) {
                 continue;
             }
+            // A channel fader that is not taken is off, not dim.
+            let dark = matches!(m.target, InputTarget::Widget { id }
+                if show.virtual_console.find(id).is_some_and(|w| w.is_channel_fader())
+                    && !rt.state.faders.iter().any(|f| f.widget == id && f.taken));
             let (state, color) = match m.target {
                 InputTarget::FramePageNext { frame } | InputTarget::FramePagePrevious { frame } => {
                     let forward = matches!(m.target, InputTarget::FramePageNext { .. });
@@ -620,8 +633,12 @@ impl FeedbackTracker {
                 ),
                 InputTarget::GrandMaster => continue,
             };
-            let Some(bytes) = profile.render_with(&m.message, state, color, time.blink_on, &look)
-            else {
+            let bytes = if dark {
+                profile.render_dark(&m.message)
+            } else {
+                profile.render_with(&m.message, state, color, time.blink_on, &look)
+            };
+            let Some(bytes) = bytes else {
                 continue;
             };
             if self.last.get(&m.message) != Some(&bytes) {
@@ -811,6 +828,8 @@ colors = [ { value = 0, color = "#000000" }, { value = 5, color = "#ff0000" }, {
                 color: None,
                 page: 0,
                 show_zoom: true,
+                channel: None,
+                release_fade: Default::default(),
             },
             function: None,
             children: Vec::new(),

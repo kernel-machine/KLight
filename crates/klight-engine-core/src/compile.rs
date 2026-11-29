@@ -269,6 +269,8 @@ pub struct CompiledShow {
     /// Per universe: addresses carrying intensity (dimmers, and color
     /// channels governed by a virtual dimmer). Used for raw desk channels.
     pub intensity_addr: Vec<[bool; UNIVERSE_SIZE]>,
+    /// The channel faders of the console.
+    pub faders: Vec<crate::faders::CompiledFader>,
 }
 
 const MAX_WARNINGS: usize = 200;
@@ -441,6 +443,8 @@ impl CompiledShow {
                 }
             }
         }
+
+        crate::faders::compile_faders(show, &mut c);
 
         for conflict in validate::address_conflicts(show) {
             c.warn(format!(

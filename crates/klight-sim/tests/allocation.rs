@@ -10,6 +10,9 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use klight_model::function::{Direction, MovementShape, RunMode};
+use klight_model::vc::{
+    ChannelBinding, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetProps,
+};
 use klight_model::*;
 use klight_sim::scenario::*;
 
@@ -406,6 +409,73 @@ fn steady_state_tick_does_not_allocate() {
             value: Some(200),
         },
     );
+
+    // Channel faders: one held, one releasing through the whole run (a 16-bit
+    // channel, over the scenes and effects), one releasing a group.
+    let fader = |id, channel| Widget {
+        id: WidgetId(id),
+        kind: WidgetKind::Slider {
+            mode: SliderMode::Channel,
+        },
+        props: WidgetProps {
+            channel: Some(channel),
+            release_fade: TimeValue::Ms(120_000),
+            ..WidgetProps::default()
+        },
+        function: None,
+        children: Vec::new(),
+    };
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole {
+                widgets: vec![
+                    fader(
+                        1,
+                        ChannelBinding::Raw {
+                            universe: U1,
+                            address: 400,
+                        },
+                    ),
+                    fader(
+                        2,
+                        ChannelBinding::FixtureChannel {
+                            fixture: SPOT1,
+                            channel: 0,
+                        },
+                    ),
+                    fader(
+                        3,
+                        ChannelBinding::GroupChannel {
+                            group: G_DIMMERS,
+                            attribute: Attribute::Dimmer,
+                            index: 0,
+                        },
+                    ),
+                ],
+            },
+        },
+    );
+    for id in 1..=3 {
+        ok(
+            &mut e,
+            0,
+            Command::WidgetSetValue {
+                id: WidgetId(id),
+                value: 0.75,
+            },
+        );
+    }
+    for id in [2, 3] {
+        ok(
+            &mut e,
+            0,
+            Command::ReleaseWidgetChannels {
+                widget: WidgetId(id),
+            },
+        );
+    }
 
     // Warm-up.
     let mut t = 0u64;

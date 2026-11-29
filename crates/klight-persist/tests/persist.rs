@@ -292,6 +292,84 @@ fn autosave_writes_after_debounce_and_on_stop() {
 }
 
 #[test]
+fn channel_faders_load_from_the_v5_example() {
+    use klight_model::vc::{ButtonAction, ChannelBinding, SliderMode, WidgetKind};
+    use klight_model::{Attribute, FixtureId, GroupId, TimeValue, UniverseId};
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/show_v5.json");
+    let show = parse_show_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let bank = &show.virtual_console.widgets[2].children;
+    assert!(bank[..3].iter().all(|w| matches!(
+        w.kind,
+        WidgetKind::Slider {
+            mode: SliderMode::Channel
+        }
+    )));
+    assert_eq!(
+        bank[..3]
+            .iter()
+            .map(|w| (w.props.channel, w.props.release_fade))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                Some(ChannelBinding::FixtureChannel {
+                    fixture: FixtureId(1),
+                    channel: 0
+                }),
+                TimeValue::Ms(1500)
+            ),
+            (
+                Some(ChannelBinding::GroupChannel {
+                    group: GroupId(1),
+                    attribute: Attribute::Shutter,
+                    index: 1
+                }),
+                TimeValue::Beats(4.0)
+            ),
+            (
+                Some(ChannelBinding::Raw {
+                    universe: UniverseId(1),
+                    address: 300
+                }),
+                TimeValue::ZERO
+            ),
+        ]
+    );
+    for (w, expected) in bank[3..]
+        .iter()
+        .zip([ButtonAction::ReleaseBank, ButtonAction::ReleaseAll])
+    {
+        assert_eq!(w.kind, WidgetKind::Button { action: expected });
+    }
+    // A widget saved before channel faders existed drives nothing.
+    assert_eq!(show.virtual_console.widgets[0].props.channel, None);
+}
+
+#[test]
+fn a_runtime_state_saved_before_channel_faders_still_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = runtime_path(&dir.path().join("a.json"));
+    save_runtime(&path, &RuntimeState::default()).unwrap();
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    fn find(v: &mut serde_json::Value) -> Option<&mut serde_json::Value> {
+        if v.get("channels").is_some() {
+            return Some(v);
+        }
+        v.as_object_mut()?.values_mut().find_map(find)
+    }
+    let state = find(&mut saved).unwrap();
+    state.as_object_mut().unwrap().remove("faders");
+    state["channels"] = serde_json::json!([{ "universe": 1, "address": 3, "value": 9 }]);
+    std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let state = load_runtime(&path).unwrap();
+    assert!(state.faders.is_empty());
+    assert_eq!(
+        (state.channels[0].widget, state.channels[0].releasing),
+        (None, false)
+    );
+}
+
+#[test]
 fn frame_pages_load_from_the_v5_example_and_default_to_one_page() {
     use klight_model::vc::WidgetKind;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/show_v5.json");

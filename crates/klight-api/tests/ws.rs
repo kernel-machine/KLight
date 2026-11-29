@@ -152,6 +152,89 @@ async fn connect_command_ack_and_updates() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_levels_below_channel_faders_are_sent_to_clients() {
+    use klight_model::vc::{
+        ChannelBinding, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetProps,
+    };
+    let mut show = Show::new("api");
+    show.universes.push(Universe {
+        id: UniverseId(1),
+        name: "U1".into(),
+        output: None,
+    });
+    show.virtual_console = VirtualConsole {
+        widgets: vec![Widget {
+            id: WidgetId(4),
+            kind: WidgetKind::Slider {
+                mode: SliderMode::Channel,
+            },
+            props: WidgetProps {
+                channel: Some(ChannelBinding::Raw {
+                    universe: UniverseId(1),
+                    address: 1,
+                }),
+                ..WidgetProps::default()
+            },
+            function: None,
+            children: Vec::new(),
+        }],
+    };
+    let engine = Engine::new(show, EngineConfig::default());
+    let shared = engine.shared();
+    let (ctx, crx) = crossbeam_channel::bounded(64);
+    let (rtx, rrx) = crossbeam_channel::bounded(64);
+    let _tick = TickLoop::spawn(
+        engine,
+        Arc::new(MonotonicClock::new()),
+        crx,
+        rtx,
+        Default::default(),
+    )
+    .unwrap();
+    let config = ApiConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        static_dir: None,
+        tokens: vec![],
+        local_permission: Permission::Full,
+        library: Arc::new(vec![]),
+    };
+    let hooks = ApiHooks {
+        status: Arc::new(SystemStatus::default),
+        midi_in: None,
+        learn: None,
+        ports: None,
+        input_profiles: None,
+        takeovers: None,
+    };
+    let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    // A client that connects after nothing has changed still learns them.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    ws.send(Message::Text(r#"{"type":"hello","name":"test"}"#.into()))
+        .await
+        .unwrap();
+    let levels = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let ServerMessage::FaderLevels { levels, .. } = next_msg(&mut ws).await {
+                return levels;
+            }
+        }
+    })
+    .await
+    .expect("no fader levels");
+    assert_eq!(
+        levels,
+        vec![FaderLevel {
+            widget: WidgetId(4),
+            level: 0.0
+        }]
+    );
+    drop(ws);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn takeovers_are_sent_as_soon_as_they_change() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let engine = Engine::new(Show::new("api"), EngineConfig::default());
