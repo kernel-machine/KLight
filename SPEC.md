@@ -679,7 +679,10 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   reports where the control is (`Mapper::waiting`, per visible fader or knob
   widget) and the API publishes it in `SystemStatus.takeovers`, pushed as
   soon as it changes; clients draw a see-through cursor at that position on
-  the widget until the control catches the value, and then remove it.
+  the widget until the control catches the value, and then remove it. A
+  control mapped to several things on screen at once (§10 *MIDI learn* warns
+  about it) takes each of them over on its own: what it is doing on one says
+  nothing about the others.
 - **Channel faders** (§7.6) take over softly too. The value to catch is the
   fader's own while it is taken, and otherwise what its (first) channel is given
   by the layers below, which the core publishes as it changes. After a release
