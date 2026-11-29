@@ -434,6 +434,7 @@ pub fn frame_can_step(pages: u16, circular: bool, current: u16, forward: bool) -
         forward,
     )
     .is_some()
+}
 
 /// JSON `AreaCalibration` with its whole width (`pan`) or height set to
 /// `width` degrees, keeping the direction of the axis; undefined if the width
