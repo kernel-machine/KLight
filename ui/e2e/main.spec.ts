@@ -310,7 +310,7 @@ test('scene editor, movement preview, knob and DMX channel desk', async ({ page 
   await page.getByLabel('Channel 300 value').press('Enter');
   await expect
     .poll(async () => (await (await page.request.get('/api/runtime')).json()).state.channels)
-    .toContainEqual({ universe: 1, address: 300, value: 77 });
+    .toContainEqual({ universe: 1, address: 300, value: 77, widget: null, releasing: false });
   await page.getByRole('button', { name: 'Release universe' }).click();
   await expect.poll(async () => (await (await page.request.get('/api/runtime')).json()).state.channels).toEqual([]);
 
@@ -463,7 +463,7 @@ test('a channel with presets opens a list and the fader jumps to the chosen one'
   await expect(page.getByLabel(`Channel ${address}`, { exact: true })).toHaveValue('14');
   await expect
     .poll(async () => (await (await page.request.get('/api/runtime')).json()).state.channels)
-    .toContainEqual({ universe: 1, address, value: 14 });
+    .toContainEqual({ universe: 1, address, value: 14, widget: null, releasing: false });
   // The strip names the slot now selected, and the list highlights it.
   await expect(page.locator('.strip.set .ch', { hasText: 'Red' }).first()).toBeVisible();
   await wheel.click();
@@ -2077,5 +2077,125 @@ test('soft takeover: a see-through cursor shows the physical fader until it reac
   await expect(ghost).toHaveCount(0);
   await midi(100);
   await expect.poll(async () => (await runtime(page)).state.grand_master).toBeCloseTo(100 / 127, 2);
+  await page.evaluate(() => (window as unknown as { bridge: WebSocket }).bridge.close());
+});
+
+test('channel faders: a bank on the dimmers of a group, taken by moving, learned in one go and released', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const mode = page.getByRole('button', { name: /^(SHOW|Design) mode$/ });
+  if (/SHOW/.test((await mode.textContent()) ?? '')) await mode.click();
+  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+
+  // Four dimmers of their own at 401-404, in a group, and nothing playing on
+  // them. A second client sends the commands, and stays as a MIDI bridge.
+  await page.evaluate(async () => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    (window as unknown as { bridge: WebSocket }).bridge = ws;
+    let id = 0;
+    const waiting = new Map<number, (error: unknown) => void>();
+    const show = await new Promise<{
+      fixtures: Array<{ id: number; definition: string }>;
+      groups: Array<{ id: number }>;
+    }>((resolve, reject) => {
+      ws.onerror = () => reject(new Error('bridge'));
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        if (m.type === 'snapshot') resolve(m.show);
+        if (m.type === 'ack' || m.type === 'error') waiting.get(m.id)?.(m.type === 'error' ? m.error : null);
+        // A command that could not even be read has no id: fail, do not hang.
+        if (m.type === 'error' && m.id === null) waiting.forEach((done) => done(m.error));
+      };
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'bridge' }));
+    });
+    const send = (command: unknown) =>
+      new Promise<void>((resolve, reject) => {
+        const n = ++id;
+        waiting.set(n, (error) => (error ? reject(new Error(JSON.stringify(error))) : resolve()));
+        ws.send(JSON.stringify({ type: 'command', id: n, command }));
+      });
+    const dimmer = show.fixtures.find((f) => f.definition === 'Generic/Dimmer')!;
+    const first = Math.max(...show.fixtures.map((f) => f.id)) + 1;
+    for (let i = 0; i < 4; i++) {
+      await send({ type: 'patch_fixture', fixture: { ...dimmer, id: first + i, name: `Bank dimmer ${i + 1}`, universe: 1, address: 401 + i } });
+    }
+    const group = Math.max(0, ...show.groups.map((g) => g.id)) + 1;
+    const members = [0, 1, 2, 3].map((i) => ({ fixture: first + i, head: 0, grid: null }));
+    await send({ type: 'set_group', group: { id: group, name: 'Bank dimmers', members, grid_width: 0, grid_height: 0 } });
+    await send({ type: 'stop_all' });
+    await send({ type: 'programmer_clear' });
+    await send({ type: 'set_grand_master', level: 1 });
+    await send({ type: 'set_blackout', on: false });
+  });
+
+  // The bank, created and bound in one step.
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
+  await page.getByRole('button', { name: 'Fader bank…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Fader bank' });
+  await dialog.getByLabel('Bind to').selectOption('group');
+  await dialog.getByLabel('Group', { exact: true }).selectOption({ label: 'Bank dimmers' });
+  await expect(dialog.getByLabel('Faders', { exact: true })).toHaveValue('4');
+  await dialog.getByRole('button', { name: 'Create bank' }).click();
+  await expect(dialog).toHaveCount(0);
+  const bank = page.locator('.w.frame', { has: page.locator('> .label', { hasText: 'Fader bank' }) }).last();
+  await expect(bank.locator('.w.slider')).toHaveCount(4);
+  const second = bank.locator('.w.slider', { hasText: 'Fader 2' });
+  const channels = async () => (await runtime(page)).state.channels as Array<{ address: number; value: number; widget: number | null }>;
+  // Creating it takes nothing.
+  expect(await channels()).toEqual([]);
+
+  // The selected fader shows what it drives.
+  await second.locator('> .label').click();
+  await expect(page.getByLabel('Channel binding')).toHaveValue('fixture_channel');
+  await expect(page.getByLabel('Release fade', { exact: true })).toBeVisible();
+
+  // One learn maps the four faders to consecutive controls.
+  await bank.locator('> .label').click();
+  await page.getByRole('button', { name: 'MIDI learn bank' }).click();
+  await expect(page.getByText('Move the control of the first fader…')).toBeVisible();
+  const midi = (controller: number, value: number) =>
+    page.evaluate(
+      ([c, v]) => (window as unknown as { bridge: WebSocket }).bridge.send(JSON.stringify({ type: 'midi_in', device: 'desk', bytes: [0xb0, c, v] })),
+      [controller, value] as const,
+    );
+  // The learn request must reach the engine before the control moves.
+  await page.waitForTimeout(300);
+  await midi(20, 0);
+  await expect(page.getByText(/^Faders mapped from /)).toBeVisible();
+
+  // Show mode: fader 2 is moved and lights up; the DMX monitor shows it.
+  await page.getByRole('button', { name: 'Design mode' }).click();
+  await expect(second).not.toHaveClass(/\btaken\b/);
+  await second.locator('input[type=range]').fill('1');
+  await expect(second).toHaveClass(/\btaken\b/);
+  await expect.poll(async () => (await channels()).map((c) => [c.address, c.value])).toEqual([[402, 255]]);
+  await page.getByRole('button', { name: 'DMX monitor' }).click();
+  const cell = (address: number) => page.locator(`.monitor .cell[title^="${address}:"] .v`);
+  await expect(cell(402)).toHaveText('255');
+  await expect(cell(401)).toHaveText('0');
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  // The controller: its third fader (CC 22) catches the value and takes over.
+  const third = bank.locator('.w.slider', { hasText: 'Fader 3' });
+  await midi(22, 0);
+  await midi(22, 127);
+  await expect(third).toHaveClass(/\btaken\b/);
+
+  // The Simple Desk names the fader holding the channel.
+  await page.getByRole('button', { name: 'Simple Desk' }).click();
+  await page.getByRole('button', { name: 'DMX channels' }).click();
+  await expect(page.getByTestId('channel-holder').filter({ hasText: 'Fader 2' })).toBeVisible();
+
+  // One fader released under it, then the whole bank.
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  await third.getByRole('button', { name: 'Release Fader 3' }).click();
+  await expect(third).not.toHaveClass(/\btaken\b/);
+  await expect(second).toHaveClass(/\btaken\b/);
+  await bank.locator('.w.button', { hasText: 'Release bank' }).click();
+  await expect(second).not.toHaveClass(/\btaken\b/);
+  await expect.poll(channels).toEqual([]);
+  await page.getByRole('button', { name: 'DMX monitor' }).click();
+  await expect(cell(402)).toHaveText('0');
   await page.evaluate(() => (window as unknown as { bridge: WebSocket }).bridge.close());
 });

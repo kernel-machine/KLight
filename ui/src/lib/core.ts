@@ -8,6 +8,9 @@ import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_fr
 import type {
   AreaCalibration,
   AreaEdge,
+  ChannelChoice,
+  FaderBankBinding,
+  FixtureChannelChoice,
   ChaserTimes,
   Cue,
   CueTime,
@@ -120,6 +123,21 @@ export function channelPresets(show: Show, universe: number, address: number): C
     c.presets.set(key, p);
   }
   return p;
+}
+
+/** The channels the heads of a group have, to bind channel faders to; from the core. */
+export function channelChoices(show: Show, group: number): ChannelChoice[] {
+  return JSON.parse(view(show).view.channel_choices(group)) as ChannelChoice[];
+}
+
+/** The channels of a fixture (a 16-bit one once), to bind channel faders to; from the core. */
+export function fixtureChannelChoices(show: Show, fixture: number): FixtureChannelChoice[] {
+  return JSON.parse(view(show).view.fixture_channel_choices(fixture)) as FixtureChannelChoice[];
+}
+
+/** How many faders a bank with this binding can have (0: none), as the engine accepts. */
+export function bankCapacity(show: Show, binding: FaderBankBinding): number {
+  return view(show).view.bank_capacity(JSON.stringify(binding));
 }
 
 /** Which kinds of scene values some fixtures can act on (the engine's own rules). */

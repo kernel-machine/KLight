@@ -108,13 +108,60 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   catches the value and takes over.
 - **Simple Desk**: tap a group or some fixtures, then an intention (intensity,
   color, position in degrees, fan, gobo, strobe in Hz). Save as a scene or
-  update a palette.
+  update a palette. A DMX channel held by a channel fader of the console shows
+  its name ("VC: …"); × releases it there too.
 - **Devices**: assign each universe its interface (recognised by USB serial
   number), configure MIDI/OSC controllers and use *MIDI learn*.
 
 Blackout and grand master are always at the top; the DMX monitor can be opened
 from any screen. The bottom bar shows output status, controllers, jitter, last
 save, connected clients, mode and BPM.
+
+## Channel faders and fader banks
+
+A channel fader sets DMX channels directly and **wins over everything**:
+scenes, effects, the programmer and the preview. Grand master and blackout still
+dim the intensity channels it holds, and the position limits of a moving head
+still apply.
+
+**One fader.** Add a *Slider*, choose *Mode* → *Channel* and what it *Drives*:
+
+- *Channel of a fixture* (it follows the fixture if you re-address it);
+- *Channel of a group*: one fader for the same channel of every light, for
+  example all the strobes;
+- *DMX address*: one address of a universe.
+
+A 16-bit channel (such as pan with its fine channel) is driven as a whole.
+
+**Taking and releasing.** A fader does nothing until you move it: then it takes
+its channels and lights up. *Release* under the fader gives the channels back to
+what plays below, at once or in the fader's *Release fade* (in beats). A *Button*
+can do the same with the actions *Release bank* (every channel fader in the
+button's frame) and *Release all faders*. Neither touches the channels you set
+in the Simple Desk. The Simple Desk and the faders write the same channels: the
+last one you touch wins, and releasing a channel in the desk (or *Release
+universe*, or clearing the programmer) frees the fader at once. Loading a show
+takes nothing, and changing what a fader drives releases it.
+
+While a fader is not taken it shows what its channel is getting from below (for
+a group, from its first light).
+
+**Fader bank.** In Design mode, *Fader bank…* creates a frame of faders in one
+step (one Undo takes it away). Choose how many (up to 64), their size and mode,
+and optionally bind them in order: a channel of each light of a group ("the
+dimmer of each par"), consecutive channels of a fixture, or, for *Playback* and
+*Submaster* faders, a list of functions. A channel bank comes with its *Release
+bank* button. Afterwards they are ordinary widgets. Select a frame and add the
+bank into it to put it on the page the frame is showing: with 4 pages of 8
+faders, an 8-fader controller reaches 32 channels.
+
+**On a MIDI controller.** Select the bank (or its first fader), press *MIDI
+learn bank* and move the first physical fader: the following controller numbers
+are mapped to the following faders. A physical fader takes a channel only when
+it reaches or crosses the value the channel has (the see-through cursor shows
+where it is), so after a release it does not grab the channel back by being
+nudged. The LED of a channel fader is on while it holds its channels and off
+otherwise.
 
 ## Areas: make movements fit the venue
 

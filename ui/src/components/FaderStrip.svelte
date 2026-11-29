@@ -16,6 +16,7 @@
     alt = false,
     first = false,
     set = false,
+    holder = undefined,
     scene = false,
     unset = false,
     paired = false,
@@ -44,6 +45,8 @@
     first?: boolean;
     /** Set by hand: it can be released. */
     set?: boolean;
+    /** The channel fader of the console holding it, if any. */
+    holder?: { name: string; releasing: boolean };
     /** Set by a scene value. */
     scene?: boolean;
     /** Nothing sets it (default value). */
@@ -67,7 +70,8 @@
   const clamp = (text: string) => Math.max(0, Math.min(255, Math.round(Number(text) || 0)));
 </script>
 
-<div class="strip" class:set class:scene class:unset class:paired class:patched class:alt class:first {title}>
+<div class="strip" class:set class:held={holder !== undefined} class:scene class:unset class:paired class:patched class:alt class:first title={holder ? `${title}
+${holder.releasing ? 'Being released by' : 'Held by'} the console fader "${holder.name}"` : title}>
   <div class="addr">{address}</div>
   {#if attribute !== null && onchoose}
     <button class="icon choose" title="Choose: {channel}" aria-label="Presets of {subject}" aria-haspopup="listbox" {disabled} onclick={onchoose}>
@@ -102,6 +106,9 @@
   {#if now !== undefined}
     <div class="now" class:differs={now !== null && now !== value} title="Value on the output now">{now ?? '—'}</div>
   {/if}
+  {#if holder}
+    <div class="holder" data-testid="channel-holder">VC: {holder.name}{holder.releasing ? ' ↓' : ''}</div>
+  {/if}
   <button class="release" disabled={!set} title="Release" aria-label="Release {subject}" onclick={onrelease}>×</button>
 </div>
 
@@ -125,4 +132,6 @@
   .now { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .now.differs { color: var(--warn); font-weight: 700; }
   .release { padding: 0 8px; font-size: 12px; }
+  .strip.held { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .holder { font-size: 9px; color: var(--accent); width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

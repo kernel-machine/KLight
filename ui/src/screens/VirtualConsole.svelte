@@ -3,12 +3,15 @@
   import { LearnCancelled } from '../lib/client';
   import { editQueue } from '../lib/queue';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, mappingConflicts, nextId } from '../lib/show';
-  import type { ButtonAction, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
+  import type { ButtonAction, FaderBankBinding, InputMessage, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
   import FrameFromScenes from '../components/FrameFromScenes.svelte';
   import FunctionPickerDialog from '../components/FunctionPickerDialog.svelte';
   import FunctionIcon from '../components/FunctionIcon.svelte';
   import FunctionTiming from '../components/FunctionTiming.svelte';
+  import ChannelBindingFields from '../components/ChannelBindingFields.svelte';
+  import FaderBankDialog from '../components/FaderBankDialog.svelte';
+  import TimeSelect from '../components/TimeSelect.svelte';
 
   const show = $derived(app.s.show!);
   const vc = $derived(show.virtual_console);
@@ -67,19 +70,60 @@
     const w: Widget = {
       id,
       kind,
-      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true },
+      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 } },
       function: null,
       children: [],
     };
     // Add into the selected frame if any.
-    if (selected && (selected.kind.type === 'frame' || selected.kind.type === 'solo_frame')) {
-      // On the page the frame is showing, so the new widget appears where the operator is looking.
-      const page = app.s.runtime?.state.frame_pages.find((p) => p.frame === selected.id)?.page ?? 0;
-      update(selected.id, (f) => ({ ...f, children: [...f.children, { ...w, props: { ...w.props, x: 10, y: 24, page } }] }));
+    const into = targetFrame();
+    if (into) {
+      update(into.frame, (f) => ({ ...f, children: [...f.children, { ...w, props: { ...w.props, x: 10, y: 24, page: into.page } }] }));
     } else {
       saveVc((widgets) => [...widgets, w]);
     }
     selectedId = id;
+  }
+
+  /**
+   * The selected frame, where new widgets go, with the page it is showing so
+   * that they appear where the operator is looking.
+   */
+  function targetFrame(): { frame: number; page: number } | null {
+    if (!selected || (selected.kind.type !== 'frame' && selected.kind.type !== 'solo_frame')) return null;
+    const page = app.s.runtime?.state.frame_pages.find((p) => p.frame === selected.id)?.page ?? 0;
+    return { frame: selected.id, page };
+  }
+
+  // ---- fader banks (built by the core)
+  let bankDialog = $state(false);
+
+  function createBank(bank: { count: number; width: number; height: number; mode: SliderMode; binding: FaderBankBinding }) {
+    bankDialog = false;
+    const into = targetFrame();
+    enqueue(async () => {
+      const ids = () => allWidgets(app.s.show?.virtual_console.widgets ?? []).map((w) => w.id);
+      const before = new Set(ids());
+      const at = into ? { x: 10, y: 24 } : { x: 20, y: 20 };
+      if (await run({ type: 'add_fader_bank', parent: into?.frame ?? null, page: into?.page ?? 0, ...at, ...bank })) {
+        // The frame of the bank comes before what is in it.
+        selectedId = ids().find((id) => !before.has(id)) ?? selectedId;
+      }
+    });
+  }
+
+  /** Whether one learn can map this slider and others after it, or the faders of this frame. */
+  function hasFaderRow(w: Widget): boolean {
+    if (w.kind.type === 'slider') return true;
+    return (w.kind.type === 'frame' || w.kind.type === 'solo_frame') && w.children.some((c) => c.kind.type === 'slider');
+  }
+
+  /** One learn for a row of faders: the core maps the following controls to the following faders. */
+  async function learnBank(w: Widget) {
+    await learn(`${w.id}:bank`, 'Move the control of the first fader…', async (l) => {
+      if (await run({ type: 'map_fader_bank', widget: w.id, device: l.device, message: l.message })) {
+        notify(`Faders mapped from ${describeInputMessage(l.message)} on ${l.device}`, 'info');
+      }
+    });
   }
 
   // ---- MIDI mapping of the selected widget (same mappings as the Devices screen)
@@ -90,13 +134,25 @@
   let learningFor = $state<string | null>(null);
   let learnAbort: AbortController | null = null;
 
-  async function learnMidi(w: Widget, kind: LearnKind = 'widget') {
+  /** Waits for a control of a controller and hands it to `use`. */
+  async function learn(key: string, prompt: string, use: (l: { device: string; message: InputMessage }) => Promise<void>) {
     if (learningFor !== null) return;
-    learningFor = `${w.id}:${kind}`;
+    learningFor = key;
     learnAbort = new AbortController();
-    notify('Move or press a control on the controller…', 'info');
+    notify(prompt, 'info');
     try {
-      const l = await client.learn({ signal: learnAbort.signal });
+      await use(await client.learn({ signal: learnAbort.signal }));
+    } catch (e) {
+      if (!(e instanceof LearnCancelled)) throw e;
+      if (e.reason !== 'cancelled') notify(`MIDI learn stopped: ${e.message}`, 'warning');
+    } finally {
+      learningFor = null;
+      learnAbort = null;
+    }
+  }
+
+  async function learnMidi(w: Widget, kind: LearnKind = 'widget') {
+    await learn(`${w.id}:${kind}`, 'Move or press a control on the controller…', async (l) => {
       // Read the latest show: mappings may have changed while waiting.
       const latest = app.s.show ?? show;
       const current = latest.input_mappings;
@@ -117,13 +173,7 @@
       if (await run({ type: 'set_input_mappings', mappings: [...current, mapping] })) {
         notify(`Mapped ${describeInputMessage(l.message)} on ${l.device}`, 'info');
       }
-    } catch (e) {
-      if (!(e instanceof LearnCancelled)) throw e;
-      if (e.reason !== 'cancelled') notify(`MIDI learn stopped: ${e.message}`, 'warning');
-    } finally {
-      learningFor = null;
-      learnAbort = null;
-    }
+    });
   }
 
   // Leaving the screen ends a pending learn.
@@ -196,6 +246,9 @@
 {/snippet}
 
 <div class="vc">
+  {#if bankDialog}
+    <FaderBankDialog oncreate={createBank} onclose={() => (bankDialog = false)} />
+  {/if}
   {#if framePicker}
     <FrameFromScenes oncreate={createSceneFrame} onclose={() => (framePicker = false)} />
   {/if}
@@ -210,6 +263,7 @@
       <button onclick={() => add({ type: 'frame', pages: 1, circular: false, page_names: [] }, 'Frame', 360, 240)}>Frame</button>
       <button onclick={() => add({ type: 'solo_frame', pages: 1, circular: false, page_names: [] }, 'Solo frame', 360, 240)}>Solo frame</button>
       <button onclick={() => (framePicker = true)} disabled={!show.functions.length} title="Create a frame with one button per chosen function">Frame from functions…</button>
+      <button onclick={() => (bankDialog = true)} title="Create a frame of faders, bound in one go">Fader bank…</button>
       <button onclick={() => add({ type: 'label' }, 'Label', 140, 30)}>Label</button>
       <button onclick={() => add({ type: 'clock' }, 'Clock', 140, 60)}>Clock</button>
     </div>
@@ -250,7 +304,7 @@
         {#if w.kind.type === 'button'}
           {@const k = w.kind}
           <label>Action <select value={k.action} onchange={(e) => { const action = e.currentTarget.value as ButtonAction; update(w.id, (x) => ({ ...x, kind: { ...k, action } })); }}>
-            <option value="Toggle">Toggle</option><option value="Flash">Flash</option><option value="Blackout">Blackout</option><option value="StopAll">StopAll</option><option value="TapTempo">TapTempo</option><option value="ResetFocus">Reset focus</option><option value="RecallFocus">Recall focus</option></select></label>
+            <option value="Toggle">Toggle</option><option value="Flash">Flash</option><option value="Blackout">Blackout</option><option value="StopAll">StopAll</option><option value="TapTempo">TapTempo</option><option value="ResetFocus">Reset focus</option><option value="RecallFocus">Recall focus</option><option value="ReleaseBank">Release bank</option><option value="ReleaseAll">Release all faders</option></select></label>
         {/if}
         {#if w.kind.type === 'xy_pad' || (w.kind.type === 'knob' && w.props.area !== null) || (w.kind.type === 'button' && (w.kind.action === 'ResetFocus' || w.kind.action === 'RecallFocus'))}
           {@render areaProps(w)}
@@ -261,9 +315,15 @@
         {#if w.kind.type === 'slider'}
           {@const k = w.kind}
           <label>Mode <select value={k.mode} onchange={(e) => { const mode = e.currentTarget.value as SliderMode; update(w.id, (x) => ({ ...x, kind: { ...k, mode } })); }}>
-            <option>Playback</option><option>Submaster</option><option>GrandMaster</option></select></label>
+            <option>Playback</option><option>Submaster</option><option>GrandMaster</option><option>Channel</option></select></label>
+          {#if k.mode === 'Channel'}
+            {#key w.id}
+              <ChannelBindingFields value={w.props.channel} onchange={(channel) => setProps(w.id, { channel })} />
+              <TimeSelect label="Release fade" zero value={w.props.release_fade} onchange={(release_fade) => setProps(w.id, { release_fade })} />
+            {/key}
+          {/if}
         {/if}
-        {#if !['frame', 'solo_frame', 'label', 'clock', 'speed_dial', 'xy_pad'].includes(w.kind.type) && !(w.kind.type === 'knob' && w.props.area !== null) && !(w.kind.type === 'button' && ['ResetFocus', 'RecallFocus'].includes(w.kind.action))}
+        {#if !['frame', 'solo_frame', 'label', 'clock', 'speed_dial', 'xy_pad'].includes(w.kind.type) && !(w.kind.type === 'knob' && w.props.area !== null) && !(w.kind.type === 'button' && ['ResetFocus', 'RecallFocus', 'ReleaseBank', 'ReleaseAll'].includes(w.kind.action)) && !(w.kind.type === 'slider' && w.kind.mode === 'Channel')}
           {@const fn = show.functions.find((x) => x.id === w.function)}
           {@const fnName = fn?.name ?? (w.function === null ? '— none —' : `#${w.function} (missing)`)}
           <div class="col function">
@@ -307,6 +367,9 @@
               <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_previous')}>Learn previous page</button>
             {:else}
               <button disabled={learningFor !== null} onclick={() => learnMidi(w)}>MIDI learn</button>
+            {/if}
+            {#if learningFor === null && hasFaderRow(w)}
+              <button title="Maps the control you move to the first fader and the following ones to the following faders" onclick={() => learnBank(w)}>MIDI learn bank</button>
             {/if}
           </div>
         {/if}
