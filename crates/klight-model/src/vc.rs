@@ -22,7 +22,9 @@ pub enum WidgetLight {
     Paused,
 }
 
-/// Light of a widget. A blackout button follows the blackout. Other widgets are
+/// Light of a widget. A blackout button follows the blackout, a pause button
+/// is lit while its function is paused, and restart, next and previous
+/// buttons are never lit. Other widgets are
 /// lit while their [function](Widget::bound_function) runs; a button that
 /// starts it ([`ButtonAction::Toggle`] or [`ButtonAction::Flash`]) is also lit
 /// while a running chaser or collection plays it. The function's own state wins
@@ -43,6 +45,23 @@ pub fn widget_light(widget: &Widget, blackout: bool, active: &[ActiveFunction]) 
     let Some(f) = widget.bound_function() else {
         return WidgetLight::Off;
     };
+    match widget.kind {
+        // Momentary: they act, they do not show a state.
+        WidgetKind::Button {
+            action: ButtonAction::Restart | ButtonAction::Next | ButtonAction::Previous,
+        } => return WidgetLight::Off,
+        // Lit only while the function is paused.
+        WidgetKind::Button {
+            action: ButtonAction::Pause,
+        } => {
+            return if active.iter().any(|a| a.id == f && a.paused) {
+                WidgetLight::Paused
+            } else {
+                WidgetLight::Off
+            };
+        }
+        _ => {}
+    }
     let light = |paused| {
         if paused {
             WidgetLight::Paused
@@ -89,6 +108,15 @@ pub enum ButtonAction {
     ReleaseBank,
     /// Releases every channel fader of the console.
     ReleaseAll,
+    /// Starts the function from the beginning (a running one is stopped and
+    /// started again, with the same level).
+    Restart,
+    /// Pauses the running function where it is, or resumes it.
+    Pause,
+    /// The next step of a chaser or cue of a cue list.
+    Next,
+    /// The previous step of a chaser or cue of a cue list.
+    Previous,
 }
 
 /// A focus a button recalls: the center and zoom of the sub-rectangle of an
@@ -263,7 +291,15 @@ impl WidgetKind {
     pub fn uses_function(&self, area: Option<AreaId>) -> bool {
         match self {
             WidgetKind::Button { action } => {
-                matches!(action, ButtonAction::Toggle | ButtonAction::Flash)
+                matches!(
+                    action,
+                    ButtonAction::Toggle
+                        | ButtonAction::Flash
+                        | ButtonAction::Restart
+                        | ButtonAction::Pause
+                        | ButtonAction::Next
+                        | ButtonAction::Previous
+                )
             }
             WidgetKind::Slider { mode } => {
                 matches!(mode, SliderMode::Playback | SliderMode::Submaster)

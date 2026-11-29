@@ -526,6 +526,46 @@ impl Playback {
         let Some(pos) = state.chaser.steps.iter().position(|s| s.index == index) else {
             return false;
         };
+        self.chaser_enter(pool, ctx, pos)
+    }
+
+    /// Moves a chaser one step on or back, in the order of its list. It wraps
+    /// only when it loops; otherwise it stays on its first or last step (the
+    /// call is then a no-op). False if this is not a chaser.
+    pub fn chaser_step(
+        &mut self,
+        pool: &mut Vec<SceneInstance>,
+        ctx: &Ctx<'_>,
+        forward: bool,
+    ) -> bool {
+        let PlaybackKind::Chaser(state) = &self.kind else {
+            return false;
+        };
+        let n = state.chaser.steps.len();
+        let wraps = state.chaser.run_mode == RunMode::Loop;
+        let next = if forward {
+            if state.step + 1 < n {
+                Some(state.step + 1)
+            } else {
+                wraps.then_some(0)
+            }
+        } else {
+            state
+                .step
+                .checked_sub(1)
+                .or_else(|| wraps.then(|| n.saturating_sub(1)))
+        };
+        if let Some(pos) = next {
+            self.chaser_enter(pool, ctx, pos);
+        }
+        true
+    }
+
+    /// Plays the step at `pos` of the chaser from now, with its own fade.
+    fn chaser_enter(&mut self, pool: &mut Vec<SceneInstance>, ctx: &Ctx<'_>, pos: usize) -> bool {
+        let PlaybackKind::Chaser(state) = &mut self.kind else {
+            return false;
+        };
         let Some(step) = state.chaser.steps.get(pos) else {
             return false;
         };
@@ -556,10 +596,20 @@ impl Playback {
         self.spawn(pool, scene, ctx);
     }
 
-    pub fn toggle_pause(&mut self, now_us: u64) {
+    /// Pauses, or resumes where it stopped: everything that counts time since
+    /// a start (instances, cue, effect cycle, step hold) moves on by the time
+    /// spent paused, in beats for what counts beats.
+    pub fn toggle_pause(&mut self, now_us: u64, music: &MusicClock) {
         match self.paused_since.take() {
             Some(since) => {
                 let d = now_us.saturating_sub(since);
+                let beats = music.beat_at(now_us).saturating_sub(music.beat_at(since));
+                self.started_us = self.started_us.saturating_add(d);
+                self.started_beat = self.started_beat.saturating_add(beats);
+                if let PlaybackKind::Chaser(c) = &mut self.kind {
+                    c.step_start_us = c.step_start_us.saturating_add(d);
+                    c.step_start_beat = c.step_start_beat.saturating_add(beats);
+                }
                 for i in &mut self.instances {
                     i.started_us = i.started_us.saturating_add(d);
                     if let Some(r) = &mut i.released_at {
@@ -585,7 +635,7 @@ impl Playback {
                     period,
                     self.started_us,
                     self.started_beat,
-                    ctx.now_us,
+                    self.render_time(ctx.now_us),
                     ctx.music,
                 ) >= 1.0
             {

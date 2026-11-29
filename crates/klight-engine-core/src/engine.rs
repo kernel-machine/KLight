@@ -1889,6 +1889,28 @@ impl Engine {
                     self.stop_solo_siblings(id);
                     self.start_function(f)?;
                 }
+                ButtonAction::Restart => {
+                    let f = w
+                        .function
+                        .ok_or_else(|| CommandError::invalid("button has no function"))?;
+                    self.stop_solo_siblings(id);
+                    self.restart_function(f)?;
+                }
+                ButtonAction::Pause => {
+                    let f = w
+                        .function
+                        .ok_or_else(|| CommandError::invalid("button has no function"))?;
+                    self.with_playback(f, |p, _, ctx| p.toggle_pause(ctx.now_us, ctx.music))
+                        .ok_or_else(|| {
+                            CommandError::not_found(format!("active function {}", f.0))
+                        })?;
+                }
+                ButtonAction::Next | ButtonAction::Previous => {
+                    let f = w
+                        .function
+                        .ok_or_else(|| CommandError::invalid("button has no function"))?;
+                    self.step_function(f, matches!(action, ButtonAction::Next))?;
+                }
                 ButtonAction::Blackout => self.rt.blackout = !self.rt.blackout,
                 ButtonAction::StopAll => self.stop_all(),
                 ButtonAction::TapTempo => self.rt.music.tap(self.now_us),
@@ -2026,6 +2048,55 @@ impl Engine {
         }
     }
 
+    /// Starts a function from its beginning: a running one (paused or not) is
+    /// stopped and started again at the level it had.
+    fn restart_function(&mut self, id: FunctionId) -> Result<(), CommandError> {
+        let level = self
+            .rt
+            .playbacks
+            .iter()
+            .find(|p| p.id == id && !p.stopping)
+            .map(|p| p.level);
+        if level.is_some() {
+            self.stop_function(id)?;
+        }
+        self.start_function(id)?;
+        if let Some(level) = level {
+            self.with_playback(id, |p, _, _| p.level = level);
+        }
+        Ok(())
+    }
+
+    /// The next or previous step of a chaser, or cue of a cue list. Going on
+    /// starts a function that is stopped; going back needs it running.
+    fn step_function(&mut self, id: FunctionId, forward: bool) -> Result<(), CommandError> {
+        enum Steps {
+            Chaser,
+            Cues,
+        }
+        let kind = match self.compiled.function(id) {
+            Some(CompiledFunction::Chaser(_)) => Steps::Chaser,
+            Some(CompiledFunction::CueList(_)) => Steps::Cues,
+            Some(_) => {
+                return Err(CommandError::invalid(
+                    "only a chaser or a cue list has steps to go through",
+                ))
+            }
+            None => return Err(CommandError::not_found(id)),
+        };
+        if forward && !self.is_active(id) {
+            return self.start_function(id);
+        }
+        let went = match (kind, forward) {
+            (Steps::Cues, true) => return self.cue_go(id),
+            (Steps::Cues, false) => self.with_playback(id, |p, pool, ctx| p.cue_back(pool, ctx)),
+            (Steps::Chaser, _) => self
+                .with_playback(id, |p, pool, ctx| p.chaser_step(pool, ctx, forward))
+                .map(drop),
+        };
+        went.ok_or_else(|| CommandError::not_found(format!("active function {}", id.0)))
+    }
+
     fn cue_go(&mut self, id: FunctionId) -> Result<(), CommandError> {
         if !matches!(
             self.compiled.function(id),
@@ -2038,7 +2109,7 @@ impl Engine {
         }
         self.with_playback(id, |p, pool, ctx| {
             if p.paused_since.is_some() {
-                p.toggle_pause(ctx.now_us);
+                p.toggle_pause(ctx.now_us, ctx.music);
             } else {
                 p.cue_go(pool, ctx);
             }
@@ -2069,7 +2140,7 @@ impl Engine {
                     .ok_or_else(|| CommandError::not_found(format!("active cue list {}", id.0)))?;
             }
             Command::CuePause { id } => {
-                self.with_playback(id, |p, _, ctx| p.toggle_pause(ctx.now_us))
+                self.with_playback(id, |p, _, ctx| p.toggle_pause(ctx.now_us, ctx.music))
                     .ok_or_else(|| CommandError::not_found(format!("active cue list {}", id.0)))?;
             }
             Command::CueGoTo { id, index } => {
@@ -2324,7 +2395,7 @@ impl Engine {
             // An effect runs from the start of its function or chaser step.
             let (start_us, start_beat, t) = match &p.kind {
                 PlaybackKind::Chaser(c) => (c.step_start_us, c.step_start_beat, p.render_time(now)),
-                _ => (p.started_us, p.started_beat, now),
+                _ => (p.started_us, p.started_beat, p.render_time(now)),
             };
             let turns = |period| cycle_turns(period, start_us, start_beat, t, &self.rt.music);
             let remaining = p.effect_until.map(|until| until.saturating_sub(now));
@@ -2484,7 +2555,7 @@ impl Engine {
                     _ => p.snap(&ctx),
                 }
                 if a.paused {
-                    p.toggle_pause(now);
+                    p.toggle_pause(now, ctx.music);
                 }
             }
         }

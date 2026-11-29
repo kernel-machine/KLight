@@ -483,6 +483,34 @@
             "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
             "function": null,
             "children": []
+          },
+          {
+            "id": 10,
+            "kind": { "type": "button", "action": "Restart" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
+            "function": 1,
+            "children": []
+          },
+          {
+            "id": 11,
+            "kind": { "type": "button", "action": "Pause" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
+            "function": 1,
+            "children": []
+          },
+          {
+            "id": 12,
+            "kind": { "type": "button", "action": "Next" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
+            "function": 1,
+            "children": []
+          },
+          {
+            "id": 13,
+            "kind": { "type": "button", "action": "Previous" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
+            "function": 1,
+            "children": []
           }
         ]
           }
