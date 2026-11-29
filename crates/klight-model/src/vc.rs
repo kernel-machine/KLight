@@ -21,19 +21,14 @@ pub enum WidgetLight {
     Paused,
 }
 
-/// Light of a widget bound to `function`. A blackout button follows the
-/// blackout. Other widgets are lit while their function runs; a button that
+/// Light of a widget. A blackout button follows the blackout. Other widgets are
+/// lit while their [function](Widget::bound_function) runs; a button that
 /// starts it ([`ButtonAction::Toggle`] or [`ButtonAction::Flash`]) is also lit
 /// while a running chaser or collection plays it. The function's own state wins
 /// over theirs, and a running one over a paused one.
-pub fn widget_light(
-    kind: &WidgetKind,
-    function: Option<FunctionId>,
-    blackout: bool,
-    active: &[ActiveFunction],
-) -> WidgetLight {
+pub fn widget_light(widget: &Widget, blackout: bool, active: &[ActiveFunction]) -> WidgetLight {
     if matches!(
-        kind,
+        widget.kind,
         WidgetKind::Button {
             action: ButtonAction::Blackout
         }
@@ -44,7 +39,7 @@ pub fn widget_light(
             WidgetLight::Off
         };
     }
-    let Some(f) = function else {
+    let Some(f) = widget.bound_function() else {
         return WidgetLight::Off;
     };
     let light = |paused| {
@@ -58,7 +53,7 @@ pub fn widget_light(
         return light(own.paused);
     }
     if !matches!(
-        kind,
+        widget.kind,
         WidgetKind::Button {
             action: ButtonAction::Toggle | ButtonAction::Flash
         }
@@ -261,6 +256,30 @@ pub enum WidgetKind {
     Clock,
 }
 
+impl WidgetKind {
+    /// Whether a widget of this kind, moving `area` or not, does something
+    /// with a function. Only these are offered one.
+    pub fn uses_function(&self, area: Option<AreaId>) -> bool {
+        match self {
+            WidgetKind::Button { action } => {
+                matches!(action, ButtonAction::Toggle | ButtonAction::Flash)
+            }
+            WidgetKind::Slider { mode } => {
+                matches!(mode, SliderMode::Playback | SliderMode::Submaster)
+            }
+            // A knob bound to an area sets its zoom instead.
+            WidgetKind::Knob => area.is_none(),
+            WidgetKind::CueList | WidgetKind::Animation => true,
+            WidgetKind::Frame { .. }
+            | WidgetKind::SoloFrame { .. }
+            | WidgetKind::XyPad
+            | WidgetKind::SpeedDial
+            | WidgetKind::Label
+            | WidgetKind::Clock => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct WidgetProps {
@@ -344,6 +363,15 @@ impl Widget {
     pub fn for_each<'a>(&'a self, f: &mut impl FnMut(&'a Widget)) {
         f(self);
         self.children.iter().for_each(|c| c.for_each(f));
+    }
+
+    /// The function the widget acts on: `None` if it is bound to none or does
+    /// not use one. A widget keeps its `function` while its action, mode or
+    /// area does not use it, so that changing back restores it: read this, not
+    /// the field, to act on it.
+    pub fn bound_function(&self) -> Option<FunctionId> {
+        self.function
+            .filter(|_| self.kind.uses_function(self.props.area))
     }
 }
 
@@ -518,8 +546,19 @@ mod tests {
         }
     }
 
+    /// A widget bound to [`SCENE`].
+    fn widget(kind: WidgetKind) -> Widget {
+        Widget {
+            id: WidgetId(1),
+            kind,
+            props: WidgetProps::default(),
+            function: Some(SCENE),
+            children: vec![],
+        }
+    }
+
     fn light(kind: WidgetKind, active: &[ActiveFunction]) -> WidgetLight {
-        widget_light(&kind, Some(SCENE), false, active)
+        widget_light(&widget(kind), false, active)
     }
 
     #[test]
@@ -565,13 +604,78 @@ mod tests {
     }
 
     #[test]
-    fn blackout_buttons_follow_the_blackout_only() {
-        let kind = button(ButtonAction::Blackout);
+    fn a_function_left_on_a_widget_that_does_not_use_one_never_lights_it() {
         let own = [running(SCENE, None, false)];
-        assert_eq!(
-            widget_light(&kind, Some(SCENE), false, &own),
-            WidgetLight::Off
-        );
-        assert_eq!(widget_light(&kind, None, true, &[]), WidgetLight::On);
+        for kind in [
+            button(ButtonAction::StopAll),
+            button(ButtonAction::TapTempo),
+            button(ButtonAction::ResetFocus),
+            button(ButtonAction::RecallFocus),
+            WidgetKind::Slider {
+                mode: SliderMode::GrandMaster,
+            },
+        ] {
+            assert_eq!(light(kind.clone(), &own), WidgetLight::Off, "{kind:?}");
+        }
+        let mut zoom_knob = widget(WidgetKind::Knob);
+        zoom_knob.props.area = Some(AreaId(1));
+        assert_eq!(widget_light(&zoom_knob, false, &own), WidgetLight::Off);
+    }
+
+    #[test]
+    fn only_widgets_that_act_on_a_function_use_one() {
+        let button = |action| (button(action), None);
+        let slider = |mode| (WidgetKind::Slider { mode }, None);
+        let frame = WidgetKind::Frame {
+            pages: 1,
+            circular: false,
+            page_names: vec![],
+        };
+        let solo = WidgetKind::SoloFrame {
+            pages: 1,
+            circular: false,
+            page_names: vec![],
+        };
+        let using = [
+            button(ButtonAction::Toggle),
+            button(ButtonAction::Flash),
+            slider(SliderMode::Playback),
+            slider(SliderMode::Submaster),
+            (WidgetKind::Knob, None),
+            (WidgetKind::CueList, None),
+            (WidgetKind::Animation, None),
+        ];
+        let not_using = [
+            button(ButtonAction::Blackout),
+            button(ButtonAction::StopAll),
+            button(ButtonAction::TapTempo),
+            button(ButtonAction::ResetFocus),
+            button(ButtonAction::RecallFocus),
+            slider(SliderMode::GrandMaster),
+            slider(SliderMode::Channel),
+            button(ButtonAction::ReleaseBank),
+            button(ButtonAction::ReleaseAll),
+            (WidgetKind::Knob, Some(AreaId(1))),
+            (WidgetKind::XyPad, None),
+            (WidgetKind::SpeedDial, None),
+            (WidgetKind::Label, None),
+            (WidgetKind::Clock, None),
+            (frame, None),
+            (solo, None),
+        ];
+        for (kind, area) in using {
+            assert!(kind.uses_function(area), "{kind:?} {area:?}");
+        }
+        for (kind, area) in not_using {
+            assert!(!kind.uses_function(area), "{kind:?} {area:?}");
+        }
+    }
+
+    #[test]
+    fn blackout_buttons_follow_the_blackout_only() {
+        let blackout = widget(button(ButtonAction::Blackout));
+        let own = [running(SCENE, None, false)];
+        assert_eq!(widget_light(&blackout, false, &own), WidgetLight::Off);
+        assert_eq!(widget_light(&blackout, true, &[]), WidgetLight::On);
     }
 }

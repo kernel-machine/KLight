@@ -1804,7 +1804,7 @@ impl Engine {
             if sibling.id == widget {
                 continue;
             }
-            if let Some(f) = sibling.function {
+            if let Some(f) = sibling.bound_function() {
                 let _ = self.stop_function(f);
             }
         }

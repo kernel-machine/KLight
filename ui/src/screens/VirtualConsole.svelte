@@ -2,6 +2,7 @@
   import { app, client, notify, run } from '../lib/app.svelte';
   import { LearnCancelled } from '../lib/client';
   import { editQueue } from '../lib/queue';
+  import { widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, mappingConflicts, nextId } from '../lib/show';
   import type { ButtonAction, FaderBankBinding, InputMessage, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
@@ -323,7 +324,7 @@
             {/key}
           {/if}
         {/if}
-        {#if !['frame', 'solo_frame', 'label', 'clock', 'speed_dial', 'xy_pad'].includes(w.kind.type) && !(w.kind.type === 'knob' && w.props.area !== null) && !(w.kind.type === 'button' && ['ResetFocus', 'RecallFocus', 'ReleaseBank', 'ReleaseAll'].includes(w.kind.action)) && !(w.kind.type === 'slider' && w.kind.mode === 'Channel')}
+        {#if widgetUsesFunction(w.kind, w.props.area)}
           {@const fn = show.functions.find((x) => x.id === w.function)}
           {@const fnName = fn?.name ?? (w.function === null ? '— none —' : `#${w.function} (missing)`)}
           <div class="col function">
