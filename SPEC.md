@@ -418,7 +418,10 @@ Types for v1 (parity with QLC+):
   speed dials: tempo is tapped from the global control. Shows that already
   contain one keep working.
 - Area focus: an `XYPad` bound to an area draws the area and its focus and
-  moves the focus center; a `Knob` bound to an area sets its zoom; a button
+  moves the focus center; its `WidgetSetValue` (the zoom fader beside the pad,
+  `show_zoom` in the widget properties, default on) sets the zoom with the
+  same mapping as the knob; the client hints when the zoom is 1 (the focus
+  cannot move) or no movement on the area plays (`area_is_driven`, core); a `Knob` bound to an area sets its zoom; a button
   resets the focus or recalls a saved one (center and zoom stored in the
   widget), lit while the focus is there. Their glide is set in the widget. They hold the focus of their area for the operator, like the direct commands, so automation cannot take it back.
 - Playback: `CueListWidget`, `AnimationWidget` (matrix control).

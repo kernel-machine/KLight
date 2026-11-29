@@ -180,6 +180,17 @@ impl AreaCalibration {
         Some(c)
     }
 
+    /// Where the head points at `edge` of the area, in degrees: the inverse of
+    /// [`Self::with_edge`] (Left and Bottom are x and y = -1).
+    pub fn edge_value(&self, edge: AreaEdge) -> f32 {
+        match edge {
+            AreaEdge::Left => self.center_pan - self.half_pan,
+            AreaEdge::Right => self.center_pan + self.half_pan,
+            AreaEdge::Bottom => self.center_tilt - self.half_tilt,
+            AreaEdge::Top => self.center_tilt + self.half_tilt,
+        }
+    }
+
     /// Whether exactly one axis runs backwards: a shape drawn on the area is
     /// then a mirror image of the same shape in degrees.
     pub fn is_mirrored(&self) -> bool {

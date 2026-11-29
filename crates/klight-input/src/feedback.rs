@@ -810,6 +810,7 @@ colors = [ { value = 0, color = "#000000" }, { value = 5, color = "#ff0000" }, {
                 label: String::new(),
                 color: None,
                 page: 0,
+                show_zoom: true,
             },
             function: None,
             children: Vec::new(),

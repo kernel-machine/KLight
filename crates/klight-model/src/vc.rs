@@ -203,7 +203,7 @@ pub enum WidgetKind {
     Clock,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct WidgetProps {
     pub x: i32,
@@ -225,6 +225,31 @@ pub struct WidgetProps {
     /// The focus a [`ButtonAction::RecallFocus`] button goes to.
     #[serde(default)]
     pub focus: Option<FocusPreset>,
+    /// Whether an XY pad shows its zoom fader next to the pad.
+    #[serde(default = "default_true")]
+    pub show_zoom: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for WidgetProps {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width: 0,
+            height: 0,
+            label: String::new(),
+            color: None,
+            page: 0,
+            area: None,
+            glide: TimeValue::default(),
+            focus: None,
+            show_zoom: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

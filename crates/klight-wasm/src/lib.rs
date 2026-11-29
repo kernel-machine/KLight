@@ -170,6 +170,15 @@ impl ShowView {
         ))
     }
 
+    pub fn area_is_driven_of(&self, active: &str, area: u32) -> Result<bool, String> {
+        let active: Vec<ActiveFunction> = parse(active, "active functions")?;
+        Ok(klight_engine_core::effects::area_is_driven(
+            &self.show,
+            &active,
+            AreaId(area),
+        ))
+    }
+
     pub fn function_color_of(&self, id: u32) -> Option<Color> {
         inspect::function_color(&self.show, FunctionId(id))
     }
@@ -344,6 +353,14 @@ impl ShowView {
             .map_err(|e| JsError::new(&e))
     }
 
+    /// Whether a movement written on `area` is playing, given the JSON
+    /// `ActiveFunction[]` of the runtime: only then do the heads follow the
+    /// focus.
+    pub fn area_is_driven(&self, active: &str, area: u32) -> Result<bool, JsError> {
+        self.area_is_driven_of(active, area)
+            .map_err(|e| JsError::new(&e))
+    }
+
     /// JSON `MovementEffect`: the movement (JSON) written on `area` (undefined:
     /// in degrees), keeping the shape in the same place; the policy is the
     /// core's.
@@ -434,6 +451,35 @@ pub fn frame_can_step(pages: u16, circular: bool, current: u16, forward: bool) -
         forward,
     )
     .is_some()
+}
+
+/// `[left, right, bottom, top]`: the degrees at which a head calibrated as the
+/// JSON `AreaCalibration` points at each edge of its area.
+#[wasm_bindgen]
+pub fn calibration_edges(calibration: &str) -> Option<Vec<f32>> {
+    use klight_model::AreaEdge::{Bottom, Left, Right, Top};
+    let cal: klight_model::AreaCalibration = serde_json::from_str(calibration).ok()?;
+    Some(
+        [Left, Right, Bottom, Top]
+            .iter()
+            .map(|e| cal.edge_value(*e))
+            .collect(),
+    )
+}
+
+/// JSON `AreaCalibration` once a head is aimed at `edge` (`Left`, `Right`,
+/// `Bottom`, `Top`) at `value` degrees, the opposite edge staying where it
+/// was; undefined if the edge is unknown.
+#[wasm_bindgen]
+pub fn calibration_with_edge(calibration: &str, edge: &str, value: f32) -> Option<String> {
+    let cal: klight_model::AreaCalibration = serde_json::from_str(calibration).ok()?;
+    let edge: klight_model::AreaEdge = serde_json::from_str(&format!("\"{edge}\"")).ok()?;
+    Some(to_json(&klight_model::AreaCalibration::with_edge(
+        Some(cal),
+        edge,
+        value,
+        None,
+    )))
 }
 
 /// JSON `AreaCalibration` with its whole width (`pan`) or height set to

@@ -4,10 +4,10 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, calibration_with_width, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
-
+import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
   AreaCalibration,
+  AreaEdge,
   ChaserTimes,
   Cue,
   CueTime,
@@ -182,6 +182,23 @@ export function convertMovement(effect: MovementEffect, area: number | null, cal
 /** The movement written on `area` (null: in degrees), the shape kept where it is; from the core. */
 export function switchMovementArea(show: Show, effect: MovementEffect, area: number | null): MovementEffect {
   return JSON.parse(view(show).view.switch_movement_area(JSON.stringify(effect), area ?? undefined)) as MovementEffect;
+}
+
+/** Degrees at which a head calibrated as `calibration` points at the Left, Right, Bottom and Top edge of its area; from the core. */
+export function calibrationEdges(calibration: AreaCalibration): { Left: number; Right: number; Bottom: number; Top: number } | null {
+  const v = calibration_edges(JSON.stringify(calibration));
+  return v ? { Left: v[0], Right: v[1], Bottom: v[2], Top: v[3] } : null;
+}
+
+/** The calibration once a head is aimed at `edge` at `value` degrees, the opposite edge staying; from the core. */
+export function calibrationWithEdge(calibration: AreaCalibration, edge: AreaEdge, value: number): AreaCalibration | null {
+  const json = calibration_with_edge(JSON.stringify(calibration), edge, value);
+  return json ? (JSON.parse(json) as AreaCalibration) : null;
+}
+
+/** Whether a movement written on `area` is playing, so the heads follow its focus; from the core. */
+export function areaIsDriven(show: Show, active: ActiveFunction[], area: number): boolean {
+  return view(show).view.area_is_driven(JSON.stringify(active), area);
 }
 
 /** The calibration with its whole width (pan) or height set, keeping the direction of the axis; null if invalid; from the core. */

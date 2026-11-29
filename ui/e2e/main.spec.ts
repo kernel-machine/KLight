@@ -1862,14 +1862,19 @@ test('areas: calibrated per light, movements written on them, focus moved from t
   const area = page.getByRole('group', { name: 'Area Dance floor' });
   await expect(area.getByText('not calibrated')).toBeVisible();
   for (const edge of ['Left', 'Right', 'Bottom', 'Top']) {
-    await page.getByRole('button', { name: `Dance floor: ${edge} edge` }).click();
+    const button = page.getByRole('button', { name: `Dance floor: ${edge} edge` });
+    await button.click();
+    // The edge aimed at last stays lit, and only that one.
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
   }
+  await expect(page.getByRole('button', { name: 'Dance floor: Left edge' })).toHaveAttribute('aria-pressed', 'false');
   await expect(area.getByText('calibrated', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Dance floor width pan')).toBeVisible();
+  // Each edge shows where the head points at it (pan for left and right, tilt for bottom and top).
+  await expect(page.getByLabel('Dance floor Left edge value')).toBeVisible();
   // Typed values go through the same command.
-  await page.getByLabel('Dance floor center pan').fill('15');
-  await page.getByLabel('Dance floor center pan').press('Enter');
-  await expect(page.getByLabel('Dance floor center pan')).toHaveValue('15');
+  await page.getByLabel('Dance floor Left edge value').fill('-15');
+  await page.getByLabel('Dance floor Left edge value').press('Enter');
+  await expect(page.getByLabel('Dance floor Left edge value')).toHaveValue('-15');
 
   // A movement written on the area: relative sliders instead of degrees.
   await page.getByRole('button', { name: 'FX', exact: true }).click();
@@ -1886,17 +1891,26 @@ test('areas: calibrated per light, movements written on them, focus moved from t
   await page.getByRole('button', { name: 'Focus pad' }).click();
   await page.getByLabel('Focus area').selectOption({ label: 'Dance floor' });
   await expect(page.getByRole('slider', { name: 'Focus' })).toHaveAttribute('aria-valuetext', /^Focus/);
+  // The zoom fader beside the pad can be hidden from the widget's properties.
+  await expect(page.getByRole('slider', { name: 'Pad zoom' })).toBeVisible();
+  await page.getByLabel('Show zoom').uncheck();
+  await expect(page.getByRole('slider', { name: 'Pad zoom' })).toHaveCount(0);
+  await page.getByLabel('Show zoom').check();
   await page.getByRole('button', { name: 'Knob', exact: true }).click();
   await page.getByLabel('Label', { exact: true }).fill('Zoom');
   await page.getByLabel('Label', { exact: true }).press('Enter');
-  await expect(page.getByRole('slider', { name: 'Zoom' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Zoom', exact: true })).toBeVisible();
   await page.getByLabel('Focus area').selectOption({ label: 'Zoom of Dance floor' });
   await page.getByRole('button', { name: 'Design mode' }).click();
   const pad = page.getByRole('slider', { name: 'Focus' });
   await expect(pad).toBeVisible();
   const focus = async () => (await runtime(page)).state.area_focus?.[0];
   // The whole area has no room to move: the pad waits for a zoom.
-  const zoom = page.getByRole('slider', { name: 'Zoom' });
+  const zoom = page.getByRole('slider', { name: 'Zoom', exact: true });
+  // The pad says why it does nothing yet, and has its own zoom fader.
+  await expect(page.getByText('Zoom in to move the focus')).toBeVisible();
+  const padZoom = page.getByRole('slider', { name: 'Pad zoom' });
+  await expect(padZoom).toBeVisible();
   // The knob shows a zoom once the engine knows its area.
   await expect(page.getByRole('button', { name: /^Zoom/ })).toContainText('×');
   await expect(pad).toHaveAttribute('aria-valuetext', /^Focus/);
@@ -1904,11 +1918,29 @@ test('areas: calibrated per light, movements written on them, focus moved from t
   for (let i = 0; i < 20; i++) await zoom.press('ArrowUp', { delay: 20 });
   await expect.poll(async () => (await focus())?.target_zoom ?? 1).toBeLessThan(1);
   const box = (await pad.boundingBox())!;
-  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.1);
+  // Other widgets can sit on top of the pad: aim at its upper right quarter where it is uncovered.
+  const free = await page.evaluate(([x, y, w, h]) => {
+    for (const fy of [0.1, 0.2, 0.3, 0.4])
+      for (const fx of [0.9, 0.8, 0.7, 0.6]) {
+        const px = x + w * fx;
+        const py = y + h * fy;
+        if (document.elementFromPoint(px, py)?.closest('.focus-pad')) return [px, py];
+      }
+    return null;
+  }, [box.x, box.y, box.width, box.height]);
+  expect(free).not.toBeNull();
+  await page.mouse.move(free![0]!, free![1]!);
   await page.mouse.down();
   await page.mouse.up();
   await expect.poll(async () => (await focus())?.target_x ?? 0).toBeGreaterThan(0);
   await expect.poll(async () => (await focus())?.target_y ?? 0).toBeGreaterThan(0);
+  // Zoomed in, but no movement plays on the area: the pad says so.
+  await expect(page.getByText('No movement on this area is playing')).toBeVisible();
+  // The pad's own fader zooms like the knob.
+  const before = (await focus())?.target_zoom ?? 1;
+  await padZoom.focus();
+  for (let i = 0; i < 20; i++) await padZoom.press('ArrowUp', { delay: 20 });
+  await expect.poll(async () => (await focus())?.target_zoom ?? 1).toBeLessThan(before);
 });
 
 test('frame pages: the page belongs to the engine and the widgets of the other pages are hidden', async ({ page }) => {
