@@ -217,6 +217,10 @@ pub struct RuntimeState {
     /// one wins).
     #[serde(default)]
     pub palettes: Vec<crate::ids::WidgetId>,
+    /// What the animation widgets changed in the effects, by function
+    /// (SPEC §7.6, *Animation widget*).
+    #[serde(default)]
+    pub effect_overrides: Vec<crate::overrides::EffectOverrides>,
 }
 
 impl Default for RuntimeState {
@@ -238,6 +242,7 @@ impl Default for RuntimeState {
             frame_pages: Vec::new(),
             faders: Vec::new(),
             palettes: Vec::new(),
+            effect_overrides: Vec::new(),
         }
     }
 }

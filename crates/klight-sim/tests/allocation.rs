@@ -737,3 +737,112 @@ fn applied_and_fading_palettes_do_not_allocate_in_the_tick() {
     }
     assert_eq!(allocations, 0, "tick allocated {allocations} times");
 }
+
+#[test]
+fn faster_slower_and_overridden_effects_do_not_allocate_in_the_tick() {
+    use klight_model::function::MovementShape;
+    let mut e = engine(test_show());
+    let matrix = |algorithm| {
+        FunctionKind::MatrixEffect(MatrixEffect {
+            group: G_PIXELS,
+            algorithm,
+            period: TimeValue::Beats(4.0),
+            direction: Direction::Forward,
+            axis: MatrixAxis::Horizontal,
+            controls: MatrixControls::Color,
+            run_mode: RunMode::Loop,
+            fade_in: TimeValue::ZERO,
+            fade_out: TimeValue::ZERO,
+        })
+    };
+    let fan = FunctionKind::MovementEffect(MovementEffect {
+        group: G_SPOTS,
+        shape: MovementShape::Fan { hold: 10 },
+        center_pan: 0.0,
+        center_tilt: 0.0,
+        width: 40.0,
+        height: 20.0,
+        period: TimeValue::Ms(1500),
+        phase_spread: 0.0,
+        direction: Direction::Forward,
+        rotation: 0.0,
+        mirror: MovementMirror::None,
+        run_mode: RunMode::Loop,
+        relative: false,
+        area: None,
+        fade_in: TimeValue::ZERO,
+        fade_out: TimeValue::ZERO,
+    });
+    let chase = matrix(MatrixAlgorithm::Chase {
+        color: Color::RED,
+        background: Color::BLACK,
+        width: 1,
+    });
+    let text = matrix(MatrixAlgorithm::Text {
+        text: "kLight".into(),
+        color: Color::RED,
+    });
+    let rainbow = matrix(MatrixAlgorithm::Rainbow { spread: 1.0 });
+    for (id, kind) in [(2, fan), (3, chase), (4, text), (5, rainbow)] {
+        ok(
+            &mut e,
+            0,
+            Command::SetFunction {
+                function: Function {
+                    id: FunctionId(id),
+                    folder: None,
+                    name: "fx".into(),
+                    kind,
+                },
+            },
+        );
+    }
+    let set = |e: &mut klight_engine_core::Engine, id, value| {
+        ok(
+            e,
+            0,
+            Command::SetEffectOverride {
+                id: FunctionId(id),
+                value,
+            },
+        );
+    };
+    set(&mut e, 2, EffectOverride::Opening(1.5));
+    set(&mut e, 2, EffectOverride::Size(0.7));
+    set(&mut e, 3, EffectOverride::Color1(Color::GREEN));
+    set(&mut e, 3, EffectOverride::Color2(Color::BLUE));
+    set(&mut e, 3, EffectOverride::ChaseWidth(2));
+    set(&mut e, 3, EffectOverride::Level(0.5));
+    set(&mut e, 4, EffectOverride::Color1(Color::BLUE));
+    set(&mut e, 5, EffectOverride::Spread(3.0));
+    let mut t = 0u64;
+    for id in 2..=5 {
+        ok(&mut e, t, Command::StartFunction { id: FunctionId(id) });
+    }
+    let ticks = |e: &mut klight_engine_core::Engine, t: &mut u64, n| {
+        *t += 22_727;
+        e.tick(*t);
+        count(|| {
+            for _ in 0..n {
+                *t += 22_727;
+                e.tick(*t);
+            }
+        })
+    };
+    ticks(&mut e, &mut t, 10);
+    let mut allocations = 0;
+    for speed in [2.0, 0.25, 16.0, 1.0] {
+        for id in 2..=5 {
+            ok(
+                &mut e,
+                t,
+                Command::SetFunctionSpeed {
+                    id: FunctionId(id),
+                    speed,
+                },
+            );
+        }
+        allocations += ticks(&mut e, &mut t, 200);
+    }
+    assert_eq!(allocations, 0, "tick allocated {allocations} times");
+}

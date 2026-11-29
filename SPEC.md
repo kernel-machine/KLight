@@ -508,7 +508,7 @@ not undoable, not part of the show.
 
 **Function speed.** Every running function has a speed, a runtime factor
 (`speed` in its `ActiveFunction`, default 1; the core accepts 1/16..=16,
-finite, anything else is an error), set with `SetFunctionSpeed { function,
+finite, anything else is an error), set with `SetFunctionSpeed { id,
 speed }`, a `Speed` button or a `Slider` in **Speed** mode (bound to the
 function; its value 0..1 maps to ¼..4 on a log scale, ½ is 1). All core
 rules, allowed in Show mode, not undoable, not saved; it is part of the
@@ -537,8 +537,8 @@ only for a fan) and a **Reset**.
 - These are **live overrides**, not edits: runtime state kept per function
   (`effect_overrides` in the runtime state, published to clients, also for a
   stopped function), set with
-  `SetEffectOverride { function, field, value }` and cleared with
-  `ResetEffectOverrides { function }`. Values are clamped to the ranges
+  `SetEffectOverride { id, value }` (value: the control and its value) and cleared with
+  `ResetEffectOverrides { id }`. Values are clamped to the ranges
   above. They are not saved and not undoable; the saved effect never
   changes, so the FX editor shows the saved values. Reset goes back to them.
 - Overrides are kept while the show runs, also while the function is

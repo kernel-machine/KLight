@@ -9,8 +9,8 @@ use klight_fixtures::convert::{
 };
 use klight_model::function::{Direction, MovementShape, RunMode};
 use klight_model::{
-    AreaCalibration, AreaId, Color, GroupId, MatrixAlgorithm, MatrixAxis, MatrixControls,
-    MatrixEffect, MovementEffect, Show, TimeValue,
+    AreaCalibration, AreaId, Color, EffectOverrides, GroupId, MatrixAlgorithm, MatrixAxis,
+    MatrixControls, MatrixEffect, MovementEffect, Show, TimeValue,
 };
 
 use crate::compile::{CompiledMatrix, CompiledMovement, LogicalChannel, NO_CHANNEL};
@@ -450,8 +450,10 @@ pub fn effect_size(
 /// Writes the pan and tilt of every head. A relative effect adds its shape
 /// to what `below` (the scenes) gives each head, the center of its range
 /// where nothing does.
+#[allow(clippy::too_many_arguments)]
 pub fn render_movement(
     m: &CompiledMovement,
+    overrides: Option<&EffectOverrides>,
     turns: f64,
     size: f32,
     focus: Focus,
@@ -459,7 +461,19 @@ pub fn render_movement(
     channels: &[LogicalChannel],
     layer: &mut Layer,
 ) {
-    let e = &m.effect;
+    // The opening of a fan is its width; a movement holds no heap data, so
+    // the copy does not allocate.
+    let opened;
+    let e = match overrides.and_then(|o| o.opening) {
+        Some(opening) if matches!(m.effect.shape, MovementShape::Fan { .. }) => {
+            let mut e = m.effect.clone();
+            e.width *= opening;
+            opened = e;
+            &opened
+        }
+        _ => &m.effect,
+    };
+    let size = size * overrides.and_then(|o| o.size).unwrap_or(1.0);
     for h in &m.heads {
         let (dx, dy) =
             movement_offset(e, movement_t(e, turns, h.phase), h.mirrored, size, h.spread);
@@ -651,8 +665,22 @@ pub fn matrix_effect_color(
     y: u16,
     phase: f32,
 ) -> Color {
+    matrix_effect_color_of(e, &e.algorithm, width, height, x, y, phase)
+}
+
+/// The same with the algorithm given (the effect's, or the one an
+/// animation widget changed).
+fn matrix_effect_color_of(
+    e: &MatrixEffect,
+    algorithm: &MatrixAlgorithm,
+    width: u16,
+    height: u16,
+    x: u16,
+    y: u16,
+    phase: f32,
+) -> Color {
     let moves = matches!(
-        e.algorithm,
+        algorithm,
         MatrixAlgorithm::Chase { .. }
             | MatrixAlgorithm::Wave { .. }
             | MatrixAlgorithm::Gradient { .. }
@@ -665,7 +693,56 @@ pub fn matrix_effect_color(
         MatrixAxis::Horizontal
     };
     let (along, len) = along_axis(axis, width, height, x, y);
-    matrix_cell_color_along(&e.algorithm, width, height, x, y, along, len, phase)
+    matrix_cell_color_along(algorithm, width, height, x, y, along, len, phase)
+}
+
+/// The algorithm of a matrix effect with the animation widget's overrides
+/// (SPEC §7.6, *Animation widget*); `None` when nothing changes it. A text
+/// is left alone (copying it would allocate): its color is put in after,
+/// by [`overridden_color`].
+pub fn overridden_algorithm(a: &MatrixAlgorithm, o: &EffectOverrides) -> Option<MatrixAlgorithm> {
+    if (o.color1, o.color2, o.chase_width, o.spread) == (None, None, None, None)
+        || matches!(a, MatrixAlgorithm::Text { .. })
+    {
+        return None;
+    }
+    let mut a = a.clone();
+    match &mut a {
+        MatrixAlgorithm::Solid { color } | MatrixAlgorithm::Wave { color, .. } => {
+            *color = o.color1.unwrap_or(*color);
+        }
+        MatrixAlgorithm::Chase {
+            color,
+            background,
+            width,
+        } => {
+            *color = o.color1.unwrap_or(*color);
+            *background = o.color2.unwrap_or(*background);
+            *width = o.chase_width.unwrap_or(*width);
+        }
+        MatrixAlgorithm::Fill { color, background }
+        | MatrixAlgorithm::Twinkle {
+            color, background, ..
+        } => {
+            *color = o.color1.unwrap_or(*color);
+            *background = o.color2.unwrap_or(*background);
+        }
+        MatrixAlgorithm::Gradient { from, to } => {
+            *from = o.color1.unwrap_or(*from);
+            *to = o.color2.unwrap_or(*to);
+        }
+        MatrixAlgorithm::Rainbow { spread } => *spread = o.spread.unwrap_or(*spread),
+        MatrixAlgorithm::Text { .. } => {}
+    }
+    Some(a)
+}
+
+/// The color of a text cell with its color overridden: lit cells take it.
+fn overridden_color(a: &MatrixAlgorithm, o: Option<&EffectOverrides>, c: Color) -> Color {
+    match (a, o.and_then(|o| o.color1)) {
+        (MatrixAlgorithm::Text { .. }, Some(color)) if c != Color::BLACK => color,
+        _ => c,
+    }
 }
 
 /// A number in 0..1 for a cell and a draw, the same every time.
@@ -814,6 +891,7 @@ pub fn matrix_cell_look(
 /// leaving the color channels to the scenes.
 pub fn render_matrix(
     m: &CompiledMatrix,
+    overrides: Option<&EffectOverrides>,
     turns: f64,
     level: u16,
     channels: &[LogicalChannel],
@@ -821,8 +899,15 @@ pub fn render_matrix(
 ) {
     let e = &m.effect;
     let phase = matrix_phase(turns, e.direction, e.run_mode);
+    let changed = overrides.and_then(|o| overridden_algorithm(&e.algorithm, o));
+    let algorithm = changed.as_ref().unwrap_or(&e.algorithm);
+    let level = scale(
+        level,
+        unit_to16(overrides.and_then(|o| o.level).unwrap_or(1.0)),
+    );
     for cell in &m.cells {
-        let color = matrix_effect_color(e, m.width, m.height, cell.x, cell.y, phase);
+        let color = matrix_effect_color_of(e, algorithm, m.width, m.height, cell.x, cell.y, phase);
+        let color = overridden_color(&e.algorithm, overrides, color);
         match e.controls {
             MatrixControls::Color => {
                 // The color goes to each light as a scene's does: the

@@ -202,6 +202,8 @@ pub struct MoveHead {
 
 #[derive(Debug, Clone)]
 pub struct CompiledMovement {
+    /// The function it is (its live overrides are kept by function).
+    pub function: FunctionId,
     pub heads: Vec<MoveHead>,
     pub effect: MovementEffect,
     /// Place of its area among the areas of the show (the focus slot).
@@ -232,6 +234,8 @@ pub struct MatrixCell {
 
 #[derive(Debug, Clone)]
 pub struct CompiledMatrix {
+    /// The function it is (its live overrides are kept by function).
+    pub function: FunctionId,
     pub cells: Vec<MatrixCell>,
     pub width: u16,
     pub height: u16,
@@ -465,7 +469,7 @@ impl CompiledShow {
             _ => 0,
         });
         for func in functions {
-            match compile_function(show, &mut c, &func.kind) {
+            match compile_function(show, &mut c, func.id, &func.kind) {
                 Some(cf) => {
                     c.functions.insert(func.id, cf);
                 }
@@ -785,6 +789,7 @@ impl CompiledShow {
 fn compile_function(
     show: &Show,
     c: &mut CompiledShow,
+    id: FunctionId,
     kind: &FunctionKind,
 ) -> Option<CompiledFunction> {
     Some(match kind {
@@ -794,10 +799,10 @@ fn compile_function(
             CompiledFunction::CueList(Arc::new(compile_cue_list(show, c, cl)))
         }
         FunctionKind::MovementEffect(m) => {
-            CompiledFunction::Movement(Arc::new(compile_movement(show, c, m)))
+            CompiledFunction::Movement(Arc::new(compile_movement(show, c, id, m)))
         }
         FunctionKind::MatrixEffect(m) => {
-            CompiledFunction::Matrix(Arc::new(compile_matrix(show, c, m)?))
+            CompiledFunction::Matrix(Arc::new(compile_matrix(show, c, id, m)?))
         }
         FunctionKind::Collection(col) => {
             CompiledFunction::Collection(Arc::new(compile_collection(c, col)))
@@ -976,7 +981,12 @@ fn longest(a: TimeValue, b: TimeValue) -> TimeValue {
     }
 }
 
-fn compile_movement(show: &Show, c: &mut CompiledShow, m: &MovementEffect) -> CompiledMovement {
+fn compile_movement(
+    show: &Show,
+    c: &mut CompiledShow,
+    function: FunctionId,
+    m: &MovementEffect,
+) -> CompiledMovement {
     let heads: Vec<MoveHead> = c
         .movement_members(show, m)
         .into_iter()
@@ -1023,6 +1033,7 @@ fn compile_movement(show: &Show, c: &mut CompiledShow, m: &MovementEffect) -> Co
         }
     }
     CompiledMovement {
+        function,
         heads,
         effect: m.clone(),
         area_slot,
@@ -1073,6 +1084,7 @@ impl CompiledShow {
 fn compile_matrix(
     show: &Show,
     c: &mut CompiledShow,
+    function: FunctionId,
     m: &klight_model::MatrixEffect,
 ) -> Option<CompiledMatrix> {
     let group = show.group(m.group)?;
@@ -1135,6 +1147,7 @@ fn compile_matrix(
         });
     }
     Some(CompiledMatrix {
+        function,
         cells,
         width: width.max(1),
         height,

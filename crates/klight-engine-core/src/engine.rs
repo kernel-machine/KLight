@@ -23,6 +23,7 @@ use klight_model::{
     Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
     Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
 };
+use klight_model::{EffectOverride, EffectOverrides};
 
 use crate::compile::{
     CompiledFunction, CompiledMatrix, CompiledMovement, CompiledShow, LogicalChannel, Merge, Role,
@@ -78,6 +79,8 @@ struct Runtime {
     palettes: Layer,
     /// The palette buttons applied or fading out, in the order pressed.
     live: Vec<LivePalette>,
+    /// What the animation widgets changed in the effects, by function.
+    overrides: Vec<EffectOverrides>,
     /// Work layer to merge the scenes of a collection.
     mix: Layer,
     programmer: Layer,
@@ -245,6 +248,7 @@ impl Engine {
                 effects: Layer::default(),
                 palettes: Layer::default(),
                 live: Vec::with_capacity(64),
+                overrides: Vec::with_capacity(64),
                 mix: Layer::default(),
                 programmer: Layer::default(),
                 programmer_entries: Vec::new(),
@@ -386,6 +390,7 @@ impl Engine {
                 .filter(|l| l.applied)
                 .map(|l| l.widget)
                 .collect(),
+            effect_overrides: self.rt.overrides.clone(),
         }
     }
 
@@ -429,6 +434,16 @@ impl Engine {
 
     fn recompile(&mut self) {
         self.prune_frame_pages();
+        // Overrides of a function that is no longer an effect go.
+        let show = &self.show;
+        self.rt.overrides.retain(|o| {
+            show.function(o.function).is_some_and(|f| {
+                matches!(
+                    f.kind,
+                    FunctionKind::MovementEffect(_) | FunctionKind::MatrixEffect(_)
+                )
+            })
+        });
         let compiled = Arc::new(CompiledShow::build(&self.show));
         let n = compiled.channel_count();
         self.rt.base.resize(n);
@@ -888,6 +903,8 @@ impl Engine {
             | Command::StopFunction { id }
             | Command::SetFunctionLevel { id, .. }
             | Command::SetFunctionSpeed { id, .. }
+            | Command::SetEffectOverride { id, .. }
+            | Command::ResetEffectOverrides { id }
             | Command::CueGo { id }
             | Command::CueBack { id }
             | Command::CuePause { id }
@@ -1110,6 +1127,9 @@ impl Engine {
                     Ok(warnings)
                 });
                 self.rt.frame_pages.clear();
+                if r.is_ok() {
+                    self.rt.overrides.clear();
+                }
                 // Loading a show takes nothing: what the faders held is free
                 // (the channels of the Simple Desk stay).
                 if r.is_ok() {
@@ -1755,6 +1775,57 @@ impl Engine {
         }
     }
 
+    /// The effect function an animation widget can change.
+    fn effect_kind(&self, id: FunctionId) -> Result<&FunctionKind, CommandError> {
+        let f = self
+            .show
+            .function(id)
+            .ok_or_else(|| CommandError::not_found(format!("function {}", id.0)))?;
+        match f.kind {
+            FunctionKind::MovementEffect(_) | FunctionKind::MatrixEffect(_) => Ok(&f.kind),
+            _ => Err(CommandError::invalid(format!(
+                "function {} is not a movement or matrix effect",
+                id.0
+            ))),
+        }
+    }
+
+    /// Changes one control of an effect, live (SPEC §7.6, *Animation widget*).
+    fn set_effect_override(
+        &mut self,
+        id: FunctionId,
+        value: EffectOverride,
+    ) -> Result<(), CommandError> {
+        if !value.applies_to(self.effect_kind(id)?) {
+            return Err(CommandError::invalid(format!(
+                "function {} has no such control",
+                id.0
+            )));
+        }
+        let value = value
+            .clamped()
+            .ok_or_else(|| CommandError::invalid("not a number"))?;
+        let i = match self.rt.overrides.iter().position(|o| o.function == id) {
+            Some(i) => i,
+            None => {
+                self.rt.overrides.push(EffectOverrides::new(id));
+                self.rt.overrides.len() - 1
+            }
+        };
+        let set = self.rt.overrides.get_mut(i).is_some_and(|o| o.set(value));
+        if set {
+            Ok(())
+        } else {
+            Err(CommandError::invalid("not a number"))
+        }
+    }
+
+    fn reset_effect_overrides(&mut self, id: FunctionId) -> Result<(), CommandError> {
+        self.effect_kind(id)?;
+        self.rt.overrides.retain(|o| o.function != id);
+        Ok(())
+    }
+
     /// Sets the speed of a running function (SPEC §7.6, *Function speed*).
     fn set_function_speed(&mut self, id: FunctionId, speed: f32) -> Result<(), CommandError> {
         let rate = speed_rate(speed)
@@ -2273,6 +2344,8 @@ impl Engine {
                 }
             }
             Command::SetFunctionSpeed { id, speed } => self.set_function_speed(id, speed)?,
+            Command::SetEffectOverride { id, value } => self.set_effect_override(id, value)?,
+            Command::ResetEffectOverrides { id } => self.reset_effect_overrides(id)?,
             Command::CueGo { id } => self.cue_go(id)?,
             Command::CueBack { id } => {
                 self.with_playback(id, |p, pool, ctx| p.cue_back(pool, ctx))
@@ -2536,6 +2609,8 @@ impl Engine {
             let remaining = p.effect_until.map(|until| until.saturating_sub(t));
             let base = &self.rt.base;
             let focus = &self.rt.focus;
+            let overrides = &self.rt.overrides;
+            let of = |f: FunctionId| overrides.iter().find(|o| o.function == f);
             let movement = |m: &CompiledMovement, layer: &mut Layer| {
                 let size = movement_size(&m.effect, bpm, t.saturating_sub(start_us), remaining);
                 let focus = m
@@ -2544,6 +2619,7 @@ impl Engine {
                     .map_or(Focus::WHOLE, |f| f.now);
                 render_movement(
                     m,
+                    of(m.function),
                     turns(m.effect.period),
                     size,
                     focus,
@@ -2562,7 +2638,7 @@ impl Engine {
                     remaining,
                 );
                 let level = scale(p.level, f32_to16(size));
-                render_matrix(m, turns(e.period), level, channels, layer);
+                render_matrix(m, of(m.function), turns(e.period), level, channels, layer);
             };
             let effects = &mut self.rt.effects;
             let collection = match &p.kind {
@@ -2713,6 +2789,19 @@ impl Engine {
                 if a.paused {
                     p.toggle_pause(now, ctx.music);
                 }
+            }
+        }
+        self.rt.overrides.clear();
+        for o in &state.effect_overrides {
+            let o = o.clamped();
+            let known = self.effect_kind(o.function).is_ok();
+            if known && !self.rt.overrides.iter().any(|x| x.function == o.function) {
+                self.rt.overrides.push(o);
+            } else if !known {
+                warnings.push(format!(
+                    "effect {} not found: overrides dropped",
+                    o.function.0
+                ));
             }
         }
         self.rt.live.clear();
