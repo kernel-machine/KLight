@@ -34,7 +34,7 @@ pub use function::{
     Timing, ValueSource,
 };
 pub use ids::*;
-pub use overrides::{first_color, second_color, EffectOverride, EffectOverrides};
+pub use overrides::{first_color, second_color, AnimationControl, EffectOverride, EffectOverrides};
 pub use palette::{Palette, PaletteKind};
 pub use patch::{
     Area, AreaCalibration, AreaEdge, FixtureArea, FixtureGroup, GroupLayout, GroupMember,

@@ -4,8 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use klight_model::input_map::{InputMessage, InputTarget};
-use klight_model::vc::{fader_from_speed, FramePage, SliderMode, WidgetKind};
-use klight_model::{Command, RuntimeSnapshot, Show, WidgetId};
+use klight_model::vc::{fader_from_speed, speed_from_fader, FramePage, SliderMode, WidgetKind};
+use klight_model::{
+    AnimationControl, Command, FunctionId, FunctionKind, RuntimeSnapshot, Show, WidgetId,
+};
 
 use crate::midi::MidiEvent;
 
@@ -189,6 +191,7 @@ fn is_level(show: &Show, target: &InputTarget) -> bool {
             .virtual_console
             .find(*id)
             .is_some_and(|w| matches!(w.kind, WidgetKind::Slider { .. } | WidgetKind::Knob)),
+        InputTarget::Animation { control, .. } => control.is_level(),
         _ => false,
     }
 }
@@ -255,6 +258,16 @@ pub struct Mapper {
     catching: BTreeMap<TakeoverKey, (WidgetId, u32)>,
 }
 
+/// The effect an animation widget is bound to, with its kind.
+fn animated(show: &Show, widget: WidgetId) -> Option<(FunctionId, &FunctionKind)> {
+    let w = show.virtual_console.find(widget)?;
+    if !matches!(w.kind, WidgetKind::Animation) {
+        return None;
+    }
+    let f = w.bound_function()?;
+    show.function(f).map(|func| (f, &func.kind))
+}
+
 fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
     show.virtual_console
         .find(id)
@@ -318,7 +331,8 @@ pub fn target_is_live(target: &InputTarget, visible: &BTreeSet<WidgetId>) -> boo
         InputTarget::Widget { id }
         | InputTarget::FramePageNext { frame: id }
         | InputTarget::FramePagePrevious { frame: id }
-        | InputTarget::FaderRelease { fader: id } => visible.contains(id),
+        | InputTarget::FaderRelease { fader: id }
+        | InputTarget::Animation { widget: id, .. } => visible.contains(id),
         _ => true,
     }
 }
@@ -543,6 +557,48 @@ impl Mapper {
                 InputTarget::FramePagePrevious { frame } => {
                     if edge(&mut self.pressed).0 {
                         out.push(Command::FramePagePrevious { frame: *frame });
+                    }
+                }
+                InputTarget::Animation { widget, control } => {
+                    let Some((f, kind)) =
+                        animated(show, *widget).filter(|(_, kind)| control.applies_to(kind))
+                    else {
+                        continue;
+                    };
+                    let running = rt.state.active.iter().find(|a| a.id == f);
+                    if !control.is_level() {
+                        if edge(&mut self.pressed).0 {
+                            out.push(match control {
+                                AnimationControl::Reset => Command::ResetEffectOverrides { id: f },
+                                _ if running.is_some() => Command::StopFunction { id: f },
+                                _ => Command::StartFunction { id: f },
+                            });
+                        }
+                        continue;
+                    }
+                    if is_button_like {
+                        continue;
+                    }
+                    let current = if *control == AnimationControl::Speed {
+                        fader_from_speed(running.map_or(1.0, |a| a.speed))
+                    } else {
+                        let o = rt.state.effect_overrides.iter().find(|o| o.function == f);
+                        control.position(kind, o)
+                    };
+                    let id = takeover_id(&takeovers, &m.target);
+                    fed.insert(id.clone());
+                    let st = self.takeover.entry(takeover_key(id)).or_default();
+                    let Some(v) = st.feed(value, current) else {
+                        continue;
+                    };
+                    match control.override_at(v) {
+                        Some(value) => out.push(Command::SetEffectOverride { id: f, value }),
+                        // Only a running function has a speed.
+                        None if running.is_some() => out.push(Command::SetFunctionSpeed {
+                            id: f,
+                            speed: speed_from_fader(v),
+                        }),
+                        None => {}
                     }
                 }
                 InputTarget::GrandMaster => {

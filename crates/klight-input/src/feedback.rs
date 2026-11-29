@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use klight_fixtures::qxi::InputProfileDef;
 use klight_model::input_map::{InputMessage, InputTarget, LedBehavior};
 use klight_model::vc::{step_page, widget_light, WidgetKind, WidgetLight};
-use klight_model::{Rgb8, RuntimeSnapshot, Show};
+use klight_model::{AnimationControl, Rgb8, RuntimeSnapshot, Show};
 use serde::Deserialize;
 
 use crate::mapping::{target_is_live, VisibleSet};
@@ -638,6 +638,19 @@ impl FeedbackTracker {
                     WidgetState::from(rt.state.blackout),
                     Rgb8::new(255, 255, 255),
                 ),
+                // Start/Stop is lit while the effect runs; the other controls
+                // of an animation widget have no light.
+                InputTarget::Animation { widget, control } => {
+                    if control != AnimationControl::StartStop {
+                        continue;
+                    }
+                    let f = show
+                        .virtual_console
+                        .find(widget)
+                        .and_then(|w| w.bound_function());
+                    let running = f.is_some_and(|f| rt.state.active.iter().any(|a| a.id == f));
+                    (WidgetState::from(running), Rgb8::new(255, 255, 255))
+                }
                 InputTarget::GrandMaster => continue,
             };
             let bytes = if dark {

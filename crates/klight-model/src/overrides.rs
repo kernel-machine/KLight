@@ -181,9 +181,163 @@ impl EffectOverrides {
     }
 }
 
+/// A control of an animation widget a MIDI or OSC control can be mapped to
+/// (SPEC §7.6, *Animation widget*). Colors are set with palette buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum AnimationControl {
+    /// Starts the effect, or stops it (a button).
+    StartStop,
+    /// Back to the saved effect (a button).
+    Reset,
+    Speed,
+    Size,
+    Opening,
+    ChaseWidth,
+    Spread,
+    Level,
+}
+
+impl AnimationControl {
+    pub const ALL: [AnimationControl; 8] = [
+        AnimationControl::StartStop,
+        AnimationControl::Reset,
+        AnimationControl::Speed,
+        AnimationControl::Size,
+        AnimationControl::Opening,
+        AnimationControl::ChaseWidth,
+        AnimationControl::Spread,
+        AnimationControl::Level,
+    ];
+
+    /// Its name on the widget.
+    pub fn label(self) -> &'static str {
+        match self {
+            AnimationControl::StartStop => "Start/Stop",
+            AnimationControl::Reset => "Reset",
+            AnimationControl::Speed => "Speed",
+            AnimationControl::Size => "Size",
+            AnimationControl::Opening => "Opening",
+            AnimationControl::ChaseWidth => "Chase width",
+            AnimationControl::Spread => "Spread",
+            AnimationControl::Level => "Level",
+        }
+    }
+
+    /// Whether the effect has it (the widget shows only those).
+    pub fn applies_to(self, kind: &FunctionKind) -> bool {
+        match self {
+            AnimationControl::StartStop | AnimationControl::Reset | AnimationControl::Speed => {
+                matches!(
+                    kind,
+                    FunctionKind::MovementEffect(_) | FunctionKind::MatrixEffect(_)
+                )
+            }
+            c => c.override_at(1.0).is_some_and(|o| o.applies_to(kind)),
+        }
+    }
+
+    /// Whether a fader or knob drives it (with soft takeover), not a button.
+    pub fn is_level(self) -> bool {
+        !matches!(self, AnimationControl::StartStop | AnimationControl::Reset)
+    }
+
+    /// The override a control at `v` (0..1) sets; `None` for the buttons
+    /// and for speed, which is not an override.
+    pub fn override_at(self, v: f32) -> Option<EffectOverride> {
+        let v = if v.is_finite() {
+            v.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        Some(match self {
+            AnimationControl::Size => EffectOverride::Size(2.0 * v),
+            AnimationControl::Opening => EffectOverride::Opening(2.0 * v),
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            AnimationControl::ChaseWidth => {
+                EffectOverride::ChaseWidth(1 + (15.0 * v).round() as u8)
+            }
+            // Log scale: 1 in the middle.
+            AnimationControl::Spread => EffectOverride::Spread(0.25 * 16f32.powf(v)),
+            AnimationControl::Level => EffectOverride::Level(v),
+            AnimationControl::StartStop | AnimationControl::Reset | AnimationControl::Speed => {
+                return None
+            }
+        })
+    }
+
+    /// Where a control sits for the effect as it plays now (the inverse of
+    /// [`override_at`](Self::override_at)), for soft takeover.
+    pub fn position(self, kind: &FunctionKind, o: Option<&EffectOverrides>) -> f32 {
+        let saved = |m: &MatrixEffect| match m.algorithm {
+            MatrixAlgorithm::Chase { width, .. } => (f32::from(width), 1.0),
+            MatrixAlgorithm::Rainbow { spread } => (1.0, spread),
+            _ => (1.0, 1.0),
+        };
+        let (width, spread) = match kind {
+            FunctionKind::MatrixEffect(m) => saved(m),
+            _ => (1.0, 1.0),
+        };
+        let pos = match self {
+            AnimationControl::Size => o.and_then(|o| o.size).unwrap_or(1.0) / 2.0,
+            AnimationControl::Opening => o.and_then(|o| o.opening).unwrap_or(1.0) / 2.0,
+            AnimationControl::ChaseWidth => {
+                (o.and_then(|o| o.chase_width).map_or(width, f32::from) - 1.0) / 15.0
+            }
+            AnimationControl::Spread => {
+                (o.and_then(|o| o.spread).unwrap_or(spread) / 0.25).log(16.0)
+            }
+            AnimationControl::Level => o.and_then(|o| o.level).unwrap_or(1.0),
+            AnimationControl::StartStop | AnimationControl::Reset | AnimationControl::Speed => 0.0,
+        };
+        if pos.is_finite() {
+            pos.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_control_sits_where_its_override_puts_it() {
+        let kind = FunctionKind::MatrixEffect(MatrixEffect {
+            group: crate::ids::GroupId(1),
+            algorithm: MatrixAlgorithm::Chase {
+                color: Color::RED,
+                background: Color::BLACK,
+                width: 4,
+            },
+            period: crate::TimeValue::Ms(1000),
+            direction: crate::function::Direction::Forward,
+            axis: crate::MatrixAxis::Horizontal,
+            controls: MatrixControls::Color,
+            run_mode: crate::function::RunMode::Loop,
+            fade_in: crate::TimeValue::ZERO,
+            fade_out: crate::TimeValue::ZERO,
+        });
+        use AnimationControl as C;
+        assert!((C::ChaseWidth.position(&kind, None) - 0.2).abs() < 1e-6);
+        assert!((C::Level.position(&kind, None) - 1.0).abs() < 1e-6);
+        assert!((C::Spread.position(&kind, None) - 0.5).abs() < 1e-6);
+        assert_eq!(
+            C::Spread.override_at(0.5),
+            Some(EffectOverride::Spread(1.0))
+        );
+        for c in [C::Size, C::Opening, C::ChaseWidth, C::Spread, C::Level] {
+            for v in [0.0, 0.2, 0.6, 1.0] {
+                let mut o = EffectOverrides::new(FunctionId(1));
+                assert!(o.set(c.override_at(v).unwrap()));
+                assert!((c.position(&kind, Some(&o)) - v).abs() < 1e-5, "{c:?} {v}");
+            }
+        }
+        assert_eq!(C::Reset.override_at(0.5), None);
+        assert!(!C::Reset.is_level() && C::Size.is_level());
+    }
 
     #[test]
     fn values_are_clamped_and_nan_refused() {
