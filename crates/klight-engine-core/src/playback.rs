@@ -294,22 +294,193 @@ pub struct Playback {
     pub stopping: bool,
     pub started_us: u64,
     pub started_beat: u64,
-    pub paused_since: Option<u64>,
-    /// Beat position when it was paused: a change of tempo during the pause
-    /// re-anchors the clock, so `beat_at(paused_since)` is no longer it.
-    pub paused_beat: u64,
+    /// Its own clock: speed and pause. Every time it keeps (starts of
+    /// instances, steps, cues, effect cycles, `effect_until`) is on it.
+    pub clock: FnClock,
     /// Times scenes of a collection were started together.
     pub groups: u64,
     /// A movement or matrix effect stopped with a fade out: when it ends.
     pub effect_until: Option<u64>,
 }
 
-/// Context handed to playback updates.
+/// Speed 1 of a function clock, in fixed point: powers of two are exact.
+pub const SPEED_ONE: u64 = 1 << 16;
+/// The speeds the core accepts (SPEC §7.6, *Function speed*).
+pub const SPEED_MIN: f32 = 1.0 / 16.0;
+pub const SPEED_MAX: f32 = 16.0;
+
+/// Fixed point rate of a speed; `None` outside the accepted range.
+pub fn speed_rate(speed: f32) -> Option<u64> {
+    if !speed.is_finite() || !(SPEED_MIN..=SPEED_MAX).contains(&speed) {
+        return None;
+    }
+    // In range, so positive and far below u64::MAX.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rate = (f64::from(speed) * SPEED_ONE as f64).round() as u64;
+    Some(rate.max(1))
+}
+
+/// The clock of one running function: the show clock run at its speed,
+/// stopped while it is paused. A new one is the show clock itself until its
+/// speed changes or it is paused; a change starts it again from where it is,
+/// so nothing jumps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FnClock {
+    real_us: u64,
+    real_beat: u64,
+    virt_us: u64,
+    virt_beat: u64,
+    rate: u64,
+    paused: bool,
+}
+
+impl FnClock {
+    /// The show clock.
+    pub const SHOW: FnClock = FnClock {
+        real_us: 0,
+        real_beat: 0,
+        virt_us: 0,
+        virt_beat: 0,
+        rate: SPEED_ONE,
+        paused: false,
+    };
+
+    /// True while it reads exactly the show clock.
+    fn is_show(&self) -> bool {
+        !self.paused
+            && self.rate == SPEED_ONE
+            && self.real_us == self.virt_us
+            && self.real_beat == self.virt_beat
+    }
+
+    fn scale(&self, d: u64) -> u64 {
+        u64::try_from((u128::from(d) * u128::from(self.rate)) >> 16).unwrap_or(u64::MAX)
+    }
+
+    fn unscale(&self, d: u64) -> u64 {
+        u64::try_from((u128::from(d) << 16) / u128::from(self.rate.max(1))).unwrap_or(u64::MAX)
+    }
+
+    /// Its time at the show time `now_us`.
+    pub fn us(&self, now_us: u64) -> u64 {
+        if self.paused {
+            return self.virt_us;
+        }
+        if self.is_show() {
+            return now_us;
+        }
+        self.virt_us
+            .saturating_add(self.scale(now_us.saturating_sub(self.real_us)))
+    }
+
+    /// Its beat position at the show time `now_us`.
+    pub fn beat(&self, now_us: u64, music: &MusicClock) -> u64 {
+        if self.paused {
+            return self.virt_beat;
+        }
+        if self.is_show() {
+            return music.beat_at(now_us);
+        }
+        self.virt_beat
+            .saturating_add(self.scale(music.beat_at(now_us).saturating_sub(self.real_beat)))
+    }
+
+    /// Its beat position at `t_us`, a time of this clock.
+    pub fn beat_at(&self, t_us: u64, music: &MusicClock) -> u64 {
+        if self.is_show() {
+            return music.beat_at(t_us);
+        }
+        if t_us >= self.virt_us {
+            let real = self
+                .real_us
+                .saturating_add(self.unscale(t_us - self.virt_us));
+            self.virt_beat
+                .saturating_add(self.scale(music.beat_at(real).saturating_sub(self.real_beat)))
+        } else {
+            let real = self
+                .real_us
+                .saturating_sub(self.unscale(self.virt_us - t_us));
+            self.virt_beat
+                .saturating_sub(self.scale(self.real_beat.saturating_sub(music.beat_at(real))))
+        }
+    }
+
+    /// Starts again from where it is at the show time `now_us`.
+    fn rebase(&mut self, now_us: u64, music: &MusicClock) {
+        self.virt_us = self.us(now_us);
+        self.virt_beat = self.beat(now_us, music);
+        self.real_us = now_us;
+        self.real_beat = music.beat_at(now_us);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn set_paused(&mut self, paused: bool, now_us: u64, music: &MusicClock) {
+        if paused != self.paused {
+            self.rebase(now_us, music);
+            self.paused = paused;
+        }
+    }
+
+    /// The speed as a factor.
+    pub fn speed(&self) -> f32 {
+        // At most 16 << 16: exact in f32.
+        #[allow(clippy::cast_precision_loss)]
+        let speed = self.rate as f32 / SPEED_ONE as f32;
+        speed
+    }
+
+    pub fn rate(&self) -> u64 {
+        self.rate
+    }
+
+    pub fn set_rate(&mut self, rate: u64, now_us: u64, music: &MusicClock) {
+        let rate = rate.max(1);
+        if rate != self.rate {
+            self.rebase(now_us, music);
+            self.rate = rate;
+        }
+    }
+}
+
+/// Context handed to playback updates. The engine hands the show time; each
+/// playback reads it on its own clock (`local`).
+#[derive(Clone, Copy)]
 pub struct Ctx<'a> {
     pub now_us: u64,
     pub music: &'a MusicClock,
     pub base: &'a Layer,
     pub channels: &'a [LogicalChannel],
+    /// The show time, also once `now_us` is on a playback's clock.
+    pub real_us: u64,
+    pub clock: FnClock,
+    pub local: bool,
+}
+
+impl<'a> Ctx<'a> {
+    pub fn new(
+        now_us: u64,
+        music: &'a MusicClock,
+        base: &'a Layer,
+        channels: &'a [LogicalChannel],
+    ) -> Self {
+        Ctx {
+            now_us,
+            music,
+            base,
+            channels,
+            real_us: now_us,
+            clock: FnClock::SHOW,
+            local: false,
+        }
+    }
+
+    /// Beat position at `t_us`, a time of this context's clock.
+    pub fn beat_at(&self, t_us: u64) -> u64 {
+        self.clock.beat_at(t_us, self.music)
+    }
 }
 
 impl Playback {
@@ -343,26 +514,39 @@ impl Playback {
         }
     }
 
-    /// Time used to render: frozen while paused.
+    /// Time used to render, on its clock: frozen while paused.
     pub fn render_time(&self, now_us: u64) -> u64 {
-        self.paused_since.unwrap_or(now_us)
+        self.clock.us(now_us)
     }
 
-    /// Beat position used to render: frozen while paused.
+    /// Beat position used to render, on its clock: frozen while paused.
     pub fn render_beat(&self, now_us: u64, music: &MusicClock) -> u64 {
-        if self.paused_since.is_some() {
-            self.paused_beat
-        } else {
-            music.beat_at(now_us)
+        self.clock.beat(now_us, music)
+    }
+
+    /// The context read on this playback's clock.
+    fn local<'a>(&self, ctx: &Ctx<'a>) -> Ctx<'a> {
+        if ctx.local {
+            return *ctx;
         }
+        Ctx {
+            now_us: self.clock.us(ctx.now_us),
+            clock: self.clock,
+            local: true,
+            ..*ctx
+        }
+    }
+
+    /// Sets the speed from the show time `now_us` on, without a jump.
+    pub fn set_rate(&mut self, rate: u64, now_us: u64, music: &MusicClock) {
+        self.clock.set_rate(rate, now_us, music);
     }
 
     /// Takes the pause off, if any, so that what follows (a stop, a step or
-    /// cue change) starts from where it was frozen.
+    /// cue change) starts from where it was frozen. Its time does not move,
+    /// so the local `now_us` still holds.
     fn resume(&mut self, ctx: &Ctx<'_>) {
-        if self.paused_since.is_some() {
-            self.toggle_pause(ctx.now_us, ctx.music);
-        }
+        self.clock.set_paused(false, ctx.real_us, ctx.music);
     }
 
     fn spawn(&mut self, pool: &mut Vec<SceneInstance>, scene: Arc<CompiledScene>, ctx: &Ctx<'_>) {
@@ -406,6 +590,7 @@ impl Playback {
         content: &StepContent,
         ctx: &Ctx<'_>,
     ) {
+        let ctx = &self.local(ctx);
         pool.append(&mut self.instances);
         self.enter_step(pool, content, ctx);
         self.snap(ctx);
@@ -413,6 +598,7 @@ impl Playback {
 
     /// Skips the fades of everything playing.
     pub fn snap(&mut self, ctx: &Ctx<'_>) {
+        let ctx = &self.local(ctx);
         for inst in &mut self.instances {
             if let Some(scene) = inst.scene.clone() {
                 inst.rebind(scene, ctx.now_us, ctx.music.bpm(), ctx.base, ctx.channels);
@@ -428,6 +614,7 @@ impl Playback {
 
     /// Called right after activation.
     pub fn start(&mut self, pool: &mut Vec<SceneInstance>, ctx: &Ctx<'_>) {
+        let ctx = &self.local(ctx);
         match &mut self.kind {
             PlaybackKind::Scene(s) => {
                 let s = s.clone();
@@ -441,7 +628,7 @@ impl Playback {
                 state.step = first;
                 state.forward = state.chaser.direction == Direction::Forward;
                 state.step_start_us = ctx.now_us;
-                state.step_start_beat = ctx.music.beat_at(ctx.now_us);
+                state.step_start_beat = ctx.beat_at(ctx.now_us);
                 if let Some(content) = state.chaser.steps.get(first).map(|s| s.content.clone()) {
                     self.enter_step(pool, &content, ctx);
                 }
@@ -459,6 +646,7 @@ impl Playback {
 
     /// Stops with fades; returns true if the playback can be removed immediately.
     pub fn stop(&mut self, ctx: &Ctx<'_>) -> bool {
+        let ctx = &self.local(ctx);
         // Frozen, its fades would never end.
         self.resume(ctx);
         self.stopping = true;
@@ -490,6 +678,7 @@ impl Playback {
     }
 
     pub fn cue_go(&mut self, pool: &mut Vec<SceneInstance>, ctx: &Ctx<'_>) {
+        let ctx = &self.local(ctx);
         let PlaybackKind::CueList(state) = &mut self.kind else {
             return;
         };
@@ -504,6 +693,7 @@ impl Playback {
     }
 
     pub fn cue_back(&mut self, pool: &mut Vec<SceneInstance>, ctx: &Ctx<'_>) {
+        let ctx = &self.local(ctx);
         let PlaybackKind::CueList(state) = &mut self.kind else {
             return;
         };
@@ -520,6 +710,7 @@ impl Playback {
     }
 
     pub fn cue_goto(&mut self, pool: &mut Vec<SceneInstance>, ctx: &Ctx<'_>, index: usize) -> bool {
+        let ctx = &self.local(ctx);
         let PlaybackKind::CueList(state) = &mut self.kind else {
             return false;
         };
@@ -542,6 +733,7 @@ impl Playback {
         ctx: &Ctx<'_>,
         index: usize,
     ) -> bool {
+        let ctx = &self.local(ctx);
         let PlaybackKind::Chaser(state) = &mut self.kind else {
             return false;
         };
@@ -560,6 +752,7 @@ impl Playback {
         ctx: &Ctx<'_>,
         forward: bool,
     ) -> bool {
+        let ctx = &self.local(ctx);
         let PlaybackKind::Chaser(state) = &self.kind else {
             return false;
         };
@@ -600,7 +793,7 @@ impl Playback {
         let fade = step.fade.to_micros(ctx.music.bpm());
         state.step = pos;
         state.step_start_us = ctx.now_us;
-        state.step_start_beat = ctx.music.beat_at(ctx.now_us);
+        state.step_start_beat = ctx.beat_at(ctx.now_us);
         self.release_all(ctx, Some(fade));
         self.enter_step(pool, &content, ctx);
         true
@@ -623,41 +816,18 @@ impl Playback {
         self.spawn(pool, scene, ctx);
     }
 
-    /// Pauses, or resumes where it stopped: everything that counts time since
-    /// a start (instances, cue, effect cycle, step hold) moves on by the time
-    /// spent paused, in beats for what counts beats (from the beat it was
-    /// paused on, whatever the tempo did meanwhile).
+    /// Pauses, or resumes where it stopped: its clock stops at the show time
+    /// `now_us` and goes on from there (in beats from the beat it was paused
+    /// on, whatever the tempo did meanwhile).
     pub fn toggle_pause(&mut self, now_us: u64, music: &MusicClock) {
-        match self.paused_since.take() {
-            Some(since) => {
-                let d = now_us.saturating_sub(since);
-                let beats = music.beat_at(now_us).saturating_sub(self.paused_beat);
-                self.started_us = self.started_us.saturating_add(d);
-                self.started_beat = self.started_beat.saturating_add(beats);
-                if let PlaybackKind::Chaser(c) = &mut self.kind {
-                    c.step_start_us = c.step_start_us.saturating_add(d);
-                    c.step_start_beat = c.step_start_beat.saturating_add(beats);
-                }
-                for i in &mut self.instances {
-                    i.started_us = i.started_us.saturating_add(d);
-                    if let Some(r) = &mut i.released_at {
-                        *r = r.saturating_add(d);
-                    }
-                }
-                if let PlaybackKind::CueList(s) = &mut self.kind {
-                    s.cue_started_us = s.cue_started_us.saturating_add(d);
-                }
-            }
-            None => {
-                self.paused_since = Some(now_us);
-                self.paused_beat = music.beat_at(now_us);
-            }
-        }
+        let paused = !self.clock.is_paused();
+        self.clock.set_paused(paused, now_us, music);
     }
 
     /// Advances time-based behaviour. Returns true when the discrete state
     /// changed (step/cue change, end).
     pub fn advance(&mut self, pool: &mut Vec<SceneInstance>, ctx: &Ctx<'_>) -> bool {
+        let ctx = &self.local(ctx);
         let mut changed = false;
         // A single shot effect stops after one cycle; a fade out ends.
         if let Some((period, RunMode::SingleShot, _)) = self.effect_timing() {
@@ -666,8 +836,8 @@ impl Playback {
                     period,
                     self.started_us,
                     self.started_beat,
-                    self.render_time(ctx.now_us),
-                    self.render_beat(ctx.now_us, ctx.music),
+                    ctx.now_us,
+                    ctx.beat_at(ctx.now_us),
                 ) >= 1.0
             {
                 self.stop(ctx);
@@ -678,7 +848,7 @@ impl Playback {
             self.effect_until = None;
             changed = true;
         }
-        if self.paused_since.is_none() && !self.stopping {
+        if !self.clock.is_paused() && !self.stopping {
             changed |= match &self.kind {
                 PlaybackKind::Chaser(_) => self.advance_chaser(pool, ctx),
                 PlaybackKind::CueList(state) => {
@@ -705,7 +875,7 @@ impl Playback {
             };
         }
         // Retire finished instances (buffers go back to the pool).
-        let now = self.render_time(ctx.now_us);
+        let now = ctx.now_us;
         let mut i = 0;
         while i < self.instances.len() {
             if self.instances.get(i).is_some_and(|inst| inst.finished(now)) {
@@ -735,7 +905,7 @@ impl Playback {
             TimeValue::Beats(b) => {
                 let len = beats_to_fixed(b);
                 (
-                    ctx.music.beat_at(ctx.now_us) >= state.step_start_beat.saturating_add(len),
+                    ctx.beat_at(ctx.now_us) >= state.step_start_beat.saturating_add(len),
                     true,
                 )
             }
@@ -771,7 +941,6 @@ impl Playback {
             if let TimeValue::Beats(b) = step.hold {
                 let len = beats_to_fixed(b).max(1);
                 let late = ctx
-                    .music
                     .beat_at(ctx.now_us)
                     .saturating_sub(state.step_start_beat);
                 // Whole steps gone by: normally one. More when the step was
@@ -788,7 +957,7 @@ impl Playback {
                 state.step_start_us = ctx.now_us;
             }
             // The next step may count in beats: from the same boundary.
-            state.step_start_beat = ctx.music.beat_at(state.step_start_us);
+            state.step_start_beat = ctx.beat_at(state.step_start_us);
         }
         match next {
             Some(nx) => {

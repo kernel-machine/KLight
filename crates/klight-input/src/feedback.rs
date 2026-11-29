@@ -891,6 +891,7 @@ colors = [ { value = 0, color = "#000000" }, { value = 5, color = "#ff0000" }, {
             level: 1.0,
             position: Some(0),
             paused,
+            speed: 1.0,
             playing: vec![FunctionId(step)],
         };
         let mut rt = RuntimeSnapshot::default();

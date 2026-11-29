@@ -205,6 +205,7 @@ fn runtime_state_roundtrip() {
             position: Some(2),
             playing: Vec::new(),
             paused: false,
+            speed: 1.0,
         }],
         ..RuntimeState::default()
     };

@@ -705,6 +705,7 @@ mod tests {
             level: 1.0,
             position: None,
             paused,
+            speed: 1.0,
             playing: step_function.into_iter().collect(),
         }
     }

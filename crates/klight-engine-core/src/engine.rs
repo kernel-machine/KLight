@@ -36,7 +36,8 @@ use crate::frame::{DmxFrame, FrameSlot};
 use crate::live::{self, LivePalette};
 use crate::music::MusicClock;
 use crate::playback::{
-    scale, ChaserState, Ctx, CueState, Layer, Playback, PlaybackKind, SceneInstance,
+    scale, speed_rate, ChaserState, Ctx, CueState, FnClock, Layer, Playback, PlaybackKind,
+    SceneInstance,
 };
 use crate::raw::{self, apply_raw_channels, RawChannel, RawUniverse};
 use crate::scene_edit::add_scene_members;
@@ -315,7 +316,8 @@ impl Engine {
                         id: p.id,
                         level: f32::from(p.level) / 65535.0,
                         position: p.position(),
-                        paused: p.paused_since.is_some(),
+                        paused: p.clock.is_paused(),
+                        speed: p.clock.speed(),
                         playing,
                     }
                 })
@@ -496,12 +498,7 @@ impl Engine {
             };
             let channels = &self.compiled.channels;
             let base = &self.rt.base;
-            let ctx = Ctx {
-                now_us: now,
-                music: &self.rt.music,
-                base,
-                channels,
-            };
+            let ctx = Ctx::new(now, &self.rt.music, base, channels);
             match (&mut p.kind, cf) {
                 (PlaybackKind::Scene(s), CompiledFunction::Scene(new)) => {
                     *s = new.clone();
@@ -1760,12 +1757,7 @@ impl Engine {
     fn ctx_parts(&mut self) -> (Ctx<'_>, &mut Vec<Playback>, &mut Vec<SceneInstance>) {
         let rt = &mut self.rt;
         (
-            Ctx {
-                now_us: self.now_us,
-                music: &rt.music,
-                base: &rt.base,
-                channels: &self.compiled.channels,
-            },
+            Ctx::new(self.now_us, &rt.music, &rt.base, &self.compiled.channels),
             &mut rt.playbacks,
             &mut rt.pool,
         )
@@ -1833,8 +1825,7 @@ impl Engine {
             stopping: false,
             started_us: now,
             started_beat,
-            paused_since: None,
-            paused_beat: 0,
+            clock: FnClock::SHOW,
             groups: 0,
             effect_until: None,
         };
@@ -2234,7 +2225,7 @@ impl Engine {
             return self.start_function(id);
         }
         self.with_playback(id, |p, pool, ctx| {
-            if p.paused_since.is_some() {
+            if p.clock.is_paused() {
                 p.toggle_pause(ctx.now_us, ctx.music);
             } else {
                 p.cue_go(pool, ctx);
@@ -2470,12 +2461,7 @@ impl Engine {
         // 1. Advance playbacks.
         {
             let rt = &mut self.rt;
-            let ctx = Ctx {
-                now_us: now,
-                music: &rt.music,
-                base: &rt.base,
-                channels: &self.compiled.channels,
-            };
+            let ctx = Ctx::new(now, &rt.music, &rt.base, &self.compiled.channels);
             for p in rt.playbacks.iter_mut() {
                 if p.advance(&mut rt.pool, &ctx) {
                     self.dirty = true;
@@ -2525,7 +2511,7 @@ impl Engine {
             };
             let beat = p.render_beat(now, &self.rt.music);
             let turns = |period| cycle_turns(period, start_us, start_beat, t, beat);
-            let remaining = p.effect_until.map(|until| until.saturating_sub(now));
+            let remaining = p.effect_until.map(|until| until.saturating_sub(t));
             let base = &self.rt.base;
             let focus = &self.rt.focus;
             let movement = |m: &CompiledMovement, layer: &mut Layer| {
@@ -2698,6 +2684,9 @@ impl Engine {
                         }
                     }
                     _ => p.snap(&ctx),
+                }
+                if let Some(rate) = speed_rate(a.speed) {
+                    p.set_rate(rate, now, ctx.music);
                 }
                 if a.paused {
                     p.toggle_pause(now, ctx.music);
