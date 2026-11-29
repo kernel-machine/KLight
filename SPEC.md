@@ -500,15 +500,27 @@ and blackout still apply to intensity channels, position limits to pan and tilt.
   not undoable, allowed in Show mode.
 
 **Fader bank.** `AddFaderBank` creates, in one undo step, a plain `Frame` with N
-(1 to 64) sliders in the chosen mode and size, laid out in rows of up to eight
-and labelled "Fader 1…N"; a channel bank also gets a **Release bank** button.
+(1 to 64) sliders in the chosen mode and size, laid out in rows of up to eight.
 There is no new widget kind: afterwards they are ordinary widgets. The sliders
 can be bound at once to: the same channel of each member of a group (fader *i*
 on member *i*), consecutive channels of a fixture (a 16-bit channel counts
 once), or a list of functions (fader *i* on function *i*, in Playback or
 Submaster mode). More faders than there are members, channels or functions are
-refused. Banks work inside frame pages: 8 faders × 4 pages put 32 channels on an
-8-fader controller.
+refused.
+- **Pages.** The frame has 1 to N pages (never an empty one). The faders are
+  spread over them in order, as evenly as they go, the first pages taking one
+  more when it does not divide. A channel bank has a **Release bank** button on
+  every page (it releases the faders of all of them). So 32 faders on 4 pages
+  put 32 channels on an 8-fader controller.
+- **Names**, given by the core so that the operator knows what each fader
+  moves. Channel of a group: the frame takes the name of the channel and each
+  fader the name of its fixture (with the number of the head, "Bar · 2", when a
+  fixture has more than one fader). Channels of a fixture: the frame takes the
+  name of the fixture and each fader the name of its channel (with its place in
+  the mode when two have the same). Functions: each fader takes the name of its
+  function. Unbound faders are "Fader 1…N" and, like a bank of functions, their
+  frame is "Fader bank". The names are ordinary labels: renaming the fixture or
+  function later does not change them.
 
 In Design mode every widget, inside frames too, is resized by dragging its
 bottom right corner, in steps of 10 px.
