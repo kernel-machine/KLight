@@ -346,6 +346,39 @@ impl VirtualConsole {
         walk(&self.widgets, id, pages).unwrap_or(false)
     }
 
+    /// Whether widgets `a` and `b` can never be shown together: they sit on
+    /// different pages of a frame that contains them both (or one of the
+    /// pages holds the other). Unknown ids, a widget and itself and widgets
+    /// outside any paged frame can be shown together.
+    pub fn never_shown_together(&self, a: WidgetId, b: WidgetId) -> bool {
+        /// The (frame, page) pairs from the top down to `id`, for paged frames.
+        fn path(ws: &[Widget], id: WidgetId, out: &mut Vec<(WidgetId, u16)>) -> bool {
+            for w in ws {
+                if w.id == id {
+                    return true;
+                }
+                let paged = w.kind.page_layout().is_some();
+                for c in &w.children {
+                    let before = out.len();
+                    if paged {
+                        out.push((w.id, c.props.page));
+                    }
+                    if path(std::slice::from_ref(c), id, out) {
+                        return true;
+                    }
+                    out.truncate(before);
+                }
+            }
+            false
+        }
+        let (mut pa, mut pb) = (Vec::new(), Vec::new());
+        if !path(&self.widgets, a, &mut pa) || !path(&self.widgets, b, &mut pb) {
+            return false;
+        }
+        pa.iter()
+            .any(|(frame, page)| pb.iter().any(|(f, p)| f == frame && p != page))
+    }
+
     /// The widgets that are visible and active when each frame shows the page
     /// `pages` says (page 0 for frames not listed): those on the current page
     /// of every ancestor frame.

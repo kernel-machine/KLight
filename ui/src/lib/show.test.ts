@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { beatFlash } from './beat';
 import { channelMap, colorSequence, frameFromFunctions, frameKind, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
 import { sceneValueColor } from './core';
-import type { InputMapping, Show, Widget } from './protocol';
+import type { InputMapping, Show, VirtualConsole, Widget } from './protocol';
 
 const def = {
   manufacturer: 'G',
@@ -262,6 +262,21 @@ describe('mappingConflicts', () => {
     expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 4 })).toEqual({ same: true, others: [] });
     expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 5 }).others.map((x) => x.id)).toEqual([1]);
     expect(mappingConflicts(mappings, 'pad', { ...note, note: 40 }, { type: 'tap_tempo' })).toEqual({ same: false, others: [] });
+  });
+
+  it('does not count a widget on another page of the same frame as a conflict', () => {
+    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true });
+    const button = (id: number, page: number): Widget => ({ id, kind: { type: 'button', action: 'Toggle' }, props: props(page), function: null, children: [] });
+    const console: VirtualConsole = {
+      widgets: [{ id: 1, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: props(0), function: null, children: [button(4, 0), button(6, 1), button(7, 0)] }, button(8, 0)],
+    };
+    // Button 6 is on page 2 of the frame that holds button 4: the same control can drive both.
+    expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 6 }, console)).toEqual({ same: false, others: [] });
+    // Same page, or outside the frame: both are on the screen at once.
+    expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 7 }, console).others.map((x) => x.id)).toEqual([1]);
+    expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 8 }, console).others.map((x) => x.id)).toEqual([1]);
+    // Without the console nothing is known: the warning stays.
+    expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 6 }).others.map((x) => x.id)).toEqual([1]);
   });
 });
 

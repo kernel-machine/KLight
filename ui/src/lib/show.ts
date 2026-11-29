@@ -15,6 +15,7 @@ import type {
   InputMessage,
   FunctionCategory,
   FunctionFolder,
+  VirtualConsole,
   Widget,
   WidgetKind,
   InputMapping,
@@ -42,7 +43,7 @@ export {
   maxSequenceColors,
   nextFreeAddress,
 } from './core';
-import { colorToHex, functionColor as coreFunctionColor, headCount } from './core';
+import { colorToHex, functionColor as coreFunctionColor, headCount, widgetsNeverShownTogether } from './core';
 
 export function defKey(d: FixtureDefinition): string {
   return `${d.manufacturer}/${d.model}`;
@@ -214,16 +215,20 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
 /**
  * Where a learned control is already used: `same` if it already drives
  * `target`, `others` = mappings of the same control to something else (its
- * LED can show only one of them: the first).
+ * LED can show only one of them: the first). Given the console, widgets on
+ * different pages of a frame are not conflicts: they are never shown together.
  */
 export function mappingConflicts(
   mappings: InputMapping[],
   device: string,
   message: InputMessage,
   target: InputTarget,
+  console?: VirtualConsole,
 ): { same: boolean; others: InputMapping[] } {
   const ofControl = mappings.filter((m) => m.device === device && sameJson(m.message, message));
-  return { same: ofControl.some((m) => sameJson(m.target, target)), others: ofControl.filter((m) => !sameJson(m.target, target)) };
+  const apart = (m: InputMapping) =>
+    !!console && target.type === 'widget' && m.target.type === 'widget' && widgetsNeverShownTogether(console, target.id, m.target.id);
+  return { same: ofControl.some((m) => sameJson(m.target, target)), others: ofControl.filter((m) => !sameJson(m.target, target) && !apart(m)) };
 }
 
 /**

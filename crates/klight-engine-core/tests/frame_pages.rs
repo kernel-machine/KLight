@@ -402,3 +402,37 @@ fn a_solo_frame_stops_the_siblings_of_every_page() {
     ok(&mut e, 3, Command::WidgetPress { id: SECOND });
     assert_eq!(running(&e), vec![FunctionId(2)]);
 }
+
+#[test]
+fn widgets_on_different_pages_of_a_frame_are_never_shown_together() {
+    let c = console();
+    // Two pages of the same frame (and what the second page holds).
+    assert!(c.never_shown_together(FIRST, SECOND));
+    assert!(c.never_shown_together(FIRST, NESTED));
+    assert!(c.never_shown_together(FIRST, INNER));
+    // The same page, a widget and its own frame, a widget with itself.
+    assert!(!c.never_shown_together(SECOND, INNER));
+    assert!(!c.never_shown_together(OUTER, FIRST));
+    assert!(!c.never_shown_together(FIRST, FIRST));
+    // Unknown ids: nothing is known, so they may be shown together.
+    assert!(!c.never_shown_together(FIRST, WidgetId(99)));
+}
+
+#[test]
+fn widgets_of_a_frame_without_pages_or_outside_frames_can_be_shown_together() {
+    let c = VirtualConsole {
+        widgets: vec![
+            button(WidgetId(1), 0, 1),
+            button(WidgetId(2), 0, 2),
+            frame(
+                WidgetId(3),
+                1,
+                false,
+                vec![button(WidgetId(4), 0, 1), button(WidgetId(5), 0, 2)],
+            ),
+        ],
+    };
+    assert!(!c.never_shown_together(WidgetId(1), WidgetId(2)));
+    assert!(!c.never_shown_together(WidgetId(1), WidgetId(4)));
+    assert!(!c.never_shown_together(WidgetId(4), WidgetId(5)));
+}

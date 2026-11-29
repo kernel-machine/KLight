@@ -101,7 +101,7 @@
       const latest = app.s.show ?? show;
       const current = latest.input_mappings;
       const target = kind === 'widget' ? ({ type: 'widget', id: w.id } as const) : ({ type: kind, frame: w.id } as const);
-      const { same, others } = mappingConflicts(current, l.device, l.message, target);
+      const { same, others } = mappingConflicts(current, l.device, l.message, target, latest.virtual_console);
       if (same) {
         notify('That control is already mapped to this widget', 'warning');
         return;

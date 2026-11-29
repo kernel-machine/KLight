@@ -581,7 +581,10 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   any of its ancestors, is not the current one) is ignored. So the same
   controller key or fader drives different widgets on different pages. The set
   of visible widgets is rebuilt when the pages or the console change, not per
-  message. Page next/previous are mappable (`FramePageNext`,
+  message. Learning a control already mapped to a widget on another page of
+  the same frame is not a conflict (`VirtualConsole::never_shown_together`,
+  exposed to the UI through the wasm crate); anything else still warns.
+  Page next/previous are mappable (`FramePageNext`,
   `FramePagePrevious` targets); a mapping to a frame that is not visible is
   ignored like any other.
 - **MIDI learn**: the client asks the core for learn mode; the core answers

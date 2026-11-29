@@ -83,7 +83,7 @@
       const l = await client.learn({ signal: learnAbort.signal });
       const target = targetFromKey(learnTarget);
       const latest = app.s.show ?? show;
-      const { same, others } = mappingConflicts(latest.input_mappings, l.device, l.message, target);
+      const { same, others } = mappingConflicts(latest.input_mappings, l.device, l.message, target, latest.virtual_console);
       if (same) {
         notify(`${describeMsg(l.message)} is already mapped to ${describeTarget(target)}`, 'warning');
         return;

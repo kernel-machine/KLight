@@ -453,6 +453,15 @@ pub fn frame_can_step(pages: u16, circular: bool, current: u16, forward: bool) -
     .is_some()
 }
 
+/// Whether widgets `a` and `b` of the JSON `VirtualConsole` can never be shown
+/// together (different pages of a frame that holds them both); the rule is the
+/// core's.
+#[wasm_bindgen]
+pub fn widgets_never_shown_together(console: &str, a: u32, b: u32) -> bool {
+    serde_json::from_str::<klight_model::vc::VirtualConsole>(console)
+        .is_ok_and(|c| c.never_shown_together(klight_model::WidgetId(a), klight_model::WidgetId(b)))
+}
+
 /// `[left, right, bottom, top]`: the degrees at which a head calibrated as the
 /// JSON `AreaCalibration` points at each edge of its area.
 #[wasm_bindgen]

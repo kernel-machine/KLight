@@ -98,7 +98,8 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   every frame starts on its first page when the show loads. A page cannot be
   removed while widgets still sit on it. On a MIDI controller, the same key
   can be mapped to a widget of each page (it drives the one of the page
-  showing, and its LED follows), and *Next page* / *Previous page* can be
+  showing, and its LED follows; learning it for the second page does not
+  warn that it is already mapped), and *Next page* / *Previous page* can be
   mapped to a frame's keys; their LEDs light while the frame can move.
 - **Simple Desk**: tap a group or some fixtures, then an intention (intensity,
   color, position in degrees, fan, gobo, strobe in Hz). Save as a scene or
