@@ -67,7 +67,7 @@
     const w: Widget = {
       id,
       kind,
-      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null },
+      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true },
       function: null,
       children: [],
     };
@@ -178,6 +178,9 @@
     <option value="">{w.kind.type === 'knob' ? 'Playback level' : '— none —'}</option>{#each show.areas ?? [] as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></label>
   <label>Glide <select aria-label="Focus glide" value={JSON.stringify(w.props.glide)} onchange={(e) => setProps(w.id, { glide: JSON.parse(e.currentTarget.value) as TimeValue })}>
     {#each GLIDES as [label, value] (label)}<option value={JSON.stringify(value)}>{label}</option>{/each}</select></label>
+  {#if w.kind.type === 'xy_pad'}
+    <label><input type="checkbox" aria-label="Show zoom" checked={w.props.show_zoom} onchange={(e) => setProps(w.id, { show_zoom: e.currentTarget.checked })} /> Show zoom</label>
+  {/if}
   {#if w.kind.type === 'button' && w.kind.action === 'RecallFocus'}
     {@const stored = w.props.focus}
     <div class="row">
@@ -197,7 +200,7 @@
       <button onclick={() => add({ type: 'button', action: 'Toggle' }, DEFAULT_BUTTON_LABEL)}>Button</button>
       <button onclick={() => add({ type: 'slider', mode: 'Playback' }, 'Fader', 70, 220)}>Slider</button>
       <button onclick={() => add({ type: 'knob' }, 'Knob', 100, 130)}>Knob</button>
-      <button onclick={() => add({ type: 'xy_pad' }, 'Focus', 160, 160)} disabled={!(show.areas ?? []).length} title="Moves the live focus of an area (create areas in Fixtures)">Focus pad</button>
+      <button onclick={() => add({ type: 'xy_pad' }, 'Focus', 220, 160)} disabled={!(show.areas ?? []).length} title="Moves the live focus of an area (create areas in Fixtures)">Focus pad</button>
       <button onclick={() => add({ type: 'cue_list' }, 'Cue list', 140, 90)}>Cue list</button>
       <button onclick={() => add({ type: 'frame', pages: 1 }, 'Frame', 360, 240)}>Frame</button>
       <button onclick={() => add({ type: 'solo_frame' }, 'Solo frame', 360, 240)}>Solo frame</button>

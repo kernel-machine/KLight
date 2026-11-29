@@ -4,7 +4,7 @@
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
-  import { padFromFocus, knobFromZoom, widgetLight } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetLight, areaIsDriven } from '../lib/core';
 
   let {
     widget,
@@ -38,6 +38,12 @@
   const padTarget = $derived(focus ? padFromFocus(focus.target_x, focus.target_y, focus.target_zoom) : ([0.5, 0.5] as [number, number]));
   const padNow = $derived(focus ? padFromFocus(focus.x, focus.y, focus.zoom) : padTarget);
   const zoomKnob = $derived(focus ? knobFromZoom(focus.target_zoom) : 0);
+  const padHint = $derived.by(() => {
+    const state = app.s.runtime?.state;
+    if (p.area === null || !focus || !state || !app.s.show) return '';
+    if (focus.target_zoom >= 1) return 'Zoom in to move the focus';
+    return areaIsDriven(app.s.show, state.active, p.area) ? '' : 'No movement on this area is playing';
+  });
   let pad = $state<HTMLElement>();
   let padDragging = false;
   function padMove(e: PointerEvent) {
@@ -191,6 +197,7 @@
     {/each}
   {:else if widget.kind.type === 'xy_pad'}
     <div class="label">{p.label}</div>
+    <div class="pad-row">
     <div
       class="focus-pad"
       bind:this={pad}
@@ -208,6 +215,12 @@
       <span class="mark now" style="left:{padNow[0] * 100}%; top:{(1 - padNow[1]) * 100}%"></span>
       <span class="mark target" style="left:{padTarget[0] * 100}%; top:{(1 - padTarget[1]) * 100}%"></span>
     </div>
+    {#if p.show_zoom}
+      <input class="zoom-fader" type="range" min="0" max="1" step="0.005" aria-label="Pad zoom" value={zoomKnob} disabled={design || p.area === null}
+        oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })} />
+    {/if}
+    </div>
+    {#if padHint}<div class="hint">{padHint}</div>{/if}
     <div class="val">{p.area === null ? 'No area' : focus ? `Zoom ${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : ''}</div>
   {:else if widget.kind.type === 'knob'}
     <div class="label">{p.label}</div>
@@ -260,7 +273,10 @@
   /* Above the widget's own content (the children of a frame included). */
   .resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 1; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--muted) 50%); opacity: 0.6; }
   .resize:hover { opacity: 1; }
-  .focus-pad { position: relative; flex: 1; min-height: 0; width: calc(100% - 12px); margin: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); touch-action: none; cursor: crosshair; }
+  .pad-row { display: flex; flex: 1; min-height: 0; width: calc(100% - 12px); box-sizing: border-box; gap: 4px; margin: 2px 6px; }
+  .zoom-fader { writing-mode: vertical-lr; direction: rtl; width: 14px; flex: none; }
+  .hint { font-size: 10px; color: var(--muted, #888); text-align: center; }
+  .focus-pad { position: relative; flex: 1; min-height: 0; margin: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); touch-action: none; cursor: crosshair; }
   .focus-pad .axis { position: absolute; background: var(--border); pointer-events: none; }
   .focus-pad .axis.h { left: 0; right: 0; top: 50%; height: 1px; }
   .focus-pad .axis.v { top: 0; bottom: 0; left: 50%; width: 1px; }

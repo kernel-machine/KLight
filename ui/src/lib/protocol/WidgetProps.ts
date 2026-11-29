@@ -21,4 +21,8 @@ glide: TimeValue,
 /**
  * The focus a [`ButtonAction::RecallFocus`] button goes to.
  */
-focus: FocusPreset | null, };
+focus: FocusPreset | null, 
+/**
+ * Whether an XY pad shows its zoom fader next to the pad.
+ */
+show_zoom: boolean, };

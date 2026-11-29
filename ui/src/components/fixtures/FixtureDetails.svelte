@@ -3,7 +3,7 @@
   import { app, run } from '../../lib/app.svelte';
   import { conflictsWith, definitionOf, footprint, groupColor, groupsOf, hasColorMixing, hasPosition, modeOf } from '../../lib/show';
   import type { AreaCalibration, AreaEdge, AreaId, Orientation, PatchedFixture, PositionLimits } from '../../lib/protocol';
-  import { calibrationWithWidth } from '../../lib/core';
+  import { calibrationEdges, calibrationWithEdge } from '../../lib/core';
   import ChannelIcon from '../ChannelIcon.svelte';
 
   let { id, onclose }: { id: number; onclose: () => void } = $props();
@@ -81,24 +81,33 @@
     await run({ type: 'set_area_calibration', fixture: f.id, area, calibration });
     if (sentAreas.get(area) === calibration) sentAreas.delete(area);
   }
-  // The form shows the whole width and height; the engine keeps half of each.
-  const AREA_FIELDS: Array<[string, string]> = [
-    ['center_pan', 'center pan'],
-    ['center_tilt', 'center tilt'],
-    ['half_pan', 'width pan'],
-    ['half_tilt', 'width tilt'],
-  ];
-  const shown = (c: AreaCalibration, key: string) => (key.startsWith('half') ? Math.abs(c[key as 'half_pan' | 'half_tilt']) * 2 : c[key as 'center_pan' | 'center_tilt']);
-  function setCalibration(area: AreaId, key: string, raw: string) {
+  /** The degrees of each edge: what the head pointed at when its button was pressed (pan for Left/Right, tilt for Bottom/Top). */
+  function setEdge(area: AreaId, edge: AreaEdge, raw: string) {
     const value = Number(raw);
     const c = calibrationOf(area);
     if (!c || raw.trim() === '' || !Number.isFinite(value)) return;
-    if (key.startsWith('half')) {
-      // The core keeps the direction of the axis (the sign of its half).
-      const next = calibrationWithWidth(c, key === 'half_pan', value);
-      return next ? sendCalibration(area, next) : undefined;
-    }
-    return sendCalibration(area, { ...c, [key]: value });
+    const next = calibrationWithEdge(c, edge, value);
+    return next ? sendCalibration(area, next) : undefined;
+  }
+  /** The edge aimed at last for each area, so its button stays lit. */
+  let lastEdge = $state<Record<number, AreaEdge>>({});
+  /** Who the edge buttons aim for: this fixture alone, or every fixture of one of its groups (one press per edge for the whole group). */
+  let target = $state<'self' | number>('self');
+  $effect(() => {
+    void id;
+    target = 'self';
+  });
+  const targetGroup = $derived(target === 'self' ? null : (show.groups.find((g) => g.id === target) ?? null));
+  const targets = $derived(targetGroup ? [...new Set(targetGroup.members.map((m) => m.fixture))] : f ? [f.id] : []);
+  async function aim(area: AreaId, edge: AreaEdge) {
+    if (!f || !targets.length) return;
+    if (await run({ type: 'calibrate_area_edge', fixtures: targets, area, edge })) lastEdge[area] = edge;
+  }
+  /** Gives the other fixtures of the group the calibration shown here. */
+  async function copyToGroup(area: AreaId) {
+    const c = calibrationOf(area);
+    if (!f || !c || !targetGroup) return;
+    for (const other of targets) if (other !== f.id) await run({ type: 'set_area_calibration', fixture: other, area, calibration: c });
   }
   const EDGES: Array<[AreaEdge, string]> = [
     ['Left', 'Left'],
@@ -176,27 +185,39 @@
 
       <h3>Areas</h3>
       <div class="muted small">Point the light at each edge of an area (with the Simple Desk or the programmer) and press the matching button. Movements written on the area then fit it in any venue.</div>
+      {#if groupsOf(show, f.id).length}
+        <label class="row">Calibrate
+          <select aria-label="Calibrate for" bind:value={target}>
+            <option value="self">This fixture</option>
+            {#each groupsOf(show, f.id) as g (g.id)}<option value={g.id}>Group {g.name} ({new Set(g.members.map((m) => m.fixture)).size})</option>{/each}
+          </select>
+        </label>
+      {/if}
       {#each areas as area (area.id)}
         {@const cal = calibrationOf(area.id)}
+        {@const edges = cal ? calibrationEdges(cal) : null}
         <div class="area" role="group" aria-label={`Area ${area.name}`}>
           <div class="row">
             <input class="name" aria-label={`Name of ${area.name}`} value={area.name} onchange={(e) => run({ type: 'rename_area', area: area.id, name: e.currentTarget.value })} />
             <span class="muted small">{cal ? 'calibrated' : 'not calibrated'}</span>
             <span class="spacer"></span>
+            {#if cal && targetGroup}<button aria-label={`Copy ${area.name} calibration to group`} title="Give every fixture of the group this fixture's calibration" onclick={() => copyToGroup(area.id)}>Copy to group</button>{/if}
             {#if cal}<button onclick={() => sendCalibration(area.id, null)}>Clear</button>{/if}
             <button class="danger" aria-label={`Delete area ${area.name}`} onclick={() => run({ type: 'delete_area', area: area.id })}>Delete</button>
           </div>
-          <div class="row" role="group" aria-label={`Aim at an edge of ${area.name}`}>
+          <div class="edges" role="group" aria-label={`Aim at an edge of ${area.name}`}>
             {#each EDGES as [edge, label] (edge)}
-              <button aria-label={`${area.name}: ${label} edge`} onclick={() => run({ type: 'calibrate_area_edge', fixtures: [f.id], area: area.id, edge })}>{label}</button>
+              <div class="edge">
+                <button class:lit={lastEdge[area.id] === edge} aria-pressed={lastEdge[area.id] === edge} aria-label={`${area.name}: ${label} edge`} title={`Aim the light at the ${label.toLowerCase()} edge of the area, then press`} onclick={() => aim(area.id, edge)}>{label}</button>
+                {#if edges}
+                  <label class="muted small">{edge === 'Left' || edge === 'Right' ? 'pan' : 'tilt'} (°)
+                    <input type="number" step="1" aria-label={`${area.name} ${label} edge value`} value={Math.round(edges[edge] * 100) / 100} onchange={(e) => setEdge(area.id, edge, e.currentTarget.value)} />
+                  </label>
+                {/if}
+              </div>
             {/each}
           </div>
           {#if cal}
-            <div class="grid limits">
-              {#each AREA_FIELDS as [key, label] (key)}
-                <label>{label} (°) <input type="number" step="1" aria-label={`${area.name} ${label}`} value={Math.round(shown(cal, key) * 100) / 100} onchange={(e) => setCalibration(area.id, key, e.currentTarget.value)} /></label>
-              {/each}
-            </div>
             {#if cal.half_pan < 0 || cal.half_tilt < 0}
               <div class="muted" style="font-size:0.85em">Inverted: {[cal.half_pan < 0 ? 'pan' : '', cal.half_tilt < 0 ? 'tilt' : ''].filter(Boolean).join(' and ')} run the other way here than on the room.</div>
             {/if}
@@ -243,4 +264,8 @@
   .area .name { flex: 1; min-width: 0; }
   .chan { display: inline-flex; align-items: center; gap: 8px; }
   .channels td { padding: 3px 8px; font-size: 13px; }
+  .edges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .edge { display: flex; flex-direction: column; gap: 3px; }
+  .edge input { width: 100%; }
+  .edge button.lit { background: var(--accent); color: #fff; border-color: var(--accent); }
 </style>

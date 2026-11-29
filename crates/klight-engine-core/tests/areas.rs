@@ -1205,3 +1205,100 @@ fn a_shape_runs_the_other_way_round_on_a_mirrored_area() {
     let same = movement_on_area(&circle, ROOM, &CAL1);
     assert_eq!((same.direction, same.rotation), (Direction::Forward, 30.0));
 }
+
+// ------------------------------------------------- usability follow-ups
+
+#[test]
+fn an_xy_pad_sets_the_zoom_like_the_knob_and_still_holds_the_focus() {
+    let mut e = engine(show());
+    console(&mut e, vec![widget(1, WidgetKind::XyPad, on_room_props())]);
+    // 1 is the smallest focus, 0 the whole area, as on the knob.
+    ok(
+        &mut e,
+        1,
+        Command::WidgetSetValue {
+            id: WidgetId(1),
+            value: 1.0,
+        },
+    );
+    assert!((focus_of(&e).zoom - MIN_FOCUS_ZOOM).abs() < 1e-6);
+    // The center is unchanged and the pad can move it now.
+    ok(
+        &mut e,
+        2,
+        Command::WidgetSetPosition {
+            id: WidgetId(1),
+            x: 1.0,
+            y: 1.0,
+        },
+    );
+    assert!(focus_of(&e).x > 0.5);
+    ok(
+        &mut e,
+        3,
+        Command::WidgetSetValue {
+            id: WidgetId(1),
+            value: 0.0,
+        },
+    );
+    assert_eq!(focus_of(&e).zoom, 1.0);
+    assert_eq!((focus_of(&e).x, focus_of(&e).y), (0.0, 0.0));
+    // Out of range is refused, and automation cannot take the zoom back.
+    let r = err(
+        &mut e,
+        4,
+        Command::WidgetSetValue {
+            id: WidgetId(1),
+            value: 2.0,
+        },
+    );
+    assert!(matches!(r, CommandError::InvalidValue { .. }), "{r:?}");
+    let auto = CommandEnvelope {
+        id: 9,
+        source: CommandSource::Automation { name: "a".into() },
+        command: Command::ResetAreaFocus {
+            area: ROOM,
+            glide: TimeValue::ZERO,
+        },
+    };
+    assert!(matches!(
+        e.apply(5, auto).result,
+        Err(CommandError::Overridden)
+    ));
+}
+
+#[test]
+fn the_edges_of_a_calibration_are_where_the_head_was_aimed() {
+    use klight_model::AreaEdge::*;
+    let c = AreaCalibration::with_edge(None, Left, 30.0, Some(0.0));
+    let c = AreaCalibration::with_edge(Some(c), Right, -30.0, Some(0.0));
+    assert_eq!(c.edge_value(Left), 30.0);
+    assert_eq!(c.edge_value(Right), -30.0);
+    assert_eq!((c.edge_value(Bottom), c.edge_value(Top)), (-10.0, 10.0));
+    // Setting an edge moves only that one.
+    let moved = AreaCalibration::with_edge(Some(c), Left, 10.0, None);
+    assert_eq!(moved.edge_value(Left), 10.0);
+    assert_eq!(moved.edge_value(Right), -30.0);
+}
+
+#[test]
+fn an_area_is_driven_while_a_movement_on_it_plays() {
+    use klight_engine_core::effects::area_is_driven;
+    let mut e = started(show(), on_room(SPOT1_ONLY));
+    let snap = e.snapshot();
+    assert!(area_is_driven(e.show(), &snap.state.active, ROOM));
+    assert!(!area_is_driven(e.show(), &snap.state.active, AreaId(42)));
+    ok(&mut e, 5, Command::StopFunction { id: FX });
+    let snap = e.snapshot();
+    assert!(!area_is_driven(e.show(), &snap.state.active, ROOM));
+    // A movement in degrees does not drive the area.
+    let mut f = started(
+        show(),
+        MovementEffect {
+            area: None,
+            ..on_room(SPOT1_ONLY)
+        },
+    );
+    f.tick(0);
+    assert!(!area_is_driven(f.show(), &f.snapshot().state.active, ROOM));
+}

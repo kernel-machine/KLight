@@ -1487,6 +1487,17 @@ impl Engine {
                     w.props.glide,
                 )?;
             }
+            // The pad drives the whole focus: its position the center, its
+            // value the zoom (as on the knob), so a pad is usable on its own.
+            (WidgetKind::XyPad, Command::WidgetSetValue { value, .. })
+                if w.props.area.is_some() =>
+            {
+                let v = finite01(value, "value")?;
+                let area = widget_area(w)?;
+                let current = self.focus_target(area)?;
+                let (x, y, zoom) = clamp_focus(current.x, current.y, zoom_from_knob(v));
+                self.go_to_focus(area, Focus { x, y, zoom }, w.props.glide)?;
+            }
             (WidgetKind::Knob, Command::WidgetSetValue { value, .. }) if w.props.area.is_some() => {
                 let v = finite01(value, "value")?;
                 let area = widget_area(w)?;

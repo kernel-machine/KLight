@@ -307,6 +307,21 @@ pub fn movement_in_degrees(e: &MovementEffect, cal: &AreaCalibration) -> Movemen
     }
 }
 
+/// Whether a movement written on `area` is playing (itself, or inside a
+/// chaser or a collection that runs): only then do the heads follow the focus
+/// of the area.
+pub fn area_is_driven(show: &Show, active: &[klight_model::ActiveFunction], area: AreaId) -> bool {
+    let on_area = |id: klight_model::FunctionId| {
+        matches!(
+            show.function(id).map(|f| &f.kind),
+            Some(klight_model::FunctionKind::MovementEffect(m)) if m.area == Some(area)
+        )
+    };
+    active
+        .iter()
+        .any(|a| on_area(a.id) || a.playing.iter().any(|p| on_area(*p)))
+}
+
 /// Calibration used to read a shape in degrees when no head of its group has
 /// one for the area it was written on.
 const FALLBACK_CALIBRATION: AreaCalibration = AreaCalibration {
