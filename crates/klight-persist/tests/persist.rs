@@ -351,6 +351,40 @@ fn channel_faders_load_from_the_v5_example() {
 }
 
 #[test]
+fn speed_and_animation_widgets_load_from_the_v5_example() {
+    use klight_model::input_map::InputTarget;
+    use klight_model::vc::{ButtonAction, SliderMode, WidgetKind};
+    use klight_model::AnimationControl;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/show_v5.json");
+    let show = parse_show_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let bank = &show.virtual_console.widgets[2].children;
+    let widget = |id: u32| bank.iter().find(|w| w.id == WidgetId(id)).unwrap();
+    assert_eq!(
+        widget(16).kind,
+        WidgetKind::Button {
+            action: ButtonAction::Speed
+        }
+    );
+    assert_eq!(widget(16).props.speed, 2.0);
+    assert_eq!(
+        widget(17).kind,
+        WidgetKind::Slider {
+            mode: SliderMode::Speed
+        }
+    );
+    assert_eq!(widget(18).kind, WidgetKind::Animation);
+    // A widget saved before function speed runs at the normal speed.
+    assert_eq!(widget(10).props.speed, 1.0);
+    assert_eq!(
+        show.input_mappings[1].target,
+        InputTarget::Animation {
+            widget: WidgetId(18),
+            control: AnimationControl::Size
+        }
+    );
+}
+
+#[test]
 fn a_runtime_state_saved_before_channel_faders_still_loads() {
     let dir = tempfile::tempdir().unwrap();
     let path = runtime_path(&dir.path().join("a.json"));

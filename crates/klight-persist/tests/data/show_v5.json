@@ -525,6 +525,27 @@
             "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null, "palette": 1, "group": 1 },
             "function": null,
             "children": []
+          },
+          {
+            "id": 16,
+            "kind": { "type": "button", "action": "Speed" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "Double", "color": null, "speed": 2.0 },
+            "function": 3,
+            "children": []
+          },
+          {
+            "id": 17,
+            "kind": { "type": "slider", "mode": "Speed" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "Sweep speed", "color": null },
+            "function": 3,
+            "children": []
+          },
+          {
+            "id": 18,
+            "kind": { "type": "animation" },
+            "props": { "x": 0, "y": 0, "width": 260, "height": 120, "label": "Sweep", "color": null },
+            "function": 3,
+            "children": []
           }
         ]
           }
@@ -537,6 +558,12 @@
       "device": "APC mini mk2",
       "message": { "type": "midi_note", "channel": 0, "note": 60 },
       "target": { "type": "fader_release", "fader": 5 }
+    },
+    {
+      "id": 2,
+      "device": "APC mini mk2",
+      "message": { "type": "midi_cc", "channel": 0, "controller": 48 },
+      "target": { "type": "animation", "widget": 18, "control": "size" }
     }
   ],
   "settings": {
