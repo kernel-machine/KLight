@@ -429,11 +429,11 @@ Types for v1 (parity with QLC+):
 
 **Behaviours** (e.g. SoloFrame exclusivity, cue advance) are core rules, not UI rules.
 
-Only the widgets that act on a function can be bound to one: `Toggle` and
-`Flash` buttons, playback and submaster sliders, knobs without an area,
-`CueListWidget` and `AnimationWidget` (`uses_function`, core). Design mode
-offers the function only there, saving the console drops it from every other
-widget, and one left there by an older show file does nothing.
+Only these widgets act on a function: `Toggle` and `Flash` buttons, playback
+and submaster sliders, knobs without an area, `CueListWidget` and
+`AnimationWidget` (`uses_function`, core). Design mode offers the function only
+there. Any other widget keeps the function it had, which does nothing until a
+change of action, mode or area uses it again.
 
 A button is **lit** while its function runs. It is also lit while a running
 chaser step or collection plays its function (paused state if that one is

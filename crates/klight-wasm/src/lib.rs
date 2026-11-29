@@ -729,9 +729,8 @@ fn widget_uses_function_json(kind: &str, area: Option<u32>) -> Result<bool, Stri
     Ok(kind.uses_function(area.map(AreaId)))
 }
 
-/// Whether a widget of `kind` (JSON `WidgetKind`), moving `area` or not, can
-/// be bound to a function. The engine drops the others when the console is
-/// saved.
+/// Whether a widget of `kind` (JSON `WidgetKind`), moving `area` or not, uses
+/// a function, and so is offered one.
 #[wasm_bindgen]
 pub fn widget_uses_function(kind: &str, area: Option<u32>) -> Result<bool, JsError> {
     widget_uses_function_json(kind, area).map_err(|e| JsError::new(&e))

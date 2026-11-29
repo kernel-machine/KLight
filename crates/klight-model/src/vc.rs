@@ -200,7 +200,7 @@ pub enum WidgetKind {
 
 impl WidgetKind {
     /// Whether a widget of this kind, moving `area` or not, does something
-    /// with a function. Only these can be bound to one.
+    /// with a function. Only these are offered one.
     pub fn uses_function(&self, area: Option<AreaId>) -> bool {
         match self {
             WidgetKind::Button { action } => {
@@ -285,7 +285,9 @@ pub struct Widget {
 
 impl Widget {
     /// The function the widget acts on: `None` if it is bound to none or does
-    /// not use one (shows saved by earlier versions can hold such leftovers).
+    /// not use one. A widget keeps its `function` while its action, mode or
+    /// area does not use it, so that changing back restores it: read this, not
+    /// the field, to act on it.
     pub fn bound_function(&self) -> Option<FunctionId> {
         self.function
             .filter(|_| self.kind.uses_function(self.props.area))
@@ -329,17 +331,6 @@ impl VirtualConsole {
             None
         }
         walk(&self.widgets, id)
-    }
-
-    /// Unbinds the widgets that do not use the function they are bound to.
-    pub fn drop_unused_functions(&mut self) {
-        fn walk(ws: &mut [Widget]) {
-            for w in ws {
-                w.function = w.bound_function();
-                walk(&mut w.children);
-            }
-        }
-        walk(&mut self.widgets);
     }
 
     /// The widgets that sit on a page their parent frame does not have (they
@@ -548,6 +539,52 @@ mod tests {
         let mut zoom_knob = widget(WidgetKind::Knob);
         zoom_knob.props.area = Some(AreaId(1));
         assert_eq!(widget_light(&zoom_knob, false, &own), WidgetLight::Off);
+    }
+
+    #[test]
+    fn only_widgets_that_act_on_a_function_use_one() {
+        let button = |action| (button(action), None);
+        let slider = |mode| (WidgetKind::Slider { mode }, None);
+        let frame = WidgetKind::Frame {
+            pages: 1,
+            circular: false,
+            page_names: vec![],
+        };
+        let solo = WidgetKind::SoloFrame {
+            pages: 1,
+            circular: false,
+            page_names: vec![],
+        };
+        let using = [
+            button(ButtonAction::Toggle),
+            button(ButtonAction::Flash),
+            slider(SliderMode::Playback),
+            slider(SliderMode::Submaster),
+            (WidgetKind::Knob, None),
+            (WidgetKind::CueList, None),
+            (WidgetKind::Animation, None),
+        ];
+        let not_using = [
+            button(ButtonAction::Blackout),
+            button(ButtonAction::StopAll),
+            button(ButtonAction::TapTempo),
+            button(ButtonAction::ResetFocus),
+            button(ButtonAction::RecallFocus),
+            slider(SliderMode::GrandMaster),
+            (WidgetKind::Knob, Some(AreaId(1))),
+            (WidgetKind::XyPad, None),
+            (WidgetKind::SpeedDial, None),
+            (WidgetKind::Label, None),
+            (WidgetKind::Clock, None),
+            (frame, None),
+            (solo, None),
+        ];
+        for (kind, area) in using {
+            assert!(kind.uses_function(area), "{kind:?} {area:?}");
+        }
+        for (kind, area) in not_using {
+            assert!(!kind.uses_function(area), "{kind:?} {area:?}");
+        }
     }
 
     #[test]

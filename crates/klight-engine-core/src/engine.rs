@@ -1177,7 +1177,7 @@ impl Engine {
                 s.functions.retain(|f| f.id != id);
                 Ok(Vec::new())
             }),
-            Command::SetVirtualConsole { mut console } => self.edit(|s| {
+            Command::SetVirtualConsole { console } => self.edit(|s| {
                 let mut unknown = Vec::new();
                 console.for_each(&mut |w| {
                     if w.props.area.is_some_and(|a| s.area(a).is_none()) {
@@ -1201,7 +1201,6 @@ impl Engine {
                         list.join(", ")
                     )));
                 }
-                console.drop_unused_functions();
                 s.virtual_console = console;
                 Ok(Vec::new())
             }),

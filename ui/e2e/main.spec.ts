@@ -834,9 +834,9 @@ test('the function is offered only to the widgets that use one', async ({ page }
     await action.selectOption(other);
     await expect(field).toHaveCount(0);
   }
-  // The engine dropped the function: it does not come back with the action.
+  // The widget kept its function: it comes back with the action.
   await action.selectOption('Toggle');
-  await expect(field).toHaveAccessibleName('Function: — none —');
+  await expect(field).toHaveAccessibleName('Function: Step A');
   await action.selectOption('Flash');
   await expect(field).toBeVisible();
   await remove.click();

@@ -9,7 +9,7 @@ mod common;
 
 use common::*;
 use klight_model::function::{Direction, MovementShape, RunMode};
-use klight_model::vc::{ButtonAction, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetProps};
+use klight_model::vc::{ButtonAction, VirtualConsole, Widget, WidgetKind, WidgetProps};
 use klight_model::*;
 
 #[test]
@@ -1310,67 +1310,26 @@ fn bound_widget(id: u32, kind: WidgetKind, function: u32) -> Widget {
 }
 
 #[test]
-fn saving_the_console_drops_the_function_of_widgets_that_do_not_use_one() {
+fn a_widget_keeps_its_function_while_its_action_does_not_use_it() {
     let mut show = test_show();
-    show.areas.push(Area {
-        id: AreaId(1),
-        name: "Room".into(),
-    });
     show.functions
         .push(scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0));
     let mut e = engine(show);
-    let button = |id, action| bound_widget(id, WidgetKind::Button { action }, 1);
-    let slider = |id, mode| bound_widget(id, WidgetKind::Slider { mode }, 1);
-    let mut zoom_knob = bound_widget(8, WidgetKind::Knob, 1);
-    zoom_knob.props.area = Some(AreaId(1));
-    let kind = WidgetKind::Frame {
-        pages: 1,
-        circular: false,
-        page_names: vec![],
-    };
-    let mut frame = bound_widget(1, kind, 1);
-    frame.children = vec![
-        button(2, ButtonAction::Toggle),
-        button(3, ButtonAction::Flash),
-        button(4, ButtonAction::Blackout),
-        button(5, ButtonAction::StopAll),
-        slider(6, SliderMode::Submaster),
-        slider(7, SliderMode::GrandMaster),
-        zoom_knob,
-        bound_widget(9, WidgetKind::Knob, 1),
-        bound_widget(10, WidgetKind::CueList, 1),
-        bound_widget(11, WidgetKind::Label, 1),
-        button(12, ButtonAction::ResetFocus),
-        button(13, ButtonAction::RecallFocus),
-        button(14, ButtonAction::TapTempo),
-        bound_widget(15, WidgetKind::XyPad, 1),
-        bound_widget(16, WidgetKind::SpeedDial, 1),
-        bound_widget(17, WidgetKind::Animation, 1),
-        bound_widget(18, WidgetKind::Clock, 1),
-        bound_widget(
-            19,
-            WidgetKind::SoloFrame {
-                pages: 1,
-                circular: false,
-                page_names: vec![],
-            },
-            1,
-        ),
-    ];
-    let console = VirtualConsole {
-        widgets: vec![frame],
-    };
-    ok(&mut e, 0, Command::SetVirtualConsole { console });
-    let mut bound = Vec::new();
-    e.show().virtual_console.for_each(&mut |w| {
-        if w.function.is_some() {
-            bound.push(w.id.0);
-        }
-    });
-    assert_eq!(bound, vec![2, 3, 6, 9, 10, 17]);
+    for action in [ButtonAction::Toggle, ButtonAction::Blackout] {
+        let console = VirtualConsole {
+            widgets: vec![bound_widget(1, WidgetKind::Button { action }, 1)],
+        };
+        ok(&mut e, 0, Command::SetVirtualConsole { console });
+    }
+    let saved = e.show().virtual_console.find(WidgetId(1)).unwrap();
+    assert_eq!(saved.function, Some(FunctionId(1)));
+    // Pressing it blacks out and leaves the function alone.
+    ok(&mut e, 0, Command::WidgetPress { id: WidgetId(1) });
+    e.tick(0);
+    assert!(e.snapshot().state.blackout);
+    assert!(e.snapshot().state.active.is_empty());
 }
 
-/// Shows saved before the console dropped them can still hold such functions.
 #[test]
 fn solo_frame_ignores_the_function_left_on_a_blackout_button() {
     let mut show = test_show();
