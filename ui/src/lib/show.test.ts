@@ -278,6 +278,12 @@ describe('mappingConflicts', () => {
     // Without the console nothing is known: the warning stays.
     expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 6 }).others.map((x) => x.id)).toEqual([1]);
   });
+
+  it('counts the controls of an animation widget as that widget', () => {
+    const animated: InputMapping[] = [{ id: 9, device: 'pad', message: note, target: { type: 'animation', widget: 4, control: 'level' } }];
+    expect(mappingConflicts(animated, 'pad', note, { type: 'animation', widget: 4, control: 'level' })).toEqual({ same: true, others: [] });
+    expect(mappingConflicts(animated, 'pad', note, { type: 'animation', widget: 4, control: 'speed' }).others.map((x) => x.id)).toEqual([9]);
+  });
 });
 
 describe('frameKind', () => {

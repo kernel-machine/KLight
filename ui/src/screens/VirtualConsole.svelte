@@ -2,9 +2,9 @@
   import { app, client, notify, run } from '../lib/app.svelte';
   import { LearnCancelled } from '../lib/client';
   import { editQueue } from '../lib/queue';
-  import { widgetUsesFunction } from '../lib/core';
+  import { animationControls, widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, mappingConflicts, nextId } from '../lib/show';
-  import type { ButtonAction, FaderBankBinding, InputMessage, InputTarget, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
+  import type { AnimationControl, ButtonAction, FaderBankBinding, InputMessage, InputTarget, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
   import FrameFromScenes from '../components/FrameFromScenes.svelte';
   import FunctionPickerDialog from '../components/FunctionPickerDialog.svelte';
@@ -114,8 +114,9 @@
 
   // ---- MIDI mapping of the selected widget (same mappings as the Devices screen)
   const mappingsOf = (id: number) =>
-    show.input_mappings.filter((m) => (m.target.type === 'widget' && m.target.id === id) || (m.target.type === 'fader_release' && m.target.fader === id) || ((m.target.type === 'frame_page_next' || m.target.type === 'frame_page_previous') && m.target.frame === id));
-  type LearnKind = 'widget' | 'fader_release' | 'frame_page_next' | 'frame_page_previous';
+    show.input_mappings.filter((m) => (m.target.type === 'widget' && m.target.id === id) || (m.target.type === 'fader_release' && m.target.fader === id) || (m.target.type === 'animation' && m.target.widget === id) || ((m.target.type === 'frame_page_next' || m.target.type === 'frame_page_previous') && m.target.frame === id));
+  type LearnKind = 'widget' | 'fader_release' | 'frame_page_next' | 'frame_page_previous' | AnimationControl;
+  const isControl = (k: LearnKind): k is AnimationControl => !['widget', 'fader_release', 'frame_page_next', 'frame_page_previous'].includes(k);
   /** What a mapping of the selected widget drives, when it is not the widget itself. */
   const MAPPING_PREFIX: Partial<Record<InputTarget['type'], string>> = { fader_release: 'Release: ', frame_page_next: 'Next page: ', frame_page_previous: 'Previous page: ' };
   /** What is being learned: the widget and which of its controls. */
@@ -144,7 +145,7 @@
       // Read the latest show: mappings may have changed while waiting.
       const latest = app.s.show ?? show;
       const current = latest.input_mappings;
-      const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : { type: kind, frame: w.id };
+      const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : isControl(kind) ? { type: 'animation', widget: w.id, control: kind } : { type: kind, frame: w.id };
       const { same, others } = mappingConflicts(current, l.device, l.message, target, latest.virtual_console);
       if (same) {
         notify('That control is already mapped to this widget', 'warning');
@@ -254,6 +255,7 @@
       <button onclick={() => (bankDialog = true)} title="Create a frame of faders, bound in one go">Fader bank…</button>
       <button onclick={() => add({ type: 'label' }, 'Label', 140, 30)}>Label</button>
       <button onclick={() => add({ type: 'clock' }, 'Clock', 140, 60)}>Clock</button>
+      <button onclick={() => add({ type: 'animation' }, 'Animation', 260, 120)} title="Controls of a movement or matrix effect">Animation</button>
     </div>
   {:else}
     <div class="muted hint">Show mode: widgets are live. Switch to Design mode to edit the layout.</div>
@@ -292,11 +294,15 @@
         {#if w.kind.type === 'button'}
           {@const k = w.kind}
           <label>Action <select value={k.action} onchange={(e) => { const action = e.currentTarget.value as ButtonAction; update(w.id, (x) => ({ ...x, kind: { ...k, action } })); }}>
-            <optgroup label="Function"><option value="Toggle">Toggle</option><option value="Flash">Flash</option><option value="Restart">Restart</option><option value="Pause">Pause</option><option value="Next">Next step</option><option value="Previous">Previous step</option></optgroup>
+            <optgroup label="Function"><option value="Toggle">Toggle</option><option value="Flash">Flash</option><option value="Speed">Speed</option><option value="Restart">Restart</option><option value="Pause">Pause</option><option value="Next">Next step</option><option value="Previous">Previous step</option></optgroup>
             <optgroup label="Show"><option value="Blackout">Blackout</option><option value="StopAll">Stop all</option><option value="TapTempo">Tap tempo</option></optgroup>
             <optgroup label="Focus"><option value="ResetFocus">Reset focus</option><option value="RecallFocus">Recall focus</option></optgroup>
             <optgroup label="Palette"><option value="Palette">Palette (toggle)</option><option value="PaletteFlash">Palette (flash)</option></optgroup>
             <optgroup label="Faders"><option value="ReleaseBank">Release bank</option><option value="ReleaseAll">Release all faders</option></optgroup></select></label>
+          {#if k.action === 'Speed'}
+            <label>Speed factor <select aria-label="Speed factor" value={String(w.props.speed)} onchange={(e) => setProps(w.id, { speed: Number(e.currentTarget.value) })}>
+              {#each [0.25, 0.5, 1, 2, 4] as f (f)}<option value={String(f)}>×{f}</option>{/each}</select></label>
+          {/if}
           {#if k.action === 'Palette' || k.action === 'PaletteFlash'}
             <label>Palette <select aria-label="Palette" value={w.props.palette ?? ''} onchange={(e) => setProps(w.id, { palette: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
               <option value="">— none —</option>{#each show.palettes ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
@@ -314,7 +320,7 @@
         {#if w.kind.type === 'slider'}
           {@const k = w.kind}
           <label>Mode <select value={k.mode} onchange={(e) => { const mode = e.currentTarget.value as SliderMode; update(w.id, (x) => ({ ...x, kind: { ...k, mode } })); }}>
-            <option>Playback</option><option>Submaster</option><option>GrandMaster</option><option>Channel</option></select></label>
+            <option>Playback</option><option>Submaster</option><option>GrandMaster</option><option>Channel</option><option>Speed</option></select></label>
           {#if k.mode === 'Channel'}
             {#key w.id}
               <ChannelBindingFields value={w.props.channel} onchange={(channel) => setProps(w.id, { channel })} />
@@ -342,6 +348,7 @@
             <FunctionPickerDialog
               title="Function of {w.props.label}"
               single
+              only={w.kind.type === 'animation' ? ['movement_effect', 'matrix_effect'] : undefined}
               initial={fn?.id ?? null}
               empty="There are no functions yet."
               confirmLabel={() => 'Assign'}
@@ -365,7 +372,13 @@
               <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_next')}>Learn next page</button>
               <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_previous')}>Learn previous page</button>
             {:else}
+              {#if w.kind.type === 'animation'}
+                {#each w.function === null ? [] : animationControls(show, w.function) as c (c.control)}
+                  <button disabled={learningFor !== null} onclick={() => learnMidi(w, c.control)}>Learn {c.label.toLowerCase()}</button>
+                {/each}
+              {:else}
               <button disabled={learningFor !== null} onclick={() => learnMidi(w)}>MIDI learn</button>
+              {/if}
               {#if w.kind.type === 'slider' && w.kind.mode === 'Channel'}
                 <button title="Maps a key to the Release button under the fader" disabled={learningFor !== null} onclick={() => learnMidi(w, 'fader_release')}>Learn release</button>
               {/if}
