@@ -413,7 +413,8 @@ state** managed by the core.
 Types for v1 (parity with QLC+):
 - Containers: `Frame` and `SoloFrame` (only one active child), both with pages
   (see *Frame pages* below).
-- Controls: `Button`, `Slider` (level / playback / submaster), `Knob`,
+- Controls: `Button`, `Slider` (playback / submaster / grand master / channel,
+  see *Channel faders* below), `Knob`,
   `XYPad`, `SpeedDial` (tap tempo, multipliers). The UI does not offer new
   speed dials: tempo is tapped from the global control. Shows that already
   contain one keep working.
@@ -456,6 +457,52 @@ Every frame starts on page 0 when the show loads.
 - Design mode: setting `pages` below the current page clamps it; the edit is
   refused, listing the widgets, while widgets still sit on a page that would
   go away. New widgets go on the current page of the frame they are added to.
+
+**Channel faders.** A `Slider` in **Channel** mode sets DMX channels directly.
+It writes the same **raw channel layer** as the Simple Desk (§8.2), with the
+same rules: it overrides scenes, effects, programmer and preview, grand master
+and blackout still apply to intensity channels, position limits to pan and tilt.
+- **Binding** (widget property `channel`): a **fixture channel** (fixture and
+  channel index in its mode, so it follows a fixture that is re-addressed), the
+  **same channel of a group** (attribute, with its occurrence when a mode has
+  several, as scenes name channels set by hand: one fader drives it on every
+  member; a member without it is left out, with a warning), or a **raw DMX**
+  address (universe and address: that byte only). The core turns bindings into
+  addresses when the show compiles. A bound coarse channel with a fine one
+  drives both (0..1 → 0..65535). A console edit is refused if a binding it adds
+  or changes names an unknown fixture, channel, group or universe; removing a
+  fixture, group or universe unbinds the faders that named it (undo restores
+  them).
+- **Taken on first move.** A channel fader does nothing until it is moved; then
+  it holds its channels and is shown **taken** (lit). Loading a show or creating
+  a fader takes nothing. Changing what a taken fader drives (binding, mode,
+  patch, group members) releases it; deleting it does too.
+- **Release** returns the channels to what the layers below give. A fader has an
+  optional **release fade** (`release_fade`, milliseconds or beats picked as
+  other console times, default 0): the output moves from the held value to the
+  value below, then the channel is free. The fader is not taken as soon as the
+  release starts. One fader or every channel fader inside a frame is released by
+  `ReleaseWidgetChannels`, all of them by `ReleaseAllWidgetChannels`; buttons do
+  the same with the actions **Release bank** (the faders of the button's frame)
+  and **Release all**. Both leave the channels set in the Simple Desk alone.
+- **Shared with the Simple Desk.** The last one to touch a channel wins. The
+  desk shows which fader holds a channel; releasing it there (one channel, the
+  universe or the whole programmer) frees it at once. A fader that holds no
+  channel any more is not taken.
+- Which faders are taken is runtime state: published to clients, restored after
+  a restart (a release that was fading stays released), not part of the show,
+  not undoable, allowed in Show mode.
+
+**Fader bank.** `AddFaderBank` creates, in one undo step, a plain `Frame` with N
+(1 to 64) sliders in the chosen mode and size, laid out in rows of up to eight
+and labelled "Fader 1…N"; a channel bank also gets a **Release bank** button.
+There is no new widget kind: afterwards they are ordinary widgets. The sliders
+can be bound at once to: the same channel of each member of a group (fader *i*
+on member *i*), consecutive channels of a fixture (a 16-bit channel counts
+once), or a list of functions (fader *i* on function *i*, in Playback or
+Submaster mode). More faders than there are members, channels or functions are
+refused. Banks work inside frame pages: 8 faders × 4 pages put 32 channels on an
+8-fader controller.
 
 In Design mode every widget, inside frames too, is resized by dragging its
 bottom right corner, in steps of 10 px.
@@ -505,7 +552,9 @@ operator releases it.
    within 3 s, so that an editor that goes away leaves nothing on the lights.
 5. Grand master and blackout
 
-Raw Simple Desk channels stay above the preview.
+Raw channels, set in the Simple Desk or held by console channel faders (§7.6),
+stay above the preview. A raw channel being released with a fade moves from its
+value to what the layers below give (a 16-bit channel as one value).
 
 ### 8.3 Merge
 - Intensity: **HTP**. Other attributes: **LTP** with per-layer priority.
@@ -519,7 +568,8 @@ Raw Simple Desk channels stay above the preview.
     whatever the layers and the raw channels ask.
   - Grand master at 0 → no intensity > 0; it does not touch pan/tilt.
   - Fade: value always between start and end, monotonic, reaches the
-    target exactly at the end of the time.
+    target exactly at the end of the time (release fades of raw channels
+    included).
 
 ### 8.4 Musical clock
 - First-class concept in the core: **BPM, beat, bar, phase**.
@@ -596,6 +646,15 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   widget) and the API publishes it in `SystemStatus.takeovers`, pushed as
   soon as it changes; clients draw a see-through cursor at that position on
   the widget until the control catches the value, and then remove it.
+- **Channel faders** (§7.6) take over softly too. The value to catch is the
+  fader's own while it is taken, and otherwise what its (first) channel is given
+  by the layers below, which the core publishes as it changes. After a release
+  the physical control takes the channel again only when it reaches or crosses
+  that value.
+- **Learn bank**: one MIDI learn on a fader maps it to the control received and
+  the faders after it in the same frame page to the following controller (or
+  note) numbers (core command `MapFaderBank`, one undo step; it replaces what
+  those faders had on that device and warns about controls used elsewhere).
 - **Time sources** (feeding the musical clock §8.4): tap tempo from any
   mapped input, incoming MIDI clock. Other sources (Ableton Link, DJ
   software) arrive as external processes through the API (§17).
@@ -627,7 +686,8 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   The messages go out together, within the per-device rate limit of the
   profile. A page button lights while it can move (always when circular).
 - Widget **states** → color variants: inactive (dim), active (full),
-  next/armed (blinking).
+  next/armed (blinking). A channel fader is the exception: its LED shows the
+  active color while it is taken and is **off** while it is not.
 - Send **only differences**, with a per-device rate limit.
 - **Full resync** when the device connects and when the engine restarts.
 
@@ -760,6 +820,11 @@ Below the values, one horizontally scrolling row of faders shows every channel
 of the fixtures of the scene (core `scene_channels`), as in the Simple Desk;
 moving one sets that channel by hand when the fader is let go (one undo step
 per move), and × releases it.
+
+A channel fader of the console shows its value while taken and, while not, the
+value its channel is given by the layers below (sent by the core); it is lit
+while taken and has a **Release** button under it. *Fader bank* in the design
+toolbar creates a bank (§7.6); its sizes and choices come from the core.
 
 Purely local preferences (zoom, theme) stay in the client. The current page of
 a frame is not one: it belongs to the core (§7.6).
