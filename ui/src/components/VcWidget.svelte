@@ -28,7 +28,21 @@
     const state = app.s.runtime?.state;
     return !!state && widget.kind.type === 'button' && widgetLight(widget, state.blackout, state.active, state.palettes ?? []) !== 'off';
   });
-  const color = $derived(p.color ? `rgb(${p.color.r},${p.color.g},${p.color.b})` : 'var(--accent)');
+  // A color palette button shows its palette's color unless it has its own.
+  const paletteColor = $derived.by(() => {
+    if (widget.kind.type !== 'button' || (widget.kind.action !== 'Palette' && widget.kind.action !== 'PaletteFlash')) return null;
+    const palette = app.s.show?.palettes?.find((x) => x.id === p.palette);
+    if (palette?.kind !== 'Color') return null;
+    const v = palette.generic.find((x) => x.type === 'color');
+    return v?.type === 'color' ? v.color : null;
+  });
+  const color = $derived(
+    p.color
+      ? `rgb(${p.color.r},${p.color.g},${p.color.b})`
+      : paletteColor
+        ? `rgb(${Math.round(paletteColor.r * 255)},${Math.round(paletteColor.g * 255)},${Math.round(paletteColor.b * 255)})`
+        : 'var(--accent)',
+  );
   // A channel fader: its own level while it holds its channels, else what the
   // layers below give them (both from the core).
   const channelFader = $derived(widget.kind.type === 'slider' && widget.kind.mode === 'Channel');

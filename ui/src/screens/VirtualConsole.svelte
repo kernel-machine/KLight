@@ -295,7 +295,15 @@
             <optgroup label="Function"><option value="Toggle">Toggle</option><option value="Flash">Flash</option><option value="Restart">Restart</option><option value="Pause">Pause</option><option value="Next">Next step</option><option value="Previous">Previous step</option></optgroup>
             <optgroup label="Show"><option value="Blackout">Blackout</option><option value="StopAll">Stop all</option><option value="TapTempo">Tap tempo</option></optgroup>
             <optgroup label="Focus"><option value="ResetFocus">Reset focus</option><option value="RecallFocus">Recall focus</option></optgroup>
+            <optgroup label="Palette"><option value="Palette">Palette (toggle)</option><option value="PaletteFlash">Palette (flash)</option></optgroup>
             <optgroup label="Faders"><option value="ReleaseBank">Release bank</option><option value="ReleaseAll">Release all faders</option></optgroup></select></label>
+          {#if k.action === 'Palette' || k.action === 'PaletteFlash'}
+            <label>Palette <select aria-label="Palette" value={w.props.palette ?? ''} onchange={(e) => setProps(w.id, { palette: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
+              <option value="">— none —</option>{#each show.palettes ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
+            <label>Group <select aria-label="Group" value={w.props.group ?? ''} onchange={(e) => setProps(w.id, { group: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
+              <option value="">— none —</option>{#each show.groups ?? [] as g (g.id)}<option value={g.id}>{g.name}</option>{/each}</select></label>
+            {#key w.id}<TimeSelect label="Fade" zero value={w.props.fade} onchange={(fade) => setProps(w.id, { fade })} />{/key}
+          {/if}
         {/if}
         {#if w.kind.type === 'xy_pad' || (w.kind.type === 'knob' && w.props.area !== null) || (w.kind.type === 'button' && (w.kind.action === 'ResetFocus' || w.kind.action === 'RecallFocus'))}
           {@render areaProps(w)}
