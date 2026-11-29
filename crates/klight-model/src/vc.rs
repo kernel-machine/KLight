@@ -1,6 +1,8 @@
 //! Virtual console: a tree of widgets. Behaviours (solo frames, cue
 //! advance, ...) are core rules, not UI logic.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::fixture_def::Rgb8;
@@ -112,15 +114,82 @@ pub enum SliderMode {
     GrandMaster,
 }
 
+fn one_page() -> u16 {
+    1
+}
+
+/// Where a frame's pages stand: how many, and whether they wrap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageLayout {
+    pub pages: u16,
+    pub circular: bool,
+}
+
+impl WidgetKind {
+    /// Pages of a frame or solo frame (`None` for other widgets).
+    pub fn page_layout(&self) -> Option<PageLayout> {
+        match self {
+            WidgetKind::Frame {
+                pages, circular, ..
+            }
+            | WidgetKind::SoloFrame {
+                pages, circular, ..
+            } => Some(PageLayout {
+                pages: (*pages).max(1),
+                circular: *circular,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The page a step forward or back goes to, or `None` when the frame cannot
+/// move that way (the end of a frame that is not circular, or a single page).
+pub fn step_page(current: u16, layout: PageLayout, forward: bool) -> Option<u16> {
+    let last = layout.pages.saturating_sub(1);
+    if layout.pages <= 1 {
+        return None;
+    }
+    match (forward, layout.circular) {
+        (true, _) if current < last => Some(current + 1),
+        (true, true) => Some(0),
+        (false, _) if current > 0 && current <= last => Some(current - 1),
+        (false, true) => Some(last),
+        _ => None,
+    }
+}
+
+/// The current page of a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FramePage {
+    pub frame: WidgetId,
+    pub page: u16,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WidgetKind {
     Frame {
+        #[serde(default = "one_page")]
         pages: u16,
+        /// The last page goes on to the first and back.
+        #[serde(default)]
+        circular: bool,
+        /// Optional names shown instead of "n/N"; missing ones are numbers.
+        #[serde(default)]
+        page_names: Vec<String>,
     },
     /// Only one child function active at a time.
-    SoloFrame,
+    SoloFrame {
+        #[serde(default = "one_page")]
+        pages: u16,
+        #[serde(default)]
+        circular: bool,
+        #[serde(default)]
+        page_names: Vec<String>,
+    },
     Button {
         action: ButtonAction,
     },
@@ -151,7 +220,7 @@ impl WidgetKind {
             WidgetKind::Knob => area.is_none(),
             WidgetKind::CueList | WidgetKind::Animation => true,
             WidgetKind::Frame { .. }
-            | WidgetKind::SoloFrame
+            | WidgetKind::SoloFrame { .. }
             | WidgetKind::XyPad
             | WidgetKind::SpeedDial
             | WidgetKind::Label
@@ -278,6 +347,106 @@ impl VirtualConsole {
             }
         }
         walk(&mut self.widgets);
+    }
+
+    /// The widgets that sit on a page their parent frame does not have (they
+    /// would be lost). Empty when every widget is on a page its parent has.
+    pub fn widgets_beyond_pages(&self) -> Vec<&Widget> {
+        let mut out = Vec::new();
+        self.for_each(&mut |w| {
+            if let Some(layout) = w.kind.page_layout() {
+                out.extend(w.children.iter().filter(|c| c.props.page >= layout.pages));
+            }
+        });
+        out
+    }
+
+    /// Whether widget `id` is visible when each frame shows the page `pages`
+    /// says. Does not allocate. Unknown ids are not visible.
+    pub fn is_visible(&self, id: WidgetId, pages: &[FramePage]) -> bool {
+        fn walk(ws: &[Widget], id: WidgetId, pages: &[FramePage]) -> Option<bool> {
+            for w in ws {
+                if w.id == id {
+                    return Some(true);
+                }
+                let current = pages.iter().find(|p| p.frame == w.id).map_or(0, |p| p.page);
+                let paged = w.kind.page_layout().is_some();
+                for c in &w.children {
+                    if paged && c.props.page != current {
+                        // Hidden here; but the id may still be inside it.
+                        if contains(std::slice::from_ref(c), id) {
+                            return Some(false);
+                        }
+                        continue;
+                    }
+                    if let Some(v) = walk(std::slice::from_ref(c), id, pages) {
+                        return Some(v);
+                    }
+                }
+            }
+            None
+        }
+        fn contains(ws: &[Widget], id: WidgetId) -> bool {
+            ws.iter().any(|w| w.id == id || contains(&w.children, id))
+        }
+        walk(&self.widgets, id, pages).unwrap_or(false)
+    }
+
+    /// Whether widgets `a` and `b` can never be shown together: they sit on
+    /// different pages of a frame that contains them both (or one of the
+    /// pages holds the other). Unknown ids, a widget and itself and widgets
+    /// outside any paged frame can be shown together.
+    pub fn never_shown_together(&self, a: WidgetId, b: WidgetId) -> bool {
+        /// The (frame, page) pairs from the top down to `id`, for paged frames.
+        fn path(ws: &[Widget], id: WidgetId, out: &mut Vec<(WidgetId, u16)>) -> bool {
+            for w in ws {
+                if w.id == id {
+                    return true;
+                }
+                let paged = w.kind.page_layout().is_some();
+                for c in &w.children {
+                    let before = out.len();
+                    if paged {
+                        out.push((w.id, c.props.page));
+                    }
+                    if path(std::slice::from_ref(c), id, out) {
+                        return true;
+                    }
+                    out.truncate(before);
+                }
+            }
+            false
+        }
+        let (mut pa, mut pb) = (Vec::new(), Vec::new());
+        if !path(&self.widgets, a, &mut pa) || !path(&self.widgets, b, &mut pb) {
+            return false;
+        }
+        pa.iter()
+            .any(|(frame, page)| pb.iter().any(|(f, p)| f == frame && p != page))
+    }
+
+    /// The widgets that are visible and active when each frame shows the page
+    /// `pages` says (page 0 for frames not listed): those on the current page
+    /// of every ancestor frame.
+    pub fn visible(&self, pages: &[FramePage]) -> BTreeSet<WidgetId> {
+        fn walk(ws: &[Widget], pages: &[FramePage], out: &mut BTreeSet<WidgetId>) {
+            for w in ws {
+                out.insert(w.id);
+                let current = pages.iter().find(|p| p.frame == w.id).map_or(0, |p| p.page);
+                if w.kind.page_layout().is_some() {
+                    for c in &w.children {
+                        if c.props.page == current {
+                            walk(std::slice::from_ref(c), pages, out);
+                        }
+                    }
+                } else {
+                    walk(&w.children, pages, out);
+                }
+            }
+        }
+        let mut out = BTreeSet::new();
+        walk(&self.widgets, pages, &mut out);
+        out
     }
 
     pub fn for_each<'a>(&'a self, f: &mut impl FnMut(&'a Widget)) {

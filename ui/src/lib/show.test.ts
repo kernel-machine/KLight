@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { beatFlash } from './beat';
 import { channelMap, colorSequence, frameFromFunctions, frameKind, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
 import { sceneValueColor } from './core';
-import type { InputMapping, Show, Widget } from './protocol';
+import type { InputMapping, Show, VirtualConsole, Widget } from './protocol';
 
 const def = {
   manufacturer: 'G',
@@ -175,7 +175,7 @@ describe('frameFromFunctions', () => {
 
   it('makes one bound button per function, in the given order', () => {
     const w = frameFromFunctions(s, [3, 1, 2], { solo: false, name: 'F', firstId: 10, x: 5, y: 6 });
-    expect(w.kind).toEqual({ type: 'frame', pages: 1 });
+    expect(w.kind).toEqual({ type: 'frame', pages: 1, circular: false, page_names: [] });
     expect(w.id).toBe(10);
     expect(w.children.map((c) => [c.id, c.function, c.props.label])).toEqual([[11, 3, 'Blue'], [12, 1, 'Red'], [13, 2, 'Plain']]);
     expect(w.children[0]!.props.color).toEqual({ r: 0, g: 0, b: 255 });
@@ -185,7 +185,7 @@ describe('frameFromFunctions', () => {
 
   it('solo frame, grid size and unknown ids', () => {
     const w = frameFromFunctions(s, [1, 99, 2, 3], { solo: true, name: 'S', firstId: 1, x: 0, y: 0 });
-    expect(w.kind).toEqual({ type: 'solo_frame' });
+    expect(w.kind).toEqual({ type: 'solo_frame', pages: 1, circular: false, page_names: [] });
     expect(w.children).toHaveLength(3);
     expect(w.props.width).toBe(10 + 3 * 110);
     expect(w.props.height).toBe(24 + 80);
@@ -263,6 +263,21 @@ describe('mappingConflicts', () => {
     expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 5 }).others.map((x) => x.id)).toEqual([1]);
     expect(mappingConflicts(mappings, 'pad', { ...note, note: 40 }, { type: 'tap_tempo' })).toEqual({ same: false, others: [] });
   });
+
+  it('does not count a widget on another page of the same frame as a conflict', () => {
+    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true });
+    const button = (id: number, page: number): Widget => ({ id, kind: { type: 'button', action: 'Toggle' }, props: props(page), function: null, children: [] });
+    const console: VirtualConsole = {
+      widgets: [{ id: 1, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: props(0), function: null, children: [button(4, 0), button(6, 1), button(7, 0)] }, button(8, 0)],
+    };
+    // Button 6 is on page 2 of the frame that holds button 4: the same control can drive both.
+    expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 6 }, console)).toEqual({ same: false, others: [] });
+    // Same page, or outside the frame: both are on the screen at once.
+    expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 7 }, console).others.map((x) => x.id)).toEqual([1]);
+    expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 8 }, console).others.map((x) => x.id)).toEqual([1]);
+    // Without the console nothing is known: the warning stays.
+    expect(mappingConflicts(mappings, 'pad', note, { type: 'widget', id: 6 }).others.map((x) => x.id)).toEqual([1]);
+  });
 });
 
 describe('frameKind', () => {
@@ -270,10 +285,16 @@ describe('frameKind', () => {
   const frame = (kind: Widget['kind'], pages: number[]): Widget => ({ ...child(0), id: 1, kind, children: pages.map(child) });
   // Regression: switching to solo frame and back reset a frame to one page.
   it('keeps the pages a frame needs', () => {
-    expect(frameKind(frame({ type: 'frame', pages: 3 }, [0, 2]), 'solo_frame')).toEqual({ type: 'solo_frame' });
-    expect(frameKind(frame({ type: 'solo_frame' }, [0, 2]), 'frame')).toEqual({ type: 'frame', pages: 3 });
-    expect(frameKind(frame({ type: 'frame', pages: 4 }, [0]), 'frame')).toEqual({ type: 'frame', pages: 4 });
-    expect(frameKind(frame({ type: 'solo_frame' }, []), 'frame')).toEqual({ type: 'frame', pages: 1 });
+    const kind = (type: 'frame' | 'solo_frame', pages: number): Widget['kind'] => ({ type, pages, circular: false, page_names: [] });
+    expect(frameKind(frame(kind('frame', 3), [0, 2]), 'solo_frame')).toEqual(kind('solo_frame', 3));
+    expect(frameKind(frame(kind('solo_frame', 1), [0, 2]), 'frame')).toEqual(kind('frame', 3));
+    expect(frameKind(frame(kind('frame', 4), [0]), 'frame')).toEqual(kind('frame', 4));
+    expect(frameKind(frame(kind('solo_frame', 1), []), 'frame')).toEqual(kind('frame', 1));
+  });
+
+  it('keeps the circular flag and the page names when the type changes', () => {
+    const w = frame({ type: 'frame', pages: 2, circular: true, page_names: ['Wash', 'Spots'] }, [0, 1]);
+    expect(frameKind(w, 'solo_frame')).toEqual({ type: 'solo_frame', pages: 2, circular: true, page_names: ['Wash', 'Spots'] });
   });
 });
 
@@ -326,5 +347,15 @@ describe('names of copies', () => {
     // A gap is filled; "copy" inside a name is part of it.
     expect(copyName('Intro copy 3', ['Intro copy 3'])).toBe('Intro copy');
     expect(copyName('Copy room', ['Copy room'])).toBe('Copy room copy');
+  });
+});
+
+describe('describeInputTarget for page buttons', () => {
+  it('names the frame the page button belongs to', async () => {
+    const { describeInputTarget } = await import('./show');
+    const w = { id: 7, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: { label: 'Looks' }, function: null, children: [] };
+    const show = { virtual_console: { widgets: [w] } } as unknown as Show;
+    expect(describeInputTarget(show, { type: 'frame_page_next', frame: 7 })).toBe('Next page of "Looks"');
+    expect(describeInputTarget(show, { type: 'frame_page_previous', frame: 7 })).toBe('Previous page of "Looks"');
   });
 });

@@ -4,8 +4,9 @@
     value,
     disabled = false,
     label = '',
+    ghost = null,
     onchange,
-  }: { value: number; disabled?: boolean; label?: string; onchange: (v: number) => void } = $props();
+  }: { value: number; disabled?: boolean; label?: string; ghost?: number | null; onchange: (v: number) => void } = $props();
 
   const START = -135; // degrees, 0 = up
   const SWEEP = 270;
@@ -73,6 +74,8 @@
   }
   const angle = $derived(START + shown * SWEEP);
   const tip = $derived(polar(angle, 30));
+  /** Where the physical control is while it travels to the value, see-through. */
+  const ghostTip = $derived(ghost === null ? null : polar(START + ghost * SWEEP, 40));
 </script>
 
 <div
@@ -96,6 +99,7 @@
     {#if shown > 0.001}<path d={arc(START, angle, 42)} class="fill" />{/if}
     <circle cx="50" cy="50" r="32" class="cap" />
     <line x1="50" y1="50" x2={tip[0]} y2={tip[1]} class="pointer" />
+    {#if ghostTip}<line x1="50" y1="50" x2={ghostTip[0]} y2={ghostTip[1]} class="ghost" data-testid="takeover-ghost" />{/if}
   </svg>
 </div>
 
@@ -108,5 +112,6 @@
   .track { fill: none; stroke: var(--border); stroke-width: 8; stroke-linecap: round; }
   .fill { fill: none; stroke: var(--c, var(--accent)); stroke-width: 8; stroke-linecap: round; }
   .cap { fill: var(--panel); stroke: var(--border); stroke-width: 2; }
+  .ghost { stroke: var(--text); stroke-width: 5; stroke-linecap: round; opacity: 0.35; stroke-dasharray: 4 5; }
   .pointer { stroke: var(--text); stroke-width: 5; stroke-linecap: round; }
 </style>

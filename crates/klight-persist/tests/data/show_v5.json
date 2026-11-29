@@ -383,7 +383,67 @@
     }
   ],
   "virtual_console": {
-    "widgets": []
+    "widgets": [
+      {
+        "id": 1,
+        "kind": {
+          "type": "frame",
+          "pages": 2,
+          "circular": true,
+          "page_names": [
+            "Wash",
+            "Spots"
+          ]
+        },
+        "props": {
+          "x": 0,
+          "y": 0,
+          "width": 300,
+          "height": 200,
+          "label": "",
+          "color": null,
+          "page": 0
+        },
+        "function": null,
+        "children": [
+          {
+            "id": 2,
+            "kind": {
+              "type": "button",
+              "action": "Toggle"
+            },
+            "props": {
+              "x": 0,
+              "y": 0,
+              "width": 300,
+              "height": 200,
+              "label": "",
+              "color": null,
+              "page": 1
+            },
+            "function": null,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "kind": {
+          "type": "solo_frame"
+        },
+        "props": {
+          "x": 0,
+          "y": 0,
+          "width": 300,
+          "height": 200,
+          "label": "",
+          "color": null,
+          "page": 0
+        },
+        "function": null,
+        "children": []
+      }
+    ]
   },
   "input_devices": [],
   "input_mappings": [],

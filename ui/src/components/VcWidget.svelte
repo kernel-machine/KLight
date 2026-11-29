@@ -4,7 +4,7 @@
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
-  import { padFromFocus, knobFromZoom, widgetLight, areaIsDriven } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetLight, canStepPage, areaIsDriven } from '../lib/core';
 
   let {
     widget,
@@ -32,6 +32,15 @@
   const level = $derived(
     widget.kind.type === 'slider' && widget.kind.mode === 'GrandMaster' ? (app.s.runtime?.state.grand_master ?? 1) : (active?.level ?? 0),
   );
+
+  // Pages: the current one belongs to the core, so every client shows the same.
+  const paged = $derived(widget.kind.type === 'frame' || widget.kind.type === 'solo_frame' ? widget.kind : null);
+  const page = $derived(app.s.runtime?.state.frame_pages.find((f) => f.frame === widget.id)?.page ?? 0);
+  const pageName = $derived(paged ? paged.page_names[page]?.trim() || `${page + 1}/${paged.pages}` : '');
+  const canStep = (forward: boolean) => !!paged && canStepPage(paged.pages, paged.circular, page, forward);
+
+  // Soft takeover: where the physical control is while it travels to this widget's value.
+  const ghost = $derived(design ? null : ((app.s.status?.takeovers ?? []).find((t) => t.widget === widget.id)?.physical ?? null));
 
   // Focus of the area a pad or knob moves: where it is going (solid) and where it is (hollow).
   const focus = $derived(p.area === null ? null : (app.s.runtime?.state.area_focus.find((a) => a.area === p.area) ?? null));
@@ -192,7 +201,14 @@
 >
   {#if widget.kind.type === 'frame' || widget.kind.type === 'solo_frame'}
     <div class="label">{p.label}{widget.kind.type === 'solo_frame' ? ' (solo)' : ''}</div>
-    {#each widget.children as c (c.id)}
+    {#if paged && paged.pages > 1}
+      <div class="pager" role="group" aria-label="Pages of {p.label || 'frame'}" onpointerdown={(e) => e.stopPropagation()}>
+        <button aria-label="Previous page" disabled={!canStep(false)} onclick={() => run({ type: 'frame_page_previous', frame: widget.id })}>◀</button>
+        <span class="page" data-testid="frame-page-{widget.id}">{pageName}</span>
+        <button aria-label="Next page" disabled={!canStep(true)} onclick={() => run({ type: 'frame_page_next', frame: widget.id })}>▶</button>
+      </div>
+    {/if}
+    {#each widget.children.filter((c) => c.props.page === page) as c (c.id)}
       <VcWidget widget={c} {design} {selected} {onselect} {onmove} {onresize} />
     {/each}
   {:else if widget.kind.type === 'xy_pad'}
@@ -225,21 +241,24 @@
   {:else if widget.kind.type === 'knob'}
     <div class="label">{p.label}</div>
     <div class="knob-box">
-      <Knob value={p.area !== null ? zoomKnob : level} disabled={design} label={p.label} onchange={(v) => run({ type: 'widget_set_value', id: widget.id, value: v })} />
+      <Knob value={p.area !== null ? zoomKnob : level} ghost={p.area !== null ? null : ghost} disabled={design} label={p.label} onchange={(v) => run({ type: 'widget_set_value', id: widget.id, value: v })} />
     </div>
     <div class="val">{p.area !== null ? (focus ? `${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : '') : `${Math.round(level * 100)}%`}</div>
   {:else if widget.kind.type === 'slider'}
     <div class="label">{p.label}</div>
-    <input
-      type="range"
-      min="0"
-      max="1"
-      step="0.005"
-      value={level}
-      disabled={design}
-      class="fader vertical"
-      oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })}
-    />
+    <div class="fader-box">
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.005"
+        value={level}
+        disabled={design}
+        class="fader vertical"
+        oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })}
+      />
+      {#if ghost !== null}<div class="ghost" data-testid="takeover-ghost" style="--p:{ghost}"></div>{/if}
+    </div>
     <div class="val">{Math.round(level * 100)}%</div>
   {:else if widget.kind.type === 'cue_list'}
     <div class="label">{p.label}</div>
@@ -289,11 +308,17 @@
   .w.button.on { background: var(--c); color: #000; font-weight: 700; }
   .w.beat { background: color-mix(in srgb, var(--c) 55%, var(--panel-2)); }
   .w.beat.down { background: var(--c); color: #000; }
+  .pager { position: absolute; top: 2px; right: 4px; display: flex; align-items: center; gap: 4px; z-index: 3; }
+  .pager button { padding: 0 6px; min-width: 0; line-height: 18px; }
+  .pager .page { font-size: 0.8em; min-width: 3em; text-align: center; }
   .w.frame, .w.solo_frame { justify-content: flex-start; background: color-mix(in srgb, var(--panel) 80%, transparent); }
   .w.label { border: none; background: transparent; }
   .sel { outline: 2px dashed var(--warn); }
   .label { font-size: 12px; padding: 2px 4px; text-align: center; }
   .big { font-size: 22px; font-weight: 700; }
   .val { font-size: 11px; color: var(--muted); }
-  .vertical { flex: 1; min-height: 0; width: min(52px, calc(100% - 8px)); }
+  .fader-box { position: relative; flex: 1; min-height: 0; width: min(52px, calc(100% - 8px)); }
+  .vertical { width: 100%; height: 100%; }
+  /* The physical fader on its way to the cap: a see-through cap that goes away once it is caught. */
+  .ghost { position: absolute; left: 0; right: 0; height: var(--cap-h, 22px); bottom: calc((100% - var(--cap-h, 22px)) * var(--p)); box-sizing: border-box; border: 1px dashed var(--text); border-radius: 4px; background: rgb(255 255 255 / 0.22); pointer-events: none; z-index: 1; }
 </style>

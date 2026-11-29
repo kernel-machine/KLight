@@ -1989,3 +1989,129 @@ test('areas: calibrated per light, movements written on them, focus moved from t
   for (let i = 0; i < 20; i++) await padZoom.press('ArrowUp', { delay: 20 });
   await expect.poll(async () => (await focus())?.target_zoom ?? 1).toBeLessThan(before);
 });
+
+test('frame pages: the page belongs to the engine and the widgets of the other pages are hidden', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  const mode = page.getByRole('button', { name: /^(SHOW|Design) mode$/ });
+  if (/SHOW/.test((await mode.textContent()) ?? '')) await mode.click();
+  const toolbar = page.locator('.toolbar');
+  await expect(toolbar).toBeVisible();
+
+  // A frame of two pages with names, then a button on each page.
+  await toolbar.getByRole('button', { name: 'Frame', exact: true }).click();
+  const frame = page.locator('.w.frame').last();
+  const pages = page.getByLabel('Pages', { exact: true });
+  await pages.fill('2');
+  await pages.press('Tab');
+  await page.getByLabel('Page names').fill('Wash, Spots');
+  await page.getByLabel('Page names').press('Tab');
+  const pager = frame.getByRole('group', { name: /^Pages of / });
+  await expect(pager.getByText('Wash', { exact: true })).toBeVisible();
+
+  const frameState = async () => ((await runtime(page)).state.frame_pages as Array<{ frame: number; page: number }>);
+  const pageOfFrame = async () => (await frameState()).at(-1)?.page;
+  const addButton = async (label: string) => {
+    await frame.locator('> .label').click();
+    await toolbar.getByRole('button', { name: 'Button', exact: true }).click();
+    await page.getByLabel('Label', { exact: true }).fill(label);
+    await page.getByLabel('Label', { exact: true }).press('Tab');
+    await expect(frame.locator('.w.button', { hasText: label })).toBeVisible();
+  };
+  await addButton('First page button');
+  await frame.locator('> .label').click();
+  await pager.getByRole('button', { name: 'Next page' }).click();
+  await expect(pager.getByText('Spots', { exact: true })).toBeVisible();
+  await expect.poll(pageOfFrame).toBe(1);
+  // The button of the first page is gone from the frame, not just covered.
+  await expect(frame.locator('.w.button', { hasText: 'First page button' })).toHaveCount(0);
+  await addButton('Second page button');
+
+  // The engine keeps the page: another client (a reload) sees the same one.
+  await page.reload();
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  await expect(frame.getByRole('group', { name: /^Pages of / }).getByText('Spots', { exact: true })).toBeVisible();
+  await expect(frame.locator('.w.button', { hasText: 'Second page button' })).toBeVisible();
+
+  // Not circular: the last page has no next; circular: it goes on to the first.
+  const next = pager.getByRole('button', { name: 'Next page' });
+  const previous = pager.getByRole('button', { name: 'Previous page' });
+  await expect(next).toBeDisabled();
+  await frame.locator('> .label').click();
+  await page.getByLabel('Circular', { exact: false }).check();
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(pager.getByText('Wash', { exact: true })).toBeVisible();
+  await expect.poll(pageOfFrame).toBe(0);
+  await previous.click();
+  await expect(pager.getByText('Spots', { exact: true })).toBeVisible();
+
+  // A page cannot go while a widget still sits on it.
+  await frame.locator('> .label').click();
+  await pages.fill('1');
+  await pages.press('Tab');
+  await expect(pager.getByText('Spots', { exact: true })).toBeVisible();
+  await expect.poll(pageOfFrame).toBe(1);
+});
+
+test('soft takeover: a see-through cursor shows the physical fader until it reaches the virtual one', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  const design = await page.getByRole('button', { name: 'Design mode' }).count();
+  if (!design) await page.getByRole('button', { name: 'SHOW mode' }).click();
+  await page.getByRole('button', { name: 'Slider', exact: true }).click();
+  await page.getByLabel('Label', { exact: true }).fill('Master');
+  await page.getByLabel('Label', { exact: true }).press('Enter');
+  await page.getByLabel('Mode').selectOption('GrandMaster');
+
+  // A controller on the remote MIDI bridge, its CC 7 mapped to the slider.
+  await page.evaluate(async () => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    (window as unknown as { bridge: WebSocket }).bridge = ws;
+    await new Promise<void>((resolve, reject) => {
+      ws.onerror = () => reject(new Error('bridge'));
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        if (m.type === 'snapshot') {
+          const all: Array<{ id: number; kind: { type: string; mode?: string } }> = [];
+          const walk = (ws: typeof all) => ws.forEach((w) => (all.push(w), walk((w as unknown as { children: typeof all }).children)));
+          walk(m.show.virtual_console.widgets);
+          const w = all.filter((x) => x.kind.type === 'slider' && x.kind.mode === 'GrandMaster').pop();
+          // The console edit may not have reached the engine yet: ask again.
+          if (!w) return void setTimeout(() => ws.send(JSON.stringify({ type: 'request_snapshot' })), 100);
+          const id = Math.max(0, ...m.show.input_mappings.map((x: { id: number }) => x.id)) + 1;
+          const mappings = [...m.show.input_mappings, { id, device: 'pad', message: { type: 'midi_cc', channel: 0, controller: 7 }, target: { type: 'widget', id: w.id } }];
+          ws.send(JSON.stringify({ type: 'command', id: 1, command: { type: 'set_input_mappings', mappings } }));
+          ws.send(JSON.stringify({ type: 'command', id: 2, command: { type: 'set_grand_master', level: 1 } }));
+          resolve();
+        }
+      };
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'bridge' }));
+    });
+  });
+  // Show mode: the cursor is for playing, and the mapping above needed Design mode.
+  await page.getByRole('button', { name: 'Design mode' }).click();
+  const slider = page.locator('.w.slider', { hasText: 'Master' });
+  await expect(slider).toBeVisible();
+  const midi = (value: number) =>
+    page.evaluate((v) => (window as unknown as { bridge: WebSocket }).bridge.send(JSON.stringify({ type: 'midi_in', device: 'pad', bytes: [0xb0, 7, v] })), value);
+  const ghost = slider.getByTestId('takeover-ghost');
+  await expect(ghost).toHaveCount(0);
+
+  // The physical fader is at the bottom, the virtual one at the top: the cursor shows, low.
+  await midi(0);
+  await expect(ghost).toBeVisible();
+  expect(Number(await ghost.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--p')))).toBeCloseTo(0, 2);
+  // It follows the fader without moving the virtual one.
+  await midi(64);
+  await expect.poll(async () => Number(await ghost.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--p')))).toBeCloseTo(64 / 127, 2);
+  expect((await runtime(page)).state.grand_master).toBeCloseTo(1, 2);
+  // Reaching it takes control: the cursor goes away.
+  await midi(127);
+  await expect(ghost).toHaveCount(0);
+  await midi(100);
+  await expect.poll(async () => (await runtime(page)).state.grand_master).toBeCloseTo(100 / 127, 2);
+  await page.evaluate(() => (window as unknown as { bridge: WebSocket }).bridge.close());
+});

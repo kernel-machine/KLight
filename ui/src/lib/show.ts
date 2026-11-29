@@ -15,6 +15,7 @@ import type {
   InputMessage,
   FunctionCategory,
   FunctionFolder,
+  VirtualConsole,
   Widget,
   WidgetKind,
   InputMapping,
@@ -42,7 +43,7 @@ export {
   maxSequenceColors,
   nextFreeAddress,
 } from './core';
-import { colorToHex, functionColor as coreFunctionColor, headCount } from './core';
+import { colorToHex, functionColor as coreFunctionColor, headCount, widgetsNeverShownTogether } from './core';
 
 export function defKey(d: FixtureDefinition): string {
   return `${d.manufacturer}/${d.model}`;
@@ -201,6 +202,10 @@ export function allWidgets(widgets: Widget[]): Widget[] {
 /** What a mapping drives, e.g. 'Widget "Red"' or "Grand master". */
 export function describeInputTarget(show: Show, t: InputTarget): string {
   if (t.type === 'widget') return `Widget "${allWidgets(show.virtual_console.widgets).find((w) => w.id === t.id)?.props.label ?? t.id}"`;
+  if (t.type === 'frame_page_next' || t.type === 'frame_page_previous') {
+    const frame = allWidgets(show.virtual_console.widgets).find((w) => w.id === t.frame)?.props.label ?? t.frame;
+    return `${t.type === 'frame_page_next' ? 'Next' : 'Previous'} page of "${frame}"`;
+  }
   const label = t.type.replace(/_/g, ' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
@@ -210,16 +215,20 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
 /**
  * Where a learned control is already used: `same` if it already drives
  * `target`, `others` = mappings of the same control to something else (its
- * LED can show only one of them: the first).
+ * LED can show only one of them: the first). Given the console, widgets on
+ * different pages of a frame are not conflicts: they are never shown together.
  */
 export function mappingConflicts(
   mappings: InputMapping[],
   device: string,
   message: InputMessage,
   target: InputTarget,
+  console?: VirtualConsole,
 ): { same: boolean; others: InputMapping[] } {
   const ofControl = mappings.filter((m) => m.device === device && sameJson(m.message, message));
-  return { same: ofControl.some((m) => sameJson(m.target, target)), others: ofControl.filter((m) => !sameJson(m.target, target)) };
+  const apart = (m: InputMapping) =>
+    !!console && target.type === 'widget' && m.target.type === 'widget' && widgetsNeverShownTogether(console, target.id, m.target.id);
+  return { same: ofControl.some((m) => sameJson(m.target, target)), others: ofControl.filter((m) => !sameJson(m.target, target) && !apart(m)) };
 }
 
 /**
@@ -227,10 +236,9 @@ export function mappingConflicts(
  * child, so switching to a solo frame and back hides nothing.
  */
 export function frameKind(w: Widget, type: 'frame' | 'solo_frame'): WidgetKind {
-  if (type === 'solo_frame') return { type: 'solo_frame' };
   const used = Math.max(0, ...w.children.map((c) => c.props.page + 1));
-  const had = w.kind.type === 'frame' ? w.kind.pages : 1;
-  return { type: 'frame', pages: Math.max(1, had, used) };
+  const old = w.kind.type === 'frame' || w.kind.type === 'solo_frame' ? w.kind : null;
+  return { type, pages: Math.max(1, old?.pages ?? 1, used), circular: old?.circular ?? false, page_names: old?.page_names ?? [] };
 }
 
 export const FRAME_BUTTON = { width: 100, height: 70, gap: 10, columns: 4, header: 24 } as const;
@@ -275,7 +283,7 @@ export function frameFromFunctions(
   });
   return {
     id: opts.firstId,
-    kind: opts.solo ? { type: 'solo_frame' } : { type: 'frame', pages: 1 },
+    kind: { type: opts.solo ? 'solo_frame' : 'frame', pages: 1, circular: false, page_names: [] },
     props: {
       x: opts.x,
       y: opts.y,

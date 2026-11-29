@@ -441,6 +441,27 @@ pub fn knob_from_zoom(zoom: f32) -> f32 {
     klight_model::knob_from_zoom(zoom)
 }
 
+/// Whether a frame on page `current` can step forward or back (the header
+/// buttons are disabled when not); the rule is the engine's.
+#[wasm_bindgen]
+pub fn frame_can_step(pages: u16, circular: bool, current: u16, forward: bool) -> bool {
+    klight_model::vc::step_page(
+        current,
+        klight_model::vc::PageLayout { pages, circular },
+        forward,
+    )
+    .is_some()
+}
+
+/// Whether widgets `a` and `b` of the JSON `VirtualConsole` can never be shown
+/// together (different pages of a frame that holds them both); the rule is the
+/// core's.
+#[wasm_bindgen]
+pub fn widgets_never_shown_together(console: &str, a: u32, b: u32) -> bool {
+    serde_json::from_str::<klight_model::vc::VirtualConsole>(console)
+        .is_ok_and(|c| c.never_shown_together(klight_model::WidgetId(a), klight_model::WidgetId(b)))
+}
+
 /// `[left, right, bottom, top]`: the degrees at which a head calibrated as the
 /// JSON `AreaCalibration` points at each edge of its area.
 #[wasm_bindgen]

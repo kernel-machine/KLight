@@ -1279,7 +1279,11 @@ fn solo_frame_keeps_one_function_active() {
     let vc = VirtualConsole {
         widgets: vec![Widget {
             id: WidgetId(1),
-            kind: WidgetKind::SoloFrame,
+            kind: WidgetKind::SoloFrame {
+                pages: 1,
+                circular: false,
+                page_names: Vec::new(),
+            },
             props: WidgetProps::default(),
             function: None,
             children: vec![button(2, 1), button(3, 2)],
@@ -1319,7 +1323,12 @@ fn saving_the_console_drops_the_function_of_widgets_that_do_not_use_one() {
     let slider = |id, mode| bound_widget(id, WidgetKind::Slider { mode }, 1);
     let mut zoom_knob = bound_widget(8, WidgetKind::Knob, 1);
     zoom_knob.props.area = Some(AreaId(1));
-    let mut frame = bound_widget(1, WidgetKind::Frame { pages: 1 }, 1);
+    let kind = WidgetKind::Frame {
+        pages: 1,
+        circular: false,
+        page_names: vec![],
+    };
+    let mut frame = bound_widget(1, kind, 1);
     frame.children = vec![
         button(2, ButtonAction::Toggle),
         button(3, ButtonAction::Flash),
@@ -1354,7 +1363,12 @@ fn solo_frame_ignores_the_function_left_on_a_blackout_button() {
             .push(scene(id, vec![explicit(fixture(light), intensity(1.0))], 0));
     }
     let button = |id, action, f| bound_widget(id, WidgetKind::Button { action }, f);
-    let mut frame = bound_widget(1, WidgetKind::SoloFrame, 1);
+    let kind = WidgetKind::SoloFrame {
+        pages: 1,
+        circular: false,
+        page_names: vec![],
+    };
+    let mut frame = bound_widget(1, kind, 1);
     frame.function = None;
     frame.children = vec![
         button(2, ButtonAction::Toggle, 1),

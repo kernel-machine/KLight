@@ -1,10 +1,10 @@
 //! Translation of input events into commands, using the mappings stored in
 //! the show. Includes soft takeover for faders and knobs.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use klight_model::input_map::{InputMessage, InputTarget};
-use klight_model::vc::{SliderMode, WidgetKind};
+use klight_model::vc::{FramePage, SliderMode, WidgetKind};
 use klight_model::{Command, RuntimeSnapshot, Show, WidgetId};
 
 use crate::midi::MidiEvent;
@@ -93,10 +93,31 @@ const SENT_MATCH: f32 = 1e-4;
 const RECENT_SENT: usize = 256;
 
 impl SoftTakeover {
+    /// Where the control is, if it has not caught `current` yet (it moved
+    /// before, and its next message would not take effect): the position to
+    /// show while it travels to the value. Changes nothing.
+    pub fn waiting(&self, current: f32) -> Option<f32> {
+        let input = self.last_input?;
+        let engaged = self.engaged && !self.moved_elsewhere(current);
+        (!engaged && (input - current).abs() > TAKEOVER_TOLERANCE).then_some(input)
+    }
+
+    /// Whether someone else moved the target since the last message: a change
+    /// to a value we sent ourselves is only the snapshot catching up.
+    fn moved_elsewhere(&self, current: f32) -> bool {
+        let changed = self
+            .last_seen
+            .is_some_and(|seen| (seen - current).abs() > SENT_MATCH);
+        changed
+            && !self
+                .recent_sent
+                .iter()
+                .any(|sent| (sent - current).abs() <= SENT_MATCH)
+    }
+
     /// Returns the value to apply, or None while not engaged.
     pub fn feed(&mut self, input: f32, current: f32) -> Option<f32> {
-        // Someone else moved the target: disengage. A change to a value we
-        // sent ourselves is only the snapshot catching up.
+        // Someone else moved the target: disengage.
         if self.engaged {
             let changed = self
                 .last_seen
@@ -146,6 +167,10 @@ impl SoftTakeover {
 pub struct Mapper {
     takeover: BTreeMap<(String, InputMessage), SoftTakeover>,
     pressed: BTreeMap<(String, InputMessage), bool>,
+    /// The widgets each held control pressed: its release goes to exactly
+    /// those, whatever page is showing by then.
+    held: BTreeMap<(String, InputMessage), Vec<WidgetId>>,
+    visible: VisibleSet,
 }
 
 fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
@@ -169,9 +194,83 @@ fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// The widgets that are visible (on the current page of every ancestor
+/// frame), rebuilt only when the snapshot or the pages change, not per
+/// message.
+#[derive(Debug, Default)]
+pub struct VisibleSet {
+    key: Option<(u64, Vec<FramePage>)>,
+    set: BTreeSet<WidgetId>,
+}
+
+impl VisibleSet {
+    pub fn refresh(&mut self, show: &Show, rt: &RuntimeSnapshot) -> &BTreeSet<WidgetId> {
+        let fresh = matches!(&self.key, Some((seq, pages))
+            if *seq == rt.seq && *pages == rt.state.frame_pages);
+        if !fresh {
+            self.set = show.virtual_console.visible(&rt.state.frame_pages);
+            self.key = Some((rt.seq, rt.state.frame_pages.clone()));
+        }
+        &self.set
+    }
+}
+
+/// Whether a mapping target acts now: widgets (and page buttons of a frame)
+/// that are not visible are ignored.
+pub fn target_is_live(target: &InputTarget, visible: &BTreeSet<WidgetId>) -> bool {
+    match target {
+        InputTarget::Widget { id }
+        | InputTarget::FramePageNext { frame: id }
+        | InputTarget::FramePagePrevious { frame: id } => visible.contains(id),
+        _ => true,
+    }
+}
+
+/// A fader or knob widget whose physical control has not caught it yet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Waiting {
+    pub widget: WidgetId,
+    /// Where the physical control is (0..1).
+    pub physical: f32,
+}
+
 impl Mapper {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The visible faders and knobs whose physical control has not caught up
+    /// with them, with where each control is: the UI draws it so the operator
+    /// sees how far to go. Changes no state.
+    pub fn waiting(&mut self, show: &Show, rt: &RuntimeSnapshot) -> Vec<Waiting> {
+        let visible = self.visible.refresh(show, rt);
+        let mut out = Vec::new();
+        for m in &show.input_mappings {
+            let InputTarget::Widget { id } = &m.target else {
+                continue;
+            };
+            if !visible.contains(id) || matches!(m.message, InputMessage::MidiNote { .. }) {
+                continue;
+            }
+            let Some(w) = show.virtual_console.find(*id) else {
+                continue;
+            };
+            if !matches!(w.kind, WidgetKind::Slider { .. } | WidgetKind::Knob) {
+                continue;
+            }
+            let current = widget_value(show, rt, *id);
+            if let Some(physical) = self
+                .takeover
+                .get(&(m.device.clone(), m.message.clone()))
+                .and_then(|st| st.waiting(current))
+            {
+                out.push(Waiting {
+                    widget: *id,
+                    physical,
+                });
+            }
+        }
+        out
     }
 
     /// Forget takeover state (e.g. after a device reconnects).
@@ -191,11 +290,32 @@ impl Mapper {
             return Vec::new();
         };
         let mut out = Vec::new();
+        let visible = self.visible.refresh(show, rt);
+        let mut live_seen = false;
+        // A control let go gives its release to the widgets it pressed, even
+        // if their page is not showing any more (nothing is left held).
+        let mut released: Vec<WidgetId> = Vec::new();
+        if value < 0.5 {
+            if let Some(ids) = self.held.remove(&(device.to_owned(), key.clone())) {
+                for id in ids {
+                    // A widget that is gone (another show was loaded) has
+                    // nothing to release.
+                    if show.virtual_console.find(id).is_some() {
+                        out.push(Command::WidgetRelease { id });
+                    }
+                    released.push(id);
+                }
+            }
+        }
         for m in show
             .input_mappings
             .iter()
             .filter(|m| m.device == device && m.message == key)
         {
+            if !target_is_live(&m.target, visible) {
+                continue;
+            }
+            live_seen = true;
             let k = (device.to_owned(), key.clone());
             let is_button_like = matches!(key, InputMessage::MidiNote { .. })
                 || matches!(&m.target, InputTarget::TapTempo | InputTarget::Blackout);
@@ -215,6 +335,16 @@ impl Mapper {
                         out.push(Command::SetBlackout {
                             on: !rt.state.blackout,
                         });
+                    }
+                }
+                InputTarget::FramePageNext { frame } => {
+                    if edge(&mut self.pressed).0 {
+                        out.push(Command::FramePageNext { frame: *frame });
+                    }
+                }
+                InputTarget::FramePagePrevious { frame } => {
+                    if edge(&mut self.pressed).0 {
+                        out.push(Command::FramePagePrevious { frame: *frame });
                     }
                 }
                 InputTarget::GrandMaster => {
@@ -246,13 +376,18 @@ impl Mapper {
                             let (down, up) = edge(&mut self.pressed);
                             if down {
                                 out.push(Command::WidgetPress { id: *id });
-                            } else if up {
+                                self.held.entry(k.clone()).or_default().push(*id);
+                            } else if up && released.is_empty() {
                                 out.push(Command::WidgetRelease { id: *id });
                             }
                         }
                     }
                 }
             }
+        }
+        if !live_seen && value < 0.5 {
+            // Nothing acts on this control now: forget that it was held.
+            self.pressed.remove(&(device.to_owned(), key));
         }
         out
     }
@@ -336,5 +471,37 @@ mod tests {
         // Value changed elsewhere (UI): disengage.
         assert_eq!(st.feed(0.72, 0.1), None);
         assert_eq!(st.feed(0.11, 0.1), Some(0.11));
+    }
+
+    #[test]
+    fn a_control_not_caught_yet_shows_where_it_is() {
+        let mut st = SoftTakeover::default();
+        // Never moved: nothing is known about its position.
+        assert_eq!(st.waiting(0.5), None);
+        // At 0.0 while the target is at 0.5: waiting, and it follows the fader.
+        assert_eq!(st.feed(0.0, 0.5), None);
+        assert_eq!(st.waiting(0.5), Some(0.0));
+        assert_eq!(st.feed(0.3, 0.5), None);
+        assert_eq!(st.waiting(0.5), Some(0.3));
+        // Caught: nothing to show any more, and asking changes nothing.
+        assert_eq!(st.feed(0.6, 0.5), Some(0.6));
+        assert_eq!(st.waiting(0.6), None);
+        assert_eq!(st.feed(0.7, 0.6), Some(0.7));
+    }
+
+    #[test]
+    fn a_control_engaged_on_another_target_waits_for_the_new_one() {
+        let mut st = SoftTakeover::default();
+        assert_eq!(st.feed(0.5, 0.5), Some(0.5));
+        // The page changed: the widget now showing is at 0.9 and the fader has
+        // not moved since, so it shows already, before the next message.
+        assert_eq!(st.waiting(0.9), Some(0.5));
+        // A value we sent ourselves coming back is not "elsewhere".
+        assert_eq!(st.feed(0.51, 0.5), Some(0.51));
+        assert_eq!(st.waiting(0.5), None);
+        // Close enough to catch on its next message: no ghost.
+        let mut st = SoftTakeover::default();
+        assert_eq!(st.feed(0.5, 0.5), Some(0.5));
+        assert_eq!(st.waiting(0.51), None);
     }
 }

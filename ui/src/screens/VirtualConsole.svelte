@@ -74,7 +74,9 @@
     };
     // Add into the selected frame if any.
     if (selected && (selected.kind.type === 'frame' || selected.kind.type === 'solo_frame')) {
-      update(selected.id, (f) => ({ ...f, children: [...f.children, { ...w, props: { ...w.props, x: 10, y: 24 } }] }));
+      // On the page the frame is showing, so the new widget appears where the operator is looking.
+      const page = app.s.runtime?.state.frame_pages.find((p) => p.frame === selected.id)?.page ?? 0;
+      update(selected.id, (f) => ({ ...f, children: [...f.children, { ...w, props: { ...w.props, x: 10, y: 24, page } }] }));
     } else {
       saveVc((widgets) => [...widgets, w]);
     }
@@ -82,13 +84,16 @@
   }
 
   // ---- MIDI mapping of the selected widget (same mappings as the Devices screen)
-  const mappingsOf = (id: number) => show.input_mappings.filter((m) => m.target.type === 'widget' && m.target.id === id);
-  let learningFor = $state<number | null>(null);
+  const mappingsOf = (id: number) =>
+    show.input_mappings.filter((m) => (m.target.type === 'widget' && m.target.id === id) || ((m.target.type === 'frame_page_next' || m.target.type === 'frame_page_previous') && m.target.frame === id));
+  type LearnKind = 'widget' | 'frame_page_next' | 'frame_page_previous';
+  /** What is being learned: the widget and which of its controls. */
+  let learningFor = $state<string | null>(null);
   let learnAbort: AbortController | null = null;
 
-  async function learnMidi(w: Widget) {
+  async function learnMidi(w: Widget, kind: LearnKind = 'widget') {
     if (learningFor !== null) return;
-    learningFor = w.id;
+    learningFor = `${w.id}:${kind}`;
     learnAbort = new AbortController();
     notify('Move or press a control on the controller…', 'info');
     try {
@@ -96,8 +101,8 @@
       // Read the latest show: mappings may have changed while waiting.
       const latest = app.s.show ?? show;
       const current = latest.input_mappings;
-      const target = { type: 'widget', id: w.id } as const;
-      const { same, others } = mappingConflicts(current, l.device, l.message, target);
+      const target = kind === 'widget' ? ({ type: 'widget', id: w.id } as const) : ({ type: kind, frame: w.id } as const);
+      const { same, others } = mappingConflicts(current, l.device, l.message, target, latest.virtual_console);
       if (same) {
         notify('That control is already mapped to this widget', 'warning');
         return;
@@ -203,8 +208,8 @@
       <button onclick={() => add({ type: 'knob' }, 'Knob', 100, 130)}>Knob</button>
       <button onclick={() => add({ type: 'xy_pad' }, 'Focus', 220, 160)} disabled={!(show.areas ?? []).length} title="Moves the live focus of an area (create areas in Fixtures)">Focus pad</button>
       <button onclick={() => add({ type: 'cue_list' }, 'Cue list', 140, 90)}>Cue list</button>
-      <button onclick={() => add({ type: 'frame', pages: 1 }, 'Frame', 360, 240)}>Frame</button>
-      <button onclick={() => add({ type: 'solo_frame' }, 'Solo frame', 360, 240)}>Solo frame</button>
+      <button onclick={() => add({ type: 'frame', pages: 1, circular: false, page_names: [] }, 'Frame', 360, 240)}>Frame</button>
+      <button onclick={() => add({ type: 'solo_frame', pages: 1, circular: false, page_names: [] }, 'Solo frame', 360, 240)}>Solo frame</button>
       <button onclick={() => (framePicker = true)} disabled={!show.functions.length} title="Create a frame with one button per chosen function">Frame from functions…</button>
       <button onclick={() => add({ type: 'label' }, 'Label', 140, 30)}>Label</button>
       <button onclick={() => add({ type: 'clock' }, 'Clock', 140, 60)}>Clock</button>
@@ -238,6 +243,10 @@
         {#if w.kind.type === 'frame' || w.kind.type === 'solo_frame'}
           <label>Type <select value={w.kind.type} onchange={(e) => { const solo = e.currentTarget.value === 'solo_frame'; update(w.id, (x) => ({ ...x, kind: frameKind(x, solo ? 'solo_frame' : 'frame') })); }}>
             <option value="frame">Frame</option><option value="solo_frame">Solo frame (one at a time)</option></select></label>
+          {@const fk = w.kind}
+          <label>Pages <input type="number" min="1" max="64" value={fk.pages} style="width:70px" onchange={(e) => { const pages = Math.max(1, Math.min(64, Math.floor(Number(e.currentTarget.value)) || 1)); update(w.id, (x) => (x.kind.type === 'frame' || x.kind.type === 'solo_frame' ? { ...x, kind: { ...x.kind, pages } } : x)); }} /></label>
+          <label class="row" style="flex-direction:row;align-items:center"><input type="checkbox" checked={fk.circular} onchange={(e) => { const circular = e.currentTarget.checked; update(w.id, (x) => (x.kind.type === 'frame' || x.kind.type === 'solo_frame' ? { ...x, kind: { ...x.kind, circular } } : x)); }} /> Circular</label>
+          <label>Page names <input value={fk.page_names.join(', ')} placeholder="Wash, Spots, …" onchange={(e) => { const page_names = e.currentTarget.value.split(',').map((n) => n.trim()); update(w.id, (x) => (x.kind.type === 'frame' || x.kind.type === 'solo_frame' ? { ...x, kind: { ...x.kind, page_names: page_names.some((n) => n) ? page_names : [] } } : x)); }} /></label>
         {/if}
         {#if w.kind.type === 'button'}
           {@const k = w.kind}
@@ -283,16 +292,20 @@
             />
           {/if}
         {/if}
-        {#if !['frame', 'solo_frame', 'label', 'clock'].includes(w.kind.type)}
+        {#if !['label', 'clock'].includes(w.kind.type)}
+          {@const isFrame = w.kind.type === 'frame' || w.kind.type === 'solo_frame'}
           <div class="midi col">
             <b>MIDI</b>
             {#each mappingsOf(w.id) as m (m.id)}
-              <div class="row"><span class="grow">{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}>×</button></div>
+              <div class="row"><span class="grow">{isFrame ? `${m.target.type === 'frame_page_next' ? 'Next page: ' : 'Previous page: '}` : ''}{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}>×</button></div>
             {:else}
               <span class="muted">Not mapped</span>
             {/each}
-            {#if learningFor === w.id}
+            {#if learningFor?.startsWith(`${w.id}:`)}
               <div class="row"><span class="grow muted">Waiting for the controller…</span><button onclick={() => learnAbort?.abort()}>Cancel</button></div>
+            {:else if isFrame}
+              <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_next')}>Learn next page</button>
+              <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_previous')}>Learn previous page</button>
             {:else}
               <button disabled={learningFor !== null} onclick={() => learnMidi(w)}>MIDI learn</button>
             {/if}

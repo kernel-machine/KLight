@@ -58,6 +58,7 @@ async fn connect_command_ack_and_updates() {
         learn: None,
         ports: None,
         input_profiles: None,
+        takeovers: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
     let url = format!("ws://{}/ws", server.local_addr);
@@ -148,4 +149,79 @@ async fn connect_command_ack_and_updates() {
     drop(ws);
     server.shutdown().await;
     tick.stop();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn takeovers_are_sent_as_soon_as_they_change() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let engine = Engine::new(Show::new("api"), EngineConfig::default());
+    let shared = engine.shared();
+    let (ctx, crx) = crossbeam_channel::bounded(64);
+    let (rtx, rrx) = crossbeam_channel::bounded(64);
+    let _tick = TickLoop::spawn(
+        engine,
+        Arc::new(MonotonicClock::new()),
+        crx,
+        rtx,
+        Default::default(),
+    )
+    .unwrap();
+    let config = ApiConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        static_dir: None,
+        tokens: vec![],
+        local_permission: Permission::Full,
+        library: Arc::new(vec![]),
+    };
+    let waiting = Arc::new(AtomicBool::new(false));
+    let hooks = ApiHooks {
+        status: Arc::new(SystemStatus::default),
+        midi_in: None,
+        learn: None,
+        ports: None,
+        input_profiles: None,
+        takeovers: Some({
+            let waiting = waiting.clone();
+            Arc::new(move || {
+                if waiting.load(Ordering::SeqCst) {
+                    vec![TakeoverInfo {
+                        widget: WidgetId(7),
+                        physical: 0.25,
+                    }]
+                } else {
+                    Vec::new()
+                }
+            })
+        }),
+    };
+    let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    ws.send(Message::Text(r#"{"type":"hello","name":"test"}"#.into()))
+        .await
+        .unwrap();
+
+    // Far sooner than the half-second status: the change is pushed.
+    async fn status_with<S>(ws: &mut S, expected: usize) -> Vec<TakeoverInfo>
+    where
+        S: StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+    {
+        tokio::time::timeout(Duration::from_millis(300), async {
+            loop {
+                if let ServerMessage::Status { status, .. } = next_msg(ws).await {
+                    if status.takeovers.len() == expected {
+                        return status.takeovers;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("status not pushed in time")
+    }
+    waiting.store(true, Ordering::SeqCst);
+    let on = status_with(&mut ws, 1).await;
+    assert_eq!(on[0].widget, WidgetId(7));
+    assert!((on[0].physical - 0.25).abs() < 1e-6);
+    waiting.store(false, Ordering::SeqCst);
+    assert!(status_with(&mut ws, 0).await.is_empty());
 }
