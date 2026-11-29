@@ -663,7 +663,11 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   of visible widgets is rebuilt when the pages or the console change, not per
   message. Learning a control already mapped to a widget on another page of
   the same frame is not a conflict (`VirtualConsole::never_shown_together`,
-  exposed to the UI through the wasm crate); anything else still warns.
+  exposed to the UI through the wasm crate); anything else still warns. A
+  warning names what the control already drives and where it is
+  (`VirtualConsole::describe_target`, exposed the same way): the frames holding
+  the widget, from the closest, and the page of each paged one, so that widgets
+  with the same label can be told apart.
   Page next/previous are mappable (`FramePageNext`,
   `FramePagePrevious` targets); a mapping to a frame that is not visible is
   ignored like any other.
@@ -680,11 +684,14 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   fader's own while it is taken, and otherwise what its (first) channel is given
   by the layers below, which the core publishes as it changes. After a release
   the physical control takes the channel again only when it reaches or crosses
-  that value.
+  that value. Once caught, the control keeps driving the fader at any speed:
+  the state the core publishes trails behind its movement, and seeing there a
+  value the control has sent is not a change made elsewhere.
 - **Learn bank**: one MIDI learn on a fader maps it to the control received and
   the faders after it in the same frame page to the following controller (or
   note) numbers (core command `MapFaderBank`, one undo step; it replaces what
-  those faders had on that device and warns about controls used elsewhere).
+  those faders had on that device and warns about controls used elsewhere,
+  naming what each one already drives).
 - **Time sources** (feeding the musical clock §8.4): tap tempo from any
   mapped input, incoming MIDI clock. Other sources (Ableton Link, DJ
   software) arrive as external processes through the API (§17).
