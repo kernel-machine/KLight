@@ -429,6 +429,12 @@ Types for v1 (parity with QLC+):
 
 **Behaviours** (e.g. SoloFrame exclusivity, cue advance) are core rules, not UI rules.
 
+Only these widgets act on a function: `Toggle` and `Flash` buttons, playback
+and submaster sliders, knobs without an area, `CueListWidget` and
+`AnimationWidget` (`uses_function`, core). Design mode offers the function only
+there. Any other widget keeps the function it had, which does nothing until a
+change of action, mode or area uses it again.
+
 A button is **lit** while its function runs. It is also lit while a running
 chaser step or collection plays its function (paused state if that one is
 paused), both on screen and on controller LEDs; pressing it still starts or

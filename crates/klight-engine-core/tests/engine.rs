@@ -1299,6 +1299,66 @@ fn solo_frame_keeps_one_function_active() {
     assert_eq!(active, vec![FunctionId(2)]);
 }
 
+fn bound_widget(id: u32, kind: WidgetKind, function: u32) -> Widget {
+    Widget {
+        id: WidgetId(id),
+        kind,
+        props: WidgetProps::default(),
+        function: Some(FunctionId(function)),
+        children: vec![],
+    }
+}
+
+#[test]
+fn a_widget_keeps_its_function_while_its_action_does_not_use_it() {
+    let mut show = test_show();
+    show.functions
+        .push(scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0));
+    let mut e = engine(show);
+    for action in [ButtonAction::Toggle, ButtonAction::Blackout] {
+        let console = VirtualConsole {
+            widgets: vec![bound_widget(1, WidgetKind::Button { action }, 1)],
+        };
+        ok(&mut e, 0, Command::SetVirtualConsole { console });
+    }
+    let saved = e.show().virtual_console.find(WidgetId(1)).unwrap();
+    assert_eq!(saved.function, Some(FunctionId(1)));
+    // Pressing it blacks out and leaves the function alone.
+    ok(&mut e, 0, Command::WidgetPress { id: WidgetId(1) });
+    e.tick(0);
+    assert!(e.snapshot().state.blackout);
+    assert!(e.snapshot().state.active.is_empty());
+}
+
+#[test]
+fn solo_frame_ignores_the_function_left_on_a_blackout_button() {
+    let mut show = test_show();
+    for (id, light) in [(1, DIM1), (2, DIM2)] {
+        show.functions
+            .push(scene(id, vec![explicit(fixture(light), intensity(1.0))], 0));
+    }
+    let button = |id, action, f| bound_widget(id, WidgetKind::Button { action }, f);
+    let kind = WidgetKind::SoloFrame {
+        pages: 1,
+        circular: false,
+        page_names: vec![],
+    };
+    let mut frame = bound_widget(1, kind, 1);
+    frame.function = None;
+    frame.children = vec![
+        button(2, ButtonAction::Toggle, 1),
+        button(3, ButtonAction::Blackout, 2),
+    ];
+    show.virtual_console = VirtualConsole {
+        widgets: vec![frame],
+    };
+    let mut e = engine(show);
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(2) });
+    ok(&mut e, 0, Command::WidgetPress { id: WidgetId(2) });
+    e.tick(0);
+    assert_eq!((dmx(&e, 1), dmx(&e, 2)), (255, 255));
+}
+
 #[test]
 fn restore_runtime_state_skips_fades() {
     let mut e = engine(test_show());

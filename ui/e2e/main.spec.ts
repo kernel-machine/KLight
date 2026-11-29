@@ -815,6 +815,42 @@ test('the function of a virtual console button is picked in a dialog', async ({ 
   await expect(last).toBeInViewport({ ratio: 1 });
 });
 
+test('the function is offered only to the widgets that use one', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  const field = page.getByRole('button', { name: /^Function: / });
+  const toolbar = page.locator('.toolbar');
+  const remove = page.getByRole('button', { name: 'Delete widget' });
+
+  await toolbar.getByRole('button', { name: 'Button', exact: true }).click();
+  await field.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('radio', { name: 'Select Step A', exact: true }).check();
+  await dialog.getByRole('button', { name: 'Assign' }).click();
+  await expect(field).toHaveAccessibleName('Function: Step A');
+  const action = page.getByRole('combobox', { name: 'Action', exact: true });
+  for (const other of ['Blackout', 'StopAll', 'TapTempo']) {
+    await action.selectOption(other);
+    await expect(field).toHaveCount(0);
+  }
+  // The widget kept its function: it comes back with the action.
+  await action.selectOption('Toggle');
+  await expect(field).toHaveAccessibleName('Function: Step A');
+  await action.selectOption('Flash');
+  await expect(field).toBeVisible();
+  await remove.click();
+
+  await toolbar.getByRole('button', { name: 'Slider', exact: true }).click();
+  const mode = page.getByRole('combobox', { name: 'Mode', exact: true });
+  await expect(field).toBeVisible();
+  await mode.selectOption('GrandMaster');
+  await expect(field).toHaveCount(0);
+  await mode.selectOption('Submaster');
+  await expect(field).toBeVisible();
+  await remove.click();
+});
+
 test('a collection plays functions together and can be a chaser step', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();

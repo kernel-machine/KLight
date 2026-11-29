@@ -176,7 +176,7 @@ pub struct Mapper {
 fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
     show.virtual_console
         .find(id)
-        .map(|w| match (&w.kind, w.function) {
+        .map(|w| match (&w.kind, w.bound_function()) {
             (
                 WidgetKind::Slider {
                     mode: SliderMode::GrandMaster,
