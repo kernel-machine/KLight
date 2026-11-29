@@ -442,11 +442,61 @@
         },
         "function": null,
         "children": []
-      }
+      },
+      {
+            "id": 4,
+            "kind": { "type": "frame" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
+            "function": null,
+            "children": [
+          {
+            "id": 5,
+            "kind": { "type": "slider", "mode": "Channel" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null, "channel": { "type": "fixture_channel", "fixture": 1, "channel": 0 }, "release_fade": { "ms": 1500 } },
+            "function": null,
+            "children": []
+          },
+          {
+            "id": 6,
+            "kind": { "type": "slider", "mode": "Channel" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null, "channel": { "type": "group_channel", "group": 1, "attribute": "Shutter", "index": 1 }, "release_fade": { "beats": 4.0 } },
+            "function": null,
+            "children": []
+          },
+          {
+            "id": 7,
+            "kind": { "type": "slider", "mode": "Channel" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null, "channel": { "type": "raw", "universe": 1, "address": 300 } },
+            "function": null,
+            "children": []
+          },
+          {
+            "id": 8,
+            "kind": { "type": "button", "action": "ReleaseBank" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
+            "function": null,
+            "children": []
+          },
+          {
+            "id": 9,
+            "kind": { "type": "button", "action": "ReleaseAll" },
+            "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
+            "function": null,
+            "children": []
+          }
+        ]
+          }
     ]
   },
   "input_devices": [],
-  "input_mappings": [],
+  "input_mappings": [
+    {
+      "id": 1,
+      "device": "APC mini mk2",
+      "message": { "type": "midi_note", "channel": 0, "note": 60 },
+      "target": { "type": "fader_release", "fader": 5 }
+    }
+  ],
   "settings": {
     "tick_hz": 44,
     "design_pin": null,

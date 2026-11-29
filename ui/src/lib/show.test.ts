@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { beatFlash } from './beat';
-import { channelMap, colorSequence, frameFromFunctions, frameKind, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
+import { channelMap, colorSequence, describeInputTarget, frameFromFunctions, frameKind, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
 import { sceneValueColor } from './core';
-import type { InputMapping, Show, VirtualConsole, Widget } from './protocol';
+import type { InputMapping, InputTarget, Show, VirtualConsole, Widget } from './protocol';
 
 const def = {
   manufacturer: 'G',
@@ -265,7 +265,7 @@ describe('mappingConflicts', () => {
   });
 
   it('does not count a widget on another page of the same frame as a conflict', () => {
-    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true });
+    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 } });
     const button = (id: number, page: number): Widget => ({ id, kind: { type: 'button', action: 'Toggle' }, props: props(page), function: null, children: [] });
     const console: VirtualConsole = {
       widgets: [{ id: 1, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: props(0), function: null, children: [button(4, 0), button(6, 1), button(7, 0)] }, button(8, 0)],
@@ -281,7 +281,7 @@ describe('mappingConflicts', () => {
 });
 
 describe('frameKind', () => {
-  const child = (page: number): Widget => ({ id: page + 10, kind: { type: 'label' }, props: { x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true }, function: null, children: [] });
+  const child = (page: number): Widget => ({ id: page + 10, kind: { type: 'label' }, props: { x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 } }, function: null, children: [] });
   const frame = (kind: Widget['kind'], pages: number[]): Widget => ({ ...child(0), id: 1, kind, children: pages.map(child) });
   // Regression: switching to solo frame and back reset a frame to one page.
   it('keeps the pages a frame needs', () => {
@@ -350,12 +350,32 @@ describe('names of copies', () => {
   });
 });
 
-describe('describeInputTarget for page buttons', () => {
-  it('names the frame the page button belongs to', async () => {
-    const { describeInputTarget } = await import('./show');
-    const w = { id: 7, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: { label: 'Looks' }, function: null, children: [] };
-    const show = { virtual_console: { widgets: [w] } } as unknown as Show;
-    expect(describeInputTarget(show, { type: 'frame_page_next', frame: 7 })).toBe('Next page of "Looks"');
-    expect(describeInputTarget(show, { type: 'frame_page_previous', frame: 7 })).toBe('Previous page of "Looks"');
+describe('describeInputTarget (from the core)', () => {
+  const props = { x: 0, y: 0, width: 100, height: 70, color: null, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 } };
+  const fader: Widget = { id: 8, kind: { type: 'slider', mode: 'Playback' }, props: { ...props, label: 'Fader', page: 1 }, function: null, children: [] };
+  const frame: Widget = { id: 7, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: { ...props, label: 'Looks', page: 0 }, function: null, children: [fader] };
+  const console_ = { ...show([]), virtual_console: { widgets: [frame] } };
+
+  it('names the frame the page button belongs to', () => {
+    expect(describeInputTarget(console_, { type: 'frame_page_next', frame: 7 })).toBe('Next page of "Looks"');
+    expect(describeInputTarget(console_, { type: 'frame_page_previous', frame: 7 })).toBe('Previous page of "Looks"');
+  });
+
+  it('says where a widget is', () => {
+    expect(describeInputTarget(console_, { type: 'widget', id: 8 })).toBe('Widget "Fader" (in "Looks", page 2)');
+    expect(describeInputTarget(console_, { type: 'grand_master' })).toBe('Grand master');
+    expect(describeInputTarget(console_, { type: 'fader_release', fader: 8 })).toBe('Release button of "Fader" (in "Looks", page 2)');
+  });
+
+  it('does not count release buttons of different pages as a conflict', () => {
+    const second: Widget = { ...fader, id: 9, props: { ...fader.props, page: 0 } };
+    const vc: VirtualConsole = { widgets: [{ ...frame, children: [fader, second] }] };
+    const message = { type: 'midi_note', channel: 0, note: 60 } as const;
+    const mappings: InputMapping[] = [{ id: 1, device: 'pad', message, target: { type: 'fader_release', fader: 8 } }];
+    const others = (target: InputTarget) => mappingConflicts(mappings, 'pad', message, target, vc).others;
+    expect(others({ type: 'fader_release', fader: 9 })).toEqual([]);
+    expect(others({ type: 'widget', id: 9 })).toEqual([]);
+    // The fader and its own release button are on screen together.
+    expect(others({ type: 'widget', id: 8 })).toHaveLength(1);
   });
 });

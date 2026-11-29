@@ -8,10 +8,12 @@ pub mod clock;
 pub mod compile;
 pub mod effects;
 pub mod engine;
+pub mod faders;
 pub mod frame;
 pub mod music;
 pub mod playback;
 pub mod preview;
+pub mod raw;
 pub mod runner;
 pub mod scene_edit;
 pub mod shared;
@@ -23,4 +25,4 @@ pub use frame::{DmxFrame, FrameSlot};
 pub use runner::{
     LoopHooks, ProbeDelta, ThreadProbe, ThreadSample, TickLoop, TickTiming, TimingHook,
 };
-pub use shared::{EngineShared, TickStatsSnapshot, UniverseOutput};
+pub use shared::{EngineShared, FaderMeter, TickStatsSnapshot, UniverseOutput};

@@ -5,9 +5,11 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::fixture_def::Attribute;
 use crate::fixture_def::Rgb8;
 use crate::function::TimeValue;
-use crate::ids::{AreaId, FunctionId, WidgetId};
+use crate::ids::{AreaId, FixtureId, FunctionId, GroupId, UniverseId, WidgetId};
+use crate::input_map::InputTarget;
 use crate::runtime::ActiveFunction;
 
 /// Whether a widget is lit, on screen and on controller LEDs.
@@ -83,6 +85,10 @@ pub enum ButtonAction {
     ResetFocus,
     /// To the focus the widget keeps, gliding in its glide time.
     RecallFocus,
+    /// Releases the channel faders of the frame the button is in.
+    ReleaseBank,
+    /// Releases every channel fader of the console.
+    ReleaseAll,
 }
 
 /// A focus a button recalls: the center and zoom of the sub-rectangle of an
@@ -105,6 +111,59 @@ pub enum SliderMode {
     Submaster,
     /// Controls the grand master.
     GrandMaster,
+    /// Sets DMX channels directly, over everything (the raw channel layer of
+    /// the Simple Desk).
+    Channel,
+}
+
+/// What a slider in [`SliderMode::Channel`] drives. The core turns it into
+/// DMX addresses when the show compiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChannelBinding {
+    /// A channel of one fixture, by its place (0-based) in the mode: it
+    /// follows a fixture that is re-addressed. The coarse channel of a 16-bit
+    /// pair drives both bytes.
+    FixtureChannel { fixture: FixtureId, channel: u16 },
+    /// The same channel on every member of a group, named by its attribute.
+    GroupChannel {
+        group: GroupId,
+        attribute: Attribute,
+        /// Which one (0-based, in mode order) when a head has several
+        /// channels with the attribute.
+        #[serde(default)]
+        index: u16,
+    },
+    /// One DMX byte (1-based address).
+    Raw { universe: UniverseId, address: u16 },
+}
+
+/// Most faders a bank can be created with.
+pub const MAX_BANK_FADERS: u16 = 64;
+
+/// What the faders of a new bank are bound to: fader *i* takes the *i*-th.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FaderBankBinding {
+    #[default]
+    None,
+    /// The channel of each member of a group that has it.
+    Group {
+        group: GroupId,
+        attribute: Attribute,
+        #[serde(default)]
+        index: u16,
+    },
+    /// Consecutive channels of a fixture, from `first_channel` (0-based in the
+    /// mode); a 16-bit pair counts once.
+    Fixture {
+        fixture: FixtureId,
+        first_channel: u16,
+    },
+    /// Functions, for playback and submaster faders.
+    Functions { functions: Vec<FunctionId> },
 }
 
 fn one_page() -> u16 {
@@ -247,6 +306,12 @@ pub struct WidgetProps {
     /// Whether an XY pad shows its zoom fader next to the pad.
     #[serde(default = "default_true")]
     pub show_zoom: bool,
+    /// What a slider in channel mode drives.
+    #[serde(default)]
+    pub channel: Option<ChannelBinding>,
+    /// Time a channel fader takes to give its channels back (0: at once).
+    #[serde(default)]
+    pub release_fade: TimeValue,
 }
 
 fn default_true() -> bool {
@@ -267,6 +332,8 @@ impl Default for WidgetProps {
             glide: TimeValue::default(),
             focus: None,
             show_zoom: true,
+            channel: None,
+            release_fade: TimeValue::ZERO,
         }
     }
 }
@@ -284,6 +351,21 @@ pub struct Widget {
 }
 
 impl Widget {
+    pub fn is_channel_fader(&self) -> bool {
+        matches!(
+            self.kind,
+            WidgetKind::Slider {
+                mode: SliderMode::Channel
+            }
+        )
+    }
+
+    /// The widget and everything inside it, depth first.
+    pub fn for_each<'a>(&'a self, f: &mut impl FnMut(&'a Widget)) {
+        f(self);
+        self.children.iter().for_each(|c| c.for_each(f));
+    }
+
     /// The function the widget acts on: `None` if it is bound to none or does
     /// not use one. A widget keeps its `function` while its action, mode or
     /// area does not use it, so that changing back restores it: read this, not
@@ -409,6 +491,89 @@ impl VirtualConsole {
             .any(|(frame, page)| pb.iter().any(|(f, p)| f == frame && p != page))
     }
 
+    /// What a mapping drives, in words, with where it is on the console:
+    /// widgets with the same label are told apart by their frames and pages.
+    pub fn describe_target(&self, target: &InputTarget) -> String {
+        match target {
+            InputTarget::Widget { id } => match self.find(*id) {
+                Some(w) if w.props.label.is_empty() => {
+                    format!("Widget {}{}", id.0, self.location(*id))
+                }
+                Some(w) => format!("Widget \"{}\"{}", w.props.label, self.location(*id)),
+                None => format!("Widget {} (not on the console)", id.0),
+            },
+            InputTarget::FaderRelease { fader } => match self.find(*fader) {
+                Some(w) if !w.props.label.is_empty() => format!(
+                    "Release button of \"{}\"{}",
+                    w.props.label,
+                    self.location(*fader)
+                ),
+                Some(_) => format!(
+                    "Release button of widget {}{}",
+                    fader.0,
+                    self.location(*fader)
+                ),
+                None => format!("Release button of widget {} (not on the console)", fader.0),
+            },
+            InputTarget::GrandMaster => "Grand master".into(),
+            InputTarget::Blackout => "Blackout".into(),
+            InputTarget::TapTempo => "Tap tempo".into(),
+            InputTarget::FramePageNext { frame } => {
+                format!(
+                    "Next page of {}{}",
+                    self.frame_name(*frame),
+                    self.location(*frame)
+                )
+            }
+            InputTarget::FramePagePrevious { frame } => format!(
+                "Previous page of {}{}",
+                self.frame_name(*frame),
+                self.location(*frame)
+            ),
+        }
+    }
+
+    /// A frame by its quoted label, or by its number without one.
+    fn frame_name(&self, id: WidgetId) -> String {
+        match self.find(id).map(|w| w.props.label.as_str()) {
+            Some(label) if !label.is_empty() => format!("\"{label}\""),
+            _ => format!("frame {}", id.0),
+        }
+    }
+
+    /// ` (in "Inner", inside "Outer", page 2)`: the frames holding widget
+    /// `id`, from the closest, with the page of each paged one. Empty for a
+    /// widget outside frames.
+    fn location(&self, id: WidgetId) -> String {
+        let mut parts = Vec::new();
+        let mut child = id;
+        while let (Some(frame), Some(w)) = (self.parent_of(child), self.find(child)) {
+            let mut part = self.frame_name(frame.id);
+            if let WidgetKind::Frame {
+                pages, page_names, ..
+            }
+            | WidgetKind::SoloFrame {
+                pages, page_names, ..
+            } = &frame.kind
+            {
+                if *pages > 1 {
+                    let page = w.props.page;
+                    match page_names.get(usize::from(page)).filter(|n| !n.is_empty()) {
+                        Some(name) => part.push_str(&format!(", page \"{name}\"")),
+                        None => part.push_str(&format!(", page {}", u32::from(page) + 1)),
+                    }
+                }
+            }
+            parts.push(part);
+            child = frame.id;
+        }
+        if parts.is_empty() {
+            String::new()
+        } else {
+            format!(" (in {})", parts.join(", inside "))
+        }
+    }
+
     /// The widgets that are visible and active when each frame shows the page
     /// `pages` says (page 0 for frames not listed): those on the current page
     /// of every ancestor frame.
@@ -430,6 +595,15 @@ impl VirtualConsole {
         }
         let mut out = BTreeSet::new();
         walk(&self.widgets, pages, &mut out);
+        out
+    }
+
+    /// The ids of all the widgets, at any depth.
+    pub fn ids(&self) -> BTreeSet<WidgetId> {
+        let mut out = BTreeSet::new();
+        self.for_each(&mut |w| {
+            out.insert(w.id);
+        });
         out
     }
 
@@ -571,6 +745,9 @@ mod tests {
             button(ButtonAction::ResetFocus),
             button(ButtonAction::RecallFocus),
             slider(SliderMode::GrandMaster),
+            slider(SliderMode::Channel),
+            button(ButtonAction::ReleaseBank),
+            button(ButtonAction::ReleaseAll),
             (WidgetKind::Knob, Some(AreaId(1))),
             (WidgetKind::XyPad, None),
             (WidgetKind::SpeedDial, None),

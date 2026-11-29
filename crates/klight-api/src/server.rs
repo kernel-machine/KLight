@@ -547,6 +547,7 @@ async fn broadcast_loop(s: AppState) {
     let mut rt_seq = s.shared.snapshot.load().seq;
     let mut tick: u64 = 0;
     let mut last_takeovers = Vec::new();
+    let mut last_levels = Vec::new();
     let mut interval = tokio::time::interval(Duration::from_millis(25));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -599,6 +600,26 @@ async fn broadcast_loop(s: AppState) {
             }
         }
         if tick.is_multiple_of(2) {
+            let levels: Vec<FaderLevel> = s
+                .shared
+                .fader_levels()
+                .into_iter()
+                .map(|(widget, level)| FaderLevel { widget, level })
+                .collect();
+            // Every half second too, for the clients that just connected.
+            let changed = levels != last_levels;
+            if changed || (tick.is_multiple_of(20) && !levels.is_empty()) {
+                for (_, h) in &clients {
+                    s.hub.send(
+                        h,
+                        ServerMessage::FaderLevels {
+                            seq: 0,
+                            levels: levels.clone(),
+                        },
+                    );
+                }
+                last_levels = levels;
+            }
             let mut frame = [0u8; 512];
             for (_, h) in &clients {
                 let subs = h.dmx.lock().map(|d| d.clone()).unwrap_or_default();

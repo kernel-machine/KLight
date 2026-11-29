@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use klight_model::{RuntimeSnapshot, Show, UniverseId};
+use klight_model::{RuntimeSnapshot, Show, UniverseId, WidgetId};
 
 use crate::frame::FrameSlot;
 
@@ -14,6 +14,32 @@ use crate::frame::FrameSlot;
 pub struct UniverseOutput {
     pub id: UniverseId,
     pub slot: Arc<FrameSlot>,
+}
+
+/// What a channel fader that is not taken would have to catch: the value the
+/// layers below give its (first) channel, 0..=1. Updated every tick.
+#[derive(Debug)]
+pub struct FaderMeter {
+    pub widget: WidgetId,
+    /// `f32` bits.
+    level: AtomicU32,
+}
+
+impl FaderMeter {
+    pub fn new(widget: WidgetId, level: f32) -> Self {
+        Self {
+            widget,
+            level: AtomicU32::new(level.to_bits()),
+        }
+    }
+
+    pub fn level(&self) -> f32 {
+        f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+
+    pub fn set(&self, level: f32) {
+        self.level.store(level.to_bits(), Ordering::Relaxed);
+    }
 }
 
 /// Tick timing statistics, in microseconds (lock-free).
@@ -66,6 +92,8 @@ pub struct EngineShared {
     pub beat: AtomicU64,
     /// Increments every time the show changes.
     pub show_seq: AtomicU64,
+    /// One per channel fader of the console.
+    pub faders: ArcSwap<Vec<FaderMeter>>,
 }
 
 impl EngineShared {
@@ -77,7 +105,16 @@ impl EngineShared {
             stats: TickStats::default(),
             beat: AtomicU64::new(0),
             show_seq: AtomicU64::new(0),
+            faders: ArcSwap::from_pointee(Vec::new()),
         }
+    }
+
+    pub fn fader_levels(&self) -> Vec<(WidgetId, f32)> {
+        self.faders
+            .load()
+            .iter()
+            .map(|f| (f.widget, f.level()))
+            .collect()
     }
 
     pub fn output(&self, id: UniverseId) -> Option<Arc<FrameSlot>> {

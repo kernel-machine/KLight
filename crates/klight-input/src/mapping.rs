@@ -102,6 +102,21 @@ impl SoftTakeover {
         (!engaged && (input - current).abs() > TAKEOVER_TOLERANCE).then_some(input)
     }
 
+    /// Disengages: the next message takes effect only once it catches the
+    /// target again (where the control is stays known).
+    pub fn let_go(&mut self) {
+        self.engaged = false;
+        self.last_seen = None;
+        self.recent_sent.clear();
+    }
+
+    /// Like [`waiting`](Self::waiting) for a control that will have to catch
+    /// `current` whatever it was doing before.
+    pub fn waiting_to_catch(&self, current: f32) -> Option<f32> {
+        let input = self.last_input?;
+        ((input - current).abs() > TAKEOVER_TOLERANCE).then_some(input)
+    }
+
     /// Whether someone else moved the target since the last message: a change
     /// to a value we sent ourselves is only the snapshot catching up.
     fn moved_elsewhere(&self, current: f32) -> bool {
@@ -162,15 +177,82 @@ impl SoftTakeover {
     }
 }
 
+/// One takeover of a control: its device, its message and the target it is
+/// remembered under (see [`takeover_id`]).
+type TakeoverKey = (String, InputMessage, InputTarget);
+
+/// Whether a target is a level a control has to catch before it moves it.
+fn is_level(show: &Show, target: &InputTarget) -> bool {
+    match target {
+        InputTarget::GrandMaster => true,
+        InputTarget::Widget { id } => show
+            .virtual_console
+            .find(*id)
+            .is_some_and(|w| matches!(w.kind, WidgetKind::Slider { .. } | WidgetKind::Knob)),
+        _ => false,
+    }
+}
+
+/// The takeovers a control needs, each with the targets that use it. Targets
+/// that can be on screen at the same time need one each: what the control is
+/// doing on one says nothing about another. Widgets that never are (on
+/// different pages) share one, as the control drives whichever is showing.
+fn takeovers_of<'a>(
+    show: &'a Show,
+    device: &str,
+    message: &InputMessage,
+) -> Vec<Vec<&'a InputTarget>> {
+    let mut takeovers: Vec<Vec<&InputTarget>> = Vec::new();
+    for m in &show.input_mappings {
+        if m.device != device || m.message != *message || !is_level(show, &m.target) {
+            continue;
+        }
+        let apart = |other: &&InputTarget| match (&m.target, *other) {
+            (InputTarget::Widget { id: a }, InputTarget::Widget { id: b }) => {
+                a == b || show.virtual_console.never_shown_together(*a, *b)
+            }
+            _ => false,
+        };
+        match takeovers.iter_mut().find(|t| t.iter().all(apart)) {
+            Some(shared) => shared.push(&m.target),
+            None => takeovers.push(vec![&m.target]),
+        }
+    }
+    takeovers
+}
+
+/// What a takeover is remembered under: the first, in the order of targets, of
+/// those sharing it. Its place among the takeovers of the control would not do,
+/// as that changes when a mapping is removed or moved.
+fn representative<'a>(takeover: &[&'a InputTarget]) -> Option<&'a InputTarget> {
+    takeover.iter().copied().min()
+}
+
+/// What the takeover `target` uses is remembered under.
+fn takeover_id(takeovers: &[Vec<&InputTarget>], target: &InputTarget) -> InputTarget {
+    takeovers
+        .iter()
+        .find(|t| t.contains(&target))
+        .and_then(|t| representative(t))
+        .unwrap_or(target)
+        .clone()
+}
+
 /// Stateful translator (soft takeover and button edges per control).
 #[derive(Debug, Default)]
 pub struct Mapper {
-    takeover: BTreeMap<(String, InputMessage), SoftTakeover>,
+    takeover: BTreeMap<TakeoverKey, SoftTakeover>,
     pressed: BTreeMap<(String, InputMessage), bool>,
     /// The widgets each held control pressed: its release goes to exactly
     /// those, whatever page is showing by then.
     held: BTreeMap<(String, InputMessage), Vec<WidgetId>>,
     visible: VisibleSet,
+    /// The values the layers below give the channel faders (from the core).
+    levels: Vec<(WidgetId, f32)>,
+    /// The channel fader each takeover is catching or driving, with the times
+    /// it had lost its channels: another one, or one more, and the control
+    /// has to catch up again.
+    catching: BTreeMap<TakeoverKey, (WidgetId, u32)>,
 }
 
 fn widget_value(show: &Show, rt: &RuntimeSnapshot, id: WidgetId) -> f32 {
@@ -221,7 +303,8 @@ pub fn target_is_live(target: &InputTarget, visible: &BTreeSet<WidgetId>) -> boo
     match target {
         InputTarget::Widget { id }
         | InputTarget::FramePageNext { frame: id }
-        | InputTarget::FramePagePrevious { frame: id } => visible.contains(id),
+        | InputTarget::FramePagePrevious { frame: id }
+        | InputTarget::FaderRelease { fader: id } => visible.contains(id),
         _ => true,
     }
 }
@@ -234,16 +317,69 @@ pub struct Waiting {
     pub physical: f32,
 }
 
+/// The times a channel fader has lost its channels.
+fn releases(rt: &RuntimeSnapshot, id: WidgetId) -> u32 {
+    rt.state
+        .faders
+        .iter()
+        .find(|f| f.widget == id)
+        .map_or(0, |f| f.releases)
+}
+
 impl Mapper {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A control that was on a channel fader that is gone has nothing to do
+    /// with a fader that comes back under its id.
+    fn forget_gone_faders(&mut self, rt: &RuntimeSnapshot) {
+        let takeover = &mut self.takeover;
+        self.catching.retain(|key, (widget, _)| {
+            let there = rt.state.faders.iter().any(|f| f.widget == *widget);
+            if !there {
+                if let Some(st) = takeover.get_mut(key) {
+                    st.let_go();
+                }
+            }
+            there
+        });
+    }
+
+    /// What the layers below give each channel fader now
+    /// (`EngineShared::fader_levels`).
+    pub fn set_fader_levels(&mut self, levels: Vec<(WidgetId, f32)>) {
+        self.levels = levels;
+    }
+
+    /// The value a control has to catch on a channel fader: the fader's own
+    /// while it is taken, else the one its channel is given from below. For a
+    /// control that has just caught it, while the snapshot that says so is on
+    /// its way, it stays the value it caught: anything else would pass for a
+    /// change made elsewhere once the snapshot shows an older value it sent.
+    fn channel_value(&self, rt: &RuntimeSnapshot, key: &TakeoverKey, id: WidgetId) -> f32 {
+        if let Some(f) = rt.state.faders.iter().find(|f| f.widget == id && f.taken) {
+            return f.level;
+        }
+        if self.catching.get(key) == Some(&(id, releases(rt, id))) {
+            let caught = self.takeover.get(key).filter(|st| st.engaged);
+            if let Some(seen) = caught.and_then(|st| st.last_seen) {
+                return seen;
+            }
+        }
+        self.levels
+            .iter()
+            .find(|(w, _)| *w == id)
+            .map_or(0.0, |(_, v)| *v)
     }
 
     /// The visible faders and knobs whose physical control has not caught up
     /// with them, with where each control is: the UI draws it so the operator
     /// sees how far to go. Changes no state.
     pub fn waiting(&mut self, show: &Show, rt: &RuntimeSnapshot) -> Vec<Waiting> {
-        let visible = self.visible.refresh(show, rt);
+        self.forget_gone_faders(rt);
+        self.visible.refresh(show, rt);
+        let visible = &self.visible.set;
         let mut out = Vec::new();
         for m in &show.input_mappings {
             let InputTarget::Widget { id } = &m.target else {
@@ -258,12 +394,32 @@ impl Mapper {
             if !matches!(w.kind, WidgetKind::Slider { .. } | WidgetKind::Knob) {
                 continue;
             }
-            let current = widget_value(show, rt, *id);
-            if let Some(physical) = self
-                .takeover
-                .get(&(m.device.clone(), m.message.clone()))
-                .and_then(|st| st.waiting(current))
-            {
+            let takeovers = takeovers_of(show, &m.device, &m.message);
+            let remembered = takeover_id(&takeovers, &m.target);
+            let key = (m.device.clone(), m.message.clone(), remembered);
+            let physical = if w.is_channel_fader() {
+                let current = self.channel_value(rt, &key, *id);
+                let fresh = self.catching.get(&key) == Some(&(*id, releases(rt, *id)));
+                self.takeover.get(&key).and_then(|st| {
+                    if fresh {
+                        st.waiting(current)
+                    } else {
+                        st.waiting_to_catch(current)
+                    }
+                })
+            } else {
+                let current = widget_value(show, rt, *id);
+                // Coming from a channel fader, it has to catch this one.
+                let from_channel = self.catching.contains_key(&key);
+                self.takeover.get(&key).and_then(|st| {
+                    if from_channel {
+                        st.waiting_to_catch(current)
+                    } else {
+                        st.waiting(current)
+                    }
+                })
+            };
+            if let Some(physical) = physical {
                 out.push(Waiting {
                     widget: *id,
                     physical,
@@ -275,8 +431,9 @@ impl Mapper {
 
     /// Forget takeover state (e.g. after a device reconnects).
     pub fn reset_device(&mut self, device: &str) {
-        self.takeover.retain(|(d, _), _| d != device);
+        self.takeover.retain(|(d, ..), _| d != device);
         self.pressed.retain(|(d, _), _| d != device);
+        self.catching.retain(|(d, ..), _| d != device);
     }
 
     pub fn translate(
@@ -290,7 +447,8 @@ impl Mapper {
             return Vec::new();
         };
         let mut out = Vec::new();
-        let visible = self.visible.refresh(show, rt);
+        self.visible.refresh(show, rt);
+        let visible = &self.visible.set;
         let mut live_seen = false;
         // A control let go gives its release to the widgets it pressed, even
         // if their page is not showing any more (nothing is left held).
@@ -307,6 +465,28 @@ impl Mapper {
                 }
             }
         }
+        let takeovers = takeovers_of(show, device, &key);
+        let ids: BTreeSet<&InputTarget> =
+            takeovers.iter().filter_map(|t| representative(t)).collect();
+        // A takeover the control no longer has is forgotten: if it comes back,
+        // the control may be anywhere by then.
+        let kept = |(d, m, id): &TakeoverKey| d != device || *m != key || ids.contains(id);
+        self.takeover.retain(|k, _| kept(k));
+        self.catching.retain(|k, _| kept(k));
+        // The takeovers of this control that this message moves.
+        let mut fed = BTreeSet::new();
+        let takeover_key = |id| (device.to_owned(), key.clone(), id);
+        // Whether this message presses the control or lets go of it, worked out
+        // once: everything the control is mapped to acts on the same press.
+        let pressed_now = value >= 0.5;
+        let mut edges = None;
+        let mut edge = |pressed: &mut BTreeMap<(String, InputMessage), bool>| {
+            *edges.get_or_insert_with(|| {
+                let control = (device.to_owned(), key.clone());
+                let was = pressed.insert(control, pressed_now).unwrap_or(false);
+                (pressed_now && !was, !pressed_now && was)
+            })
+        };
         for m in show
             .input_mappings
             .iter()
@@ -319,12 +499,16 @@ impl Mapper {
             let k = (device.to_owned(), key.clone());
             let is_button_like = matches!(key, InputMessage::MidiNote { .. })
                 || matches!(&m.target, InputTarget::TapTempo | InputTarget::Blackout);
-            let pressed_now = value >= 0.5;
-            let edge = |pressed: &mut BTreeMap<(String, InputMessage), bool>| {
-                let was = pressed.insert(k.clone(), pressed_now).unwrap_or(false);
-                (pressed_now && !was, !pressed_now && was)
-            };
             match &m.target {
+                InputTarget::FaderRelease { fader } => {
+                    let holds_channels = show
+                        .virtual_console
+                        .find(*fader)
+                        .is_some_and(|w| w.is_channel_fader());
+                    if edge(&mut self.pressed).0 && holds_channels {
+                        out.push(Command::ReleaseWidgetChannels { widget: *fader });
+                    }
+                }
                 InputTarget::TapTempo => {
                     if edge(&mut self.pressed).0 {
                         out.push(Command::TapTempo);
@@ -348,7 +532,9 @@ impl Mapper {
                     }
                 }
                 InputTarget::GrandMaster => {
-                    let st = self.takeover.entry(k.clone()).or_default();
+                    let id = takeover_id(&takeovers, &m.target);
+                    fed.insert(id.clone());
+                    let st = self.takeover.entry(takeover_key(id)).or_default();
                     if let Some(v) = st.feed(value, rt.state.grand_master) {
                         out.push(Command::SetGrandMaster { level: v });
                     }
@@ -359,8 +545,24 @@ impl Mapper {
                     };
                     match &w.kind {
                         WidgetKind::Slider { .. } | WidgetKind::Knob if !is_button_like => {
-                            let current = widget_value(show, rt, *id);
-                            let st = self.takeover.entry(k.clone()).or_default();
+                            let remembered = takeover_id(&takeovers, &m.target);
+                            fed.insert(remembered.clone());
+                            let t = takeover_key(remembered);
+                            let current = if w.is_channel_fader() {
+                                let now = (*id, releases(rt, *id));
+                                if self.catching.insert(t.clone(), now) != Some(now) {
+                                    self.takeover.entry(t.clone()).or_default().let_go();
+                                }
+                                self.channel_value(rt, &t, *id)
+                            } else {
+                                // Back from a channel fader: what engaged it
+                                // there says nothing about this one.
+                                if self.catching.remove(&t).is_some() {
+                                    self.takeover.entry(t.clone()).or_default().let_go();
+                                }
+                                widget_value(show, rt, *id)
+                            };
+                            let st = self.takeover.entry(t).or_default();
                             if let Some(v) = st.feed(value, current) {
                                 out.push(Command::WidgetSetValue { id: *id, value: v });
                             }
@@ -384,6 +586,13 @@ impl Mapper {
                     }
                 }
             }
+        }
+        // The control moved without driving these (their widgets are not
+        // showing): it has to catch them again, from where it is now.
+        for &id in ids.iter().filter(|id| !fed.contains(**id)) {
+            let st = self.takeover.entry(takeover_key(id.clone())).or_default();
+            st.let_go();
+            st.last_input = Some(value);
         }
         if !live_seen && value < 0.5 {
             // Nothing acts on this control now: forget that it was held.

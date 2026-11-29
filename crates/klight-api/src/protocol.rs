@@ -201,6 +201,15 @@ pub struct TakeoverInfo {
     pub physical: f32,
 }
 
+/// What a channel fader that is not taken shows: the value the layers below
+/// give its channel, 0..1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FaderLevel {
+    pub widget: klight_model::WidgetId,
+    pub level: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SystemStatus {
@@ -261,6 +270,13 @@ pub enum ServerMessage {
         seq: u64,
         universe: UniverseId,
         data: Vec<u8>,
+    },
+    /// The values below the channel faders, sent as they change (at most 20
+    /// times a second) and every half second.
+    FaderLevels {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        seq: u64,
+        levels: Vec<FaderLevel>,
     },
     Ack {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -326,6 +342,7 @@ impl ServerMessage {
             | ServerMessage::Runtime { seq, .. }
             | ServerMessage::Status { seq, .. }
             | ServerMessage::Dmx { seq, .. }
+            | ServerMessage::FaderLevels { seq, .. }
             | ServerMessage::Ack { seq, .. }
             | ServerMessage::Error { seq, .. }
             | ServerMessage::MidiOut { seq, .. }
@@ -341,6 +358,7 @@ impl ServerMessage {
             ServerMessage::Runtime { .. }
                 | ServerMessage::Status { .. }
                 | ServerMessage::Dmx { .. }
+                | ServerMessage::FaderLevels { .. }
                 | ServerMessage::MidiOut { .. }
         )
     }

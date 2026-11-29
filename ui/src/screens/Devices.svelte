@@ -2,7 +2,7 @@
   import { app, client, run, notify } from '../lib/app.svelte';
   import { LearnCancelled } from '../lib/client';
   import { describeInputMessage as describeMsg, describeInputTarget, mappingConflicts, nextId } from '../lib/show';
-  import type { InputDeviceConfig, InputMapping, InputProfileInfo, InputTarget, LedBehavior, OutputKind, SerialPortInfo, Universe } from '../lib/protocol';
+  import type { InputDeviceConfig, InputMapping, InputProfileInfo, InputTarget, LedBehavior, OutputKind, SerialPortInfo, Universe, Widget } from '../lib/protocol';
 
   const show = $derived(app.s.show!);
   const status = $derived(app.s.status);
@@ -59,13 +59,14 @@
 
   function targetFromKey(key: string): InputTarget {
     if (key.startsWith('w:')) return { type: 'widget', id: Number(key.slice(2)) };
+    if (key.startsWith('r:')) return { type: 'fader_release', fader: Number(key.slice(2)) };
     return { type: key } as InputTarget;
   }
 
   const describeTarget = (t: InputTarget) => describeInputTarget(show, t);
 
   function allWidgets() {
-    const out: { id: number; props: { label: string } }[] = [];
+    const out: Widget[] = [];
     show.virtual_console.widgets.forEach(function walk(w) {
       out.push(w);
       w.children.forEach(walk);
@@ -216,7 +217,8 @@
         <option value="grand_master">Grand master</option>
         <option value="blackout">Blackout</option>
         <option value="tap_tempo">Tap tempo</option>
-        {#each allWidgets() as w (w.id)}<option value={`w:${w.id}`}>Widget "{w.props.label}"</option>{/each}
+        {#each allWidgets() as w (w.id)}<option value={`w:${w.id}`}>{describeTarget({ type: 'widget', id: w.id })}</option>
+          {#if w.kind.type === 'slider' && w.kind.mode === 'Channel'}<option value={`r:${w.id}`}>{describeTarget({ type: 'fader_release', fader: w.id })}</option>{/if}{/each}
       </select>
       {#if learning}
         <span class="muted">Waiting for input…</span>

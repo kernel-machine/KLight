@@ -1,11 +1,14 @@
 //! The show: everything needed to run a performance.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::fixture_def::{FixtureDefinition, ModeDef};
 use crate::function::{Function, FunctionFolder};
 use crate::ids::{
     AreaId, DefinitionKey, FixtureId, FolderId, FunctionId, GroupId, PaletteId, UniverseId,
+    WidgetId,
 };
 use crate::input_map::{InputDeviceConfig, InputMapping};
 use crate::palette::Palette;
@@ -80,6 +83,19 @@ impl Default for Show {
 }
 
 impl Show {
+    /// A mapping lives as long as its widget. After a change of the console,
+    /// `before` being the widgets it had, removes the mappings of the widgets
+    /// that are gone, and those found waiting for a widget that is new: ids are
+    /// used again, and it is not the widget they were made for.
+    pub fn drop_stale_mappings(&mut self, before: &BTreeSet<WidgetId>) {
+        let after = self.virtual_console.ids();
+        self.input_mappings.retain(|m| {
+            m.target
+                .widget()
+                .is_none_or(|id| before.contains(&id) == after.contains(&id))
+        });
+    }
+
     pub fn new(name: &str) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,

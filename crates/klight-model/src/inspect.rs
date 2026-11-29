@@ -744,6 +744,30 @@ fn first_fixture(show: &Show, target: &Target) -> Option<FixtureId> {
     }
 }
 
+/// A channel the lights of a group have, to bind faders to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ChannelChoice {
+    pub attribute: Attribute,
+    /// Which one when a head has several with the attribute.
+    pub index: u16,
+    /// Name of the channel on the first light that has it.
+    pub name: String,
+    /// How many members of the group have it.
+    pub lights: u16,
+}
+
+/// A channel of a fixture (a 16-bit pair once), to bind faders to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FixtureChannelChoice {
+    /// Place in the mode (0-based).
+    pub channel: u16,
+    pub name: String,
+    /// It has a fine byte.
+    pub wide: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

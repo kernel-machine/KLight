@@ -22,6 +22,8 @@ export interface ClientState {
   runtime: RuntimeSnapshot | null;
   status: SystemStatus | null;
   dmx: Map<number, number[]>;
+  /** What the layers below give each channel fader of the console, 0..1. */
+  faderLevels: Map<number, number>;
   /** Number of sequence gaps detected (each triggers a resync). */
   resyncs: number;
 }
@@ -101,6 +103,7 @@ export class EngineClient {
     runtime: null,
     status: null,
     dmx: new Map(),
+    faderLevels: new Map(),
     resyncs: 0,
   };
   private socket: SocketLike | null = null;
@@ -222,6 +225,9 @@ export class EngineClient {
         break;
       case 'dmx':
         this.state.dmx.set(msg.universe, msg.data);
+        break;
+      case 'fader_levels':
+        this.state.faderLevels = new Map(msg.levels.map((f) => [f.widget, f.level]));
         break;
       case 'ack': {
         const p = this.pending.get(msg.id);

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::attributes::AttributeValue;
 use crate::command::OperatingMode;
 use crate::function::Target;
-use crate::ids::{AreaId, FunctionId, UniverseId};
+use crate::ids::{AreaId, FunctionId, UniverseId, WidgetId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -80,7 +80,8 @@ pub struct ProgrammerEntry {
     pub value: AttributeValue,
 }
 
-/// A DMX channel set directly in the Simple Desk (overrides the patch).
+/// A DMX channel set directly (overrides the patch), by the Simple Desk or by
+/// a channel fader of the console.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ChannelOverride {
@@ -88,6 +89,27 @@ pub struct ChannelOverride {
     /// 1-based DMX address.
     pub address: u16,
     pub value: u8,
+    /// The channel fader holding it (`None`: the Simple Desk).
+    #[serde(default)]
+    pub widget: Option<WidgetId>,
+    /// It is fading back to the layers below.
+    #[serde(default)]
+    pub releasing: bool,
+}
+
+/// A channel fader of the console.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ChannelFader {
+    pub widget: WidgetId,
+    /// Where it was last moved to, 0..=1.
+    pub level: f32,
+    /// It holds its channels (and is lit).
+    pub taken: bool,
+    /// Counts the times it lost its channels, so that a controller that was
+    /// driving it knows it has to catch up again.
+    #[serde(default)]
+    pub releases: u32,
 }
 
 /// Narrowest focus: a twentieth of the area.
@@ -181,6 +203,9 @@ pub struct RuntimeState {
     /// The current page of every frame of the console.
     #[serde(default)]
     pub frame_pages: Vec<crate::vc::FramePage>,
+    /// Every channel fader of the console.
+    #[serde(default)]
+    pub faders: Vec<ChannelFader>,
 }
 
 impl Default for RuntimeState {
@@ -200,6 +225,7 @@ impl Default for RuntimeState {
             channels: Vec::new(),
             area_focus: Vec::new(),
             frame_pages: Vec::new(),
+            faders: Vec::new(),
         }
     }
 }

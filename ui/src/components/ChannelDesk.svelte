@@ -8,6 +8,7 @@
   import FixtureGroup from './FixtureGroup.svelte';
   import { fixtureRuns } from '../lib/fixtureRuns';
   import PresetPicker from './PresetPicker.svelte';
+  import type { Widget } from '../lib/protocol';
   import { channelPresets } from '../lib/core';
   import { hasPresets, presetAt } from '../lib/channelIcon';
 
@@ -21,9 +22,17 @@
 
   const map = $derived(channelMap(show, universe));
   const output = $derived(app.s.dmx.get(universe) ?? []);
-  const overrides = $derived(
-    new Map((app.s.runtime?.state.channels ?? []).filter((c) => c.universe === universe).map((c) => [c.address, c.value])),
-  );
+  const channels = $derived((app.s.runtime?.state.channels ?? []).filter((c) => c.universe === universe));
+  const overrides = $derived(new Map(channels.map((c) => [c.address, c.value])));
+  /** The channel faders of the console holding channels here, by address. */
+  const holders = $derived.by(() => {
+    const labels = new Map<number, string>();
+    const walk = (ws: Widget[]) => ws.forEach((w) => (labels.set(w.id, w.props.label || `Widget ${w.id}`), walk(w.children)));
+    walk(show.virtual_console.widgets);
+    return new Map(
+      channels.flatMap((c) => (c.widget === null ? [] : [[c.address, { name: labels.get(c.widget) ?? `Widget ${c.widget}`, releasing: c.releasing }] as const])),
+    );
+  });
   /** Values being dragged, shown immediately (the engine confirms them). */
   let local = $state(new Map<number, number>());
   const addresses = $derived(
@@ -114,6 +123,7 @@
             alt={info !== null && info.fixture_index % 2 === 1}
             first={info?.offset === 0}
             {set}
+            holder={holders.get(a)}
             onchoose={choosable ? (e) => openPicker(e, a) : undefined}
             oninput={(value) => send(a, value)}
             onentry={(value) => send(a, value)}

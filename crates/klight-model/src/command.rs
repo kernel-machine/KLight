@@ -15,7 +15,7 @@ use crate::patch::{
 };
 use crate::show::{Show, ShowSettings};
 use crate::validate::{AddressConflict, PatchError};
-use crate::vc::VirtualConsole;
+use crate::vc::{FaderBankBinding, SliderMode, VirtualConsole};
 
 /// Where a command comes from. Determines its priority.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -74,6 +74,10 @@ pub enum OperatingMode {
     Design,
     /// Structural edits are rejected.
     Show,
+}
+
+fn one_page() -> u16 {
+    1
 }
 
 /// Controls that operators and automation may compete for.
@@ -191,6 +195,26 @@ pub enum Command {
     },
     SetInputMappings {
         mappings: Vec<InputMapping>,
+    },
+    /// Creates a frame of `count` sliders (and, for channel faders, a button
+    /// that releases them), bound in order as `binding` says: one undo step.
+    AddFaderBank {
+        /// Frame the bank goes into (`None`: the console itself).
+        parent: Option<WidgetId>,
+        /// Page of the parent.
+        page: u16,
+        x: i32,
+        y: i32,
+        /// Pages of the new frame, over which the faders are spread.
+        #[serde(default = "one_page")]
+        pages: u16,
+        count: u16,
+        /// Size of each fader.
+        width: u32,
+        height: u32,
+        mode: SliderMode,
+        #[serde(default)]
+        binding: FaderBankBinding,
     },
     /// Saves the programmer contents into a scene (new or replacing `id`).
     StoreProgrammerAsScene {
@@ -317,6 +341,14 @@ pub enum Command {
         id: WidgetId,
         value: f32,
     },
+    /// Releases the channels a channel fader holds, or every channel fader
+    /// inside a frame, each in its release fade (runtime).
+    ReleaseWidgetChannels {
+        widget: WidgetId,
+    },
+    /// Releases every channel fader of the console; the channels set in the
+    /// Simple Desk stay.
+    ReleaseAllWidgetChannels,
     /// A frame shows its next page (runtime; allowed in Show mode).
     FramePageNext {
         frame: WidgetId,
@@ -375,6 +407,7 @@ impl Command {
                 | Command::SetVirtualConsole { .. }
                 | Command::SetInputDevices { .. }
                 | Command::SetInputMappings { .. }
+                | Command::AddFaderBank { .. }
                 | Command::StoreProgrammerAsScene { .. }
                 | Command::StoreProgrammerInPalette { .. }
                 | Command::Undo

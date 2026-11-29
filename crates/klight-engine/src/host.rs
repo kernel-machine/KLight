@@ -6,7 +6,9 @@ use crossbeam_channel::{Sender, TrySendError};
 use klight_api::{ClientLink, ServerMessage};
 use klight_engine_core::{Clock, EngineShared};
 use klight_input::InputHost;
-use klight_model::{ClientId, Command, CommandEnvelope, CommandSource, RuntimeSnapshot, Show};
+use klight_model::{
+    ClientId, Command, CommandEnvelope, CommandSource, RuntimeSnapshot, Show, WidgetId,
+};
 
 pub struct EngineHost {
     pub shared: Arc<EngineShared>,
@@ -27,6 +29,10 @@ impl InputHost for EngineHost {
     fn beat(&self) -> f64 {
         self.shared.beat.load(std::sync::atomic::Ordering::Relaxed) as f64
             / klight_engine_core::music::BEAT as f64
+    }
+
+    fn fader_levels(&self) -> Vec<(WidgetId, f32)> {
+        self.shared.fader_levels()
     }
 
     fn submit(&self, source: CommandSource, command: Command) {

@@ -56,6 +56,18 @@ describe('EngineClient', () => {
     await expect(bad).rejects.toThrow('function 9 not found');
   });
 
+  it('keeps the levels the core sends for the channel faders', () => {
+    const { c, s } = setup();
+    expect(c.state.faderLevels.size).toBe(0);
+    let seen: number | undefined;
+    c.subscribe((x) => (seen = x.faderLevels.get(4)));
+    s.push({ type: 'fader_levels', seq: 1, levels: [{ widget: 4, level: 0.25 }, { widget: 5, level: 1 }] });
+    expect(seen).toBe(0.25);
+    s.push({ type: 'fader_levels', seq: 2, levels: [{ widget: 5, level: 0.5 }] });
+    // The whole list each time: a fader that is gone is forgotten.
+    expect([...c.state.faderLevels]).toEqual([[5, 0.5]]);
+  });
+
   it('requests a snapshot when a sequence gap is detected', () => {
     const { c, s } = setup();
     s.push({ type: 'pong', seq: 1 });
