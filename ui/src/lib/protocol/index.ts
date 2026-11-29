@@ -1,6 +1,7 @@
 // Generated re-exports of the Rust protocol types (see `npm run bindings`).
 export type { ActiveFunction } from "./ActiveFunction";
 export type { AddressConflict } from "./AddressConflict";
+export type { AnimationControl } from "./AnimationControl";
 export type { ApiError } from "./ApiError";
 export type { Area } from "./Area";
 export type { AreaCalibration } from "./AreaCalibration";
@@ -48,6 +49,8 @@ export type { CueList } from "./CueList";
 export type { CueTime } from "./CueTime";
 export type { DefinitionKey } from "./DefinitionKey";
 export type { Direction } from "./Direction";
+export type { EffectOverride } from "./EffectOverride";
+export type { EffectOverrides } from "./EffectOverrides";
 export type { FaderBankBinding } from "./FaderBankBinding";
 export type { FaderLevel } from "./FaderLevel";
 export type { FanMode } from "./FanMode";
