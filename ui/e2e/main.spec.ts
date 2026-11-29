@@ -839,6 +839,11 @@ test('the function is offered only to the widgets that use one', async ({ page }
   await expect(field).toHaveAccessibleName('Function: Step A');
   await action.selectOption('Flash');
   await expect(field).toBeVisible();
+  // Restart, Pause, Next and Previous act on the function: it is offered too.
+  for (const acting of ['Restart', 'Pause', 'Next', 'Previous']) {
+    await action.selectOption(acting);
+    await expect(field).toHaveAccessibleName('Function: Step A');
+  }
   await remove.click();
 
   await toolbar.getByRole('button', { name: 'Slider', exact: true }).click();
