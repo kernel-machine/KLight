@@ -294,7 +294,8 @@ pub fn target_is_live(target: &InputTarget, visible: &BTreeSet<WidgetId>) -> boo
     match target {
         InputTarget::Widget { id }
         | InputTarget::FramePageNext { frame: id }
-        | InputTarget::FramePagePrevious { frame: id } => visible.contains(id),
+        | InputTarget::FramePagePrevious { frame: id }
+        | InputTarget::FaderRelease { fader: id } => visible.contains(id),
         _ => true,
     }
 }
@@ -459,6 +460,17 @@ impl Mapper {
         // The takeovers of this control that this message moves.
         let mut fed = BTreeSet::new();
         let takeover_key = |number| (device.to_owned(), key.clone(), number);
+        // Whether this message presses the control or lets go of it, worked out
+        // once: everything the control is mapped to acts on the same press.
+        let pressed_now = value >= 0.5;
+        let mut edges = None;
+        let mut edge = |pressed: &mut BTreeMap<(String, InputMessage), bool>| {
+            *edges.get_or_insert_with(|| {
+                let control = (device.to_owned(), key.clone());
+                let was = pressed.insert(control, pressed_now).unwrap_or(false);
+                (pressed_now && !was, !pressed_now && was)
+            })
+        };
         for m in show
             .input_mappings
             .iter()
@@ -471,12 +483,16 @@ impl Mapper {
             let k = (device.to_owned(), key.clone());
             let is_button_like = matches!(key, InputMessage::MidiNote { .. })
                 || matches!(&m.target, InputTarget::TapTempo | InputTarget::Blackout);
-            let pressed_now = value >= 0.5;
-            let edge = |pressed: &mut BTreeMap<(String, InputMessage), bool>| {
-                let was = pressed.insert(k.clone(), pressed_now).unwrap_or(false);
-                (pressed_now && !was, !pressed_now && was)
-            };
             match &m.target {
+                InputTarget::FaderRelease { fader } => {
+                    let holds_channels = show
+                        .virtual_console
+                        .find(*fader)
+                        .is_some_and(|w| w.is_channel_fader());
+                    if edge(&mut self.pressed).0 && holds_channels {
+                        out.push(Command::ReleaseWidgetChannels { widget: *fader });
+                    }
+                }
                 InputTarget::TapTempo => {
                     if edge(&mut self.pressed).0 {
                         out.push(Command::TapTempo);

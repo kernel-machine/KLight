@@ -12,7 +12,9 @@ use klight_input::mapping::{InputEvent, Mapper, Waiting};
 use klight_input::midi::MidiEvent;
 use klight_model::input_map::{InputMapping, InputMessage, InputTarget};
 use klight_model::runtime::ChannelFader;
-use klight_model::vc::{FramePage, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetProps};
+use klight_model::vc::{
+    ButtonAction, FramePage, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetProps,
+};
 use klight_model::*;
 
 const FRAME: WidgetId = WidgetId(1);
@@ -440,6 +442,166 @@ fn a_fader_that_went_away_and_came_back_must_be_caught_again() {
     r.mapper.waiting(&r.show, &without);
     r.below(0.9, 0.0);
     assert_eq!(r.send(3, FREE), vec![]);
+}
+
+// ---------------------------------------------------------------- release
+
+const OUTSIDE: WidgetId = WidgetId(4);
+
+fn note(note: u8) -> InputMessage {
+    InputMessage::MidiNote { channel: 0, note }
+}
+
+fn key(note: u8, velocity: u8) -> InputEvent {
+    InputEvent::Midi(MidiEvent::NoteOn {
+        channel: 0,
+        note,
+        velocity,
+    })
+}
+
+/// [`show`] with keys on release buttons: 60 on both faders of the frame (one
+/// per page), 61 on the first fader and on one outside the frame.
+fn release_show() -> Show {
+    let mut show = show();
+    show.virtual_console
+        .widgets
+        .push(fader(OUTSIDE, 0, SliderMode::Channel));
+    show.input_mappings = [(60, A), (60, B), (61, A), (61, OUTSIDE)]
+        .into_iter()
+        .zip(1..)
+        .map(|((n, fader), id)| InputMapping {
+            id: MappingId(id),
+            device: "pad".into(),
+            message: note(n),
+            target: InputTarget::FaderRelease { fader },
+        })
+        .collect();
+    show
+}
+
+impl Rig {
+    fn event(&mut self, page: u16, event: InputEvent) -> Vec<Command> {
+        self.seq += 1;
+        let rt = snapshot(self.seq, page, taken(0.5), taken(0.5));
+        self.mapper.translate(&self.show, &rt, "pad", &event)
+    }
+}
+
+fn release(widget: WidgetId) -> Command {
+    Command::ReleaseWidgetChannels { widget }
+}
+
+#[test]
+fn a_key_mapped_to_a_release_button_releases_the_fader_once_per_press() {
+    let mut r = Rig::new(release_show());
+    assert_eq!(r.event(0, key(60, 127)), vec![release(A)]);
+    // Held, then let go: nothing more.
+    assert_eq!(r.event(0, key(60, 100)), vec![]);
+    assert_eq!(r.event(0, key(60, 0)), vec![]);
+    // On the other page the key releases the fader showing there.
+    assert_eq!(r.event(1, key(60, 127)), vec![release(B)]);
+}
+
+#[test]
+fn a_controller_button_sending_a_value_works_as_a_release_key() {
+    let mut show = release_show();
+    show.input_mappings[0].message = CC;
+    let mut r = Rig::new(show);
+    assert_eq!(r.event(0, at(127)), vec![release(A)]);
+    assert_eq!(r.event(0, at(0)), vec![]);
+    assert_eq!(r.event(0, at(127)), vec![release(A)]);
+}
+
+#[test]
+fn one_key_releases_every_fader_on_screen_it_is_mapped_to() {
+    let mut r = Rig::new(release_show());
+    assert_eq!(r.event(0, key(61, 127)), vec![release(A), release(OUTSIDE)]);
+    assert_eq!(r.event(0, key(61, 0)), vec![]);
+    // The first fader is on a page that is not showing.
+    assert_eq!(r.event(1, key(61, 127)), vec![release(OUTSIDE)]);
+}
+
+/// Regression: the press was counted once per target, so only the first widget
+/// of a key mapped to several was pressed.
+#[test]
+fn one_key_presses_every_button_on_screen_it_is_mapped_to() {
+    let mut show = release_show();
+    for w in &mut show.virtual_console.widgets {
+        if w.id == OUTSIDE {
+            w.kind = WidgetKind::Button {
+                action: ButtonAction::Toggle,
+            };
+        }
+    }
+    let frame = &mut show.virtual_console.widgets[0];
+    frame.children[0].kind = WidgetKind::Button {
+        action: ButtonAction::Flash,
+    };
+    show.input_mappings.truncate(0);
+    show.input_mappings = [A, OUTSIDE]
+        .into_iter()
+        .zip(1..)
+        .map(|(id, n)| InputMapping {
+            id: MappingId(n),
+            device: "pad".into(),
+            message: note(60),
+            target: InputTarget::Widget { id },
+        })
+        .collect();
+    let mut r = Rig::new(show);
+    assert_eq!(
+        r.event(0, key(60, 127)),
+        vec![
+            Command::WidgetPress { id: A },
+            Command::WidgetPress { id: OUTSIDE }
+        ]
+    );
+    assert_eq!(
+        r.event(0, key(60, 0)),
+        vec![
+            Command::WidgetRelease { id: A },
+            Command::WidgetRelease { id: OUTSIDE }
+        ]
+    );
+}
+
+#[test]
+fn a_release_key_of_a_slider_that_no_longer_drives_channels_does_nothing() {
+    let mut show = release_show();
+    show.virtual_console.widgets[0].children[0].kind = WidgetKind::Slider {
+        mode: SliderMode::Playback,
+    };
+    let mut r = Rig::new(show);
+    assert_eq!(r.event(0, key(60, 127)), vec![]);
+}
+
+#[test]
+fn the_led_of_a_release_key_is_on_while_there_is_something_to_release() {
+    let mut show = release_show();
+    show.input_mappings = vec![InputMapping {
+        id: MappingId(1),
+        device: "pad".into(),
+        message: CC,
+        target: InputTarget::FaderRelease { fader: A },
+    }];
+    let mut tracker = FeedbackTracker::default();
+    let mut update = |seq, page, a| {
+        tracker.update(
+            &show,
+            &snapshot(seq, page, a, FREE),
+            "pad",
+            &palette(),
+            FeedbackTime::default(),
+            100,
+        )
+    };
+    assert_eq!(update(1, 0, FREE), vec![vec![0xB0, 48, 0]]);
+    assert_eq!(update(2, 0, taken(0.5)), vec![vec![0xB0, 48, 21]]);
+    assert_eq!(update(3, 0, released(0.5, 1)), vec![vec![0xB0, 48, 0]]);
+    // Hidden with its page.
+    assert_eq!(update(4, 0, taken(0.5)), vec![vec![0xB0, 48, 21]]);
+    assert_eq!(update(5, 1, taken(0.5)), vec![vec![0xB0, 48, 0]]);
 }
 
 // ---------------------------------------------------------------- LEDs

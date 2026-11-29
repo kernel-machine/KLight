@@ -216,8 +216,12 @@ export function mappingConflicts(
   console?: VirtualConsole,
 ): { same: boolean; others: InputMapping[] } {
   const ofControl = mappings.filter((m) => m.device === device && sameJson(m.message, message));
-  const apart = (m: InputMapping) =>
-    !!console && target.type === 'widget' && m.target.type === 'widget' && widgetsNeverShownTogether(console, target.id, m.target.id);
+  // The widget a target sits on: itself, or the fader of a release button.
+  const widgetOf = (t: InputTarget) => (t.type === 'widget' ? t.id : t.type === 'fader_release' ? t.fader : null);
+  const apart = (m: InputMapping) => {
+    const [a, b] = [widgetOf(target), widgetOf(m.target)];
+    return !!console && a !== null && b !== null && widgetsNeverShownTogether(console, a, b);
+  };
   return { same: ofControl.some((m) => sameJson(m.target, target)), others: ofControl.filter((m) => !sameJson(m.target, target) && !apart(m)) };
 }
 

@@ -15,7 +15,6 @@ import type { FunctionId } from "./FunctionId";
 import type { GroupId } from "./GroupId";
 import type { InputDeviceConfig } from "./InputDeviceConfig";
 import type { InputMapping } from "./InputMapping";
-import type { InputMessage } from "./InputMessage";
 import type { OperatingMode } from "./OperatingMode";
 import type { OutputAssignment } from "./OutputAssignment";
 import type { Palette } from "./Palette";
@@ -49,7 +48,7 @@ pages: number, count: number,
 /**
  * Size of each fader.
  */
-width: number, height: number, mode: SliderMode, binding: FaderBankBinding, } | { "type": "map_fader_bank", widget: WidgetId, device: string, message: InputMessage, } | { "type": "store_programmer_as_scene", id: FunctionId | null, name: string, } | { "type": "store_programmer_in_palette", id: PaletteId | null, name: string, kind: PaletteKind, } | { "type": "undo" } | { "type": "redo" } | { "type": "start_function", id: FunctionId, } | { "type": "stop_function", id: FunctionId, } | { "type": "stop_all" } | { "type": "set_function_level", id: FunctionId, level: number, } | { "type": "cue_go", id: FunctionId, } | { "type": "cue_back", id: FunctionId, } | { "type": "cue_pause", id: FunctionId, } | { "type": "cue_go_to", id: FunctionId, index: number, } | { "type": "chaser_go_to", id: FunctionId, index: number, } | { "type": "programmer_set", target: Target, value: AttributeValue, } | { "type": "programmer_clear" } | { "type": "set_preview", values: Array<SceneValue>, members: Array<Target>, } | { "type": "clear_preview" } | { "type": "set_channel", universe: UniverseId, 
+width: number, height: number, mode: SliderMode, binding: FaderBankBinding, } | { "type": "store_programmer_as_scene", id: FunctionId | null, name: string, } | { "type": "store_programmer_in_palette", id: PaletteId | null, name: string, kind: PaletteKind, } | { "type": "undo" } | { "type": "redo" } | { "type": "start_function", id: FunctionId, } | { "type": "stop_function", id: FunctionId, } | { "type": "stop_all" } | { "type": "set_function_level", id: FunctionId, level: number, } | { "type": "cue_go", id: FunctionId, } | { "type": "cue_back", id: FunctionId, } | { "type": "cue_pause", id: FunctionId, } | { "type": "cue_go_to", id: FunctionId, index: number, } | { "type": "chaser_go_to", id: FunctionId, index: number, } | { "type": "programmer_set", target: Target, value: AttributeValue, } | { "type": "programmer_clear" } | { "type": "set_preview", values: Array<SceneValue>, members: Array<Target>, } | { "type": "clear_preview" } | { "type": "set_channel", universe: UniverseId, 
 /**
  * 1-based DMX address.
  */

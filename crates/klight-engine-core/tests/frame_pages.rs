@@ -490,6 +490,22 @@ fn a_widget_is_described_with_the_frames_and_pages_it_is_on() {
 }
 
 #[test]
+fn the_release_button_of_a_fader_is_described_like_its_widget() {
+    let c = named_console();
+    let of = |id| {
+        c.describe_target(&InputTarget::FaderRelease {
+            fader: WidgetId(id),
+        })
+    };
+    assert_eq!(of(4), r#"Release button of "Fader" (in "Outer", page 2)"#);
+    assert_eq!(
+        of(5),
+        r#"Release button of widget 5 (in "Inner", page 2, inside "Outer", page 2)"#
+    );
+    assert_eq!(of(99), "Release button of widget 99 (not on the console)");
+}
+
+#[test]
 fn pages_and_frames_are_called_by_their_names_when_they_have_one() {
     let mut c = named_console();
     c.widgets[0].kind = WidgetKind::SoloFrame {

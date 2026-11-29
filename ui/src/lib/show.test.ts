@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { beatFlash } from './beat';
 import { channelMap, colorSequence, describeInputTarget, frameFromFunctions, frameKind, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
 import { sceneValueColor } from './core';
-import type { InputMapping, Show, VirtualConsole, Widget } from './protocol';
+import type { InputMapping, InputTarget, Show, VirtualConsole, Widget } from './protocol';
 
 const def = {
   manufacturer: 'G',
@@ -364,5 +364,18 @@ describe('describeInputTarget (from the core)', () => {
   it('says where a widget is', () => {
     expect(describeInputTarget(console_, { type: 'widget', id: 8 })).toBe('Widget "Fader" (in "Looks", page 2)');
     expect(describeInputTarget(console_, { type: 'grand_master' })).toBe('Grand master');
+    expect(describeInputTarget(console_, { type: 'fader_release', fader: 8 })).toBe('Release button of "Fader" (in "Looks", page 2)');
+  });
+
+  it('does not count release buttons of different pages as a conflict', () => {
+    const second: Widget = { ...fader, id: 9, props: { ...fader.props, page: 0 } };
+    const vc: VirtualConsole = { widgets: [{ ...frame, children: [fader, second] }] };
+    const message = { type: 'midi_note', channel: 0, note: 60 } as const;
+    const mappings: InputMapping[] = [{ id: 1, device: 'pad', message, target: { type: 'fader_release', fader: 8 } }];
+    const others = (target: InputTarget) => mappingConflicts(mappings, 'pad', message, target, vc).others;
+    expect(others({ type: 'fader_release', fader: 9 })).toEqual([]);
+    expect(others({ type: 'widget', id: 9 })).toEqual([]);
+    // The fader and its own release button are on screen together.
+    expect(others({ type: 'widget', id: 8 })).toHaveLength(1);
   });
 });

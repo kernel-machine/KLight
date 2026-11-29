@@ -489,7 +489,14 @@
     ]
   },
   "input_devices": [],
-  "input_mappings": [],
+  "input_mappings": [
+    {
+      "id": 1,
+      "device": "APC mini mk2",
+      "message": { "type": "midi_note", "channel": 0, "note": 60 },
+      "target": { "type": "fader_release", "fader": 5 }
+    }
+  ],
   "settings": {
     "tick_hz": 44,
     "design_pin": null,

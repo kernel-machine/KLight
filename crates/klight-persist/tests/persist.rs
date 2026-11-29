@@ -342,6 +342,11 @@ fn channel_faders_load_from_the_v5_example() {
     }
     // A widget saved before channel faders existed drives nothing.
     assert_eq!(show.virtual_console.widgets[0].props.channel, None);
+    // A key on the release button of a fader.
+    assert_eq!(
+        show.input_mappings[0].target,
+        klight_model::input_map::InputTarget::FaderRelease { fader: WidgetId(5) }
+    );
 }
 
 #[test]

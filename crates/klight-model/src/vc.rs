@@ -502,6 +502,19 @@ impl VirtualConsole {
                 Some(w) => format!("Widget \"{}\"{}", w.props.label, self.location(*id)),
                 None => format!("Widget {} (not on the console)", id.0),
             },
+            InputTarget::FaderRelease { fader } => match self.find(*fader) {
+                Some(w) if !w.props.label.is_empty() => format!(
+                    "Release button of \"{}\"{}",
+                    w.props.label,
+                    self.location(*fader)
+                ),
+                Some(_) => format!(
+                    "Release button of widget {}{}",
+                    fader.0,
+                    self.location(*fader)
+                ),
+                None => format!("Release button of widget {} (not on the console)", fader.0),
+            },
             InputTarget::GrandMaster => "Grand master".into(),
             InputTarget::Blackout => "Blackout".into(),
             InputTarget::TapTempo => "Tap tempo".into(),

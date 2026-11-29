@@ -8,7 +8,7 @@ use crate::function::{Function, FunctionFolder, SceneValue, Target, TimeValue};
 use crate::ids::{
     AreaId, ClientId, FixtureId, FolderId, FunctionId, GroupId, PaletteId, UniverseId, WidgetId,
 };
-use crate::input_map::{InputDeviceConfig, InputMapping, InputMessage};
+use crate::input_map::{InputDeviceConfig, InputMapping};
 use crate::palette::{Palette, PaletteKind};
 use crate::patch::{
     AreaCalibration, AreaEdge, FixtureGroup, OutputAssignment, PatchedFixture, Universe,
@@ -216,14 +216,6 @@ pub enum Command {
         #[serde(default)]
         binding: FaderBankBinding,
     },
-    /// Maps a row of faders to consecutive controls, starting with `message`:
-    /// from the slider `widget` on through the sliders after it on its page,
-    /// or all those on the page a frame `widget` shows.
-    MapFaderBank {
-        widget: WidgetId,
-        device: String,
-        message: InputMessage,
-    },
     /// Saves the programmer contents into a scene (new or replacing `id`).
     StoreProgrammerAsScene {
         id: Option<FunctionId>,
@@ -416,7 +408,6 @@ impl Command {
                 | Command::SetInputDevices { .. }
                 | Command::SetInputMappings { .. }
                 | Command::AddFaderBank { .. }
-                | Command::MapFaderBank { .. }
                 | Command::StoreProgrammerAsScene { .. }
                 | Command::StoreProgrammerInPalette { .. }
                 | Command::Undo

@@ -2116,7 +2116,7 @@ test('soft takeover: a see-through cursor shows the physical fader until it reac
   await page.evaluate(() => (window as unknown as { bridge: WebSocket }).bridge.close());
 });
 
-test('channel faders: a bank on the dimmers of a group, taken by moving, learned in one go and released', async ({ page }) => {
+test('channel faders: a bank on the dimmers of a group, taken by moving, mapped to a controller and released', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
   const mode = page.getByRole('button', { name: /^(SHOW|Design) mode$/ });
@@ -2188,19 +2188,32 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   await expect(page.getByLabel('Channel binding')).toHaveValue('fixture_channel');
   await expect(page.getByLabel('Release fade', { exact: true })).toBeVisible();
 
-  // One learn maps the four faders to consecutive controls.
-  await bank.locator('> .label').click();
-  await page.getByRole('button', { name: 'MIDI learn bank' }).click();
-  await expect(page.getByText('Move the control of the first fader…')).toBeVisible();
-  const midi = (controller: number, value: number) =>
+  // MIDI learn: a controller fader on the third fader, a key on its release
+  // button and another on the bank's Release bank button.
+  const midi = (...bytes: number[]) =>
     page.evaluate(
-      ([c, v]) => (window as unknown as { bridge: WebSocket }).bridge.send(JSON.stringify({ type: 'midi_in', device: 'desk', bytes: [0xb0, c, v] })),
-      [controller, value] as const,
+      (b) => (window as unknown as { bridge: WebSocket }).bridge.send(JSON.stringify({ type: 'midi_in', device: 'desk', bytes: b })),
+      bytes,
     );
-  // The learn request must reach the engine before the control moves.
-  await page.waitForTimeout(300);
-  await midi(20, 0);
-  await expect(page.getByText(/^Faders mapped from /)).toBeVisible();
+  const learn = async (button: string, ...bytes: number[]) => {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await expect(page.getByText('Waiting for the controller…')).toBeVisible();
+    // The learn request must reach the engine before the control moves.
+    await page.waitForTimeout(300);
+    await midi(...bytes);
+    await expect(page.getByText('Waiting for the controller…')).toHaveCount(0);
+  };
+  const third = bank.locator('.w.slider', { hasText: 'Bank dimmer 3' });
+  await third.locator('> .label').click();
+  await learn('MIDI learn', 0xb0, 22, 0);
+  await learn('Learn release', 0x90, 60, 127);
+  await expect(page.locator('.midi .row', { hasText: 'Release: ' })).toBeVisible();
+  const releaseBank = bank.locator('.w.button', { hasText: 'Release bank' });
+  await releaseBank.click();
+  await expect(page.getByRole('button', { name: 'Learn release' })).toHaveCount(0);
+  await learn('MIDI learn', 0x90, 61, 127);
+  await midi(0x80, 60, 0);
+  await midi(0x80, 61, 0);
 
   // The control of the third fader also drives the grand master (mappings are
   // edited in Design mode).
@@ -2240,7 +2253,6 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   // The controller: its third fader (CC 22) catches the value and takes over.
   // The grand master, at full, is caught on its own: moving the control fast
   // takes the fader along to the end.
-  const third = bank.locator('.w.slider', { hasText: 'Bank dimmer 3' });
   await page.evaluate(async () => {
     const { bridge } = window as unknown as { bridge: WebSocket };
     for (let step = 0; step <= 16; step++) {
@@ -2258,12 +2270,21 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, learned
   await page.getByRole('button', { name: 'DMX channels' }).click();
   await expect(page.getByTestId('channel-holder').filter({ hasText: 'Bank dimmer 2' })).toBeVisible();
 
-  // One fader released under it, then the whole bank.
+  // One fader released by the key of its release button, then the whole bank
+  // by the key of Release bank.
   await page.getByRole('button', { name: 'Virtual Console' }).click();
-  await third.getByRole('button', { name: 'Release Bank dimmer 3' }).click();
+  await expect(third).toHaveClass(/\btaken\b/);
+  await midi(0x90, 60, 127);
+  await midi(0x80, 60, 0);
   await expect(third).not.toHaveClass(/\btaken\b/);
   await expect(second).toHaveClass(/\btaken\b/);
-  await bank.locator('.w.button', { hasText: 'Release bank' }).click();
+  // And with the button under the fader.
+  await second.getByRole('button', { name: 'Release Bank dimmer 2' }).click();
+  await expect(second).not.toHaveClass(/\btaken\b/);
+  await second.locator('input[type=range]').fill('1');
+  await expect(second).toHaveClass(/\btaken\b/);
+  await midi(0x90, 61, 127);
+  await midi(0x80, 61, 0);
   await expect(second).not.toHaveClass(/\btaken\b/);
   await expect.poll(channels).toEqual([]);
   await page.getByRole('button', { name: 'DMX monitor' }).click();

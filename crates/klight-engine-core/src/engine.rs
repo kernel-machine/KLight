@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use klight_fixtures::convert::dmx16_to_degrees;
 use klight_fixtures::{unorient_pan_tilt, Resolved};
-use klight_model::input_map::{InputMapping, InputMessage, InputTarget};
 use klight_model::palette::FixturePaletteValues;
 use klight_model::runtime::{
     clamp_focus, focus_from_pad, zoom_from_knob, ActiveFunction, AreaFocus, ChannelFader,
@@ -21,8 +20,8 @@ use klight_model::vc::{
 use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
     CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
-    Function, FunctionId, FunctionKind, MappingId, OperatingMode, Palette, PaletteId, Scene,
-    SceneValue, Show, Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
+    Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
+    Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
 };
 
 use crate::compile::{
@@ -1517,14 +1516,6 @@ impl Engine {
                     Ok(Vec::new())
                 })
             }
-            Command::MapFaderBank {
-                widget,
-                device,
-                message,
-            } => {
-                let row = self.fader_row(widget)?;
-                self.edit(|s| map_faders(s, &row, &device, &message))
-            }
             Command::SetVirtualConsole { mut console } => {
                 let compiled = self.compiled.clone();
                 self.edit(|s| {
@@ -1851,40 +1842,6 @@ impl Engine {
 
     /// The faders a bank is mapped to from `widget`: a slider and the sliders
     /// after it on its page, or those on the page a frame shows.
-    fn fader_row(&self, widget: WidgetId) -> Result<Vec<WidgetId>, CommandError> {
-        let console = &self.show.virtual_console;
-        let w = console
-            .find(widget)
-            .ok_or_else(|| CommandError::not_found(widget))?;
-        let slider = |w: &&Widget| matches!(w.kind, WidgetKind::Slider { .. });
-        let row: Vec<WidgetId> = if w.kind.page_layout().is_some() {
-            let page = self.frame_page(widget);
-            w.children
-                .iter()
-                .filter(slider)
-                .filter(|c| c.props.page == page)
-                .map(|c| c.id)
-                .collect()
-        } else if slider(&w) {
-            let siblings = console
-                .parent_of(widget)
-                .map_or(&console.widgets, |p| &p.children);
-            siblings
-                .iter()
-                .skip_while(|c| c.id != widget)
-                .filter(slider)
-                .filter(|c| c.props.page == w.props.page)
-                .map(|c| c.id)
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if row.is_empty() {
-            return Err(CommandError::invalid("there are no faders to map"));
-        }
-        Ok(row)
-    }
-
     fn apply_widget(
         &mut self,
         source: &CommandSource,
@@ -2638,94 +2595,6 @@ fn console_binding_error(
         }
     });
     error
-}
-
-/// Maps the faders `row` to consecutive controls of `device` from `first` on,
-/// replacing what they had on it. Warns about controls used elsewhere.
-fn map_faders(show: &mut Show, row: &[WidgetId], device: &str, first: &InputMessage) -> EditResult {
-    if device.is_empty() {
-        return Err(CommandError::invalid("no device"));
-    }
-    let messages = row
-        .iter()
-        .enumerate()
-        .map(|(i, _)| {
-            let next = |from: u8| {
-                u8::try_from(i)
-                    .ok()
-                    .and_then(|i| from.checked_add(i))
-                    .filter(|&n| n <= 127)
-                    .ok_or_else(|| {
-                        CommandError::invalid(format!(
-                            "there are not {} controls from this one up to 127",
-                            row.len()
-                        ))
-                    })
-            };
-            Ok(match *first {
-                InputMessage::MidiCc {
-                    channel,
-                    controller,
-                } => InputMessage::MidiCc {
-                    channel,
-                    controller: next(controller)?,
-                },
-                InputMessage::MidiNote { channel, note } => InputMessage::MidiNote {
-                    channel,
-                    note: next(note)?,
-                },
-                InputMessage::Osc { .. } => {
-                    return Err(CommandError::invalid(
-                        "a bank is learned from a MIDI controller",
-                    ))
-                }
-            })
-        })
-        .collect::<Result<Vec<_>, CommandError>>()?;
-    show.input_mappings.retain(|m| {
-        !(m.device == device && matches!(m.target, InputTarget::Widget { id } if row.contains(&id)))
-    });
-    let mut warnings = Vec::new();
-    let mut last = show
-        .input_mappings
-        .iter()
-        .map(|m| m.id.0)
-        .max()
-        .unwrap_or(0);
-    let mut added = Vec::with_capacity(row.len());
-    for (&id, message) in row.iter().zip(messages) {
-        let elsewhere = show
-            .input_mappings
-            .iter()
-            .filter(|m| {
-                m.device == device
-                    && m.message == message
-                    && !matches!(m.target, InputTarget::Widget { id: other }
-                        if show.virtual_console.never_shown_together(id, other))
-            })
-            .map(|m| show.virtual_console.describe_target(&m.target))
-            .collect::<Vec<_>>();
-        if !elsewhere.is_empty() {
-            let control = match message {
-                InputMessage::MidiCc { controller, .. } => format!("controller {controller}"),
-                InputMessage::MidiNote { note, .. } => format!("note {note}"),
-                InputMessage::Osc { .. } => continue,
-            };
-            warnings.push(format!(
-                "{control} on {device} is also mapped to {}",
-                elsewhere.join(", ")
-            ));
-        }
-        last = last.saturating_add(1);
-        added.push(InputMapping {
-            id: MappingId(last),
-            device: device.to_owned(),
-            message,
-            target: InputTarget::Widget { id },
-        });
-    }
-    show.input_mappings.extend(added);
-    Ok(warnings)
 }
 
 fn check_palette(p: &Palette) -> Result<(), CommandError> {

@@ -1,5 +1,4 @@
-//! Fader banks: a frame of bound sliders created in one step, and one MIDI
-//! learn for the whole row.
+//! Fader banks: a frame of bound sliders created in one step.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -12,7 +11,6 @@ mod common;
 use common::*;
 use klight_engine_core::faders::{bank_capacity, channel_choices};
 use klight_engine_core::Engine;
-use klight_model::input_map::{InputMapping, InputMessage, InputTarget};
 use klight_model::vc::{
     ButtonAction, ChannelBinding, FaderBankBinding, SliderMode, Widget, WidgetKind,
 };
@@ -464,25 +462,6 @@ fn every_page_has_a_button_that_releases_the_whole_bank() {
 }
 
 #[test]
-fn learning_each_page_maps_the_same_controls_without_warnings() {
-    let (mut e, frame) = unbound(2, 4);
-    let faders: Vec<WidgetId> = sliders(&frame).iter().map(|w| w.id).collect();
-    ok(&mut e, 2, learn(frame.id, cc(48)));
-    ok(&mut e, 3, Command::FramePageNext { frame: frame.id });
-    let outcome = ok(&mut e, 4, learn(frame.id, cc(48)));
-    assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
-    assert_eq!(
-        mapped(&e),
-        vec![
-            (cc(48), on(faders[0])),
-            (cc(49), on(faders[1])),
-            (cc(48), on(faders[2])),
-            (cc(49), on(faders[3])),
-        ]
-    );
-}
-
-#[test]
 fn a_bank_with_an_empty_page_or_none_is_refused() {
     let mut e = engine(test_show());
     for (pages, count) in [(0, 2), (3, 2)] {
@@ -590,175 +569,4 @@ fn a_bank_of_functions_names_each_fader_after_its_function() {
     let frame = only_frame(&e);
     assert_eq!(frame.props.label, "Fader bank");
     assert_eq!(by_page(&frame), vec![vec!["scene 2", "scene 1"]]);
-}
-
-// ---------------------------------------------------------------- learn
-
-fn cc(controller: u8) -> InputMessage {
-    InputMessage::MidiCc {
-        channel: 2,
-        controller,
-    }
-}
-
-fn learn(widget: WidgetId, message: InputMessage) -> Command {
-    Command::MapFaderBank {
-        widget,
-        device: "pad".into(),
-        message,
-    }
-}
-
-fn mapped(e: &Engine) -> Vec<(InputMessage, InputTarget)> {
-    e.show()
-        .input_mappings
-        .iter()
-        .map(|m| (m.message.clone(), m.target.clone()))
-        .collect()
-}
-
-/// A bank of three unbound faders; the frame and its sliders.
-fn three_faders() -> (Engine, WidgetId, Vec<WidgetId>) {
-    let mut e = engine(test_show());
-    ok(&mut e, 1, channel_bank(3, FaderBankBinding::None));
-    let frame = only_frame(&e);
-    let ids = sliders(&frame).iter().map(|w| w.id).collect();
-    (e, frame.id, ids)
-}
-
-fn on(id: WidgetId) -> InputTarget {
-    InputTarget::Widget { id }
-}
-
-#[test]
-fn learning_a_bank_maps_consecutive_controls_to_its_faders() {
-    let (mut e, frame, ids) = three_faders();
-    ok(&mut e, 2, learn(frame, cc(48)));
-    assert_eq!(
-        mapped(&e),
-        vec![
-            (cc(48), on(ids[0])),
-            (cc(49), on(ids[1])),
-            (cc(50), on(ids[2])),
-        ]
-    );
-    assert_eq!(e.snapshot().undo_depth, 2);
-    // Learning again from the second fader replaces what those had.
-    ok(&mut e, 3, learn(ids[1], cc(10)));
-    assert_eq!(
-        mapped(&e),
-        vec![
-            (cc(48), on(ids[0])),
-            (cc(10), on(ids[1])),
-            (cc(11), on(ids[2])),
-        ]
-    );
-    let mut mapping_ids: Vec<_> = e.show().input_mappings.iter().map(|m| m.id).collect();
-    mapping_ids.dedup();
-    assert_eq!(mapping_ids.len(), 3);
-}
-
-#[test]
-fn learning_a_bank_works_with_notes_and_keeps_other_devices() {
-    let (mut e, frame, ids) = three_faders();
-    let other = InputMapping {
-        id: MappingId(9),
-        device: "other".into(),
-        message: cc(1),
-        target: on(ids[0]),
-    };
-    ok(
-        &mut e,
-        2,
-        Command::SetInputMappings {
-            mappings: vec![other.clone()],
-        },
-    );
-    let note = |note| InputMessage::MidiNote { channel: 0, note };
-    ok(&mut e, 3, learn(frame, note(60)));
-    assert_eq!(e.show().input_mappings[0], other);
-    assert_eq!(mapped(&e)[3], (note(62), on(ids[2])));
-}
-
-#[test]
-fn learning_a_bank_warns_about_controls_used_elsewhere() {
-    let (mut e, frame, _) = three_faders();
-    ok(
-        &mut e,
-        2,
-        Command::SetInputMappings {
-            mappings: vec![InputMapping {
-                id: MappingId(1),
-                device: "pad".into(),
-                message: cc(49),
-                target: InputTarget::GrandMaster,
-            }],
-        },
-    );
-    let outcome = ok(&mut e, 3, learn(frame, cc(48)));
-    assert!(
-        outcome.warnings.iter().any(|w| w.contains("49")),
-        "{:?}",
-        outcome.warnings
-    );
-    assert_eq!(e.show().input_mappings.len(), 4);
-}
-
-/// Review of #16: "mapped elsewhere" did not say where, and every fader of the
-/// console was called "Fader".
-#[test]
-fn the_warning_of_a_bank_says_what_the_control_drives_and_where() {
-    let (mut e, frame) = unbound(2, 4);
-    let faders: Vec<WidgetId> = sliders(&frame).iter().map(|w| w.id).collect();
-    let mut console = e.show().virtual_console.clone();
-    // Another frame, on screen with the bank, holding a fader.
-    let mut other = console.widgets[0].clone();
-    other.id = WidgetId(100);
-    other.props.label = "Solo".into();
-    other.children.truncate(1);
-    other.children[0].id = WidgetId(101);
-    console.widgets.push(other);
-    ok(&mut e, 2, Command::SetVirtualConsole { console });
-    let mapping = |id, message, target| InputMapping {
-        id: MappingId(id),
-        device: "pad".into(),
-        message,
-        target,
-    };
-    ok(
-        &mut e,
-        3,
-        Command::SetInputMappings {
-            mappings: vec![
-                mapping(1, cc(48), on(WidgetId(101))),
-                mapping(2, cc(48), InputTarget::GrandMaster),
-                // On the other page of the bank: never on screen together.
-                mapping(3, cc(49), on(faders[2])),
-            ],
-        },
-    );
-    let outcome = ok(&mut e, 4, learn(frame.id, cc(48)));
-    assert_eq!(
-        outcome.warnings,
-        vec![
-            r#"controller 48 on pad is also mapped to Widget "Fader 1" (in "Solo", page 1), Grand master"#
-        ]
-    );
-}
-
-#[test]
-fn learning_a_bank_beyond_the_last_control_or_with_osc_is_refused() {
-    let (mut e, frame, _) = three_faders();
-    for message in [
-        cc(126),
-        InputMessage::Osc {
-            path: "/fader".into(),
-        },
-    ] {
-        assert!(matches!(
-            err(&mut e, 2, learn(frame, message)),
-            CommandError::InvalidValue { .. }
-        ));
-    }
-    ok(&mut e, 3, learn(frame, cc(125)));
 }

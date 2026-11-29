@@ -173,15 +173,19 @@ of its function. You can rename them afterwards: they are ordinary widgets.
 Select a frame and add the bank into it to put it on the page the frame is
 showing.
 
-**On a MIDI controller.** Select the bank (or its first fader), press *MIDI
-learn bank* and move the first physical fader: the following controller numbers
-are mapped to the following faders of the page showing. On a bank with pages, go
-to the next page and learn again with the same physical fader: the controller
-then drives whichever page is showing. A physical fader takes a channel only when
-it reaches or crosses the value the channel has (the see-through cursor shows
-where it is), so after a release it does not grab the channel back by being
-nudged. The LED of a channel fader is on while it holds its channels and off
-otherwise.
+**On a MIDI controller.** In Design mode select a fader, press *MIDI learn* and
+move the physical fader. On a bank with pages you can give the faders of each
+page the same physical faders: the controller drives whichever page is showing.
+A physical fader takes a channel only when it reaches or crosses the value the
+channel has (the see-through cursor shows where it is), so after a release it
+does not grab the channel back by being nudged. The LED of a channel fader is on
+while it holds its channels and off otherwise.
+
+**Release from the controller.** With a channel fader selected, *Learn release*
+maps a key to the *Release* button under it; its LED is on while there is
+something to release. A *Release bank* or *Release all faders* button is mapped
+with its own *MIDI learn*, like any button. One key can be mapped to several of
+them, to release them together.
 
 ## Areas: make movements fit the venue
 

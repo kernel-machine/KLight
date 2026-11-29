@@ -591,10 +591,17 @@ impl FeedbackTracker {
             if matches!(m.target, InputTarget::GrandMaster) || !rendered.insert(&m.message) {
                 continue;
             }
-            // A channel fader that is not taken is off, not dim.
-            let dark = matches!(m.target, InputTarget::Widget { id }
-                if show.virtual_console.find(id).is_some_and(|w| w.is_channel_fader())
-                    && !rt.state.faders.iter().any(|f| f.widget == id && f.taken));
+            // A channel fader that is not taken is off, not dim, and so is the
+            // key of its release button: there is nothing to release.
+            let taken = |id| rt.state.faders.iter().any(|f| f.widget == id && f.taken);
+            let dark = match m.target {
+                InputTarget::Widget { id } => {
+                    let fader = show.virtual_console.find(id);
+                    fader.is_some_and(|w| w.is_channel_fader()) && !taken(id)
+                }
+                InputTarget::FaderRelease { fader } => !taken(fader),
+                _ => false,
+            };
             let (state, color) = match m.target {
                 InputTarget::FramePageNext { frame } | InputTarget::FramePagePrevious { frame } => {
                     let forward = matches!(m.target, InputTarget::FramePageNext { .. });
@@ -613,7 +620,7 @@ impl FeedbackTracker {
                         });
                     (WidgetState::from(can_move), Rgb8::new(255, 255, 255))
                 }
-                InputTarget::Widget { id } => (
+                InputTarget::Widget { id } | InputTarget::FaderRelease { fader: id } => (
                     widget_state(show, rt, id, time.beat),
                     show.virtual_console
                         .find(id)

@@ -4,7 +4,7 @@
   import { editQueue } from '../lib/queue';
   import { widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, mappingConflicts, nextId } from '../lib/show';
-  import type { ButtonAction, FaderBankBinding, InputMessage, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
+  import type { ButtonAction, FaderBankBinding, InputMessage, InputTarget, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
   import FrameFromScenes from '../components/FrameFromScenes.svelte';
   import FunctionPickerDialog from '../components/FunctionPickerDialog.svelte';
@@ -112,25 +112,12 @@
     });
   }
 
-  /** Whether one learn can map this slider and others after it, or the faders of this frame. */
-  function hasFaderRow(w: Widget): boolean {
-    if (w.kind.type === 'slider') return true;
-    return (w.kind.type === 'frame' || w.kind.type === 'solo_frame') && w.children.some((c) => c.kind.type === 'slider');
-  }
-
-  /** One learn for a row of faders: the core maps the following controls to the following faders. */
-  async function learnBank(w: Widget) {
-    await learn(`${w.id}:bank`, 'Move the control of the first fader…', async (l) => {
-      if (await run({ type: 'map_fader_bank', widget: w.id, device: l.device, message: l.message })) {
-        notify(`Faders mapped from ${describeInputMessage(l.message)} on ${l.device}`, 'info');
-      }
-    });
-  }
-
   // ---- MIDI mapping of the selected widget (same mappings as the Devices screen)
   const mappingsOf = (id: number) =>
-    show.input_mappings.filter((m) => (m.target.type === 'widget' && m.target.id === id) || ((m.target.type === 'frame_page_next' || m.target.type === 'frame_page_previous') && m.target.frame === id));
-  type LearnKind = 'widget' | 'frame_page_next' | 'frame_page_previous';
+    show.input_mappings.filter((m) => (m.target.type === 'widget' && m.target.id === id) || (m.target.type === 'fader_release' && m.target.fader === id) || ((m.target.type === 'frame_page_next' || m.target.type === 'frame_page_previous') && m.target.frame === id));
+  type LearnKind = 'widget' | 'fader_release' | 'frame_page_next' | 'frame_page_previous';
+  /** What a mapping of the selected widget drives, when it is not the widget itself. */
+  const MAPPING_PREFIX: Partial<Record<InputTarget['type'], string>> = { fader_release: 'Release: ', frame_page_next: 'Next page: ', frame_page_previous: 'Previous page: ' };
   /** What is being learned: the widget and which of its controls. */
   let learningFor = $state<string | null>(null);
   let learnAbort: AbortController | null = null;
@@ -157,7 +144,7 @@
       // Read the latest show: mappings may have changed while waiting.
       const latest = app.s.show ?? show;
       const current = latest.input_mappings;
-      const target = kind === 'widget' ? ({ type: 'widget', id: w.id } as const) : ({ type: kind, frame: w.id } as const);
+      const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : { type: kind, frame: w.id };
       const { same, others } = mappingConflicts(current, l.device, l.message, target, latest.virtual_console);
       if (same) {
         notify('That control is already mapped to this widget', 'warning');
@@ -357,7 +344,7 @@
           <div class="midi col">
             <b>MIDI</b>
             {#each mappingsOf(w.id) as m (m.id)}
-              <div class="row"><span class="grow">{isFrame ? `${m.target.type === 'frame_page_next' ? 'Next page: ' : 'Previous page: '}` : ''}{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}>×</button></div>
+              <div class="row"><span class="grow">{MAPPING_PREFIX[m.target.type] ?? ''}{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}>×</button></div>
             {:else}
               <span class="muted">Not mapped</span>
             {/each}
@@ -368,9 +355,9 @@
               <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_previous')}>Learn previous page</button>
             {:else}
               <button disabled={learningFor !== null} onclick={() => learnMidi(w)}>MIDI learn</button>
-            {/if}
-            {#if learningFor === null && hasFaderRow(w)}
-              <button title="Maps the control you move to the first fader and the following ones to the following faders" onclick={() => learnBank(w)}>MIDI learn bank</button>
+              {#if w.kind.type === 'slider' && w.kind.mode === 'Channel'}
+                <button title="Maps a key to the Release button under the fader" disabled={learningFor !== null} onclick={() => learnMidi(w, 'fader_release')}>Learn release</button>
+              {/if}
             {/if}
           </div>
         {/if}

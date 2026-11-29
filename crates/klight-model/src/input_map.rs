@@ -40,6 +40,10 @@ pub enum InputTarget {
     FramePagePrevious {
         frame: WidgetId,
     },
+    /// The release button under a channel fader.
+    FaderRelease {
+        fader: WidgetId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
