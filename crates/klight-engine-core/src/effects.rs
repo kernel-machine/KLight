@@ -262,6 +262,21 @@ pub fn degrees_to_area(cal: &AreaCalibration, (pan, tilt): (f32, f32)) -> (f32, 
     )
 }
 
+/// `e`, with the direction and the rotation turned the other way when the head
+/// is calibrated with one axis backwards: the area is then a mirror of the
+/// degrees, and the same shape runs the other way round in it.
+fn mirror_if(e: &MovementEffect, cal: &AreaCalibration) -> MovementEffect {
+    let mut m = e.clone();
+    if cal.is_mirrored() {
+        m.direction = match e.direction {
+            Direction::Forward => Direction::Backward,
+            Direction::Backward => Direction::Forward,
+        };
+        m.rotation = -e.rotation;
+    }
+    m
+}
+
 /// The movement `e`, written in degrees, written on `area` instead as seen by
 /// a head calibrated as `cal`: the same shape in the same place (a rotation
 /// turns in the units of the area, so it follows the area from here on).
@@ -274,7 +289,7 @@ pub fn movement_on_area(e: &MovementEffect, area: AreaId, cal: &AreaCalibration)
         center_tilt,
         width: e.width / (2.0 * cal.half_pan.abs()),
         height: e.height / (2.0 * cal.half_tilt.abs()),
-        ..e.clone()
+        ..mirror_if(e, cal)
     }
 }
 
@@ -288,7 +303,7 @@ pub fn movement_in_degrees(e: &MovementEffect, cal: &AreaCalibration) -> Movemen
         center_tilt,
         width: e.width * 2.0 * cal.half_pan.abs(),
         height: e.height * 2.0 * cal.half_tilt.abs(),
-        ..e.clone()
+        ..mirror_if(e, cal)
     }
 }
 

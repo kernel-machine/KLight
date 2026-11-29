@@ -3,6 +3,7 @@
   import { app, run } from '../../lib/app.svelte';
   import { conflictsWith, definitionOf, footprint, groupColor, groupsOf, hasColorMixing, hasPosition, modeOf } from '../../lib/show';
   import type { AreaCalibration, AreaEdge, AreaId, Orientation, PatchedFixture, PositionLimits } from '../../lib/protocol';
+  import { calibrationWithWidth } from '../../lib/core';
   import ChannelIcon from '../ChannelIcon.svelte';
 
   let { id, onclose }: { id: number; onclose: () => void } = $props();
@@ -92,9 +93,12 @@
     const value = Number(raw);
     const c = calibrationOf(area);
     if (!c || raw.trim() === '' || !Number.isFinite(value)) return;
-    const stored = key.startsWith('half') ? value / 2 : value;
-    if (key.startsWith('half') && !(stored > 0)) return;
-    return sendCalibration(area, { ...c, [key]: stored });
+    if (key.startsWith('half')) {
+      // The core keeps the direction of the axis (the sign of its half).
+      const next = calibrationWithWidth(c, key === 'half_pan', value);
+      return next ? sendCalibration(area, next) : undefined;
+    }
+    return sendCalibration(area, { ...c, [key]: value });
   }
   const EDGES: Array<[AreaEdge, string]> = [
     ['Left', 'Left'],
@@ -193,6 +197,9 @@
                 <label>{label} (°) <input type="number" step="1" aria-label={`${area.name} ${label}`} value={Math.round(shown(cal, key) * 100) / 100} onchange={(e) => setCalibration(area.id, key, e.currentTarget.value)} /></label>
               {/each}
             </div>
+            {#if cal.half_pan < 0 || cal.half_tilt < 0}
+              <div class="muted" style="font-size:0.85em">Inverted: {[cal.half_pan < 0 ? 'pan' : '', cal.half_tilt < 0 ? 'tilt' : ''].filter(Boolean).join(' and ')} run the other way here than on the room.</div>
+            {/if}
           {/if}
         </div>
       {/each}

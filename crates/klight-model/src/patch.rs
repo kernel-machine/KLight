@@ -161,6 +161,31 @@ impl AreaCalibration {
             && self.half_tilt.abs() >= MIN_AREA_HALF
     }
 
+    /// The calibration with the whole width (`pan`) or height (tilt) set to
+    /// `width` degrees, keeping the direction of the axis (the sign of its
+    /// half). None when the width is not a number or is below the narrowest
+    /// area.
+    pub fn with_width(self, pan: bool, width: f32) -> Option<Self> {
+        let half = width / 2.0;
+        if !half.is_finite() || half < MIN_AREA_HALF {
+            return None;
+        }
+        let mut c = self;
+        let current = if pan {
+            &mut c.half_pan
+        } else {
+            &mut c.half_tilt
+        };
+        *current = if *current < 0.0 { -half } else { half };
+        Some(c)
+    }
+
+    /// Whether exactly one axis runs backwards: a shape drawn on the area is
+    /// then a mirror image of the same shape in degrees.
+    pub fn is_mirrored(&self) -> bool {
+        (self.half_pan < 0.0) != (self.half_tilt < 0.0)
+    }
+
     /// The calibration once the head is aimed at `edge` and that is
     /// `value` degrees of pan (left, right) or tilt (bottom, top).
     /// `other_axis` is where the head is on the other axis, used while that

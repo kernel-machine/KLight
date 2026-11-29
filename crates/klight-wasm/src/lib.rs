@@ -424,6 +424,15 @@ pub fn knob_from_zoom(zoom: f32) -> f32 {
     klight_model::knob_from_zoom(zoom)
 }
 
+/// JSON `AreaCalibration` with its whole width (`pan`) or height set to
+/// `width` degrees, keeping the direction of the axis; undefined if the width
+/// is not valid. The rule is the core's.
+#[wasm_bindgen]
+pub fn calibration_with_width(calibration: &str, pan: bool, width: f32) -> Option<String> {
+    let cal: klight_model::AreaCalibration = serde_json::from_str(calibration).ok()?;
+    cal.with_width(pan, width).map(|c| to_json(&c))
+}
+
 // ---------------------------------------------------------------- cue lists
 
 /// As a JavaScript number with the same digits as the cue number (an `f32`

@@ -1157,3 +1157,51 @@ fn switching_a_movement_between_degrees_and_an_area_keeps_the_shape() {
     let middle = switch_movement_area(&bare, &degrees, Some(ROOM));
     assert_eq!((middle.center_pan, middle.width), (0.0, 0.5));
 }
+
+#[test]
+fn a_width_edit_keeps_the_direction_of_the_axis() {
+    let inverted = AreaCalibration {
+        half_pan: -30.0,
+        ..CAL1
+    };
+    let wider = inverted.with_width(true, 100.0).unwrap();
+    assert_eq!(wider.half_pan, -50.0);
+    assert_eq!(wider.half_tilt, CAL1.half_tilt);
+    let normal = CAL1.with_width(false, 20.0).unwrap();
+    assert_eq!(normal.half_tilt, 10.0);
+    // Not a number, or narrower than the narrowest area: refused.
+    assert!(CAL1.with_width(true, f32::NAN).is_none());
+    assert!(CAL1.with_width(true, 0.0).is_none());
+    assert!(CAL1.with_width(true, -10.0).is_none());
+}
+
+#[test]
+fn a_shape_runs_the_other_way_round_on_a_mirrored_area() {
+    let mirrored = AreaCalibration {
+        half_pan: -CAL1.half_pan,
+        ..CAL1
+    };
+    assert!(mirrored.is_mirrored() && !CAL1.is_mirrored());
+    // Both axes backwards is a half turn of the same orientation: not mirrored.
+    assert!(!AreaCalibration {
+        half_tilt: -CAL1.half_tilt,
+        ..mirrored
+    }
+    .is_mirrored());
+    let circle = MovementEffect {
+        area: None,
+        direction: Direction::Forward,
+        rotation: 30.0,
+        ..on_room(SPOT1_ONLY)
+    };
+    let on = movement_on_area(&circle, ROOM, &mirrored);
+    assert_eq!(on.direction, Direction::Backward);
+    assert_eq!(on.rotation, -30.0);
+    // And back: the original shape.
+    let back = movement_in_degrees(&on, &mirrored);
+    assert_eq!(back.direction, Direction::Forward);
+    assert_eq!(back.rotation, 30.0);
+    // A head that is not mirrored keeps both.
+    let same = movement_on_area(&circle, ROOM, &CAL1);
+    assert_eq!((same.direction, same.rotation), (Direction::Forward, 30.0));
+}

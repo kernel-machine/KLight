@@ -193,7 +193,10 @@ settings. It has a `schema_version` field.
   axis not aimed at yet is a placeholder around where the head is).
   The half width is **signed**: x = -1 is the Left edge (center - half), so a
   head whose left of the room is at a higher angle has a negative half and the
-  area is not mirrored. A calibration has finite numbers and a half width of at
+  area is not mirrored. Editing the width keeps the sign (a core function).
+  Switching a movement between degrees and an area for a head with exactly one
+  axis backwards mirrors the shape, so its direction and rotation are turned
+  the other way to keep the same shape. A calibration has finite numbers and a half width of at
   least 0.1 degrees in either sign; one area has at most one calibration per
   fixture; an area cannot be deleted while a movement effect or a console
   widget uses it (the error lists them), and a console cannot name an area
