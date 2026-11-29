@@ -12,7 +12,10 @@ mod common;
 
 use common::*;
 use klight_engine_core::compile::CompiledShow;
-use klight_engine_core::effects::{degrees_to_area, movement_in_degrees, movement_on_area, Focus};
+use klight_engine_core::effects::{
+    area_to_degrees, degrees_to_area, movement_in_degrees, movement_on_area, switch_movement_area,
+    Focus,
+};
 use klight_engine_core::preview::movement_reach;
 use klight_engine_core::Engine;
 use klight_fixtures::convert::dmx16_to_degrees;
@@ -377,7 +380,11 @@ fn calibrations_are_checked() {
             ..CAL1
         },
         AreaCalibration {
-            half_tilt: -1.0,
+            half_tilt: 0.05,
+            ..CAL1
+        },
+        AreaCalibration {
+            half_pan: -0.05,
             ..CAL1
         },
         AreaCalibration {
@@ -404,6 +411,19 @@ fn calibrations_are_checked() {
             "{r:?}"
         );
     }
+    // A negative half width is a valid area turned the other way.
+    ok(
+        &mut e,
+        0,
+        Command::SetAreaCalibration {
+            fixture: SPOT1,
+            area: ROOM,
+            calibration: Some(AreaCalibration {
+                half_pan: -30.0,
+                ..CAL1
+            }),
+        },
+    );
     let r = err(
         &mut e,
         0,
@@ -662,8 +682,50 @@ fn calibrating_by_pointing_at_the_edges() {
         .copied()
         .unwrap();
     assert!((two.center_pan - (-(l + r) / 2.0)).abs() < 1e-3, "{two:?}");
-    assert!((two.half_pan - (r - l) / 2.0).abs() < 1e-3, "{two:?}");
+    // Its left is the higher pan: the half width is negative, not mirrored.
+    assert!((two.half_pan + (r - l) / 2.0).abs() < 1e-3, "{two:?}");
     assert!((two.center_tilt - one.center_tilt).abs() < 1e-3, "{two:?}");
+}
+
+/// A head whose left of the room is at a higher pan than its right: x = -1
+/// still goes to the Left edge, the area is not mirrored.
+#[test]
+fn an_area_keeps_its_direction_when_the_left_edge_is_the_higher_angle() {
+    let left = AreaCalibration::with_edge(None, AreaEdge::Left, 30.0, Some(0.0));
+    let cal = AreaCalibration::with_edge(Some(left), AreaEdge::Right, -30.0, Some(0.0));
+    assert!(cal.is_valid());
+    let at_left = area_to_degrees(&cal, (-1.0, 0.0));
+    let at_right = area_to_degrees(&cal, (1.0, 0.0));
+    assert!((at_left.0 - 30.0).abs() < 1e-3, "{at_left:?}");
+    assert!((at_right.0 + 30.0).abs() < 1e-3, "{at_right:?}");
+    // The same in the other order, and the way back.
+    let right = AreaCalibration::with_edge(None, AreaEdge::Right, -30.0, Some(0.0));
+    let again = AreaCalibration::with_edge(Some(right), AreaEdge::Left, 30.0, Some(0.0));
+    assert!((area_to_degrees(&again, (-1.0, 0.0)).0 - 30.0).abs() < 1e-3);
+    assert!((degrees_to_area(&cal, (30.0, 0.0)).0 + 1.0).abs() < 1e-3);
+    // Moving a movement onto the area keeps its sizes positive.
+    let m = klight_engine_core::effects::movement_on_area(
+        &MovementEffect {
+            area: None,
+            center_pan: 0.0,
+            center_tilt: 0.0,
+            width: 30.0,
+            height: 30.0,
+            ..on_room(SPOT1_ONLY)
+        },
+        ROOM,
+        &cal,
+    );
+    assert!(m.width > 0.0 && m.height > 0.0, "{m:?}");
+}
+
+/// The axis that was not aimed at uses where the head is.
+#[test]
+fn the_axis_not_aimed_at_yet_starts_where_the_head_is() {
+    let c = AreaCalibration::with_edge(None, AreaEdge::Left, 12.0, Some(-25.0));
+    assert_eq!(c.center_tilt, -25.0);
+    assert_eq!(c.center_pan, 22.0);
+    assert_eq!(c.half_pan, 10.0);
 }
 
 #[test]
@@ -767,16 +829,23 @@ proptest! {
     #[test]
     fn two_edges_make_the_area_between_them(a in -270.0f32..270.0, b in -270.0f32..270.0) {
         for (first, second) in [(AreaEdge::Left, AreaEdge::Right), (AreaEdge::Top, AreaEdge::Bottom)] {
-            let one = AreaCalibration::with_edge(None, first, a);
-            let both = AreaCalibration::with_edge(Some(one), second, b);
-            let reverse = AreaCalibration::with_edge(Some(AreaCalibration::with_edge(None, second, b)), first, a);
+            let one = AreaCalibration::with_edge(None, first, a, Some(0.0));
+            let both = AreaCalibration::with_edge(Some(one), second, b, Some(0.0));
+            let reverse = AreaCalibration::with_edge(Some(AreaCalibration::with_edge(None, second, b, Some(0.0))), first, a, Some(0.0));
             prop_assert!(both.is_valid() && reverse.is_valid());
             let (centre, half, c2, h2) = match first {
                 AreaEdge::Left => (both.center_pan, both.half_pan, reverse.center_pan, reverse.half_pan),
                 _ => (both.center_tilt, both.half_tilt, reverse.center_tilt, reverse.half_tilt),
             };
             prop_assert!((centre - (a + b) / 2.0).abs() < 1e-3);
-            prop_assert!((half - ((a - b).abs() / 2.0).max(MIN_AREA_HALF)).abs() < 1e-3);
+            // Signed: from the low edge (Left, Bottom) to the high one.
+            let (low, high) = match first {
+                AreaEdge::Left | AreaEdge::Bottom => (a, b),
+                _ => (b, a),
+            };
+            let want = (high - low) / 2.0;
+            let want = if want.abs() >= MIN_AREA_HALF { want } else { MIN_AREA_HALF.copysign(want) };
+            prop_assert!((half - want).abs() < 1e-3, "{half} vs {want}");
             prop_assert!((centre - c2).abs() < 1e-3 && (half - h2).abs() < 1e-3);
         }
     }
@@ -985,4 +1054,106 @@ fn pad_and_knob_positions_round_trip_with_the_focus() {
     }
     // The whole area has no room to move: the middle of the pad.
     assert_eq!(pad_from_focus(0.0, 0.0, 1.0), (0.5, 0.5));
+}
+
+// ------------------------------------------------------------- review fixes
+
+#[test]
+fn a_pad_holds_the_focus_against_automation() {
+    let mut e = engine(show());
+    console(&mut e, vec![widget(1, WidgetKind::XyPad, on_room_props())]);
+    ok(
+        &mut e,
+        1,
+        Command::WidgetSetPosition {
+            id: WidgetId(1),
+            x: 1.0,
+            y: 1.0,
+        },
+    );
+    let automation = CommandEnvelope {
+        id: 9,
+        source: CommandSource::Automation {
+            name: "auto".into(),
+        },
+        command: Command::ResetAreaFocus {
+            area: ROOM,
+            glide: TimeValue::ZERO,
+        },
+    };
+    let r = e.apply(2, automation).result;
+    assert!(matches!(r, Err(CommandError::Overridden)), "{r:?}");
+}
+
+#[test]
+fn an_area_with_widgets_on_it_is_not_deleted_and_a_console_needs_its_areas() {
+    let mut e = engine(show());
+    console(&mut e, vec![widget(1, WidgetKind::XyPad, on_room_props())]);
+    let r = err(&mut e, 1, Command::DeleteArea { area: ROOM });
+    assert!(
+        matches!(&r, CommandError::InvalidValue { .. }) && format!("{r:?}").contains('1'),
+        "{r:?}"
+    );
+    assert!(e.show().area(ROOM).is_some());
+    // And a console cannot name an area that is not there.
+    let r = err(
+        &mut e,
+        2,
+        Command::SetVirtualConsole {
+            console: klight_model::vc::VirtualConsole {
+                widgets: vec![widget(
+                    2,
+                    WidgetKind::XyPad,
+                    WidgetProps {
+                        area: Some(AreaId(99)),
+                        ..WidgetProps::default()
+                    },
+                )],
+            },
+        },
+    );
+    assert!(matches!(r, CommandError::InvalidValue { .. }), "{r:?}");
+    // Once the widget is gone the area can go.
+    console(&mut e, Vec::new());
+    ok(&mut e, 3, Command::DeleteArea { area: ROOM });
+}
+
+#[test]
+fn switching_a_movement_between_degrees_and_an_area_keeps_the_shape() {
+    let show = show();
+    let degrees = MovementEffect {
+        area: None,
+        relative: true,
+        center_pan: 25.0,
+        center_tilt: -10.0,
+        width: 30.0,
+        height: 15.0,
+        ..on_room(SPOT1_ONLY)
+    };
+    let on = switch_movement_area(&show, &degrees, Some(ROOM));
+    assert_eq!(on.area, Some(ROOM));
+    assert!(!on.relative);
+    assert!((on.center_pan - 0.5).abs() < 1e-6, "{on:?}");
+    // And back: the same degrees.
+    let back = switch_movement_area(&show, &on, None);
+    assert_eq!(back.area, None);
+    assert!((back.center_pan - 25.0).abs() < 1e-4 && (back.width - 30.0).abs() < 1e-4);
+    // Same area: nothing changes.
+    assert_eq!(switch_movement_area(&show, &on, Some(ROOM)), on);
+    // A place far outside the area stays where the controls reach.
+    let far = MovementEffect {
+        center_pan: 5000.0,
+        width: 5000.0,
+        ..degrees
+    };
+    let clamped = switch_movement_area(&show, &far, Some(ROOM));
+    assert!(
+        clamped.center_pan <= 1.0 && clamped.width <= 2.0,
+        "{clamped:?}"
+    );
+    // No head of the group is calibrated for the area: the middle of it.
+    let mut bare = show.clone();
+    bare.fixtures.iter_mut().for_each(|f| f.areas.clear());
+    let middle = switch_movement_area(&bare, &degrees, Some(ROOM));
+    assert_eq!((middle.center_pan, middle.width), (0.0, 0.5));
 }

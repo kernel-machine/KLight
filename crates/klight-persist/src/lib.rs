@@ -227,7 +227,10 @@ pub fn runtime_path(show_path: &Path) -> PathBuf {
 }
 
 pub fn save_runtime(path: &Path, state: &RuntimeState) -> Result<(), PersistError> {
-    let bytes = serde_json::to_vec(state).map_err(|e| PersistError::Json(e.to_string()))?;
+    // The focus of the areas is not saved (SPEC): every area starts whole.
+    let mut saved = state.clone();
+    saved.area_focus.clear();
+    let bytes = serde_json::to_vec(&saved).map_err(|e| PersistError::Json(e.to_string()))?;
     write_atomic(path, &bytes)
 }
 

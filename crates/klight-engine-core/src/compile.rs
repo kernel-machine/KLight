@@ -984,6 +984,13 @@ fn compile_movement(show: &Show, c: &mut CompiledShow, m: &MovementEffect) -> Co
     let area_slot = m
         .area
         .and_then(|a| show.areas.iter().position(|x| x.id == a));
+    if m.area.is_some() && m.relative {
+        // The command refuses it, but a show file can still have both.
+        c.warn(format!(
+            "movement effect on group {} is on an area and relative: the offset is added after the area",
+            m.group.0
+        ));
+    }
     if let Some(area) = m.area {
         if area_slot.is_none() {
             c.warn(format!(

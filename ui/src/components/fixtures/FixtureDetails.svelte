@@ -87,7 +87,7 @@
     ['half_pan', 'width pan'],
     ['half_tilt', 'width tilt'],
   ];
-  const shown = (c: AreaCalibration, key: string) => (key.startsWith('half') ? c[key as 'half_pan' | 'half_tilt'] * 2 : c[key as 'center_pan' | 'center_tilt']);
+  const shown = (c: AreaCalibration, key: string) => (key.startsWith('half') ? Math.abs(c[key as 'half_pan' | 'half_tilt']) * 2 : c[key as 'center_pan' | 'center_tilt']);
   function setCalibration(area: AreaId, key: string, raw: string) {
     const value = Number(raw);
     const c = calibrationOf(area);

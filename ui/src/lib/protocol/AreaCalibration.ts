@@ -3,10 +3,13 @@
 /**
  * Where an area is for one head, in degrees and in the frame of the scenes
  * (before the orientation, like [`PositionLimits`]): its center and how far
- * it reaches from there to each side.
+ * it reaches from there to each side. The halves are **signed**: x = -1 (the
+ * Left edge) is `center_pan - half_pan`, so a head whose left of the room is
+ * at a higher pan than its right has a negative `half_pan` and the area is
+ * not mirrored. Same for tilt (Bottom is y = -1).
  */
 export type AreaCalibration = { center_pan: number, center_tilt: number, 
 /**
- * Half of the width and of the height (positive).
+ * Half of the width and of the height, signed (see above).
  */
 half_pan: number, half_tilt: number, };

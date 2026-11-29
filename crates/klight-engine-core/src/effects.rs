@@ -9,8 +9,8 @@ use klight_fixtures::convert::{
 };
 use klight_model::function::{Direction, MovementShape, RunMode};
 use klight_model::{
-    AreaCalibration, AreaId, Color, MatrixAlgorithm, MatrixAxis, MatrixControls, MatrixEffect,
-    MovementEffect, TimeValue,
+    AreaCalibration, AreaId, Color, GroupId, MatrixAlgorithm, MatrixAxis, MatrixControls,
+    MatrixEffect, MovementEffect, Show, TimeValue,
 };
 
 use crate::compile::{CompiledMatrix, CompiledMovement, LogicalChannel, NO_CHANNEL};
@@ -272,8 +272,8 @@ pub fn movement_on_area(e: &MovementEffect, area: AreaId, cal: &AreaCalibration)
         relative: false,
         center_pan,
         center_tilt,
-        width: e.width / (2.0 * cal.half_pan),
-        height: e.height / (2.0 * cal.half_tilt),
+        width: e.width / (2.0 * cal.half_pan.abs()),
+        height: e.height / (2.0 * cal.half_tilt.abs()),
         ..e.clone()
     }
 }
@@ -286,10 +286,78 @@ pub fn movement_in_degrees(e: &MovementEffect, cal: &AreaCalibration) -> Movemen
         area: None,
         center_pan,
         center_tilt,
-        width: e.width * 2.0 * cal.half_pan,
-        height: e.height * 2.0 * cal.half_tilt,
+        width: e.width * 2.0 * cal.half_pan.abs(),
+        height: e.height * 2.0 * cal.half_tilt.abs(),
         ..e.clone()
     }
+}
+
+/// Calibration used to read a shape in degrees when no head of its group has
+/// one for the area it was written on.
+const FALLBACK_CALIBRATION: AreaCalibration = AreaCalibration {
+    center_pan: 0.0,
+    center_tilt: 0.0,
+    half_pan: 90.0,
+    half_tilt: 45.0,
+};
+
+/// The calibration of the first head of the movement's group that has one for
+/// `area`.
+fn group_calibration(show: &Show, group: GroupId, area: AreaId) -> Option<AreaCalibration> {
+    show.group(group)?
+        .members
+        .iter()
+        .find_map(|m| show.fixture(m.fixture)?.area(area).copied())
+}
+
+/// `e` moved to be written on `next` (None: in degrees), through degrees so
+/// the shape stays in the same place where a head is calibrated. The first
+/// calibrated head of the group is the reference, so the other heads change
+/// shape with it. A shape that a poor calibration puts outside the area is
+/// kept where the controls reach (the center within the area, the sizes
+/// within twice it). The result is never relative.
+pub fn switch_movement_area(
+    show: &Show,
+    e: &MovementEffect,
+    next: Option<AreaId>,
+) -> MovementEffect {
+    if e.area == next {
+        return e.clone();
+    }
+    let degrees = match e.area {
+        None => e.clone(),
+        Some(from) => movement_in_degrees(
+            e,
+            &group_calibration(show, e.group, from).unwrap_or(FALLBACK_CALIBRATION),
+        ),
+    };
+    let mut out = match next {
+        None => degrees,
+        Some(area) => match group_calibration(show, e.group, area) {
+            Some(cal) => {
+                let on = movement_on_area(&degrees, area, &cal);
+                MovementEffect {
+                    center_pan: on.center_pan.clamp(-1.0, 1.0),
+                    center_tilt: on.center_tilt.clamp(-1.0, 1.0),
+                    width: on.width.clamp(0.0, 2.0),
+                    height: on.height.clamp(0.0, 2.0),
+                    ..on
+                }
+            }
+            // Nobody to read the shape from: the middle of the area.
+            None => MovementEffect {
+                area: Some(area),
+                center_pan: 0.0,
+                center_tilt: 0.0,
+                width: 0.5,
+                height: 0.5,
+                ..degrees
+            },
+        },
+    };
+    out.area = next;
+    out.relative = false;
+    out
 }
 
 /// Pan/tilt in degrees (before the fixture orientation, and before the

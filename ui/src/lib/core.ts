@@ -178,6 +178,11 @@ export function convertMovement(effect: MovementEffect, area: number | null, cal
   }
 }
 
+/** The movement written on `area` (null: in degrees), the shape kept where it is; from the core. */
+export function switchMovementArea(show: Show, effect: MovementEffect, area: number | null): MovementEffect {
+  return JSON.parse(view(show).view.switch_movement_area(JSON.stringify(effect), area ?? undefined)) as MovementEffect;
+}
+
 /** The times of every cue of a cue list at `bpm`, as the engine plays them; from the core. */
 export function cueListTimes(show: Show, functionId: number, bpm: number): CueTime[] {
   const json = view(show).view.cue_list_times(functionId, bpm);
