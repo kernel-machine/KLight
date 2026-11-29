@@ -235,7 +235,11 @@ impl Mapper {
         if value < 0.5 {
             if let Some(ids) = self.held.remove(&(device.to_owned(), key.clone())) {
                 for id in ids {
-                    out.push(Command::WidgetRelease { id });
+                    // A widget that is gone (another show was loaded) has
+                    // nothing to release.
+                    if show.virtual_console.find(id).is_some() {
+                        out.push(Command::WidgetRelease { id });
+                    }
                     released.push(id);
                 }
             }

@@ -335,3 +335,21 @@ fn a_press_that_changes_the_page_does_not_leave_its_widget_held() {
         vec![Command::WidgetRelease { id: A }]
     );
 }
+
+#[test]
+fn a_key_held_while_the_show_changes_releases_nothing_that_is_gone() {
+    let show = show(false);
+    let mut m = Mapper::new();
+    m.translate(&show, &snapshot(1, 0), "pad", &note(true));
+    // Another show without those widgets: no release for ids that are gone,
+    // and no stray press or release on the new show either.
+    let mut other = Show::new("other");
+    other.input_mappings = Vec::new();
+    assert!(m
+        .translate(&other, &snapshot(2, 0), "pad", &note(false))
+        .is_empty());
+    assert_eq!(
+        m.translate(&show, &snapshot(3, 0), "pad", &note(true)),
+        vec![Command::WidgetPress { id: A }]
+    );
+}
