@@ -12,7 +12,9 @@ use klight_input::mapping::{InputEvent, Mapper};
 use klight_input::midi::MidiEvent;
 use klight_model::input_map::{InputMapping, InputMessage, InputTarget};
 use klight_model::runtime::ActiveFunction;
-use klight_model::vc::{ButtonAction, FramePage, VirtualConsole, Widget, WidgetKind, WidgetProps};
+use klight_model::vc::{
+    ButtonAction, FramePage, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetProps,
+};
 use klight_model::*;
 
 const FRAME: WidgetId = WidgetId(1);
@@ -352,4 +354,96 @@ fn a_key_held_while_the_show_changes_releases_nothing_that_is_gone() {
         m.translate(&show, &snapshot(3, 0), "pad", &note(true)),
         vec![Command::WidgetPress { id: A }]
     );
+}
+
+const FADER_CC: InputMessage = InputMessage::MidiCc {
+    channel: 0,
+    controller: 7,
+};
+
+fn fader(id: WidgetId, page: u16, f: u32) -> Widget {
+    Widget {
+        kind: WidgetKind::Slider {
+            mode: SliderMode::Playback,
+        },
+        ..button(id, page, f)
+    }
+}
+
+/// A frame of two pages with a fader on each, both on the same CC.
+fn fader_show() -> Show {
+    let mut show = show(false);
+    show.virtual_console = VirtualConsole {
+        widgets: vec![Widget {
+            id: FRAME,
+            kind: WidgetKind::Frame {
+                pages: 2,
+                circular: false,
+                page_names: Vec::new(),
+            },
+            props: WidgetProps::default(),
+            function: None,
+            children: vec![fader(A, 0, 1), fader(B, 1, 2)],
+        }],
+    };
+    show.input_mappings = vec![
+        map(1, FADER_CC, InputTarget::Widget { id: A }),
+        map(2, FADER_CC, InputTarget::Widget { id: B }),
+    ];
+    show
+}
+
+fn cc(value: u8) -> InputEvent {
+    InputEvent::Midi(MidiEvent::ControlChange {
+        channel: 0,
+        controller: 7,
+        value,
+    })
+}
+
+fn with_levels(mut rt: RuntimeSnapshot, levels: &[(u32, f32)]) -> RuntimeSnapshot {
+    rt.state.active = levels
+        .iter()
+        .map(|(f, level)| ActiveFunction {
+            id: FunctionId(*f),
+            level: *level,
+            position: None,
+            paused: false,
+            playing: Vec::new(),
+        })
+        .collect();
+    rt
+}
+
+#[test]
+fn a_fader_on_another_page_shows_where_the_physical_one_is_until_it_catches_up() {
+    let show = fader_show();
+    let mut m = Mapper::new();
+    // Page 0: the fader at the top drives widget A at full.
+    let rt0 = with_levels(snapshot(1, 0), &[(1, 1.0), (2, 0.2)]);
+    assert!(!m.translate(&show, &rt0, "pad", &cc(127)).is_empty());
+    assert!(m.waiting(&show, &rt0).is_empty());
+    // Page 1: widget B is at 0.2 and the fader has not moved: it shows.
+    let rt1 = with_levels(snapshot(2, 1), &[(1, 1.0), (2, 0.2)]);
+    let w = m.waiting(&show, &rt1);
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].widget, B);
+    assert!((w[0].physical - 1.0).abs() < 1e-6);
+    // It follows the fader while it travels, without taking effect.
+    assert!(m.translate(&show, &rt1, "pad", &cc(100)).is_empty());
+    let w = m.waiting(&show, &rt1);
+    assert!((w[0].physical - 100.0 / 127.0).abs() < 1e-6);
+    // Crossing the widget's value catches it: the ghost goes.
+    assert!(!m.translate(&show, &rt1, "pad", &cc(20)).is_empty());
+    assert!(m.waiting(&show, &rt1).is_empty());
+}
+
+#[test]
+fn nothing_is_shown_for_buttons_or_controls_never_touched() {
+    let mut m = Mapper::new();
+    let rt = with_levels(snapshot(1, 0), &[(1, 0.5)]);
+    assert!(m.waiting(&fader_show(), &rt).is_empty());
+    let keys = show(false);
+    m.translate(&keys, &snapshot(1, 0), "pad", &note(true));
+    assert!(m.waiting(&keys, &snapshot(1, 0)).is_empty());
 }

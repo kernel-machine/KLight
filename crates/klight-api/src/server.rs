@@ -43,6 +43,7 @@ pub type StatusFn = Arc<dyn Fn() -> SystemStatus + Send + Sync>;
 pub type MidiInFn = Arc<dyn Fn(ClientId, &str, &[u8]) + Send + Sync>;
 pub type LearnFn = Arc<dyn Fn(ClientId) + Send + Sync>;
 pub type PortsFn = Arc<dyn Fn() -> Vec<SerialPortInfo> + Send + Sync>;
+pub type TakeoversFn = Arc<dyn Fn() -> Vec<TakeoverInfo> + Send + Sync>;
 pub type InputProfilesFn = Arc<dyn Fn() -> Vec<InputProfileInfo> + Send + Sync>;
 
 #[derive(Clone)]
@@ -52,6 +53,8 @@ pub struct ApiHooks {
     pub learn: Option<LearnFn>,
     pub ports: Option<PortsFn>,
     pub input_profiles: Option<InputProfilesFn>,
+    /// Faders still travelling to the value of their widget (soft takeover).
+    pub takeovers: Option<TakeoversFn>,
 }
 
 const CLIENT_QUEUE: usize = 1024;
@@ -329,9 +332,14 @@ fn full_snapshot(s: &AppState) -> ServerMessage {
     }
 }
 
+fn current_takeovers(s: &AppState) -> Vec<TakeoverInfo> {
+    s.hooks.takeovers.as_ref().map(|f| f()).unwrap_or_default()
+}
+
 fn status_with_clients(s: &AppState) -> SystemStatus {
     let mut st = (s.hooks.status)();
     st.clients = s.hub.count();
+    st.takeovers = current_takeovers(s);
     st
 }
 
@@ -538,6 +546,7 @@ async fn broadcast_loop(s: AppState) {
     let mut show_seq = s.shared.show_seq.load(Ordering::Relaxed);
     let mut rt_seq = s.shared.snapshot.load().seq;
     let mut tick: u64 = 0;
+    let mut last_takeovers = Vec::new();
     let mut interval = tokio::time::interval(Duration::from_millis(25));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -572,7 +581,12 @@ async fn broadcast_loop(s: AppState) {
                 );
             }
         }
-        if tick.is_multiple_of(20) && !clients.is_empty() {
+        // A control travelling to its fader is drawn live: send the status as
+        // soon as the positions change, not only every half second.
+        let takeovers = current_takeovers(&s);
+        let moved = takeovers != last_takeovers;
+        last_takeovers = takeovers;
+        if (tick.is_multiple_of(20) || moved) && !clients.is_empty() {
             let status = status_with_clients(&s);
             for (_, h) in &clients {
                 s.hub.send(

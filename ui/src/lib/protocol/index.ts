@@ -123,6 +123,7 @@ export type { SliderMode } from "./SliderMode";
 export type { Spread } from "./Spread";
 export type { StrobeValue } from "./StrobeValue";
 export type { SystemStatus } from "./SystemStatus";
+export type { TakeoverInfo } from "./TakeoverInfo";
 export type { Target } from "./Target";
 export type { TempoSource } from "./TempoSource";
 export type { TempoStatus } from "./TempoStatus";

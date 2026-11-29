@@ -2018,3 +2018,64 @@ test('frame pages: the page belongs to the engine and the widgets of the other p
   await expect(pager.getByText('Spots', { exact: true })).toBeVisible();
   await expect.poll(pageOfFrame).toBe(1);
 });
+
+test('soft takeover: a see-through cursor shows the physical fader until it reaches the virtual one', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  const design = await page.getByRole('button', { name: 'Design mode' }).count();
+  if (!design) await page.getByRole('button', { name: 'SHOW mode' }).click();
+  await page.getByRole('button', { name: 'Slider', exact: true }).click();
+  await page.getByLabel('Label', { exact: true }).fill('Master');
+  await page.getByLabel('Label', { exact: true }).press('Enter');
+  await page.getByLabel('Mode').selectOption('GrandMaster');
+
+  // A controller on the remote MIDI bridge, its CC 7 mapped to the slider.
+  await page.evaluate(async () => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    (window as unknown as { bridge: WebSocket }).bridge = ws;
+    await new Promise<void>((resolve, reject) => {
+      ws.onerror = () => reject(new Error('bridge'));
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        if (m.type === 'snapshot') {
+          const all: Array<{ id: number; kind: { type: string; mode?: string } }> = [];
+          const walk = (ws: typeof all) => ws.forEach((w) => (all.push(w), walk((w as unknown as { children: typeof all }).children)));
+          walk(m.show.virtual_console.widgets);
+          const w = all.filter((x) => x.kind.type === 'slider' && x.kind.mode === 'GrandMaster').pop();
+          // The console edit may not have reached the engine yet: ask again.
+          if (!w) return void setTimeout(() => ws.send(JSON.stringify({ type: 'request_snapshot' })), 100);
+          const id = Math.max(0, ...m.show.input_mappings.map((x: { id: number }) => x.id)) + 1;
+          const mappings = [...m.show.input_mappings, { id, device: 'pad', message: { type: 'midi_cc', channel: 0, controller: 7 }, target: { type: 'widget', id: w.id } }];
+          ws.send(JSON.stringify({ type: 'command', id: 1, command: { type: 'set_input_mappings', mappings } }));
+          ws.send(JSON.stringify({ type: 'command', id: 2, command: { type: 'set_grand_master', level: 1 } }));
+          resolve();
+        }
+      };
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'bridge' }));
+    });
+  });
+  // Show mode: the cursor is for playing, and the mapping above needed Design mode.
+  await page.getByRole('button', { name: 'Design mode' }).click();
+  const slider = page.locator('.w.slider', { hasText: 'Master' });
+  await expect(slider).toBeVisible();
+  const midi = (value: number) =>
+    page.evaluate((v) => (window as unknown as { bridge: WebSocket }).bridge.send(JSON.stringify({ type: 'midi_in', device: 'pad', bytes: [0xb0, 7, v] })), value);
+  const ghost = slider.getByTestId('takeover-ghost');
+  await expect(ghost).toHaveCount(0);
+
+  // The physical fader is at the bottom, the virtual one at the top: the cursor shows, low.
+  await midi(0);
+  await expect(ghost).toBeVisible();
+  expect(Number(await ghost.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--p')))).toBeCloseTo(0, 2);
+  // It follows the fader without moving the virtual one.
+  await midi(64);
+  await expect.poll(async () => Number(await ghost.evaluate((el) => (el as HTMLElement).style.getPropertyValue('--p')))).toBeCloseTo(64 / 127, 2);
+  expect((await runtime(page)).state.grand_master).toBeCloseTo(1, 2);
+  // Reaching it takes control: the cursor goes away.
+  await midi(127);
+  await expect(ghost).toHaveCount(0);
+  await midi(100);
+  await expect.poll(async () => (await runtime(page)).state.grand_master).toBeCloseTo(100 / 127, 2);
+  await page.evaluate(() => (window as unknown as { bridge: WebSocket }).bridge.close());
+});

@@ -591,7 +591,11 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   with the first message received.
 - **Hot-plug** with recognition by name/ID and restoration of the mapping.
 - **Soft takeover** for faders and knobs: a physical control takes effect
-  only after it has "caught" the current value.
+  only after it has "caught" the current value. While it has not, the mapper
+  reports where the control is (`Mapper::waiting`, per visible fader or knob
+  widget) and the API publishes it in `SystemStatus.takeovers`, pushed as
+  soon as it changes; clients draw a see-through cursor at that position on
+  the widget until the control catches the value, and then remove it.
 - **Time sources** (feeding the musical clock §8.4): tap tempo from any
   mapped input, incoming MIDI clock. Other sources (Ableton Link, DJ
   software) arrive as external processes through the API (§17).

@@ -93,10 +93,31 @@ const SENT_MATCH: f32 = 1e-4;
 const RECENT_SENT: usize = 256;
 
 impl SoftTakeover {
+    /// Where the control is, if it has not caught `current` yet (it moved
+    /// before, and its next message would not take effect): the position to
+    /// show while it travels to the value. Changes nothing.
+    pub fn waiting(&self, current: f32) -> Option<f32> {
+        let input = self.last_input?;
+        let engaged = self.engaged && !self.moved_elsewhere(current);
+        (!engaged && (input - current).abs() > TAKEOVER_TOLERANCE).then_some(input)
+    }
+
+    /// Whether someone else moved the target since the last message: a change
+    /// to a value we sent ourselves is only the snapshot catching up.
+    fn moved_elsewhere(&self, current: f32) -> bool {
+        let changed = self
+            .last_seen
+            .is_some_and(|seen| (seen - current).abs() > SENT_MATCH);
+        changed
+            && !self
+                .recent_sent
+                .iter()
+                .any(|sent| (sent - current).abs() <= SENT_MATCH)
+    }
+
     /// Returns the value to apply, or None while not engaged.
     pub fn feed(&mut self, input: f32, current: f32) -> Option<f32> {
-        // Someone else moved the target: disengage. A change to a value we
-        // sent ourselves is only the snapshot catching up.
+        // Someone else moved the target: disengage.
         if self.engaged {
             let changed = self
                 .last_seen
@@ -205,9 +226,51 @@ pub fn target_is_live(target: &InputTarget, visible: &BTreeSet<WidgetId>) -> boo
     }
 }
 
+/// A fader or knob widget whose physical control has not caught it yet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Waiting {
+    pub widget: WidgetId,
+    /// Where the physical control is (0..1).
+    pub physical: f32,
+}
+
 impl Mapper {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The visible faders and knobs whose physical control has not caught up
+    /// with them, with where each control is: the UI draws it so the operator
+    /// sees how far to go. Changes no state.
+    pub fn waiting(&mut self, show: &Show, rt: &RuntimeSnapshot) -> Vec<Waiting> {
+        let visible = self.visible.refresh(show, rt);
+        let mut out = Vec::new();
+        for m in &show.input_mappings {
+            let InputTarget::Widget { id } = &m.target else {
+                continue;
+            };
+            if !visible.contains(id) || matches!(m.message, InputMessage::MidiNote { .. }) {
+                continue;
+            }
+            let Some(w) = show.virtual_console.find(*id) else {
+                continue;
+            };
+            if !matches!(w.kind, WidgetKind::Slider { .. } | WidgetKind::Knob) {
+                continue;
+            }
+            let current = widget_value(show, rt, *id);
+            if let Some(physical) = self
+                .takeover
+                .get(&(m.device.clone(), m.message.clone()))
+                .and_then(|st| st.waiting(current))
+            {
+                out.push(Waiting {
+                    widget: *id,
+                    physical,
+                });
+            }
+        }
+        out
     }
 
     /// Forget takeover state (e.g. after a device reconnects).
@@ -408,5 +471,37 @@ mod tests {
         // Value changed elsewhere (UI): disengage.
         assert_eq!(st.feed(0.72, 0.1), None);
         assert_eq!(st.feed(0.11, 0.1), Some(0.11));
+    }
+
+    #[test]
+    fn a_control_not_caught_yet_shows_where_it_is() {
+        let mut st = SoftTakeover::default();
+        // Never moved: nothing is known about its position.
+        assert_eq!(st.waiting(0.5), None);
+        // At 0.0 while the target is at 0.5: waiting, and it follows the fader.
+        assert_eq!(st.feed(0.0, 0.5), None);
+        assert_eq!(st.waiting(0.5), Some(0.0));
+        assert_eq!(st.feed(0.3, 0.5), None);
+        assert_eq!(st.waiting(0.5), Some(0.3));
+        // Caught: nothing to show any more, and asking changes nothing.
+        assert_eq!(st.feed(0.6, 0.5), Some(0.6));
+        assert_eq!(st.waiting(0.6), None);
+        assert_eq!(st.feed(0.7, 0.6), Some(0.7));
+    }
+
+    #[test]
+    fn a_control_engaged_on_another_target_waits_for_the_new_one() {
+        let mut st = SoftTakeover::default();
+        assert_eq!(st.feed(0.5, 0.5), Some(0.5));
+        // The page changed: the widget now showing is at 0.9 and the fader has
+        // not moved since, so it shows already, before the next message.
+        assert_eq!(st.waiting(0.9), Some(0.5));
+        // A value we sent ourselves coming back is not "elsewhere".
+        assert_eq!(st.feed(0.51, 0.5), Some(0.51));
+        assert_eq!(st.waiting(0.5), None);
+        // Close enough to catch on its next message: no ghost.
+        let mut st = SoftTakeover::default();
+        assert_eq!(st.feed(0.5, 0.5), Some(0.5));
+        assert_eq!(st.waiting(0.51), None);
     }
 }

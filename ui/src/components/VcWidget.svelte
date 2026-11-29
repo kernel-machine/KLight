@@ -39,6 +39,9 @@
   const pageName = $derived(paged ? paged.page_names[page]?.trim() || `${page + 1}/${paged.pages}` : '');
   const canStep = (forward: boolean) => !!paged && canStepPage(paged.pages, paged.circular, page, forward);
 
+  // Soft takeover: where the physical control is while it travels to this widget's value.
+  const ghost = $derived(design ? null : ((app.s.status?.takeovers ?? []).find((t) => t.widget === widget.id)?.physical ?? null));
+
   // Focus of the area a pad or knob moves: where it is going (solid) and where it is (hollow).
   const focus = $derived(p.area === null ? null : (app.s.runtime?.state.area_focus.find((a) => a.area === p.area) ?? null));
   const padTarget = $derived(focus ? padFromFocus(focus.target_x, focus.target_y, focus.target_zoom) : ([0.5, 0.5] as [number, number]));
@@ -238,21 +241,24 @@
   {:else if widget.kind.type === 'knob'}
     <div class="label">{p.label}</div>
     <div class="knob-box">
-      <Knob value={p.area !== null ? zoomKnob : level} disabled={design} label={p.label} onchange={(v) => run({ type: 'widget_set_value', id: widget.id, value: v })} />
+      <Knob value={p.area !== null ? zoomKnob : level} ghost={p.area !== null ? null : ghost} disabled={design} label={p.label} onchange={(v) => run({ type: 'widget_set_value', id: widget.id, value: v })} />
     </div>
     <div class="val">{p.area !== null ? (focus ? `${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : '') : `${Math.round(level * 100)}%`}</div>
   {:else if widget.kind.type === 'slider'}
     <div class="label">{p.label}</div>
-    <input
-      type="range"
-      min="0"
-      max="1"
-      step="0.005"
-      value={level}
-      disabled={design}
-      class="fader vertical"
-      oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })}
-    />
+    <div class="fader-box">
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.005"
+        value={level}
+        disabled={design}
+        class="fader vertical"
+        oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })}
+      />
+      {#if ghost !== null}<div class="ghost" data-testid="takeover-ghost" style="--p:{ghost}"></div>{/if}
+    </div>
     <div class="val">{Math.round(level * 100)}%</div>
   {:else if widget.kind.type === 'cue_list'}
     <div class="label">{p.label}</div>
@@ -311,5 +317,8 @@
   .label { font-size: 12px; padding: 2px 4px; text-align: center; }
   .big { font-size: 22px; font-weight: 700; }
   .val { font-size: 11px; color: var(--muted); }
-  .vertical { flex: 1; min-height: 0; width: min(52px, calc(100% - 8px)); }
+  .fader-box { position: relative; flex: 1; min-height: 0; width: min(52px, calc(100% - 8px)); }
+  .vertical { width: 100%; height: 100%; }
+  /* The physical fader on its way to the cap: a see-through cap that goes away once it is caught. */
+  .ghost { position: absolute; left: 0; right: 0; height: var(--cap-h, 22px); bottom: calc((100% - var(--cap-h, 22px)) * var(--p)); box-sizing: border-box; border: 1px dashed var(--text); border-radius: 4px; background: rgb(255 255 255 / 0.22); pointer-events: none; z-index: 1; }
 </style>

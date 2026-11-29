@@ -101,6 +101,11 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   showing, and its LED follows; learning it for the second page does not
   warn that it is already mapped), and *Next page* / *Previous page* can be
   mapped to a frame's keys; their LEDs light while the frame can move.
+  A fader or knob mapped to a controller does not take effect until the
+  physical control reaches the widget's value (so nothing jumps, for instance
+  after a page change). Meanwhile a see-through cursor on the widget shows
+  where the physical control is and follows it; it goes away once the control
+  catches the value and takes over.
 - **Simple Desk**: tap a group or some fixtures, then an intention (intensity,
   color, position in degrees, fan, gobo, strobe in Hz). Save as a scene or
   update a palette.
