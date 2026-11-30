@@ -51,6 +51,10 @@
   $effect(() => (universes.length ? client.watchDmx(universes) : undefined));
 
   const SIZE = 0.5; // metres: the drawn size of a glyph
+  // Drawing choices of this view, not physics: the core gives the beam in
+  // space and its top view (direction, how much is seen, pool in metres).
+  const BEAM_LENGTH_M = 8; // a beam lying level is drawn this long
+  const MIN_POOL_PX = 4; // a pool smaller than this is drawn this big
   let raf = 0;
   let lastSummary = 0;
   const seen = new Map<number, number[]>();
@@ -174,18 +178,20 @@
       const lit = strobeOn(l.strobeHz, now);
       const [bx, by] = cellPos(hd);
       const [sx, sy] = toCanvas(v, bx, by);
-      const [ex, ey] = toCanvas(v, ...beamEnd({ x_m: bx, y_m: by }, l.beam));
+      const [ex, ey] = toCanvas(v, ...beamEnd({ x_m: bx, y_m: by }, l.beam, BEAM_LENGTH_M));
       const alpha = (lit ? 0.45 : 0) * Math.min(1, l.intensity);
       const col = colorToHex({ r: l.r, g: l.g, b: l.b });
       ctx.fillStyle = col;
       ctx.globalAlpha = alpha;
       const ang = Math.atan2(ey - sy, ex - sx);
       const len = Math.hypot(ex - sx, ey - sy);
-      // The core says how long the cone is and how big the pool is; both
-      // change smoothly with the tilt, so there is nothing to decide here.
-      if (l.beam.pool > 0) {
+      // How much of the cone is seen and how big the pool is both change
+      // smoothly with the tilt (core); only the sizes in pixels are chosen here.
+      // The minimum fades in with the tilt, so a level beam has no pool.
+      const poolPx = Math.max(MIN_POOL_PX * (1 - l.beam.reach), l.beam.pool * v.scale);
+      if (poolPx >= 0.5) {
         ctx.beginPath();
-        ctx.arc(sx, sy, l.beam.pool * v.scale, 0, Math.PI * 2);
+        ctx.arc(sx, sy, poolPx, 0, Math.PI * 2);
         ctx.fill();
       }
       if (len >= 1) {

@@ -128,9 +128,9 @@ describe('plan and canvas', () => {
 
   it('draws the beam clockwise from the audience (down on the plan)', () => {
     const h = { x_m: 5, y_m: 2 };
-    const [x0, y0] = beamEnd(h, { dir: 0, length: 4, half: 10, elevation: 0, pool: 0 });
+    const [x0, y0] = beamEnd(h, { dir: 0, reach: 0.5, half: 10, elevation: 0, pool: 0 }, 8);
     expect([x0, y0].map((n) => Math.round(n * 100) / 100)).toEqual([5, 6]);
-    const [x1, y1] = beamEnd(h, { dir: 90, length: 4, half: 10, elevation: 0, pool: 0 });
+    const [x1, y1] = beamEnd(h, { dir: 90, reach: 0.5, half: 10, elevation: 0, pool: 0 }, 8);
     expect([x1, y1].map((n) => Math.round(n * 100) / 100)).toEqual([1, 2]);
   });
 });

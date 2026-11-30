@@ -723,6 +723,11 @@ A plan of the venue seen from above, used only to draw the output (§13
   calls it through `klight-wasm` on the frames it receives, so the
   visualizer shows exactly what the engine sends and adds nothing to the tick
   loop.
+- The beam of a moving head is computed by the core in space (origin,
+  direction, cone angle), the same for every view; each view projects it (the
+  top view: direction on the plan, how much of it is seen from above, pool of
+  light in metres). How long a beam is drawn and how small a pool may get are
+  choices of the view.
 - The placement stores what §17 *3D pointing* needs (position, height,
   rotation, mounting), but v1 computes no output from it.
 

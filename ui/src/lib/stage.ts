@@ -6,7 +6,7 @@ import { StageDecoder, type StageHeadInfo } from './core';
 
 /** Order of the floats per head: must equal `LOOK_FIELDS` in the core
  *  (checked against the real wasm module in `stage.test.ts`). */
-export const LOOK_FIELDS = ['r', 'g', 'b', 'intensity', 'pan', 'tilt', 'beam', 'strobe_hz', 'flags', 'beam_dir', 'beam_length', 'beam_half', 'beam_elevation', 'beam_pool'] as const;
+export const LOOK_FIELDS = ['r', 'g', 'b', 'intensity', 'pan', 'tilt', 'beam', 'strobe_hz', 'flags', 'beam_dir', 'beam_reach', 'beam_half', 'beam_elevation', 'beam_pool'] as const;
 export const FLAG_SHUTTER_OPEN = 1;
 export const FLAG_HAS_COLOR = 2;
 export const FLAG_HAS_BEAM = 4;
@@ -14,7 +14,8 @@ export const FLAG_HAS_BEAM = 4;
 export interface BeamLook {
   /** Degrees clockwise from "towards the audience" (down on the plan). */
   dir: number;
-  length: number;
+  /** How much of the beam is seen from above, 0..1 (1 lying level). */
+  reach: number;
   half: number;
   elevation: number;
   /** Radius in metres of the pool of light around the head (0 when level). */
@@ -58,7 +59,7 @@ export function readLook(buf: Float32Array, i: number): HeadLook | null {
     strobeHz: f(7),
     shutterOpen: (flags & FLAG_SHUTTER_OPEN) !== 0,
     hasColor: (flags & FLAG_HAS_COLOR) !== 0,
-    beam: (flags & FLAG_HAS_BEAM) !== 0 ? { dir: f(9), length: f(10), half: f(11), elevation: f(12), pool: f(13) } : null,
+    beam: (flags & FLAG_HAS_BEAM) !== 0 ? { dir: f(9), reach: f(10), half: f(11), elevation: f(12), pool: f(13) } : null,
   };
 }
 
@@ -105,11 +106,12 @@ export function hitHead(v: Viewport, heads: Array<Pick<StageHeadInfo, 'x_m' | 'y
   return best;
 }
 
-/** End point of a beam on the plan, in plan metres. */
-export function beamEnd(h: Pick<StageHeadInfo, 'x_m' | 'y_m'>, beam: BeamLook): [number, number] {
+/** End point on the plan, in plan metres, of a beam drawn `lengthM` long when level. */
+export function beamEnd(h: Pick<StageHeadInfo, 'x_m' | 'y_m'>, beam: BeamLook, lengthM: number): [number, number] {
   const a = (beam.dir * Math.PI) / 180;
+  const len = beam.reach * lengthM;
   // 0 degrees points towards the audience (down on the plan, +y); clockwise.
-  return [h.x_m - Math.sin(a) * beam.length, h.y_m + Math.cos(a) * beam.length];
+  return [h.x_m - Math.sin(a) * len, h.y_m + Math.cos(a) * len];
 }
 
 // ---- strobe ------------------------------------------------------------------

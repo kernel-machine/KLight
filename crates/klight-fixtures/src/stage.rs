@@ -13,7 +13,7 @@ use klight_model::{
     FixtureDefinition, FixtureId, FixtureKind, Mount, Orientation, Show, UniverseId,
 };
 
-use crate::beam::{beam_on_plan, BeamShape};
+use crate::beam::{beam_in_space, Beam};
 use crate::convert::Converter;
 use crate::decode::{decode_head, HeadLook};
 use crate::profile::FixtureProfile;
@@ -33,7 +33,7 @@ pub const LOOK_FIELDS: [&str; 14] = [
     "strobe_hz",
     "flags",
     "beam_dir",
-    "beam_length",
+    "beam_reach",
     "beam_half",
     "beam_elevation",
     "beam_pool",
@@ -79,7 +79,7 @@ pub struct StageDecoder {
     universes: Vec<UniverseId>,
     frames: Vec<Vec<u8>>,
     looks: Vec<HeadLook>,
-    beams: Vec<Option<BeamShape>>,
+    beams: Vec<Option<Beam>>,
 }
 
 impl StageDecoder {
@@ -203,7 +203,7 @@ impl StageDecoder {
             };
             let head = self.heads.get(i).map_or(0, |h| h.head);
             let look = decode_head(&conv, head, bytes);
-            let beam = self.placements.get(i).and_then(|p| beam_on_plan(p, &look));
+            let beam = self.placements.get(i).and_then(|p| beam_in_space(p, &look));
             if let Some(slot) = self.looks.get_mut(i) {
                 *slot = look;
             }
@@ -217,7 +217,7 @@ impl StageDecoder {
         &self.looks
     }
 
-    pub fn beams(&self) -> &[Option<BeamShape>] {
+    pub fn beams(&self) -> &[Option<Beam>] {
         &self.beams
     }
 
@@ -238,12 +238,16 @@ impl StageDecoder {
             if beam.is_some() {
                 flags |= FLAG_HAS_BEAM;
             }
-            let b = beam.unwrap_or(BeamShape {
-                dir_deg: 0.0,
-                length_m: 0.0,
-                half_angle_deg: 0.0,
-                elevation_deg: 0.0,
-                pool_m: 0.0,
+            // The panel is a top view: it gets the beam seen from above.
+            let b = beam.map(|b| b.on_plan());
+            let (dir, reach, half, elevation, pool) = b.map_or((0.0, 0.0, 0.0, 0.0, 0.0), |b| {
+                (
+                    b.dir_deg,
+                    b.reach,
+                    b.half_angle_deg,
+                    b.elevation_deg,
+                    b.pool_m,
+                )
             });
             out.extend_from_slice(&[
                 c.map_or(1.0, |c| c.r),
@@ -255,11 +259,11 @@ impl StageDecoder {
                 look.beam_deg.unwrap_or(f32::NAN),
                 look.strobe_hz.unwrap_or(0.0),
                 flags as f32,
-                b.dir_deg,
-                b.length_m,
-                b.half_angle_deg,
-                b.elevation_deg,
-                b.pool_m,
+                dir,
+                reach,
+                half,
+                elevation,
+                pool,
             ]);
         }
     }
