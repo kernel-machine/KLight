@@ -650,6 +650,14 @@ refused.
   frame is "Fader bank". The names are ordinary labels: renaming the fixture or
   function later does not change them.
 
+**Map mode.** A toggle of the design toolbar (Design mode only, with full
+permission). While on, each widget shows how many mappings it has, and
+clicking a widget selects it and starts MIDI learn for it at once; clicking
+another cancels that learn and starts a new one. Release buttons, page buttons
+and animation controls are still mapped from the property panel. The mode is
+local, not saved, and ends with Design mode or when leaving the screen. The
+Devices screen opens the console with it on.
+
 **Design mode editing.** Widgets, inside frames too, are resized by dragging
 their bottom right corner, always in steps of 10 px; moving snaps to 10 px while
 the **grid** is on (a toggle of the design toolbar, on by default; off, a move
@@ -829,6 +837,9 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   is taken, so there is something to release, and off otherwise.
 - **MIDI learn**: the client asks the core for learn mode; the core answers
   with the first message received.
+- **Last message**: each input device reports the last message it received
+  (clock excluded) in `SystemStatus.inputs`, pushed as soon as it changes, so
+  clients can show which control was just moved, mapped or not.
 - **Hot-plug** with recognition by name/ID and restoration of the mapping.
 - **Soft takeover** for faders and knobs: a physical control takes effect
   only after it has "caught" the current value. While it has not, the mapper
@@ -932,8 +943,21 @@ Main screens:
 4. **Simple Desk** — **selection**-based programmer: tap a group (or single
    fixtures), then an intention or a palette ("Red", "Drums", 60° fan). Save
    into a scene or update a palette.
-5. **Devices** — outputs (interface for each universe) and global inputs
-   (MIDI/OSC, profiles, mappings, MIDI learn).
+5. **Devices** — global inputs on the left (MIDI/OSC, profiles, mappings,
+   MIDI learn) and outputs on the right (interface for each universe).
+   - One **card per controller**, detected and/or configured (and also one
+     only named by mappings, so an unplugged controller stays visible): name,
+     kind, state (connected, not connected, not configured), feedback profile,
+     LED looks (§10.1), number of mappings and an **activity lamp**.
+   - **Mappings are grouped per controller**, sorted by control (notes, CCs,
+     OSC; numerically), collapsible, with a **search box** that filters on the
+     control, what it drives and the device. A control that drives several
+     things at once is marked, listing what else it drives (the rule is the
+     core's, §10).
+   - **Learn** for the global targets (grand master, blackout, tap tempo) and
+     **re-learn** per row (the mapping keeps its target). Widgets are mapped
+     from the Virtual Console (**Map mode**, §7.6).
+   - The row of the control just moved lights up (§10, last message).
 
 Always visible:
 - **Status bar**: output interface status, connected controllers, tick
@@ -1017,7 +1041,8 @@ value its channel is given by the layers below (sent by the core); it is lit
 while taken and has a **Release** button under it. *Fader bank* in the design
 toolbar creates a bank (§7.6); its sizes and choices come from the core.
 
-Purely local preferences (zoom, theme, the grid of the console) stay in the
+Purely local preferences (zoom, theme, the grid of the console, which
+controller groups of the Devices screen are open) stay in the
 client, and so do the selection and the clipboard of the console. The current page of
 a frame is not one: it belongs to the core (§7.6).
 
