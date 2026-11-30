@@ -44,7 +44,7 @@ export {
   maxSequenceColors,
   nextFreeAddress,
 } from './core';
-import { colorToHex, functionColor as coreFunctionColor, headCount, widgetsNeverShownTogether } from './core';
+import { colorToHex, folderIdsIn, functionColor as coreFunctionColor, functionIdsIn, headCount, widgetsNeverShownTogether } from './core';
 
 export function defKey(d: FixtureDefinition): string {
   return `${d.manufacturer}/${d.model}`;
@@ -167,17 +167,16 @@ export const FUNCTION_CATEGORIES: Array<{ id: FunctionCategory; label: string; o
   { id: 'collection', label: 'Collections', one: 'collection', short: 'Collection' },
 ];
 
-const byName = (a: { name: string }, b: { name: string }) =>
-  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-
-/** Subfolders of a folder (or top-level folders of a type), sorted by name. */
+/** Subfolders of a folder (or top-level folders of a type), in the order the core lists them. */
 export function foldersIn(show: Show, category: FunctionCategory, parent: number | null): FunctionFolder[] {
-  return show.function_folders.filter((f) => f.category === category && (f.parent ?? null) === parent).sort(byName);
+  const byId = new Map(show.function_folders.map((f) => [f.id, f]));
+  return folderIdsIn(show, category, parent).flatMap((id) => byId.get(id) ?? []);
 }
 
-/** Functions directly in a folder (or at the top level of a type), sorted by name. */
+/** Functions directly in a folder (or at the top level of a type), in the order the core lists them. */
 export function functionsIn(show: Show, category: FunctionCategory, folder: number | null): Function_[] {
-  return show.functions.filter((f) => f.kind.type === category && (f.folder ?? null) === folder).sort(byName);
+  const byId = new Map(show.functions.map((f) => [f.id, f]));
+  return functionIdsIn(show, category, folder).flatMap((id) => byId.get(id) ?? []);
 }
 
 /** Every function in a folder or a type, subfolders included, in tree order. */
