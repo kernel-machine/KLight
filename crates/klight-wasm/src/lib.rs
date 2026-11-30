@@ -23,7 +23,8 @@ use klight_model::vc::{
 use klight_model::{
     ActiveFunction, AnimationControl, AreaId, ChannelRef, Color, Command, EffectOverrides,
     FixtureId, FolderId, FunctionCategory, FunctionId, GroupId, GroupLayout, MatrixEffect,
-    MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TimeValue, UniverseId, WidgetId,
+    MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TempoStatus, TimeValue, UniverseId,
+    WidgetId,
 };
 use wasm_bindgen::prelude::*;
 
@@ -947,11 +948,13 @@ fn widget_light_json(
     blackout: bool,
     active: &str,
     palettes: &str,
+    tempo: &str,
 ) -> Result<WidgetLight, String> {
     let widget: Widget = parse(widget, "widget")?;
     let active: Vec<ActiveFunction> = parse(active, "active functions")?;
     let palettes: Vec<WidgetId> = parse(palettes, "applied palettes")?;
-    Ok(widget_light(&widget, blackout, &active, &palettes))
+    let tempo: TempoStatus = parse(tempo, "tempo")?;
+    Ok(widget_light(&widget, blackout, &active, &palettes, &tempo))
 }
 
 /// The speed factor a speed fader at `v` (0..1) sets, as the engine reads it.
@@ -968,7 +971,7 @@ pub fn fader_at_speed(speed: f32) -> f32 {
 
 /// Whether a widget is lit: 0 = off, 1 = on, 2 = paused. `widget` is a JSON
 /// `Widget`, `active` a JSON `ActiveFunction[]`, `palettes` the JSON ids of
-/// the applied palette buttons. The engine uses the same function for
+/// the applied palette buttons, `tempo` a JSON `TempoStatus`. The engine uses the same function for
 /// controller LEDs.
 #[wasm_bindgen]
 pub fn widget_light_code(
@@ -976,14 +979,27 @@ pub fn widget_light_code(
     blackout: bool,
     active: &str,
     palettes: &str,
+    tempo: &str,
 ) -> Result<u8, JsError> {
-    let light =
-        widget_light_json(widget, blackout, active, palettes).map_err(|e| JsError::new(&e))?;
+    let light = widget_light_json(widget, blackout, active, palettes, tempo)
+        .map_err(|e| JsError::new(&e))?;
     Ok(match light {
         WidgetLight::Off => 0,
         WidgetLight::On => 1,
         WidgetLight::Paused => 2,
     })
+}
+
+fn sync_state_json(tempo: &str) -> Result<String, String> {
+    let tempo: TempoStatus = parse(tempo, "tempo")?;
+    Ok(to_json(&tempo.sync_state()))
+}
+
+/// JSON `SyncState`: what the chosen tempo source of a JSON `TempoStatus` is
+/// doing.
+#[wasm_bindgen]
+pub fn sync_state(tempo: &str) -> Result<String, JsError> {
+    sync_state_json(tempo).map_err(|e| JsError::new(&e))
 }
 
 fn widget_uses_function_json(kind: &str, area: Option<u32>) -> Result<bool, String> {
@@ -1076,22 +1092,31 @@ mod tests {
                 r#"{{"id":1,"kind":{{"type":"button","action":"Toggle"}},"props":{{"x":0,"y":0,"width":100,"height":70,"label":"B","color":null}},"function":{function}}}"#
             )
         };
+        let tempo = r#"{"bpm":120,"source":"Internal","freewheel":false,"beats_per_bar":4}"#;
         let active = r#"[{"id":10,"level":1,"position":0,"paused":false,"playing":[1]}]"#;
         assert_eq!(
-            widget_light_json(&button(1), false, active, "[]"),
+            widget_light_json(&button(1), false, active, "[]", tempo),
             Ok(WidgetLight::On)
         );
         assert_eq!(
-            widget_light_json(&button(2), false, active, "[]"),
+            widget_light_json(&button(2), false, active, "[]", tempo),
             Ok(WidgetLight::Off)
         );
         let palette = r#"{"id":5,"kind":{"type":"button","action":"Palette"},"props":{"x":0,"y":0,"width":100,"height":70,"label":"P","color":null},"function":null}"#;
         assert_eq!(
-            widget_light_json(palette, false, "[]", "[5]"),
+            widget_light_json(palette, false, "[]", "[5]", tempo),
             Ok(WidgetLight::On)
         );
-        assert!(widget_light_json("{", false, "[]", "[]").is_err());
-        assert!(widget_light_json(palette, false, "[]", "{").is_err());
+        assert!(widget_light_json("{", false, "[]", "[]", tempo).is_err());
+        assert!(widget_light_json(palette, false, "[]", "{", tempo).is_err());
+        assert!(widget_light_json(palette, false, "[]", "[]", "{").is_err());
+    }
+
+    #[test]
+    fn sync_state_matches_the_core() {
+        let held = r#"{"bpm":120,"source":"Tap","freewheel":false,"beats_per_bar":4,"sync":"Link","held":true}"#;
+        assert_eq!(sync_state_json(held), Ok(r#""Suspended""#.to_owned()));
+        assert!(sync_state_json("{").is_err());
     }
 
     #[test]

@@ -13,6 +13,7 @@ use crate::palette::{Palette, PaletteKind};
 use crate::patch::{
     AreaCalibration, AreaEdge, FixtureGroup, OutputAssignment, PatchedFixture, Universe,
 };
+use crate::runtime::SyncSource;
 use crate::show::{Show, ShowSettings};
 use crate::stage::StagePlacement;
 use crate::validate::{AddressConflict, PatchError};
@@ -391,10 +392,18 @@ pub enum Command {
     ReleaseControl {
         control: ControlKey,
     },
+    /// A tap: with an external tempo source chosen it takes the tempo over.
     TapTempo,
+    /// Sets the tempo by hand: takes it over like a tap.
     SetBpm {
         bpm: f64,
     },
+    /// Chooses the tempo source (SPEC §8.4); also resumes a suspended one.
+    SetTempoSource {
+        source: SyncSource,
+    },
+    /// Gives the tempo back to the chosen source after a tap or a manual BPM.
+    ResumeSync,
     /// MIDI clock pulse (24 per beat) at the given engine time.
     ClockPulse {
         at_us: u64,

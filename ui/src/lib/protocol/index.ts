@@ -136,6 +136,8 @@ export type { Spread } from "./Spread";
 export type { StageLayout } from "./StageLayout";
 export type { StagePlacement } from "./StagePlacement";
 export type { StrobeValue } from "./StrobeValue";
+export type { SyncSource } from "./SyncSource";
+export type { SyncState } from "./SyncState";
 export type { SystemStatus } from "./SystemStatus";
 export type { TakeoverInfo } from "./TakeoverInfo";
 export type { Target } from "./Target";

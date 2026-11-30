@@ -21,7 +21,7 @@ use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
     CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
     Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
-    Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
+    SyncSource, Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
 };
 use klight_model::{EffectOverride, EffectOverrides};
 
@@ -230,6 +230,14 @@ fn finite01(v: f32, what: &str) -> Result<f32, CommandError> {
             "{what} must be between 0 and 1"
         )))
     }
+}
+
+/// Refuses sources below the operator's priority.
+fn operator_only(source: &CommandSource) -> Result<(), CommandError> {
+    if source.priority() < CommandSource::LocalUi.priority() {
+        return Err(CommandError::Overridden);
+    }
+    Ok(())
 }
 
 impl Engine {
@@ -2163,7 +2171,8 @@ impl Engine {
                 }
                 ButtonAction::Blackout => self.rt.blackout = !self.rt.blackout,
                 ButtonAction::StopAll => self.stop_all(),
-                ButtonAction::TapTempo => self.rt.music.tap(self.now_us),
+                ButtonAction::TapTempo => self.tap_tempo(source)?,
+                ButtonAction::ResumeSync => self.resume_sync(source)?,
                 ButtonAction::ReleaseBank => {
                     let frame = show
                         .virtual_console
@@ -2274,16 +2283,43 @@ impl Engine {
                     self.set_playback_level(f, v)?;
                 }
             }
-            (WidgetKind::SpeedDial, Command::WidgetPress { .. }) => self.rt.music.tap(self.now_us),
+            (WidgetKind::SpeedDial, Command::WidgetPress { .. }) => self.tap_tempo(source)?,
             (WidgetKind::SpeedDial, Command::WidgetSetValue { value, .. }) => {
-                if !value.is_finite() || value <= 0.0 {
-                    return Err(CommandError::invalid("BPM must be positive"));
-                }
-                self.rt.music.set_manual_bpm(self.now_us, f64::from(value));
+                self.set_bpm_by_hand(source, f64::from(value))?;
             }
             _ => {}
         }
         Ok(Vec::new())
+    }
+
+    /// With an external tempo source chosen only the operator may touch the
+    /// tempo: it takes it over until they resume (SPEC §8.4).
+    fn may_set_tempo(&self, source: &CommandSource) -> Result<(), CommandError> {
+        match self.rt.music.selected() {
+            SyncSource::Tap => Ok(()),
+            _ => operator_only(source),
+        }
+    }
+
+    fn tap_tempo(&mut self, source: &CommandSource) -> Result<(), CommandError> {
+        self.may_set_tempo(source)?;
+        self.rt.music.tap(self.now_us);
+        Ok(())
+    }
+
+    fn set_bpm_by_hand(&mut self, source: &CommandSource, bpm: f64) -> Result<(), CommandError> {
+        if !bpm.is_finite() || bpm <= 0.0 {
+            return Err(CommandError::invalid("BPM must be positive"));
+        }
+        self.may_set_tempo(source)?;
+        self.rt.music.set_manual_bpm(self.now_us, bpm);
+        Ok(())
+    }
+
+    fn resume_sync(&mut self, source: &CommandSource) -> Result<(), CommandError> {
+        operator_only(source)?;
+        self.rt.music.resume();
+        Ok(())
     }
 
     /// Slider semantics: > 0 starts the function at that level, 0 stops it.
@@ -2545,13 +2581,13 @@ impl Engine {
             Command::ReleaseControl { control } => {
                 self.rt.holds.remove(&control);
             }
-            Command::TapTempo => self.rt.music.tap(self.now_us),
-            Command::SetBpm { bpm } => {
-                if !bpm.is_finite() || bpm <= 0.0 {
-                    return Err(CommandError::invalid("BPM must be positive"));
-                }
-                self.rt.music.set_manual_bpm(self.now_us, bpm);
+            Command::TapTempo => self.tap_tempo(source)?,
+            Command::SetBpm { bpm } => self.set_bpm_by_hand(source, bpm)?,
+            Command::SetTempoSource { source: chosen } => {
+                operator_only(source)?;
+                self.rt.music.select(self.now_us, chosen);
             }
+            Command::ResumeSync => self.resume_sync(source)?,
             Command::ClockPulse { at_us } => self.rt.music.clock_pulse(at_us.min(self.now_us)),
             Command::ExternalTempo { bpm, beat, .. } => {
                 if !bpm.is_finite() || bpm <= 0.0 {

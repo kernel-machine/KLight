@@ -42,6 +42,7 @@
     { target: { type: 'grand_master' }, label: 'Grand master' },
     { target: { type: 'blackout' }, label: 'Blackout' },
     { target: { type: 'tap_tempo' }, label: 'Tap tempo' },
+    { target: { type: 'resume_sync' }, label: 'Resume sync' },
   ];
   /** What is being learned: a global target (its type) or a mapping (its id). */
   let learningFor = $state<string | null>(null);

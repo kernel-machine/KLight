@@ -30,7 +30,7 @@
   const active = $derived(app.s.runtime?.state.active.find((a) => a.id === widget.function));
   const isOn = $derived.by(() => {
     const state = app.s.runtime?.state;
-    return !!state && widget.kind.type === 'button' && widgetLight(widget, state.blackout, state.active, state.palettes ?? []) !== 'off';
+    return !!state && widget.kind.type === 'button' && widgetLight(widget, state.blackout, state.active, state.palettes ?? [], state.tempo) !== 'off';
   });
   // A color palette button shows its palette's color unless it has its own.
   const paletteColor = $derived.by(() => {

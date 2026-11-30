@@ -2,10 +2,12 @@
 //!
 //! Beat positions are fixed point (32 fractional bits). The clock is
 //! anchored at `(anchor_us, anchor_beat)`; changing the BPM re-anchors at the
-//! current position, so the phase never jumps. If the active external
-//! source disappears, the clock freewheels at the last known BPM.
+//! current position, so the phase never jumps. Only the source the operator
+//! chose drives the clock, and a tap or a manual BPM suspends it until it is
+//! resumed. If the followed source disappears, the clock freewheels at the
+//! last known BPM.
 
-use klight_model::{TempoSource, TempoStatus};
+use klight_model::{SyncSource, TempoSource, TempoStatus};
 
 /// One beat in fixed point.
 pub const BEAT: u64 = 1 << 32;
@@ -31,6 +33,9 @@ pub struct MusicClock {
     pulses: [u64; MIDI_PPQ + 1],
     pulse_len: usize,
     beats_per_bar: u8,
+    selected: SyncSource,
+    /// The operator suspended the chosen source.
+    held: bool,
 }
 
 impl Default for MusicClock {
@@ -81,6 +86,41 @@ impl MusicClock {
             pulses: [0; MIDI_PPQ + 1],
             pulse_len: 0,
             beats_per_bar: 4,
+            selected: SyncSource::Tap,
+            held: false,
+        }
+    }
+
+    pub fn selected(&self) -> SyncSource {
+        self.selected
+    }
+
+    /// Chooses the tempo source and gives it the clock. The tempo stays until
+    /// the new source reports one.
+    pub fn select(&mut self, now_us: u64, source: SyncSource) {
+        self.held = false;
+        if source == self.selected {
+            return;
+        }
+        self.selected = source;
+        self.pulse_len = 0;
+        if matches!(self.source, TempoSource::MidiClock | TempoSource::Link) {
+            self.set_bpm(now_us, self.bpm_milli);
+            self.source = TempoSource::Internal;
+            self.freewheel = false;
+        }
+    }
+
+    /// Ends the operator's takeover: the chosen source drives the clock again.
+    pub fn resume(&mut self) {
+        self.held = false;
+    }
+
+    /// The operator takes the tempo over from an external source.
+    fn take_over(&mut self, now_us: u64) {
+        if self.selected != SyncSource::Tap {
+            self.held = true;
+            self.set_bpm(now_us, self.bpm_milli);
         }
     }
 
@@ -113,6 +153,7 @@ impl MusicClock {
     }
 
     pub fn set_manual_bpm(&mut self, now_us: u64, bpm: f64) {
+        self.take_over(now_us);
         self.set_bpm(now_us, bpm_to_milli(bpm));
         self.source = TempoSource::Internal;
         self.freewheel = false;
@@ -121,6 +162,12 @@ impl MusicClock {
     /// Registers a tap. From the second tap the tempo follows the average
     /// interval and the phase is aligned so that the tap falls on a beat.
     pub fn tap(&mut self, now_us: u64) {
+        if self.selected != SyncSource::Tap {
+            // One tap is enough to take over.
+            self.take_over(now_us);
+            self.source = TempoSource::Tap;
+            self.freewheel = false;
+        }
         let last = self
             .tap_len
             .checked_sub(1)
@@ -155,8 +202,12 @@ impl MusicClock {
         }
     }
 
-    /// MIDI clock pulse (24 per quarter note).
+    /// MIDI clock pulse (24 per quarter note). Ignored unless MIDI clock is
+    /// chosen; while suspended it is measured but does not drive the clock.
     pub fn clock_pulse(&mut self, at_us: u64) {
+        if self.selected != SyncSource::MidiClock {
+            return;
+        }
         let last = self
             .pulse_len
             .checked_sub(1)
@@ -174,7 +225,7 @@ impl MusicClock {
             self.pulse_len += 1;
         }
         self.last_source_us = at_us;
-        if self.pulse_len >= MIDI_PPQ / 2 {
+        if !self.held && self.pulse_len >= MIDI_PPQ / 2 {
             let first = self.pulses.first().copied().unwrap_or(at_us);
             let n = (self.pulse_len - 1) as u64;
             let span = at_us.saturating_sub(first);
@@ -201,14 +252,14 @@ impl MusicClock {
         } else {
             self.beat_at(now_us)
         };
-        self.source = TempoSource::External;
+        self.source = TempoSource::Link;
         self.freewheel = false;
         self.last_source_us = now_us;
     }
 
     /// Detects lost sources. Returns true if the status changed.
     pub fn update(&mut self, now_us: u64) -> bool {
-        let external = matches!(self.source, TempoSource::MidiClock | TempoSource::External);
+        let external = matches!(self.source, TempoSource::MidiClock | TempoSource::Link);
         if external
             && !self.freewheel
             && now_us.saturating_sub(self.last_source_us) > SOURCE_TIMEOUT_US
@@ -226,6 +277,8 @@ impl MusicClock {
             source: self.source,
             freewheel: self.freewheel,
             beats_per_bar: self.beats_per_bar,
+            sync: self.selected,
+            held: self.held,
         }
     }
 
@@ -233,11 +286,17 @@ impl MusicClock {
     pub fn restore(&mut self, now_us: u64, status: &TempoStatus) {
         self.set_bpm(now_us, bpm_to_milli(status.bpm));
         self.beats_per_bar = status.beats_per_bar.max(1);
-        self.source = status.source;
-        self.freewheel = matches!(
-            status.source,
-            TempoSource::MidiClock | TempoSource::External
-        );
+        self.selected = status.sync;
+        self.held = status.held && status.sync != SyncSource::Tap;
+        // A source that is not the chosen one cannot be driving the clock.
+        let external = matches!(status.source, TempoSource::MidiClock | TempoSource::Link);
+        self.source = if external && (self.held || self.selected.external() != Some(status.source))
+        {
+            TempoSource::Internal
+        } else {
+            status.source
+        };
+        self.freewheel = matches!(self.source, TempoSource::MidiClock | TempoSource::Link);
         self.last_source_us = now_us;
     }
 }
@@ -279,6 +338,7 @@ mod tests {
     #[test]
     fn midi_clock_then_freewheel() {
         let mut c = MusicClock::new(100.0);
+        c.select(0, SyncSource::MidiClock);
         // 128 BPM: pulse every 60e6 / (128*24) us
         let period = 60_000_000.0 / (128.0 * 24.0);
         for i in 0..48 {
