@@ -80,24 +80,31 @@
     {#each rows as row (row.name)}
       <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
     {:else}<span class="muted">No MIDI/OSC devices.</span>{/each}
-    <div class="row">
-      <input bind:value={newOscName} style="width:120px" /> <input type="number" bind:value={newOscPort} style="width:90px" />
-      <button onclick={() => saveDevices([...show.input_devices, { name: newOscName, kind: { type: 'osc', port: newOscPort }, profile: null, feedback_active: null, feedback_inactive: null }])}>+ OSC listener</button>
-    </div>
-    <div class="row learn">
-      <span class="muted">Learn:</span>
-      {#each GLOBALS as g (g.target.type)}
-        {#if learningFor === g.target.type}
-          <span class="muted">Waiting for {g.label}…</span>
-          <button onclick={() => learnAbort?.abort()}>Cancel</button>
-        {:else}
-          <button disabled={learningFor !== null} onclick={() => learn(g.target.type, g.target)}>{g.label}</button>
-        {/if}
-      {/each}
-    </div>
-    <div class="row">
-      <span class="muted">Widgets are mapped in the Virtual Console:</span>
-      <button onclick={openConsole}>Open Virtual Console</button>
+    <details class="add">
+      <summary>Add an OSC listener</summary>
+      <div class="row">
+        <input bind:value={newOscName} aria-label="OSC listener name" style="width:120px" />
+        <input type="number" bind:value={newOscPort} aria-label="OSC port" style="width:90px" />
+        <button onclick={() => saveDevices([...show.input_devices, { name: newOscName, kind: { type: 'osc', port: newOscPort }, profile: null, feedback_active: null, feedback_inactive: null }])}>Add</button>
+      </div>
+    </details>
+    <h3>Map a control</h3>
+    <div class="box">
+      <div class="row">
+        <span class="muted">Press Learn, then move a control on the controller:</span>
+      </div>
+      <div class="row">
+        {#each GLOBALS as g (g.target.type)}
+          {#if learningFor === g.target.type}
+            <span class="muted">Waiting for {g.label}…</span>
+            <button onclick={() => learnAbort?.abort()}>Cancel</button>
+          {:else}
+            <button disabled={learningFor !== null} onclick={() => learn(g.target.type, g.target)}>{g.label}</button>
+          {/if}
+        {/each}
+        <span class="grow"></span>
+        <button title="Widgets are mapped from the Virtual Console" onclick={openConsole}>Map widgets in the Virtual Console →</button>
+      </div>
     </div>
     <MappingList {rows} moved={activity.moved} {learningFor} {relearn} cancelLearn={() => learnAbort?.abort()} />
   </section>
@@ -108,4 +115,7 @@
 <style>
   .devices { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; align-items: start; }
   @media (max-width: 900px) { .devices { grid-template-columns: 1fr; } }
+  .box { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+  .add { margin: 4px 0 8px; }
+  .add summary { cursor: pointer; }
 </style>
