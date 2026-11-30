@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { controllerRows, grownDevices } from './inputs';
-import type { InputDeviceConfig, InputInfo, InputMapping } from './protocol';
+import { compareMessages, controllerRows, groupMappings, grownDevices, matchesQuery } from './inputs';
+import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage } from './protocol';
 
 const info = (name: string, over: Partial<InputInfo> = {}): InputInfo => ({ name, kind: 'midi', connected: true, events: 0, ...over });
 const dev = (name: string, over: Partial<InputDeviceConfig> = {}): InputDeviceConfig => ({
@@ -77,5 +77,55 @@ describe('grownDevices', () => {
 
   it('ignores a device seen for the first time', () => {
     expect(grownDevices(new Map(), [info('A', { events: 7 })])).toEqual([]);
+  });
+});
+
+const cc = (channel: number, controller: number): InputMessage => ({ type: 'midi_cc', channel, controller });
+const note = (channel: number, n: number): InputMessage => ({ type: 'midi_note', channel, note: n });
+const osc = (path: string): InputMessage => ({ type: 'osc', path });
+const sortMsgs = (ms: InputMessage[]) => [...ms].sort(compareMessages);
+
+describe('compareMessages', () => {
+  it('puts notes before CCs before OSC', () => {
+    expect(sortMsgs([osc('/a'), cc(0, 1), note(0, 60)])).toEqual([note(0, 60), cc(0, 1), osc('/a')]);
+  });
+  it('compares numbers numerically', () => {
+    expect(sortMsgs([cc(0, 10), cc(0, 2)])).toEqual([cc(0, 2), cc(0, 10)]);
+    expect(sortMsgs([note(0, 100), note(0, 9)])).toEqual([note(0, 9), note(0, 100)]);
+  });
+  it('orders by channel first, then number', () => {
+    expect(sortMsgs([cc(1, 1), cc(0, 9)])).toEqual([cc(0, 9), cc(1, 1)]);
+  });
+  it('orders OSC by path', () => {
+    expect(sortMsgs([osc('/b'), osc('/a')])).toEqual([osc('/a'), osc('/b')]);
+  });
+  it('keeps the original order of equal messages (stable)', () => {
+    const a: InputMapping = { ...map(1, 'A'), message: cc(0, 5) };
+    const b: InputMapping = { ...map(2, 'A'), message: cc(0, 5) };
+    const sorted = [a, b].sort((x, y) => compareMessages(x.message, y.message));
+    expect(sorted.map((m) => m.id)).toEqual([1, 2]);
+  });
+});
+
+describe('groupMappings', () => {
+  it('makes one group per device, in the given order, sorted by control', () => {
+    const m = (id: number, device: string, message: InputMessage): InputMapping => ({ id, device, message, target: { type: 'blackout' } });
+    const groups = groupMappings([m(1, 'B', cc(0, 3)), m(2, 'A', cc(0, 10)), m(3, 'A', cc(0, 2))], ['A', 'B']);
+    expect(groups.map((g) => [g.device, g.mappings.map((x) => x.id)])).toEqual([['A', [3, 2]], ['B', [1]]]);
+  });
+  it('skips devices with no mappings and appends unknown devices by name', () => {
+    const groups = groupMappings([map(1, 'Z')], ['A']);
+    expect(groups.map((g) => g.device)).toEqual(['Z']);
+  });
+});
+
+describe('matchesQuery', () => {
+  it('matches everything when empty', () => {
+    expect(matchesQuery('anything', '')).toBe(true);
+    expect(matchesQuery('anything', '   ')).toBe(true);
+  });
+  it('is case-insensitive and needs every word', () => {
+    expect(matchesQuery('CC 7 ch 1 → Grand master', 'grand cc')).toBe(true);
+    expect(matchesQuery('CC 7 ch 1 → Grand master', 'grand blackout')).toBe(false);
   });
 });

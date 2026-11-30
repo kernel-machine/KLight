@@ -1,0 +1,62 @@
+<script lang="ts">
+  import { app, pref, run, setPref } from '../../lib/app.svelte';
+  import { groupMappings, matchesQuery, type ControllerRow } from '../../lib/inputs';
+  import { describeInputMessage, describeInputTarget } from '../../lib/show';
+
+  let { rows }: { rows: ControllerRow[] } = $props();
+
+  const show = $derived(app.s.show!);
+  let query = $state('');
+  const searching = $derived(query.trim() !== '');
+
+  const stored = pref<unknown>('devices.openGroups', []);
+  let openGroups = $state<string[]>(Array.isArray(stored) ? stored.filter((x): x is string => typeof x === 'string') : []);
+  function toggled(device: string, open: boolean) {
+    if (searching) return; // forced open while filtering: not the user's choice
+    if (open === openGroups.includes(device)) return;
+    openGroups = open ? [...openGroups, device] : openGroups.filter((d) => d !== device);
+    setPref('devices.openGroups', openGroups);
+  }
+
+  const text = (m: (typeof show.input_mappings)[number]) => `${describeInputMessage(m.message)} ${describeInputTarget(show, m.target)} ${m.device}`;
+  const groups = $derived(
+    groupMappings(show.input_mappings, rows.map((r) => r.name)).map((g) => ({
+      device: g.device,
+      total: g.mappings.length,
+      mappings: g.mappings.filter((m) => matchesQuery(text(m), query)),
+    })),
+  );
+  const visible = $derived(searching ? groups.filter((g) => g.mappings.length) : groups);
+  const remove = (id: number) => run({ type: 'set_input_mappings', mappings: show.input_mappings.filter((x) => x.id !== id) });
+</script>
+
+<div class="row">
+  <h3 class="grow">Mappings</h3>
+  <input type="search" placeholder="Filter mappings…" aria-label="Filter mappings" bind:value={query} />
+</div>
+{#each visible as g (g.device)}
+  <details open={searching || openGroups.includes(g.device)} ontoggle={(e) => toggled(g.device, e.currentTarget.open)}>
+    <summary>
+      <b>{g.device}</b> · {g.total} {g.total === 1 ? 'mapping' : 'mappings'}{#if searching} · {g.mappings.length} shown{/if}
+    </summary>
+    <table>
+      <thead><tr><th>Control</th><th>Drives</th><th></th></tr></thead>
+      <tbody>
+        {#each g.mappings as m (m.id)}
+          <tr>
+            <td>{describeInputMessage(m.message)}</td>
+            <td>{describeInputTarget(show, m.target)}</td>
+            <td><button title="Remove mapping" aria-label="Remove mapping" onclick={() => remove(m.id)}>×</button></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </details>
+{:else}
+  <p class="muted">{searching ? `No mapping matches “${query.trim()}”.` : 'No mappings yet.'}</p>
+{/each}
+
+<style>
+  details { margin-bottom: 4px; }
+  summary { cursor: pointer; padding: 3px 0; }
+</style>

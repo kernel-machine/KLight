@@ -3,6 +3,7 @@
   import ControllerCard from '../components/devices/ControllerCard.svelte';
   import { controllerRows } from '../lib/inputs';
   import { useActivity } from '../lib/activity.svelte';
+  import MappingList from '../components/devices/MappingList.svelte';
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
   import { LearnCancelled } from '../lib/client';
   import { describeInputMessage as describeMsg, describeInputTarget, mappingConflicts, nextId } from '../lib/show';
@@ -100,15 +101,7 @@
       <input bind:value={newOscName} style="width:120px" /> <input type="number" bind:value={newOscPort} style="width:90px" />
       <button onclick={() => saveDevices([...show.input_devices, { name: newOscName, kind: { type: 'osc', port: newOscPort }, profile: null, feedback_active: null, feedback_inactive: null }])}>+ OSC listener</button>
     </div>
-    <h3>Mappings</h3>
-    <table>
-      <tbody>
-        {#each show.input_mappings as m (m.id)}
-          <tr><td>{m.device}</td><td>{describeMsg(m.message)}</td><td>→ {describeTarget(m.target)}</td>
-            <td><button onclick={() => run({ type: 'set_input_mappings', mappings: show.input_mappings.filter((x) => x.id !== m.id) })}>×</button></td></tr>
-        {/each}
-      </tbody>
-    </table>
+    <MappingList {rows} />
     <div class="row" style="margin-top:8px">
       <select bind:value={learnTarget}>
         <option value="grand_master">Grand master</option>

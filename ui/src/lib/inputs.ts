@@ -1,7 +1,7 @@
 // Pure helpers of the Devices screen: how controllers and mappings are
 // listed. What a mapping does, and whether two of them clash, is the core's
 // (see `describeInputTarget` and `mappingConflicts` in `show.ts`).
-import type { InputDeviceConfig, InputInfo, InputMapping } from './protocol';
+import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage } from './protocol';
 
 export type ControllerRow = {
   name: string;
@@ -50,4 +50,39 @@ export function controllerRows(inputs: InputInfo[], devices: InputDeviceConfig[]
 /** Devices whose event counter grew since `prev` (a device seen for the first time has not grown). */
 export function grownDevices(prev: Map<string, number>, inputs: InputInfo[]): string[] {
   return inputs.filter((i) => i.events > (prev.get(i.name) ?? i.events)).map((i) => i.name);
+}
+
+const KIND_ORDER = { midi_note: 0, midi_cc: 1, osc: 2 } as const;
+
+/** Order of controls in a list: notes, then CCs, then OSC; MIDI by channel then number, OSC by path. */
+export function compareMessages(a: InputMessage, b: InputMessage): number {
+  if (a.type !== b.type) return KIND_ORDER[a.type] - KIND_ORDER[b.type];
+  if (a.type === 'osc' && b.type === 'osc') return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+  if (a.type === 'midi_note' && b.type === 'midi_note') return a.channel - b.channel || a.note - b.note;
+  if (a.type === 'midi_cc' && b.type === 'midi_cc') return a.channel - b.channel || a.controller - b.controller;
+  return 0;
+}
+
+/**
+ * Mappings of each device, sorted by control (stable). Groups follow `order`
+ * (the controller list); devices not in it come last, by name.
+ */
+export function groupMappings(mappings: InputMapping[], order: string[] = []): Array<{ device: string; mappings: InputMapping[] }> {
+  const by = new Map<string, InputMapping[]>();
+  for (const m of mappings) by.set(m.device, [...(by.get(m.device) ?? []), m]);
+  const rest = [...by.keys()].filter((d) => !order.includes(d)).sort();
+  return [...order.filter((d) => by.has(d)), ...rest].map((device) => ({
+    device,
+    mappings: [...(by.get(device) ?? [])].sort((x, y) => compareMessages(x.message, y.message)),
+  }));
+}
+
+/** Case-insensitive; every word of the query must appear in the text. */
+export function matchesQuery(text: string, query: string): boolean {
+  const t = text.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => t.includes(w));
 }
