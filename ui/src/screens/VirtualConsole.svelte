@@ -13,7 +13,7 @@
   import ChannelBindingFields from '../components/ChannelBindingFields.svelte';
   import FaderBankDialog from '../components/FaderBankDialog.svelte';
   import DuplicateRowDialog from '../components/DuplicateRowDialog.svelte';
-  import { COPY_OFFSET, PASTE_IN_FRAME, PASTE_ON_CONSOLE, flatten, isTyping, parentOf, pastePosition, rectBetween, selection, topLevel, topLeft } from '../lib/vcSelection.svelte';
+  import { COPY_OFFSET, PASTE_IN_FRAME, PASTE_ON_CONSOLE, flatten, isTyping, parentOf, pasteParent, pastePosition, rectBetween, selection, topLevel, topLeft } from '../lib/vcSelection.svelte';
   import TimeSelect from '../components/TimeSelect.svelte';
 
   const show = $derived(app.s.show!);
@@ -115,7 +115,8 @@
       const ids = () => flatten(app.s.show?.virtual_console.widgets ?? []).map((w) => w.id);
       const before = new Set(ids());
       const ok = await run(command);
-      selection.drag = null;
+      // A drag begun meanwhile shows its own offset.
+      if (!selection.dragging) selection.drag = null;
       if (ok && selectNew) {
         const fresh = ids().filter((id) => !before.has(id));
         // Only the top ones of what was made.
@@ -146,7 +147,8 @@
   function paste() {
     const clip = selection.clipboard;
     if (!clip) return;
-    const into = targetFrame();
+    const parent = pasteParent(clip, selected && (selected.kind.type === 'frame' || selected.kind.type === 'solo_frame') ? selected.id : null, vc.widgets);
+    const into = parent === null ? null : { frame: parent, page: app.s.runtime?.state.frame_pages.find((p) => p.frame === parent)?.page ?? 0 };
     const at = clip.parent === (into?.frame ?? null) ? pastePosition(clip, into?.frame ?? null) : into ? PASTE_IN_FRAME : PASTE_ON_CONSOLE;
     edit({ type: 'add_widgets', parent: into?.frame ?? null, page: into?.page ?? 0, ...at, widgets: clip.widgets }, true);
   }
@@ -178,7 +180,7 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if (!design || isTyping(e.target)) return;
+    if (!design || isTyping(e.target) || rowDialog || bankDialog) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && key === 'c') copySelection();

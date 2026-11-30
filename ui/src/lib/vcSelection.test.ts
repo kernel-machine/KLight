@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { contains, isTyping, pastePosition, rectBetween, selection, topLevel, parentOf } from './vcSelection.svelte';
+import { contains, isTyping, pastePosition, pasteParent, rectBetween, selection, topLevel, parentOf } from './vcSelection.svelte';
 import type { Widget } from './protocol';
 
 const w = (id: number, x = 0, y = 0, children: Widget[] = []) => ({ id, kind: { type: 'label' }, props: { x, y, width: 10, height: 10, page: 0 }, function: null, children }) as unknown as Widget;
@@ -64,6 +64,25 @@ describe('paste position', () => {
     expect(pastePosition(from, null)).toEqual({ x: 20, y: 20 });
     expect(pastePosition(from, 7)).toEqual({ x: 10, y: 24 });
     expect(pastePosition({ parent: null, at: { x: 5, y: 5 } }, null)).toEqual({ x: 25, y: 25 });
+  });
+});
+
+describe('paste parent', () => {
+  const clip = (ids: Widget[], parent: number | null) => ({ widgets: ids, parent });
+  it('goes into the selected frame, unless that frame is what was copied', () => {
+    // Copy of the frame 1 itself (from the console): pasting with it selected stays on the console.
+    expect(pasteParent(clip([tree[0]!], null), 1, tree)).toBeNull();
+    // Copy of a button of the console, frame 1 selected: into the frame.
+    expect(pasteParent(clip([tree[1]!], null), 1, tree)).toBe(1);
+    // A frame under the copied one counts as the copied one.
+    const outer = w(10, 0, 0, [w(11)]);
+    expect(pasteParent(clip([outer], null), 11, [outer])).toBeNull();
+  });
+  it('without a frame selected, goes back where it was copied from', () => {
+    expect(pasteParent(clip([tree[0]!.children[0]!], 1), null, tree)).toBe(1);
+    expect(pasteParent(clip([tree[1]!], null), null, tree)).toBeNull();
+    // The parent is gone: the console.
+    expect(pasteParent(clip([w(2)], 99), null, tree)).toBeNull();
   });
 });
 

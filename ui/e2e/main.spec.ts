@@ -2632,6 +2632,17 @@ test('design editing: duplicate a row with the next function', async ({ page }) 
   expect(xs[1]! - xs[0]!).toBeGreaterThan(0);
 });
 
+test('design editing: Delete in a dialog does not delete the widgets', async ({ page }) => {
+  await openDesignConsole(page, [buttonWidget(1, 20, 20, 'Keep', null)]);
+  await page.locator('.w.button').first().click();
+  await page.getByRole('button', { name: 'Duplicate row…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Duplicate row' });
+  await dialog.getByRole('heading').click();
+  await page.keyboard.press('Delete');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(await consoleOf(page)).toHaveLength(1);
+});
+
 test('design editing: multi-select, move together, align left', async ({ page }) => {
   await openDesignConsole(page, [buttonWidget(1, 20, 20, 'A', null), buttonWidget(2, 160, 120, 'B', null)]);
   await page.locator('.w.button', { hasText: 'A' }).click();

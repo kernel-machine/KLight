@@ -148,6 +148,7 @@
       }
       selection.grab(widget.id);
       drag = { x: e.clientX, y: e.clientY };
+      selection.dragging = true;
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
@@ -162,6 +163,7 @@
     if (design && drag) {
       const d = selection.drag;
       drag = null;
+      selection.dragging = false;
       if (d && (d.x || d.y)) onmove(d.x, d.y);
       else {
         selection.drag = null;
@@ -171,6 +173,14 @@
       return;
     }
     if (!design && widget.kind.type === 'button' && widget.kind.action === 'Flash') run({ type: 'widget_release', id: widget.id });
+  }
+
+  /** A drag the browser took away (pointercancel, lost capture): nothing moves. */
+  function cancel() {
+    if (!drag) return;
+    drag = null;
+    selection.dragging = false;
+    selection.drag = null;
   }
 
   // ---- resizing by the bottom right corner (Design mode)
@@ -237,6 +247,8 @@
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
+  onpointercancel={cancel}
+  onlostpointercapture={cancel}
   role="button"
   tabindex="0"
 >

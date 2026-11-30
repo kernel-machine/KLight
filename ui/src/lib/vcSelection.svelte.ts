@@ -52,6 +52,15 @@ export function pastePosition(copiedFrom: { parent: number | null; at: { x: numb
   return into === null ? PASTE_ON_CONSOLE : PASTE_IN_FRAME;
 }
 
+/**
+ * The frame a paste goes into: the selected frame, unless it is (or is in) what
+ * was copied; else where the copy came from, if that frame is still there.
+ */
+export function pasteParent(clip: { widgets: Widget[]; parent: number | null }, frame: number | null, widgets: Widget[]): number | null {
+  if (frame !== null && !flatten(clip.widgets).some((w) => w.id === frame)) return frame;
+  return clip.parent !== null && flatten(widgets).some((w) => w.id === clip.parent) ? clip.parent : null;
+}
+
 /** Whether keys typed now belong to a field, not to the console. */
 export function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -94,6 +103,8 @@ class VcSelection {
   grid = $state(loadGrid());
   /** Movement of the widgets being dragged, shared so that they go together. */
   drag = $state<{ x: number; y: number } | null>(null);
+  /** A drag is in progress (the pointer is down on a widget). */
+  dragging = false;
 
   has(id: number): boolean {
     return this.ids.includes(id);

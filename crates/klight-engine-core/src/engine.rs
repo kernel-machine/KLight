@@ -2924,7 +2924,6 @@ impl Engine {
     }
 }
 
-/// The widget `id` of a tree, to change it.
 /// Takes the bindings `gone` picks off the faders.
 fn unbind(widgets: &mut [Widget], gone: &dyn Fn(&ChannelBinding) -> bool) {
     for w in widgets {

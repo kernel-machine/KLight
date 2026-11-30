@@ -24,7 +24,7 @@
   let kind = $state<'none' | 'next_function' | 'next_channel' | 'next_member'>('none');
   let group = $state<number | null>(null);
 
-  const valid = $derived(count >= 1 && count <= 64 && (kind !== 'next_member' || (group ?? groups[0]?.id) !== undefined));
+  const valid = $derived(Number.isInteger(count) && count >= 1 && count <= 64 && Number.isInteger(gap) && gap >= 0 && (kind !== 'next_member' || (group ?? groups[0]?.id) !== undefined));
 
   function create() {
     const step: DuplicateStep =
