@@ -28,10 +28,13 @@
   // Map mode: how many mappings this widget has (shown when there is at least one).
   const mapped = $derived(app.mapMode && design ? mappingsOfWidget(app.s.show?.input_mappings ?? [], widget.id).length : 0);
   const active = $derived(app.s.runtime?.state.active.find((a) => a.id === widget.function));
-  const isOn = $derived.by(() => {
+  const light = $derived.by(() => {
     const state = app.s.runtime?.state;
-    return !!state && widget.kind.type === 'button' && widgetLight(widget, state.blackout, state.active, state.palettes ?? [], state.tempo) !== 'off';
+    return state && widget.kind.type === 'button' ? widgetLight(widget, state.blackout, state.active, state.palettes ?? [], state.tempo) : 'off';
   });
+  const isOn = $derived(light !== 'off');
+  // A suspended tempo source asks to be resumed: its button blinks, like its key.
+  const blinks = $derived(light === 'paused' && widget.kind.type === 'button' && widget.kind.action === 'ResumeSync');
   // A color palette button shows its palette's color unless it has its own.
   const paletteColor = $derived.by(() => {
     if (widget.kind.type !== 'button' || (widget.kind.action !== 'Palette' && widget.kind.action !== 'PaletteFlash')) return null;
@@ -245,6 +248,7 @@
   class:learning={app.learningWidget === widget.id}
   data-widget-id={widget.id}
   class:on={isOn}
+  class:blink={blinks}
   class:taken
   class:beat={beat.on}
   class:down={beat.on && beat.down}
@@ -396,6 +400,8 @@
   .w.xy_pad { border-color: var(--c); }
   .w.button, .w.cue_list, .w.speed_dial { cursor: pointer; border-color: var(--c); }
   .w.button.on { background: var(--c); color: #000; font-weight: 700; }
+  .w.button.blink { animation: blink 0.5s steps(2, jump-none) infinite; }
+  @keyframes blink { to { filter: brightness(0.45); } }
   .w.beat { background: color-mix(in srgb, var(--c) 55%, var(--panel-2)); }
   .w.beat.down { background: var(--c); color: #000; }
   .pager { position: absolute; top: 2px; right: 4px; display: flex; align-items: center; gap: 4px; z-index: 3; }

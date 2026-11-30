@@ -831,7 +831,7 @@ test('the function is offered only to the widgets that use one', async ({ page }
   await dialog.getByRole('button', { name: 'Assign' }).click();
   await expect(field).toHaveAccessibleName('Function: Step A');
   const action = page.getByRole('combobox', { name: 'Action', exact: true });
-  for (const other of ['Blackout', 'StopAll', 'TapTempo']) {
+  for (const other of ['Blackout', 'StopAll', 'TapTempo', 'ResumeSync']) {
     await action.selectOption(other);
     await expect(field).toHaveCount(0);
   }
@@ -2675,4 +2675,30 @@ test('design editing: multi-select, move together, align left', async ({ page })
   expect(moved[0]!.props.y - 20).toBe(moved[1]!.props.y - 120);
   await page.getByRole('button', { name: 'Align left' }).click();
   await expect.poll(async () => new Set((await consoleOf(page)).map((w) => w.props.x)).size).toBe(1);
+});
+
+test('tempo source: menu, a tap suspends it and Sync resumes it', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const footer = page.locator('footer');
+  const source = page.getByRole('combobox', { name: 'Tempo source' });
+  const sync = footer.getByRole('button', { name: 'Sync' });
+  await expect(source).toHaveValue('Tap');
+  await expect(sync).toHaveCount(0);
+
+  await source.selectOption('MidiClock');
+  await expect(footer).toContainText('waiting for MIDI clock');
+  await page.getByRole('button', { name: /^Tap/ }).click();
+  await expect(footer).toContainText('MIDI clock suspended');
+  await sync.click();
+  await expect(sync).toHaveCount(0);
+  await expect(footer).toContainText('waiting for MIDI clock');
+
+  // Link is built into this engine; other peers may or may not be around.
+  await source.selectOption('Link');
+  await expect.poll(async () => (await runtime(page)).state.tempo.sync).toBe('Link');
+  await expect(footer).toContainText('Link');
+
+  await source.selectOption('Tap');
+  await expect.poll(async () => (await runtime(page)).state.tempo.sync).toBe('Tap');
 });
