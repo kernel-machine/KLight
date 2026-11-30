@@ -113,7 +113,7 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
 - **Simple Desk**: tap a group or some fixtures, then an intention (intensity,
   color, position in degrees, fan, gobo, strobe in Hz). Save as a scene or
   update a palette. A DMX channel held by a channel fader of the console shows
-  its name ("VC: …"); × releases it there too.
+  its name ("VC: …"); the ↺ badge releases it there too.
 - **Devices**: assign each universe its interface (recognised by USB serial
   number), configure MIDI/OSC controllers and use *MIDI learn*.
 

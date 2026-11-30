@@ -97,7 +97,7 @@
     <button class:active={filter === 'set'} onclick={() => (filter = 'set')}>Set here ({overrides.size})</button>
   </div>
   <button disabled={!overrides.size} onclick={() => run({ type: 'clear_channels', universe })}>Release universe</button>
-  <span class="muted">Moving a fader takes the channel over; × gives it back to scenes and programmer.</span>
+  <span class="muted">Moving a fader takes the channel over; ↺ gives it back to scenes and programmer.</span>
 </div>
 
 <div class="strips">
