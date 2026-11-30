@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareMessages, controllerRows, groupMappings, grownDevices, matchesQuery, sharedWith } from './inputs';
+import { compareMessages, controllerRows, groupMappings, grownDevices, matchesQuery, sharedWith, withLearned } from './inputs';
 import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, VirtualConsole, Widget } from './protocol';
 
 const info = (name: string, over: Partial<InputInfo> = {}): InputInfo => ({ name, kind: 'midi', connected: true, events: 0, ...over });
@@ -154,5 +154,23 @@ describe('sharedWith', () => {
     const ms = [m(1, { type: 'widget', id: 4 }), m(2, { type: 'widget', id: 6 }), m(3, { type: 'widget', id: 8 })];
     expect(sharedWith(ms, ms[0], console).map((x) => x.id)).toEqual([3]);
     expect(sharedWith(ms, ms[1], console).map((x) => x.id)).toEqual([3]);
+  });
+});
+
+describe('withLearned', () => {
+  const learned = { device: 'pad', message: cc(0, 7) };
+  const target = { type: 'blackout' } as const;
+  it('appends a mapping with a new id', () => {
+    const out = withLearned([map(1, 'A'), map(5, 'A')], learned, target);
+    expect(out).toHaveLength(3);
+    expect(out[2]).toEqual({ id: 6, device: 'pad', message: cc(0, 7), target });
+    expect(out.slice(0, 2).map((m) => m.id)).toEqual([1, 5]);
+  });
+  it('replaces the control of a mapping, keeping its id and target', () => {
+    const before = [map(1, 'A'), { ...map(2, 'A'), target: { type: 'tap_tempo' } as const }];
+    const out = withLearned(before, learned, { type: 'tap_tempo' }, 2);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toEqual(before[0]);
+    expect(out[1]).toEqual({ id: 2, device: 'pad', message: cc(0, 7), target: { type: 'tap_tempo' } });
   });
 });

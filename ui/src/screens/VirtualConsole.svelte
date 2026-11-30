@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { app, client, notify, run } from '../lib/app.svelte';
-  import { LearnCancelled } from '../lib/client';
+  import { app, notify, run } from '../lib/app.svelte';
+  import { learnMapping } from '../lib/learn';
   import { editQueue } from '../lib/queue';
   import { animationControls, widgetUsesFunction } from '../lib/core';
-  import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, mappingConflicts, nextId } from '../lib/show';
+  import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, nextId } from '../lib/show';
   import type { AnimationControl, Arrangement, ButtonAction, DuplicateStep, FaderBankBinding, InputMessage, InputTarget, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
   import FrameFromScenes from '../components/FrameFromScenes.svelte';
@@ -265,46 +265,17 @@
   let learningFor = $state<string | null>(null);
   let learnAbort: AbortController | null = null;
 
-  /** Waits for a control of a controller and hands it to `use`. */
-  async function learn(key: string, prompt: string, use: (l: { device: string; message: InputMessage }) => Promise<void>) {
+  async function learnMidi(w: Widget, kind: LearnKind = 'widget') {
     if (learningFor !== null) return;
-    learningFor = key;
+    learningFor = `${w.id}:${kind}`;
     learnAbort = new AbortController();
-    notify(prompt, 'info');
+    const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : isControl(kind) ? { type: 'animation', widget: w.id, control: kind } : { type: kind, frame: w.id };
     try {
-      await use(await client.learn({ signal: learnAbort.signal }));
-    } catch (e) {
-      if (!(e instanceof LearnCancelled)) throw e;
-      if (e.reason !== 'cancelled') notify(`MIDI learn stopped: ${e.message}`, 'warning');
+      await learnMapping(target, { signal: learnAbort.signal });
     } finally {
       learningFor = null;
       learnAbort = null;
     }
-  }
-
-  async function learnMidi(w: Widget, kind: LearnKind = 'widget') {
-    await learn(`${w.id}:${kind}`, 'Move or press a control on the controller…', async (l) => {
-      // Read the latest show: mappings may have changed while waiting.
-      const latest = app.s.show ?? show;
-      const current = latest.input_mappings;
-      const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : isControl(kind) ? { type: 'animation', widget: w.id, control: kind } : { type: kind, frame: w.id };
-      const { same, others } = mappingConflicts(current, l.device, l.message, target, latest.virtual_console);
-      if (same) {
-        notify('That control is already mapped to this widget', 'warning');
-        return;
-      }
-      if (others.length) {
-        const used = others.map((m) => describeInputTarget(latest, m.target)).join(', ');
-        const ok = window.confirm(
-          `${describeInputMessage(l.message)} on ${l.device} is already mapped to ${used}.\n\nMap it here too? The control will drive both, and its LED shows the first mapping only.`,
-        );
-        if (!ok) return;
-      }
-      const mapping = { id: nextId(current), device: l.device, message: l.message, target };
-      if (await run({ type: 'set_input_mappings', mappings: [...current, mapping] })) {
-        notify(`Mapped ${describeInputMessage(l.message)} on ${l.device}`, 'info');
-      }
-    });
   }
 
   // Leaving the screen ends a pending learn.

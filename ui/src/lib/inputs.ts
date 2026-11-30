@@ -1,8 +1,8 @@
 // Pure helpers of the Devices screen: how controllers and mappings are
 // listed. What a mapping does, and whether two of them clash, is the core's
 // (see `describeInputTarget` and `mappingConflicts` in `show.ts`).
-import { mappingConflicts } from './show';
-import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, VirtualConsole } from './protocol';
+import { mappingConflicts, nextId } from './show';
+import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, InputTarget, VirtualConsole } from './protocol';
 
 export type ControllerRow = {
   name: string;
@@ -95,4 +95,16 @@ export function matchesQuery(text: string, query: string): boolean {
  */
 export function sharedWith(mappings: InputMapping[], m: InputMapping, console?: VirtualConsole): InputMapping[] {
   return mappingConflicts(mappings, m.device, m.message, m.target, console).others;
+}
+
+/**
+ * The mappings after learning `learned` for `target`: appended with a new id,
+ * or, with `replace` (a mapping id), that mapping takes the new control and
+ * keeps its id and target.
+ */
+export function withLearned(mappings: InputMapping[], learned: { device: string; message: InputMessage }, target: InputTarget, replace?: number): InputMapping[] {
+  if (replace !== undefined) {
+    return mappings.map((m) => (m.id === replace ? { ...m, device: learned.device, message: learned.message } : m));
+  }
+  return [...mappings, { id: nextId(mappings), device: learned.device, message: learned.message, target }];
 }

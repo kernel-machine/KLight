@@ -2,8 +2,9 @@
   import { app, pref, run, setPref } from '../../lib/app.svelte';
   import { groupMappings, matchesQuery, sharedWith, type ControllerRow } from '../../lib/inputs';
   import { describeInputMessage, describeInputTarget } from '../../lib/show';
+  import type { InputMapping } from '../../lib/protocol';
 
-  let { rows }: { rows: ControllerRow[] } = $props();
+  let { rows, learningFor, relearn, cancelLearn }: { rows: ControllerRow[]; learningFor: string | null; relearn: (m: InputMapping) => void; cancelLearn: () => void } = $props();
 
   const show = $derived(app.s.show!);
   let query = $state('');
@@ -18,7 +19,7 @@
     setPref('devices.openGroups', openGroups);
   }
 
-  const text = (m: (typeof show.input_mappings)[number]) => `${describeInputMessage(m.message)} ${describeInputTarget(show, m.target)} ${m.device}`;
+  const text = (m: InputMapping) => `${describeInputMessage(m.message)} ${describeInputTarget(show, m.target)} ${m.device}`;
   const groups = $derived(
     groupMappings(show.input_mappings, rows.map((r) => r.name)).map((g) => ({
       device: g.device,
@@ -56,7 +57,14 @@
               {/if}
             </td>
             <td>{describeInputTarget(show, m.target)}</td>
-            <td><button title="Remove mapping" aria-label="Remove mapping" onclick={() => remove(m.id)}>×</button></td>
+            <td class="actions">
+              {#if learningFor === `mapping:${m.id}`}
+                <span class="muted">Waiting…</span> <button onclick={cancelLearn}>Cancel</button>
+              {:else}
+                <button title="Learn another control for this mapping" disabled={learningFor !== null} onclick={() => relearn(m)}>Re-learn</button>
+              {/if}
+              <button title="Remove mapping" aria-label="Remove mapping" onclick={() => remove(m.id)}>×</button>
+            </td>
           </tr>
         {/each}
       </tbody>

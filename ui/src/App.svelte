@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, pref, run, setPref } from './lib/app.svelte';
+  import { app, goto, pref, run, setPref } from './lib/app.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import MasterBar from './components/MasterBar.svelte';
   import DmxMonitor from './components/DmxMonitor.svelte';
@@ -17,9 +17,7 @@
     { id: 'desk', label: 'Simple Desk' },
     { id: 'devices', label: 'Devices' },
   ] as const;
-  type TabId = (typeof tabs)[number]['id'];
 
-  let tab = $state<TabId>(pref<TabId>('tab', 'vc'));
   let monitor = $state(false);
   let theme = $state(pref<'dark' | 'light'>('theme', 'dark'));
 
@@ -28,7 +26,7 @@
     app.s.connection === 'connected' && app.s.permission === 'full' && app.s.runtime?.state.mode === 'Design',
   );
 
-  $effect(() => setPref('tab', tab));
+  $effect(() => setPref('tab', app.tab));
   $effect(() => {
     document.documentElement.dataset.theme = theme;
     setPref('theme', theme);
@@ -40,7 +38,7 @@
     <div class="brand">kLight</div>
     <nav>
       {#each tabs as t (t.id)}
-        <button class:active={tab === t.id} onclick={() => (tab = t.id)}>{t.label}</button>
+        <button class:active={app.tab === t.id} onclick={() => goto(t.id)}>{t.label}</button>
       {/each}
     </nav>
     <div class="row">
@@ -56,13 +54,13 @@
       <div class="panel waiting">
         {#if app.s.connection === 'connected'}Loading show…{:else}Connecting to the engine…{/if}
       </div>
-    {:else if tab === 'fixtures'}
+    {:else if app.tab === 'fixtures'}
       <Fixtures />
-    {:else if tab === 'fx'}
+    {:else if app.tab === 'fx'}
       <Fx />
-    {:else if tab === 'vc'}
+    {:else if app.tab === 'vc'}
       <VirtualConsole />
-    {:else if tab === 'desk'}
+    {:else if app.tab === 'desk'}
       <SimpleDesk />
     {:else}
       <Devices />

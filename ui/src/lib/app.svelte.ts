@@ -12,14 +12,23 @@ export const client = new EngineClient(
   params.get('token'),
 );
 
+export type TabId = 'fixtures' | 'fx' | 'vc' | 'desk' | 'devices';
+
 class AppState {
   /** Immutable snapshot of what the engine published: replaced, never mutated,
    *  so objects that did not change keep their identity across messages. */
   s = $state.raw<ClientState>(client.state);
   notices = $state<{ id: number; text: string; kind: 'error' | 'warning' | 'info' }[]>([]);
+  /** Current screen (a local preference). */
+  tab = $state<TabId>(pref<TabId>('tab', 'vc'));
 }
 
 export const app = new AppState();
+
+/** Switches screen. */
+export function goto(tab: TabId) {
+  app.tab = tab;
+}
 let lastStatus: unknown = null;
 client.subscribe((s) => {
   app.s = s;
