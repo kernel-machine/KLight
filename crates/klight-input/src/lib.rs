@@ -2,6 +2,8 @@
 //! MIDI learn, controller profiles and colored feedback.
 
 pub mod feedback;
+#[cfg(feature = "link")]
+mod link;
 pub mod manager;
 pub mod mapping;
 pub mod midi;
@@ -13,7 +15,7 @@ use std::path::Path;
 pub use feedback::{
     Behavior, ControllerProfile, FeedbackTime, FeedbackTracker, Look, ProfileKind, WidgetState,
 };
-pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned};
+pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned, LinkStatus};
 pub use mapping::{InputEvent, Mapper, SoftTakeover, Waiting};
 
 /// Loads every QLC+ input profile (`*.qxi`) of a directory, keyed by file

@@ -44,6 +44,14 @@ pub struct InputDeviceStatus {
     pub last_message: Option<InputMessage>,
 }
 
+/// State of the Ableton Link driver.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LinkStatus {
+    /// Joined to the network: Link is the chosen tempo source.
+    pub enabled: bool,
+    pub peers: u32,
+}
+
 /// Result of MIDI learn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Learned {
@@ -88,6 +96,8 @@ struct Shared {
     bridges: Mutex<BTreeMap<String, ClientId>>,
     /// Faders and knobs whose physical control has not caught up yet.
     waiting: Mutex<Vec<Waiting>>,
+    #[cfg(feature = "link")]
+    link: crate::link::LinkShared,
 }
 
 pub struct InputManager {
@@ -141,6 +151,19 @@ impl InputManager {
                     .name("klight-osc".into())
                     .spawn(move || {
                         guarded("osc", &stop, || osc_supervisor(&*host, &tx, &shared, &stop));
+                    })?,
+            );
+        }
+        #[cfg(feature = "link")]
+        {
+            let (stop, shared, host) = (stop.clone(), shared.clone(), host.clone());
+            threads.push(
+                std::thread::Builder::new()
+                    .name("klight-link".into())
+                    .spawn(move || {
+                        guarded("ableton link", &stop, || {
+                            crate::link::link_loop(&*host, &shared.link, &stop)
+                        });
                     })?,
             );
         }
@@ -216,6 +239,14 @@ impl InputManager {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// The Ableton Link driver; `None` when built without it.
+    pub fn link_status(&self) -> Option<LinkStatus> {
+        #[cfg(feature = "link")]
+        return Some(self.shared.link.status());
+        #[cfg(not(feature = "link"))]
+        None
     }
 
     pub fn stop(mut self) {

@@ -750,6 +750,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "klight-fixtures",
+ "klight-link",
  "klight-model",
  "midir",
  "proptest",
