@@ -14,6 +14,7 @@ use crate::patch::{
     AreaCalibration, AreaEdge, FixtureGroup, OutputAssignment, PatchedFixture, Universe,
 };
 use crate::show::{Show, ShowSettings};
+use crate::stage::StagePlacement;
 use crate::validate::{AddressConflict, PatchError};
 use crate::vc::{Arrangement, DuplicateStep, FaderBankBinding, SliderMode, VirtualConsole, Widget};
 
@@ -166,6 +167,20 @@ pub enum Command {
         fixtures: Vec<FixtureId>,
         area: AreaId,
         edge: AreaEdge,
+    },
+    /// Size of the stage plan, in metres (SPEC §7.8).
+    SetStageSize {
+        width_m: f32,
+        depth_m: f32,
+    },
+    /// Adds or replaces where fixtures are on the stage plan: all or none,
+    /// one undo step (a drag of several fixtures is one command).
+    PlaceFixtures {
+        placements: Vec<StagePlacement>,
+    },
+    /// Takes fixtures off the stage plan (those not on it are ignored).
+    UnplaceFixtures {
+        fixtures: Vec<FixtureId>,
     },
     SetPalette {
         palette: Palette,
@@ -458,6 +473,9 @@ impl Command {
                 | Command::DeleteArea { .. }
                 | Command::SetAreaCalibration { .. }
                 | Command::CalibrateAreaEdge { .. }
+                | Command::SetStageSize { .. }
+                | Command::PlaceFixtures { .. }
+                | Command::UnplaceFixtures { .. }
                 | Command::SetPalette { .. }
                 | Command::RemovePalette { .. }
                 | Command::SetFunction { .. }

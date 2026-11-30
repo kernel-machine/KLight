@@ -451,3 +451,27 @@ fn palette_buttons_load_from_the_v5_example() {
     let previous = console.find(WidgetId(13)).unwrap();
     assert_eq!((previous.props.palette, previous.props.group), (None, None));
 }
+
+#[test]
+fn files_without_a_stage_layout_load_with_the_default_one() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/show_v5.json");
+    let show = parse_show_bytes(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(show.stage, klight_model::StageLayout::default());
+}
+
+#[test]
+fn the_stage_layout_survives_a_save_and_a_load() {
+    use klight_model::{FixtureId, Mount, StagePlacement};
+    let mut show = klight_model::Show::new("stage");
+    show.stage.width_m = 20.0;
+    show.stage.fixtures.push(StagePlacement {
+        fixture: FixtureId(1),
+        x_m: 1.5,
+        y_m: 2.5,
+        height_m: 4.0,
+        rotation_deg: 90.0,
+        mount: Mount::Standing,
+    });
+    let bytes = serde_json::to_vec(&show).unwrap();
+    assert_eq!(parse_show_bytes(&bytes).unwrap().stage, show.stage);
+}
