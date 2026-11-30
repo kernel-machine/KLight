@@ -115,7 +115,7 @@
     {/each}
   </div>
   <p class="muted small">
-    Blue border: set by the values above. Orange border: set by hand (× gives it back). Dashed orange: held at its
+    Blue border: set by the values above. Orange border: set by hand (↺ gives it back). Dashed orange: held at its
     default because the other byte of its 16-bit channel is set by hand. Dimmed: not set by this scene.
     The small number is the output right now.
   </p>

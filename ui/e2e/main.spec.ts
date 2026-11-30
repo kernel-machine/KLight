@@ -532,6 +532,7 @@ test('a color wheel fixture offers its wheel colors instead of a free picker', a
   await pan.fill('100');
   await pan.press('Enter');
   await expect(finePan).toHaveClass(/\bpaired\b/);
+  // Nothing to release: the Release badge is there but only active on channels set by hand.
   await expect(finePan.getByRole('button', { name: /^Release/ })).toBeDisabled();
   // Regression: the dashed border removed the thick one that marks where a
   // fixture starts. Pan is its first channel: paired once only Pan Fine is set.

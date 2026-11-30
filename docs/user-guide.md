@@ -113,7 +113,7 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
 - **Simple Desk**: tap a group or some fixtures, then an intention (intensity,
   color, position in degrees, fan, gobo, strobe in Hz). Save as a scene or
   update a palette. A DMX channel held by a channel fader of the console shows
-  its name ("VC: …"); × releases it there too.
+  its name ("VC: …"); the ↺ badge releases it there too.
 - **Devices**: assign each universe its interface (recognised by USB serial
   number), configure MIDI/OSC controllers and use *MIDI learn*.
 
@@ -143,7 +143,7 @@ name of its function. Change the binding and the name follows; unbind it and it
 is "Fader" again. A name you typed yourself is never replaced.
 
 **Taking and releasing.** A fader does nothing until you move it: then it takes
-its channels and lights up. *Release* under the fader gives the channels back to
+its channels and lights up. The ↺ badge on the fader gives the channels back to
 what plays below, at once or in the fader's *Release fade* (in beats). A *Button*
 can do the same with the actions *Release bank* (every channel fader in the
 button's frame) and *Release all faders*. Neither touches the channels you set
@@ -226,7 +226,7 @@ does not grab the channel back by being nudged. The LED of a channel fader is on
 while it holds its channels and off otherwise.
 
 **Release from the controller.** With a channel fader selected, *Learn release*
-maps a key to the *Release* button under it; its LED is on while there is
+maps a key to the ↺ release badge on it; its LED is on while there is
 something to release. A *Release bank* or *Release all faders* button is mapped
 with its own *MIDI learn*, like any button. One key can be mapped to several of
 them, to release them together.
