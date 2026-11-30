@@ -185,7 +185,7 @@ With Live, or `LinkHut` from the Link repository
 (`cmake -S crates/klight-link/vendor/link -B target/linkhut && cmake --build target/linkhut --target LinkHut`),
 on the same network:
 
-1. Choose *Ableton Link* in the status bar: the peer count appears and kLight
+1. Choose *Ableton Link* in *Devices*: the status bar shows the peers and kLight
    takes the session's tempo.
 2. Change the tempo in Live: kLight follows it, with no visible jump in a
    running effect.

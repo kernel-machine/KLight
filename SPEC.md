@@ -996,8 +996,11 @@ Main screens:
 4. **Simple Desk** — **selection**-based programmer: tap a group (or single
    fixtures), then an intention or a palette ("Red", "Drums", 60° fan). Save
    into a scene or update a palette.
-5. **Devices** — global inputs on the left (MIDI/OSC, profiles, mappings,
-   MIDI learn) and outputs on the right (interface for each universe).
+5. **Devices** — global inputs on the left (tempo source, MIDI/OSC,
+   profiles, mappings, MIDI learn) and outputs on the right (interface for
+   each universe).
+   - The **tempo source** menu (§8.4) opens the inputs, with the state of the
+     chosen source.
    - One **card per controller**, detected and/or configured (and also one
      only named by mappings, so an unplugged controller stays visible): name,
      kind, state (connected, not connected, not configured), feedback profile,
@@ -1023,11 +1026,12 @@ Main screens:
 
 Always visible:
 - **Status bar**: output interface status, connected controllers, tick
-  jitter, last autosave, connected remote clients, Design/Show mode, BPM, the
-  tempo source menu (§8.4) with the state of the chosen source (waiting,
-  following, lost, suspended; Link peers) and the **Sync** button while it is
-  suspended.
+  jitter, last autosave, connected remote clients, Design/Show mode, BPM and
+  the state of the chosen tempo source (§8.4: waiting, following, lost,
+  suspended; Link peers).
 - **Blackout** and **grand master** always reachable.
+- **Sync** (§8.4), below *Tap* in the same bar: shown while an external tempo
+  source is chosen, enabled while it is suspended.
 - **DMX monitor** (channels per universe) that can be opened from any screen.
 
 The scene editor is laid out in the order of the work: a header (name; a

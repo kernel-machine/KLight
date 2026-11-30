@@ -3,6 +3,7 @@
   import ControllerCard from '../components/devices/ControllerCard.svelte';
   import MappingList from '../components/devices/MappingList.svelte';
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
+  import TempoSource from '../components/devices/TempoSource.svelte';
   import { controllerRows } from '../lib/inputs';
   import { useActivity } from '../lib/activity.svelte';
   import { describeInputMessage as describeMsg } from '../lib/show';
@@ -78,6 +79,7 @@
 <div class="devices">
   <section class="panel">
     <h2>Inputs</h2>
+    <TempoSource />
     {#each rows as row (row.name)}
       <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
     {:else}<span class="muted">No MIDI/OSC devices.</span>{/each}

@@ -114,8 +114,9 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   color, position in degrees, fan, gobo, strobe in Hz). Save as a scene or
   update a palette. A DMX channel held by a channel fader of the console shows
   its name ("VC: …"); the ↺ badge releases it there too.
-- **Devices**: assign each universe its interface (recognised by USB serial
-  number), configure MIDI/OSC controllers and use *MIDI learn*.
+- **Devices**: choose the tempo source (see *Tempo*), assign each universe its
+  interface (recognised by USB serial number), configure MIDI/OSC controllers
+  and use *MIDI learn*.
 
 Blackout and grand master are always at the top; the DMX monitor can be opened
 from any screen. The bottom bar shows output status, controllers, jitter, last
@@ -123,8 +124,9 @@ save, connected clients, mode, BPM and the tempo source.
 
 ## Tempo
 
-Beats drive chasers, effects and fades set in beats. The *Tempo* menu in the
-bottom bar chooses where the tempo comes from, one source at a time:
+Beats drive chasers, effects and fades set in beats. The *Tempo source* menu, at
+the top of the inputs in *Devices*, chooses where the tempo comes from, one
+source at a time:
 
 - **Tap** (how kLight starts): the *Tap* button, a tap button of the console or
   a mapped control.
@@ -136,9 +138,10 @@ bottom bar chooses where the tempo comes from, one source at a time:
   at the tempo kLight shows then.
 
 With MIDI clock or Link chosen, a **tap takes over**: kLight keeps your tempo
-until you press **Sync** in the bottom bar (or a console button set to *Resume
-sync*, or a control mapped to it in *Devices*), which blinks meanwhile. Choosing
-a source in the menu does the same. There is no timeout.
+until you press **Sync**, below *Tap* in the bar on the right (or a console
+button set to *Resume sync*, which blinks meanwhile, or a control mapped to
+*Resume sync* in *Devices*). Choosing a source in the menu does the same. There
+is no timeout.
 
 If the source disappears, the tempo keeps running at its last value and the bar
 says so. The choice is not saved in the show: kLight starts on *Tap* (after a

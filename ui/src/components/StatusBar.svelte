@@ -1,16 +1,13 @@
 <script lang="ts">
-  import { app, run } from '../lib/app.svelte';
+  import { app } from '../lib/app.svelte';
   import { useActivity } from '../lib/activity.svelte';
   import { syncState } from '../lib/core';
-  import { SYNC_SOURCES, tempoLabel } from '../lib/tempo';
-  import type { SyncSource } from '../lib/protocol';
+  import { tempoLabel } from '../lib/tempo';
 
   const st = $derived(app.s.status);
   const rt = $derived(app.s.runtime?.state);
   const conn = $derived(app.s.connection);
-  const disabled = $derived(app.s.connection !== 'connected' || app.s.permission === 'read_only');
-  const sync = $derived(rt ? syncState(rt.tempo) : 'Off');
-  const tempo = $derived(rt ? tempoLabel(rt.tempo, sync, st?.link) : null);
+  const tempo = $derived(rt ? tempoLabel(rt.tempo, syncState(rt.tempo), st?.link) : null);
 
   function ago(ms: number | null | undefined): string {
     if (!ms) return 'never';
@@ -45,27 +42,7 @@
   {/if}
   {#if rt && tempo}
     <span class="badge {rt.mode === 'Show' ? 'warn' : ''}">{rt.mode}</span>
-    <!-- Together, so the Sync button never wraps away from what it resumes. -->
-    <span class="tempo">
-      <span class="badge {tempo.warn ? 'warn' : ''}">{rt.tempo.bpm.toFixed(1)} BPM · {tempo.text}</span>
-      <label class="source">
-        Tempo
-        <select
-          aria-label="Tempo source"
-          {disabled}
-          value={rt.tempo.sync ?? 'Tap'}
-          onchange={(e) => run({ type: 'set_tempo_source', source: e.currentTarget.value as SyncSource })}
-        >
-          {#each SYNC_SOURCES as s (s.value)}
-            {@const missing = s.value === 'Link' && !!st && !st.link}
-            <option value={s.value} disabled={missing}>{s.label}{missing ? ' (not in this build)' : ''}</option>
-          {/each}
-        </select>
-      </label>
-      {#if sync === 'Suspended'}
-        <button class="sync" {disabled} title="Follow the tempo source again" onclick={() => run({ type: 'resume_sync' })}>Sync</button>
-      {/if}
-    </span>
+    <span class="badge {tempo.warn ? 'warn' : ''}">{rt.tempo.bpm.toFixed(1)} BPM · {tempo.text}</span>
   {/if}
   {#if app.s.runtime?.warnings.length}
     <span class="badge warn" title={app.s.runtime.warnings.join('\n')}>{app.s.runtime.warnings.length} warnings</span>
@@ -75,9 +52,5 @@
 <style>
   .lamp { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--border); margin-right: 4px; vertical-align: middle; transition: background 0.1s, box-shadow 0.1s; }
   .lamp.on { background: var(--ok, #3ecf6e); box-shadow: 0 0 6px var(--ok, #3ecf6e); }
-  .tempo { display: flex; align-items: center; gap: 6px; }
-  .source { display: flex; align-items: center; gap: 4px; }
-  .source select { font-size: 12px; padding: 0 4px; }
-  .sync { font-size: 12px; font-weight: 700; padding: 1px 12px; border-radius: 999px; background: var(--warn); border-color: var(--warn); color: #000; }
-  footer { align-items: center; display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; }
+  footer { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; }
 </style>
