@@ -3,6 +3,7 @@
 
 pub mod color_sequence;
 pub mod convert;
+pub mod decode;
 pub mod profile;
 pub mod qxf;
 pub mod qxi;
@@ -16,6 +17,7 @@ pub use convert::{
     apply_calibration, limits_to_dmx, nearest_wheel_value, orient_pan_tilt, unorient_pan_tilt,
     Converter, Ignored, Resolved,
 };
+pub use decode::{decode_head, HeadLook};
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};
