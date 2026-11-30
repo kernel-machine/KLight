@@ -54,6 +54,10 @@ impl Default for HeadLook {
 /// the fixture address): the coarse byte alone is scaled like the engine
 /// does (`v × 257`), with a fine byte the two are joined. `None` if the coarse
 /// byte is not in `channels`; a missing fine byte reads as 0.
+/// Rate (Hz, slowest..fastest) assumed for a strobe range the definition does
+/// not give in Hz.
+const NOMINAL_STROBE_HZ: (f32, f32) = (1.0, 25.0);
+
 fn read16(slot: &Slot, channels: &[u8]) -> Option<u16> {
     let coarse = u16::from(*channels.get(usize::from(slot.offset))?);
     Some(match slot.fine {
@@ -208,10 +212,11 @@ pub fn decode_head(conv: &Converter, head: u16, channels: &[u8]) -> HeadLook {
         if let Some(cap) = channel_of(s).and_then(|ch| capability_at(ch, byte)) {
             match cap.kind {
                 CapabilityKind::ShutterClosed => look.shutter_open = false,
-                CapabilityKind::Strobe {
-                    hz_min: Some(lo),
-                    hz_max: Some(hi),
-                } => {
+                CapabilityKind::Strobe { hz_min, hz_max } => {
+                    // A definition that gives no rate (QLC+ "slow to fast")
+                    // gets a nominal one across the range.
+                    let lo = hz_min.unwrap_or(NOMINAL_STROBE_HZ.0);
+                    let hi = hz_max.unwrap_or(NOMINAL_STROBE_HZ.1);
                     let span = f32::from(cap.max) - f32::from(cap.min);
                     let t = if span.abs() < f32::EPSILON {
                         0.0

@@ -305,3 +305,29 @@ fn shutter_strobe_and_gobo_are_read_from_their_capabilities() {
     );
     assert_eq!(decode_head(&c, 0, &frame).gobo, None);
 }
+
+#[test]
+fn a_strobe_without_hz_in_the_definition_gets_a_nominal_rate() {
+    // "Strobe from slow to fast" (8..250) gives no Hz in the QLC+ file.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/qlcplus/AFX/AFX-Spot-180-LED.qxf");
+    let def = klight_fixtures::parse_qxf(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mode = def.modes.first().unwrap();
+    let profile = FixtureProfile::build(&def, mode);
+    let c = conv(&def, &profile, Orientation::default(), None);
+    let slot = profile
+        .slots
+        .iter()
+        .find(|s| def.channels[usize::from(s.channel)].name == "Strobe")
+        .unwrap();
+    let rate = |byte: u8| {
+        let mut frame = vec![0u8; usize::from(profile.footprint)];
+        frame[usize::from(slot.offset)] = byte;
+        decode_head(&c, 0, &frame).strobe_hz
+    };
+    assert_eq!(rate(0), None, "open");
+    let slow = rate(9).unwrap();
+    let fast = rate(250).unwrap();
+    assert!(slow > 0.0 && fast > slow, "{slow} {fast}");
+    assert_eq!(rate(255), None, "open again");
+}
