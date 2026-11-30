@@ -298,7 +298,7 @@
     </div>
     <div class="val">{p.area !== null ? (focus ? `${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : '') : `${Math.round(level * 100)}%`}</div>
   {:else if widget.kind.type === 'slider'}
-    <div class="label" title={p.label}>{p.label}</div>
+    <div class="label" class:rel={channelFader && taken} title={p.label}>{p.label}</div>
     <div class="fader-box">
       <input
         type="range"
@@ -400,9 +400,10 @@
   .sel { outline: 2px dashed var(--warn); }
   /* A channel fader that holds its channels is lit. */
   .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
-  /* Round badge in the corner (the resize handle owns the right one). */
-  .release { position: absolute; left: 3px; bottom: 3px; z-index: 2; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
+  /* Round badge in the top corner, clear of the value; the name leaves room for it. */
+  .release { position: absolute; left: 3px; top: 3px; z-index: 2; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
   .release:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 25%, var(--panel)); border-color: var(--warn); }
+  .w.slider > .label.rel { padding-inline: 26px 4px; }
   .label { font-size: 12px; padding: 2px 4px; text-align: center; }
   /* A fader is narrow and its name says what it moves: two lines at most, the
      whole of it as a tooltip. */
