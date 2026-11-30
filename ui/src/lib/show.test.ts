@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { beatFlash } from './beat';
-import { channelMap, colorSequence, describeInputTarget, frameFromFunctions, frameKind, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
+import { channelMap, colorSequence, describeInputTarget, frameFromFunctions, foldersIn, frameKind, functionsIn, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
 import { sceneValueColor } from './core';
 import type { InputMapping, InputTarget, Show, VirtualConsole, Widget } from './protocol';
 
@@ -193,14 +193,34 @@ describe('frameFromFunctions', () => {
 });
 
 describe('function tree helpers', () => {
-  const fn = (id: number, name: string, folder: number | null, type = 'scene') => ({ id, name, folder, kind: { type } }) as never;
+  // The order is the core's: the show must be one it accepts.
+  const kinds: Record<string, object> = {
+    scene: { type: 'scene', values: [] },
+    chaser: { type: 'chaser', steps: [], hold: { ms: 1000 } },
+  };
+  const fn = (id: number, name: string, folder: number | null, type = 'scene') => ({ id, name, folder, kind: kinds[type] }) as never;
   const s = {
+    schema_version: 5,
+    name: 't',
     functions: [fn(1, 'b', null), fn(2, 'a', 10), fn(3, 'c', 11), fn(4, 'x', null, 'chaser')],
     function_folders: [
       { id: 10, category: 'scene', name: 'F', parent: null },
       { id: 11, category: 'scene', name: 'G', parent: 10 },
     ],
   } as unknown as Show;
+  it('lists in natural order, as the FX tree does', () => {
+    const t = {
+      schema_version: 5,
+      name: 't',
+      functions: [fn(1, 'Scene 10', null), fn(2, 'Scene 2', null), fn(3, 'scene 1', null)],
+      function_folders: [
+        { id: 20, category: 'scene', name: 'Folder 10', parent: null },
+        { id: 21, category: 'scene', name: 'Folder 2', parent: null },
+      ],
+    } as unknown as Show;
+    expect(functionsIn(t, 'scene', null).map((f) => f.id)).toEqual([3, 2, 1]);
+    expect(foldersIn(t, 'scene', null).map((f) => f.id)).toEqual([21, 20]);
+  });
   it('lists a type, folder by folder', () => {
     expect(functionsUnder(s, 'scene', null).map((f) => f.id)).toEqual([1, 2, 3]);
     expect(functionsUnder(s, 'scene', 10).map((f) => f.id)).toEqual([2, 3]);

@@ -22,8 +22,8 @@ use klight_model::vc::{
 };
 use klight_model::{
     ActiveFunction, AnimationControl, AreaId, ChannelRef, Color, Command, EffectOverrides,
-    FixtureId, FunctionCategory, FunctionId, GroupId, GroupLayout, MatrixEffect, MovementEffect,
-    Rgb8, Scene, SceneValue, Show, Target, TimeValue, UniverseId, WidgetId,
+    FixtureId, FolderId, FunctionCategory, FunctionId, GroupId, GroupLayout, MatrixEffect,
+    MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TimeValue, UniverseId, WidgetId,
 };
 use wasm_bindgen::prelude::*;
 
@@ -121,6 +121,38 @@ impl ShowView {
             return None;
         };
         Some(inspect::chaser_times(chaser, bpm))
+    }
+
+    /// Ids of the functions of a type (JSON `FunctionCategory`) directly in a
+    /// folder (none: the top level), in the order the FX tree lists them.
+    pub fn function_ids_in_of(
+        &self,
+        category: &str,
+        folder: Option<u32>,
+    ) -> Result<Vec<u32>, String> {
+        let category: FunctionCategory = parse(category, "function type")?;
+        Ok(
+            klight_model::tree::functions_in(&self.show, category, folder.map(FolderId))
+                .into_iter()
+                .map(|f| f.0)
+                .collect(),
+        )
+    }
+
+    /// Ids of the subfolders of a folder (none: the top level of the type), in
+    /// the order the FX tree lists them.
+    pub fn folder_ids_in_of(
+        &self,
+        category: &str,
+        parent: Option<u32>,
+    ) -> Result<Vec<u32>, String> {
+        let category: FunctionCategory = parse(category, "function type")?;
+        Ok(
+            klight_model::tree::folders_in(&self.show, category, parent.map(FolderId))
+                .into_iter()
+                .map(|f| f.0)
+                .collect(),
+        )
     }
 
     pub fn scene_light_looks_of(&self, id: u32) -> Option<Vec<inspect::LightLook>> {
@@ -412,6 +444,24 @@ impl ShowView {
     /// engine plays them; undefined if the function is not a chaser.
     pub fn chaser_times(&self, id: u32, bpm: f64) -> Option<String> {
         self.chaser_times_of(id, bpm).map(|t| to_json(&t))
+    }
+
+    /// Ids of the functions of a type (JSON `FunctionCategory`) directly in a
+    /// folder (undefined: the top level), in FX tree order.
+    pub fn function_ids_in(
+        &self,
+        category: &str,
+        folder: Option<u32>,
+    ) -> Result<Vec<u32>, JsError> {
+        self.function_ids_in_of(category, folder)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Ids of the subfolders of a folder (undefined: the top level of the
+    /// type), in FX tree order.
+    pub fn folder_ids_in(&self, category: &str, parent: Option<u32>) -> Result<Vec<u32>, JsError> {
+        self.folder_ids_in_of(category, parent)
+            .map_err(|e| JsError::new(&e))
     }
 
     /// JSON `LightLook[]`: color and intensity the scene gives each of its
@@ -949,6 +999,20 @@ mod tests {
         let blackout = r#"{"type":"button","action":"Blackout"}"#;
         assert_eq!(widget_uses_function_json(blackout, None), Ok(false));
         assert!(widget_uses_function_json("{", None).is_err());
+    }
+
+    #[test]
+    fn tree_order_comes_from_the_core() {
+        let show = r#"{"schema_version":5,"name":"t","functions":[
+            {"id":1,"name":"Scene 10","kind":{"type":"scene","values":[]}},
+            {"id":2,"name":"Scene 2","kind":{"type":"scene","values":[]}}],
+            "function_folders":[{"id":4,"category":"scene","name":"B"},
+            {"id":3,"category":"scene","name":"a"}]}"#;
+        let v = ShowView::from_json(show).unwrap();
+        assert_eq!(v.function_ids_in_of("\"scene\"", None).unwrap(), vec![2, 1]);
+        assert_eq!(v.folder_ids_in_of("\"scene\"", None).unwrap(), vec![3, 4]);
+        assert!(v.function_ids_in_of("\"chaser\"", None).unwrap().is_empty());
+        assert!(v.function_ids_in_of("nope", None).is_err());
     }
 
     #[test]

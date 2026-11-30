@@ -211,6 +211,16 @@ export function sceneLights(show: Show, functionId: number): SceneLights {
   return json ? (JSON.parse(json) as SceneLights) : { members: [], fixtures: [] };
 }
 
+/** Ids of the functions of a type directly in a folder (`null`: the top level), in FX tree order; from the core. */
+export function functionIdsIn(show: Show, category: FunctionCategory, folder: number | null): number[] {
+  return Array.from(view(show).view.function_ids_in(JSON.stringify(category), folder ?? undefined));
+}
+
+/** Ids of the subfolders of a folder (`null`: the top level of the type), in FX tree order; from the core. */
+export function folderIdsIn(show: Show, category: FunctionCategory, parent: number | null): number[] {
+  return Array.from(view(show).view.folder_ids_in(JSON.stringify(category), parent ?? undefined));
+}
+
 /** Hold and fade of every step of a chaser at `bpm`, as the engine plays them; from the core. */
 export function chaserTimes(show: Show, functionId: number, bpm: number): ChaserTimes | null {
   const json = view(show).view.chaser_times(functionId, bpm);

@@ -3,22 +3,23 @@
   import type { Widget } from '../lib/protocol';
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
+  import { selection } from '../lib/vcSelection.svelte';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
   import { padFromFocus, knobFromZoom, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
 
   let {
     widget,
     design,
-    selected,
-    onselect,
+    ancestorSelected = false,
     onmove,
     onresize,
   }: {
     widget: Widget;
     design: boolean;
-    selected: number | null;
-    onselect: (id: number) => void;
-    onmove: (id: number, dx: number, dy: number) => void;
+    /** A frame above is selected: it carries this widget when it moves. */
+    ancestorSelected?: boolean;
+    /** The selection was dragged by (dx, dy) grid-snapped pixels. */
+    onmove: (dx: number, dy: number) => void;
     onresize: (id: number, width: number, height: number) => void;
   } = $props();
 
@@ -130,17 +131,24 @@
   const beat = createBeatLamp(() => isTap);
 
   let drag: { x: number; y: number } | null = null;
-  let offset = $state({ x: 0, y: 0 });
+  const chosen = $derived(design && selection.has(widget.id));
+  // The selected widgets go together; one under a selected frame goes with the frame.
+  const offset = $derived(chosen && !ancestorSelected && selection.drag ? selection.drag : { x: 0, y: 0 });
 
-  /** Grid step of moves and resizes (the dots of the canvas are two steps apart). */
+  /** Grid step of resizes (always 10 px; moves follow the grid toggle). */
   const GRID = 10;
   const snap = (v: number) => Math.round(v / GRID) * GRID;
 
   function down(e: PointerEvent) {
     if (design) {
       e.stopPropagation();
-      onselect(widget.id);
+      if (e.shiftKey) {
+        selection.click(widget.id, true);
+        return;
+      }
+      selection.grab(widget.id);
       drag = { x: e.clientX, y: e.clientY };
+      selection.dragging = true;
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
@@ -149,34 +157,30 @@
     }
   }
   function move(e: PointerEvent) {
-    if (drag) offset = { x: e.clientX - drag.x, y: e.clientY - drag.y };
+    if (drag) selection.drag = { x: selection.snap(e.clientX - drag.x), y: selection.snap(e.clientY - drag.y) };
   }
-  // After a drop the widget keeps its (snapped) offset until the new position
-  // arrives from the engine; resetting it immediately would flash the widget
-  // back to its old position for one round trip.
-  let settleTimer: ReturnType<typeof setTimeout> | undefined;
-  $effect(() => {
-    void p.x;
-    void p.y;
-    clearTimeout(settleTimer);
-    if (!drag) offset = { x: 0, y: 0 };
-  });
   function up() {
     if (design && drag) {
-      const dx = snap(offset.x);
-      const dy = snap(offset.y);
+      const d = selection.drag;
       drag = null;
-      if (dx || dy) {
-        offset = { x: dx, y: dy };
-        onmove(widget.id, dx, dy);
-        // Fallback if the move is rejected and the position never changes.
-        settleTimer = setTimeout(() => (offset = { x: 0, y: 0 }), 1500);
-      } else {
-        offset = { x: 0, y: 0 };
+      selection.dragging = false;
+      if (d && (d.x || d.y)) onmove(d.x, d.y);
+      else {
+        selection.drag = null;
+        // A plain click inside a selection keeps that widget only.
+        selection.click(widget.id, false);
       }
       return;
     }
     if (!design && widget.kind.type === 'button' && widget.kind.action === 'Flash') run({ type: 'widget_release', id: widget.id });
+  }
+
+  /** A drag the browser took away (pointercancel, lost capture): nothing moves. */
+  function cancel() {
+    if (!drag) return;
+    drag = null;
+    selection.dragging = false;
+    selection.drag = null;
   }
 
   // ---- resizing by the bottom right corner (Design mode)
@@ -203,7 +207,7 @@
   function resizeDown(e: PointerEvent) {
     e.stopPropagation();
     if (e.button !== 0) return;
-    onselect(widget.id);
+    selection.set([widget.id]);
     // From the size on screen: the last one may not be confirmed yet.
     clearTimeout(sizeTimer);
     sizing = { x: e.clientX, y: e.clientY, width: size?.width ?? p.width, height: size?.height ?? p.height };
@@ -234,7 +238,7 @@
 
 <div
   class="w {widget.kind.type}"
-  class:sel={design && selected === widget.id}
+  class:sel={chosen}
   class:on={isOn}
   class:taken
   class:beat={beat.on}
@@ -243,6 +247,8 @@
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
+  onpointercancel={cancel}
+  onlostpointercapture={cancel}
   role="button"
   tabindex="0"
 >
@@ -256,7 +262,7 @@
       </div>
     {/if}
     {#each widget.children.filter((c) => c.props.page === page) as c (c.id)}
-      <VcWidget widget={c} {design} {selected} {onselect} {onmove} {onresize} />
+      <VcWidget widget={c} {design} ancestorSelected={ancestorSelected || chosen} {onmove} {onresize} />
     {/each}
   {:else if widget.kind.type === 'xy_pad'}
     <div class="label">{p.label}</div>

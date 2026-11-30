@@ -2564,3 +2564,114 @@ test('speed button: sets the speed of a running function and lights while it hol
   await expect.poll(async () => (await runtime(page)).state.active[0].speed).toBe(2);
   await expect(button).toHaveClass(/(^| )on( |$)/);
 });
+
+// ---- design editing (#11, item 7)
+
+const scene = (id: number, name: string) => ({ id, name, folder: null, kind: { type: 'scene', values: [] } });
+const props = (x: number, y: number, width: number, height: number, label: string) => ({
+  x, y, width, height, label, color: null, page: 0, channel: null, palette: null, group: null, speed: 1,
+});
+const buttonWidget = (id: number, x: number, y: number, label: string, fn: number | null) => ({
+  id, kind: { type: 'button', action: 'Toggle' }, props: props(x, y, 100, 60, label), function: fn, children: [],
+});
+const frameWidget = (id: number, x: number, y: number, children: object[]) => ({
+  id, kind: { type: 'frame', pages: 1, circular: false, page_names: [] }, props: props(x, y, 300, 200, 'Frame'), function: null, children,
+});
+
+async function openDesignConsole(page: Page, widgets: object[]) {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await sendCommands(page, [
+    { type: 'set_mode', mode: 'Design', pin: null },
+    // Ids and names no earlier test uses, so "next" is one of these.
+    { type: 'set_function', function: scene(901, 'ZZ row 1') },
+    { type: 'set_function', function: scene(902, 'ZZ row 2') },
+    { type: 'set_function', function: scene(910, 'ZZ row 10') },
+    { type: 'set_virtual_console', console: { widgets } },
+  ]);
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  await expect.poll(async () => (await runtime(page)).state.mode).toBe('Design');
+}
+
+async function consoleOf(page: Page) {
+  return (await showOf(page)).virtual_console.widgets as Array<{ id: number; function: number | null; props: { x: number; y: number; label: string }; children: Array<{ id: number; function: number | null }> }>;
+}
+
+test('design editing: copy and paste a frame with its children', async ({ page }) => {
+  await openDesignConsole(page, [
+    frameWidget(1, 20, 20, [buttonWidget(2, 10, 24, 'One', 901), buttonWidget(3, 120, 24, 'Two', 902)]),
+  ]);
+  await page.locator('.w.frame').first().locator('.title, .label').first().click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await page.locator('.canvas .w.frame').first().click({ position: { x: 5, y: 150 } });
+  await page.keyboard.press('Control+c');
+  await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
+  await page.keyboard.press('Control+v');
+  await expect.poll(async () => (await consoleOf(page)).length).toBe(2);
+  const [orig, copy] = await consoleOf(page);
+  expect(copy!.children.map((c) => c.function)).toEqual([901, 902]);
+  expect(new Set([orig!.id, ...orig!.children.map((c) => c.id), copy!.id, ...copy!.children.map((c) => c.id)]).size).toBe(6);
+  await page.getByRole('button', { name: '↶ Undo' }).click();
+  await expect.poll(async () => (await consoleOf(page)).length).toBe(1);
+});
+
+test('design editing: duplicate a row with the next function', async ({ page }) => {
+  await openDesignConsole(page, [buttonWidget(1, 20, 20, 'ZZ row 1', 901)]);
+  await page.locator('.w.button').first().click();
+  await page.getByRole('button', { name: 'Duplicate row…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Duplicate row' });
+  await dialog.getByLabel('Copies').fill('2');
+  await dialog.getByLabel('Each copy takes').selectOption('next_function');
+  await dialog.getByRole('button', { name: 'Duplicate' }).click();
+  await expect.poll(async () => (await consoleOf(page)).length).toBe(3);
+  const widgets = await consoleOf(page);
+  // Natural order: 1, 2, 10.
+  expect(widgets.map((w) => w.function)).toEqual([901, 902, 910]);
+  expect(widgets.map((w) => w.props.label)).toEqual(['ZZ row 1', 'ZZ row 2', 'ZZ row 10']);
+  const xs = widgets.map((w) => w.props.x);
+  expect(xs[1]! - xs[0]!).toBe(xs[2]! - xs[1]!);
+  expect(xs[1]! - xs[0]!).toBeGreaterThan(0);
+});
+
+test('design editing: cut and paste moves a widget into a frame', async ({ page }) => {
+  await openDesignConsole(page, [frameWidget(1, 20, 20, []), buttonWidget(2, 500, 20, 'Mover', 901)]);
+  await page.locator('.w.button', { hasText: 'Mover' }).click();
+  await page.keyboard.press('Control+x');
+  await page.locator('.canvas .w.frame').first().click({ position: { x: 5, y: 150 } });
+  await page.keyboard.press('Control+v');
+  await expect.poll(async () => (await consoleOf(page)).length).toBe(1);
+  const [frame] = await consoleOf(page);
+  // The same widget (same id), now inside the frame.
+  expect(frame!.children.map((c) => c.id)).toEqual([2]);
+  expect(frame!.children[0]!.function).toBe(901);
+  await page.getByRole('button', { name: '↶ Undo' }).click();
+  await expect.poll(async () => (await consoleOf(page)).length).toBe(2);
+});
+
+test('design editing: Delete in a dialog does not delete the widgets', async ({ page }) => {
+  await openDesignConsole(page, [buttonWidget(1, 20, 20, 'Keep', null)]);
+  await page.locator('.w.button').first().click();
+  await page.getByRole('button', { name: 'Duplicate row…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Duplicate row' });
+  await dialog.getByRole('heading').click();
+  await page.keyboard.press('Delete');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(await consoleOf(page)).toHaveLength(1);
+});
+
+test('design editing: multi-select, move together, align left', async ({ page }) => {
+  await openDesignConsole(page, [buttonWidget(1, 20, 20, 'A', null), buttonWidget(2, 160, 120, 'B', null)]);
+  await page.locator('.w.button', { hasText: 'A' }).click();
+  await page.locator('.w.button', { hasText: 'B' }).click({ modifiers: ['Shift'] });
+  await expect(page.getByText('2 selected')).toBeVisible();
+  const a = await page.locator('.w.button', { hasText: 'A' }).boundingBox();
+  await page.mouse.move(a!.x + 20, a!.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(a!.x + 60, a!.y + 50, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await consoleOf(page)).map((w) => w.props.x)).not.toEqual([20, 160]);
+  const moved = await consoleOf(page);
+  expect(moved[0]!.props.x - 20).toBe(moved[1]!.props.x - 160);
+  expect(moved[0]!.props.y - 20).toBe(moved[1]!.props.y - 120);
+  await page.getByRole('button', { name: 'Align left' }).click();
+  await expect.poll(async () => new Set((await consoleOf(page)).map((w) => w.props.x)).size).toBe(1);
+});

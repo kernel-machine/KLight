@@ -650,8 +650,36 @@ refused.
   frame is "Fader bank". The names are ordinary labels: renaming the fixture or
   function later does not change them.
 
-In Design mode every widget, inside frames too, is resized by dragging its
-bottom right corner, in steps of 10 px.
+**Design mode editing.** Widgets, inside frames too, are resized by dragging
+their bottom right corner, always in steps of 10 px; moving snaps to 10 px while
+the **grid** is on (a toggle of the design toolbar, on by default; off, a move
+is 1 px). The operator can **select several widgets** (click, Shift-click, a
+rubber band) and move them together. The selection and the clipboard belong to
+the client; every change they cause is one core command and one undo step,
+and every rule below is computed by the core (§3).
+- **Paste** (`AddWidgets`): copies of widgets with their children, with new ids,
+  the same bindings and settings, their top left at the given place of a frame
+  (a page of it) or of the console. **Input mappings are never copied**: they
+  belong to the widget they were made for. A paste whose copy names a function,
+  area, fixture, channel, group or universe that no longer exists is refused.
+- **Move** (`MoveWidgets`): widgets move by the same offset, keeping the shape
+  of the selection (the offset is limited so that none goes above or left of
+  its frame). A widget selected together with its frame moves with the frame.
+- **Align and distribute** (`ArrangeWidgets`): left, right, top, bottom, center
+  (horizontal or vertical) of widgets that share a frame and a page; with three
+  or more, they can be spread at equal gaps between the first and the last.
+- **Duplicate** (`DuplicateWidgets`): *count* copies (1 to 64) of the widgets,
+  copy *i* shifted by *i* times an offset, in the same frame and page; a row is
+  an offset to the right, a column an offset down. Each copy may also take the
+  **next binding**, *i* steps on, for the widgets selected (never their
+  children): the next **function** of the same folder, in the order of the FX
+  tree (functions and folders are listed by name in natural order, case
+  ignored, "Scene 2" before "Scene 10", ties by id); the next **channel** of
+  the fixture (a 16-bit channel counts once) or the next address of a raw
+  binding; the same channel of the next **member** of a group. A fader or
+  button whose label was the name of its old function takes the name of the new
+  one. More copies than there are functions, channels, addresses or members
+  are refused, and nothing is created.
 
 **Design / Show** mode at core level: in Show mode commands that modify the
 structure are rejected. Switching to Design from remote clients requires a PIN.
@@ -989,7 +1017,8 @@ value its channel is given by the layers below (sent by the core); it is lit
 while taken and has a **Release** button under it. *Fader bank* in the design
 toolbar creates a bank (§7.6); its sizes and choices come from the core.
 
-Purely local preferences (zoom, theme) stay in the client. The current page of
+Purely local preferences (zoom, theme, the grid of the console) stay in the
+client, and so do the selection and the clipboard of the console. The current page of
 a frame is not one: it belongs to the core (§7.6).
 
 ---

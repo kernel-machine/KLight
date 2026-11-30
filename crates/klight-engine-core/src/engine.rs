@@ -14,8 +14,8 @@ use klight_model::runtime::{
 };
 use klight_model::validate::{self, PatchError};
 use klight_model::vc::{
-    speed_from_fader, step_page, ButtonAction, ChannelBinding, FramePage, SliderMode,
-    VirtualConsole, Widget, WidgetKind,
+    speed_from_fader, step_page, ButtonAction, ChannelBinding, FramePage, SliderMode, Widget,
+    WidgetKind,
 };
 use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
@@ -28,6 +28,10 @@ use klight_model::{EffectOverride, EffectOverrides};
 use crate::compile::{
     CompiledFunction, CompiledMatrix, CompiledMovement, CompiledShow, LogicalChannel, Merge, Role,
     StepContent, NO_ADDR, NO_CHANNEL,
+};
+use crate::console_edit::{
+    add_widgets, apply_arrange, apply_move, check_console, check_parent_page, duplicate_widgets,
+    find_mut, plan_arrange, plan_move, reparent_widgets,
 };
 use crate::effects::{
     cycle_turns, effect_size, movement_size, render_matrix, render_movement, Focus,
@@ -1595,20 +1599,7 @@ impl Engine {
             } => {
                 let compiled = self.compiled.clone();
                 self.edit(|s| {
-                    if let Some(parent) = parent {
-                        let layout = s
-                            .virtual_console
-                            .find(parent)
-                            .ok_or_else(|| CommandError::not_found(parent))?
-                            .kind
-                            .page_layout()
-                            .ok_or_else(|| CommandError::invalid("the widget is not a frame"))?;
-                        if page >= layout.pages {
-                            return Err(CommandError::invalid("the frame does not have that page"));
-                        }
-                    } else if page != 0 {
-                        return Err(CommandError::invalid("the console has no pages"));
-                    }
+                    check_parent_page(s, parent, page)?;
                     let before = s.virtual_console.ids();
                     let last = before.last().map_or(0, |id| id.0);
                     let bank = faders::fader_bank(
@@ -1641,46 +1632,70 @@ impl Engine {
                     Ok(Vec::new())
                 })
             }
+            Command::AddWidgets {
+                parent,
+                page,
+                x,
+                y,
+                widgets,
+            } => {
+                let compiled = self.compiled.clone();
+                self.edit(|s| {
+                    add_widgets(s, &compiled, parent, page, (x, y), widgets)?;
+                    Ok(Vec::new())
+                })
+            }
+            Command::MoveWidgets { ids, dx, dy } => {
+                let plan = plan_move(&self.show, &ids, dx, dy)?;
+                // Nothing to move (against the edge): not an undo step.
+                if plan.is_empty() {
+                    return Ok(Vec::new());
+                }
+                self.edit(|s| {
+                    apply_move(s, &plan);
+                    Ok(Vec::new())
+                })
+            }
+            Command::ReparentWidgets {
+                ids,
+                parent,
+                page,
+                x,
+                y,
+            } => {
+                let compiled = self.compiled.clone();
+                self.edit(|s| {
+                    reparent_widgets(s, &compiled, &ids, parent, page, (x, y))?;
+                    Ok(Vec::new())
+                })
+            }
+            Command::ArrangeWidgets { ids, arrangement } => {
+                let plan = plan_arrange(&self.show, &ids, arrangement)?;
+                if plan.is_empty() {
+                    return Ok(Vec::new());
+                }
+                self.edit(|s| {
+                    apply_arrange(s, &plan);
+                    Ok(Vec::new())
+                })
+            }
+            Command::DuplicateWidgets {
+                ids,
+                count,
+                dx,
+                dy,
+                step,
+            } => {
+                let compiled = self.compiled.clone();
+                self.edit(|s| {
+                    duplicate_widgets(s, &compiled, &ids, count, (dx, dy), &step)?;
+                    Ok(Vec::new())
+                })
+            }
             Command::SetVirtualConsole { mut console } => {
                 let compiled = self.compiled.clone();
                 self.edit(|s| {
-                    let mut unknown = Vec::new();
-                    console.for_each(&mut |w| {
-                        if w.props.area.is_some_and(|a| s.area(a).is_none()) {
-                            unknown.push(w.id.0.to_string());
-                        }
-                    });
-                    if !unknown.is_empty() {
-                        return Err(CommandError::invalid(format!(
-                            "widgets are on an area that does not exist: {}",
-                            unknown.join(", ")
-                        )));
-                    }
-                    if let Some(e) = console_binding_error(s, &compiled, &console) {
-                        return Err(CommandError::invalid(e));
-                    }
-                    let bad = console.bad_speed_buttons();
-                    if !bad.is_empty() {
-                        let list: Vec<String> = bad
-                            .iter()
-                            .map(|w| format!("{} (x{})", w.id.0, w.props.speed))
-                            .collect();
-                        return Err(CommandError::invalid(format!(
-                            "speed buttons need a factor from 1/16 to 16: {}",
-                            list.join(", ")
-                        )));
-                    }
-                    let lost = console.widgets_beyond_pages();
-                    if !lost.is_empty() {
-                        let list: Vec<String> = lost
-                            .iter()
-                            .map(|w| format!("{} (page {})", w.id.0, u32::from(w.props.page) + 1))
-                            .collect();
-                        return Err(CommandError::invalid(format!(
-                            "widgets sit on pages their frame does not have: {}",
-                            list.join(", ")
-                        )));
-                    }
+                    check_console(s, &compiled, &console)?;
                     // Against the console it replaces, still in the show.
                     faders::name_faders(s, &compiled, &mut console);
                     let before = s.virtual_console.ids();
@@ -2922,19 +2937,6 @@ impl Engine {
     }
 }
 
-/// The widget `id` of a tree, to change it.
-fn find_mut(widgets: &mut [Widget], id: WidgetId) -> Option<&mut Widget> {
-    for w in widgets {
-        if w.id == id {
-            return Some(w);
-        }
-        if let Some(found) = find_mut(&mut w.children, id) {
-            return Some(found);
-        }
-    }
-    None
-}
-
 /// Takes the bindings `gone` picks off the faders.
 fn unbind(widgets: &mut [Widget], gone: &dyn Fn(&ChannelBinding) -> bool) {
     for w in widgets {
@@ -2943,32 +2945,6 @@ fn unbind(widgets: &mut [Widget], gone: &dyn Fn(&ChannelBinding) -> bool) {
         }
         unbind(&mut w.children, gone);
     }
-}
-
-/// Why `console` cannot replace the one of the show: a binding it adds or
-/// changes names something unknown. (Bindings left as they were do not stop an
-/// edit, even if a change of the patch broke them.)
-fn console_binding_error(
-    show: &Show,
-    compiled: &CompiledShow,
-    console: &VirtualConsole,
-) -> Option<String> {
-    let mut error = None;
-    console.for_each(&mut |w| {
-        let Some(binding) = &w.props.channel else {
-            return;
-        };
-        let before = show
-            .virtual_console
-            .find(w.id)
-            .and_then(|w| w.props.channel.as_ref());
-        if error.is_none() && before != Some(binding) {
-            if let Err(e) = faders::resolve(show, compiled, binding) {
-                error = Some(format!("widget {}: {e}", w.id.0));
-            }
-        }
-    });
-    error
 }
 
 fn check_palette(p: &Palette) -> Result<(), CommandError> {

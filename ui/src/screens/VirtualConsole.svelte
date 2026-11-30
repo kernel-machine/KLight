@@ -4,7 +4,7 @@
   import { editQueue } from '../lib/queue';
   import { animationControls, widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, mappingConflicts, nextId } from '../lib/show';
-  import type { AnimationControl, ButtonAction, FaderBankBinding, InputMessage, InputTarget, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
+  import type { AnimationControl, Arrangement, ButtonAction, DuplicateStep, FaderBankBinding, InputMessage, InputTarget, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
   import FrameFromScenes from '../components/FrameFromScenes.svelte';
   import FunctionPickerDialog from '../components/FunctionPickerDialog.svelte';
@@ -12,12 +12,15 @@
   import FunctionTiming from '../components/FunctionTiming.svelte';
   import ChannelBindingFields from '../components/ChannelBindingFields.svelte';
   import FaderBankDialog from '../components/FaderBankDialog.svelte';
+  import DuplicateRowDialog from '../components/DuplicateRowDialog.svelte';
+  import { COPY_OFFSET, PASTE_IN_FRAME, PASTE_ON_CONSOLE, flatten, isTyping, parentOf, pasteParent, pastePosition, rectBetween, selection, topLevel, topLeft } from '../lib/vcSelection.svelte';
   import TimeSelect from '../components/TimeSelect.svelte';
 
   const show = $derived(app.s.show!);
   const vc = $derived(show.virtual_console);
   const design = $derived(app.s.runtime?.state.mode === 'Design' && app.s.permission === 'full');
-  let selectedId = $state<number | null>(null);
+  /** The only selected widget (the property panel shows it), if just one. */
+  const selectedId = $derived(selection.single);
 
   function allWidgets(ws: Widget[]): Widget[] {
     return ws.flatMap((w) => [w, ...allWidgets(w.children)]);
@@ -82,7 +85,7 @@
     } else {
       saveVc((widgets) => [...widgets, w]);
     }
-    selectedId = id;
+    selection.set([id]);
   }
 
   /**
@@ -93,6 +96,144 @@
     if (!selected || (selected.kind.type !== 'frame' && selected.kind.type !== 'solo_frame')) return null;
     const page = app.s.runtime?.state.frame_pages.find((p) => p.frame === selected.id)?.page ?? 0;
     return { frame: selected.id, page };
+  }
+
+
+  // ---- selection, clipboard and the editing commands (all built by the core)
+
+  const selectedWidgets = $derived(selection.ids.flatMap((id) => allWidgets(vc.widgets).find((w) => w.id === id) ?? []));
+  /** Selected widgets that share a frame and page: what align and distribute need. */
+  const together = $derived.by(() => {
+    const parents = new Set(selection.ids.map((id) => parentOf(vc.widgets, id)));
+    const pages = new Set(selectedWidgets.map((w) => w.props.page));
+    return parents.size === 1 && pages.size === 1;
+  });
+
+  /** Runs one console command, after the edits before it; selects what it created. */
+  function edit(command: Parameters<typeof run>[0], selectNew = false) {
+    enqueue(async () => {
+      const ids = () => flatten(app.s.show?.virtual_console.widgets ?? []).map((w) => w.id);
+      const before = new Set(ids());
+      const ok = await run(command);
+      // A drag begun meanwhile shows its own offset.
+      if (!selection.dragging) selection.drag = null;
+      if (ok && selectNew) {
+        const fresh = ids().filter((id) => !before.has(id));
+        // Only the top ones of what was made.
+        const tops = topLevel(app.s.show?.virtual_console.widgets ?? [], fresh).map((w) => w.id);
+        if (tops.length) selection.set(tops);
+      }
+    });
+  }
+
+  function moveSelection(dx: number, dy: number) {
+    edit({ type: 'move_widgets', ids: [...selection.ids], dx, dy });
+  }
+
+  function arrange(arrangement: Arrangement) {
+    edit({ type: 'arrange_widgets', ids: [...selection.ids], arrangement });
+  }
+
+  function removeSelected() {
+    const gone = new Set(selection.ids);
+    saveVc((widgets) => mapTree(widgets, (x) => (gone.has(x.id) ? null : x)));
+    selection.clear();
+  }
+
+  function copySelection() {
+    selection.copy(vc.widgets);
+  }
+
+  function cutSelection() {
+    selection.cut(vc.widgets);
+  }
+
+  function paste() {
+    const clip = selection.clipboard;
+    if (!clip) return;
+    const parent = pasteParent(clip, selected && (selected.kind.type === 'frame' || selected.kind.type === 'solo_frame') ? selected.id : null, vc.widgets);
+    const into = parent === null ? null : { frame: parent, page: app.s.runtime?.state.frame_pages.find((p) => p.frame === parent)?.page ?? 0 };
+    if (clip.cut) {
+      // A move: the same widgets, once; whatever is already gone is the core's to refuse.
+      const to = clip.parent === (into?.frame ?? null) ? clip.at : into ? PASTE_IN_FRAME : PASTE_ON_CONSOLE;
+      const ids = clip.widgets.map((w) => w.id);
+      edit({ type: 'reparent_widgets', ids, parent: into?.frame ?? null, page: into?.page ?? 0, ...to });
+      selection.set(ids);
+      selection.clipboard = null;
+      return;
+    }
+    const at = clip.parent === (into?.frame ?? null) ? pastePosition(clip, into?.frame ?? null) : into ? PASTE_IN_FRAME : PASTE_ON_CONSOLE;
+    edit({ type: 'add_widgets', parent: into?.frame ?? null, page: into?.page ?? 0, ...at, widgets: clip.widgets }, true);
+  }
+
+  function duplicateOnce() {
+    if (!selection.ids.length) return;
+    edit({ type: 'duplicate_widgets', ids: [...selection.ids], count: 1, dx: COPY_OFFSET, dy: COPY_OFFSET, step: { type: 'none' } }, true);
+  }
+
+  // Duplicate row
+  let rowDialog = $state(false);
+  const rowSteps = $derived.by(() => {
+    const ws = selectedWidgets;
+    return {
+      function: ws.some((w) => w.function !== null),
+      channel: ws.some((w) => w.props.channel !== null && w.props.channel.type !== 'group_channel'),
+      member: ws.some((w) => w.props.channel?.type === 'fixture_channel'),
+    };
+  });
+  function duplicateRow(c: { count: number; direction: 'right' | 'down'; gap: number; step: DuplicateStep }) {
+    rowDialog = false;
+    const box = selectedWidgets.reduce(
+      (b, w) => ({ w: Math.max(b.w, w.props.x + w.props.width), h: Math.max(b.h, w.props.y + w.props.height), x: Math.min(b.x, w.props.x), y: Math.min(b.y, w.props.y) }),
+      { w: 0, h: 0, x: Infinity, y: Infinity },
+    );
+    const dx = c.direction === 'right' ? box.w - box.x + c.gap : 0;
+    const dy = c.direction === 'down' ? box.h - box.y + c.gap : 0;
+    edit({ type: 'duplicate_widgets', ids: [...selection.ids], count: c.count, dx, dy, step: c.step }, true);
+  }
+
+  function onkey(e: KeyboardEvent) {
+    if (!design || isTyping(e.target) || rowDialog || bankDialog) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (mod && key === 'c') copySelection();
+    else if (mod && key === 'x') cutSelection();
+    else if (mod && key === 'v') paste();
+    else if (mod && key === 'd') duplicateOnce();
+    else if ((key === 'delete' || key === 'backspace') && selection.ids.length) removeSelected();
+    else return;
+    if (mod || key === 'delete' || key === 'backspace') e.preventDefault();
+  }
+
+  // ---- rubber band
+  let canvasEl: HTMLDivElement | undefined;
+  let band = $state<{ from: { x: number; y: number }; to: { x: number; y: number }; additive: boolean } | null>(null);
+
+  function startBand(e: PointerEvent) {
+    // A widget handles its own pointer; this is the empty canvas.
+    if (!design || !canvasEl) {
+      selection.clear();
+      return;
+    }
+    const r = canvasEl.getBoundingClientRect();
+    const at = { x: e.clientX - r.left + canvasEl.scrollLeft, y: e.clientY - r.top + canvasEl.scrollTop };
+    band = { from: at, to: at, additive: e.shiftKey };
+    canvasEl.setPointerCapture(e.pointerId);
+  }
+  function moveBand(e: PointerEvent) {
+    if (!band || !canvasEl) return;
+    const r = canvasEl.getBoundingClientRect();
+    band = { ...band, to: { x: e.clientX - r.left + canvasEl.scrollLeft, y: e.clientY - r.top + canvasEl.scrollTop } };
+  }
+  function endBand() {
+    if (!band) return;
+    const box = rectBetween(band.from, band.to);
+    const inside = vc.widgets
+      .filter((w) => box.width > 2 || box.height > 2 ? w.props.x >= box.x && w.props.y >= box.y && w.props.x + w.props.width <= box.x + box.width && w.props.y + w.props.height <= box.y + box.height : false)
+      .map((w) => w.id);
+    if (band.additive) selection.set([...new Set([...selection.ids, ...inside])]);
+    else selection.set(inside);
+    band = null;
   }
 
   // ---- fader banks (built by the core)
@@ -107,7 +248,8 @@
       const at = into ? { x: 10, y: 24 } : { x: 20, y: 20 };
       if (await run({ type: 'add_fader_bank', parent: into?.frame ?? null, page: into?.page ?? 0, ...at, ...bank })) {
         // The frame of the bank comes before what is in it.
-        selectedId = ids().find((id) => !before.has(id)) ?? selectedId;
+        const fresh = ids().find((id) => !before.has(id));
+        if (fresh !== undefined) selection.set([fresh]);
       }
     });
   }
@@ -179,7 +321,7 @@
     const id = nextId(allWidgets(vc.widgets));
     const frame = frameFromFunctions(show, opts.ids, { ...opts, firstId: id, x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20 });
     saveVc((widgets) => [...widgets, frame]);
-    selectedId = id;
+    selection.set([id]);
   }
 
   /** Label a button gets when created (see the toolbar). */
@@ -234,9 +376,14 @@
   {/if}
 {/snippet}
 
+<svelte:window onkeydown={onkey} />
+
 <div class="vc">
   {#if bankDialog}
     <FaderBankDialog oncreate={createBank} onclose={() => (bankDialog = false)} />
+  {/if}
+  {#if rowDialog}
+    <DuplicateRowDialog steps={rowSteps} oncreate={duplicateRow} onclose={() => (rowDialog = false)} />
   {/if}
   {#if framePicker}
     <FrameFromScenes oncreate={createSceneFrame} onclose={() => (framePicker = false)} />
@@ -256,24 +403,43 @@
       <button onclick={() => add({ type: 'label' }, 'Label', 140, 30)}>Label</button>
       <button onclick={() => add({ type: 'clock' }, 'Clock', 140, 60)}>Clock</button>
       <button onclick={() => add({ type: 'animation' }, 'Animation', 260, 120)} title="Controls of a movement or matrix effect">Animation</button>
+      <label class="grid" title="Moves snap to 10 px"><input type="checkbox" aria-label="Grid" checked={selection.grid} onchange={(e) => selection.setGrid(e.currentTarget.checked)} /> Grid</label>
     </div>
   {:else}
     <div class="muted hint">Show mode: widgets are live. Switch to Design mode to edit the layout.</div>
   {/if}
   <div class="body">
-    <div class="canvas" role="presentation" onpointerdown={() => (selectedId = null)}>
+    <div class="canvas" role="presentation" bind:this={canvasEl} onpointerdown={startBand} onpointermove={moveBand} onpointerup={endBand}>
       {#each vc.widgets as w (w.id)}
         <VcWidget
           widget={w}
           {design}
-          selected={selectedId}
-          onselect={(id) => (selectedId = id)}
-          onmove={(id, dx, dy) => update(id, (x) => ({ ...x, props: { ...x.props, x: Math.max(0, x.props.x + dx), y: Math.max(0, x.props.y + dy) } }))}
+          onmove={moveSelection}
           onresize={(id, width, height) => update(id, (x) => ({ ...x, props: { ...x.props, width, height } }))}
         />
       {/each}
+      {#if band}
+        {@const b = rectBetween(band.from, band.to)}
+        <div class="band" style="left:{b.x}px; top:{b.y}px; width:{b.width}px; height:{b.height}px"></div>
+      {/if}
     </div>
-    {#if design && selected}
+    {#if design && selection.ids.length > 1}
+      <aside class="panel col props" aria-label="Selection">
+        <h2>{selection.ids.length} selected</h2>
+        <div class="row wrap">
+          <button disabled={!together} onclick={() => arrange('left')}>Align left</button>
+          <button disabled={!together} onclick={() => arrange('right')}>Align right</button>
+          <button disabled={!together} onclick={() => arrange('top')}>Align top</button>
+          <button disabled={!together} onclick={() => arrange('bottom')}>Align bottom</button>
+          <button disabled={!together} onclick={() => arrange('center_horizontal')}>Center horizontally</button>
+          <button disabled={!together} onclick={() => arrange('center_vertical')}>Center vertically</button>
+          <button disabled={!together || selection.ids.length < 3} onclick={() => arrange('distribute_horizontal')}>Distribute horizontally</button>
+          <button disabled={!together || selection.ids.length < 3} onclick={() => arrange('distribute_vertical')}>Distribute vertically</button>
+        </div>
+        <button disabled={!together} onclick={() => (rowDialog = true)}>Duplicate row…</button>
+        <button class="danger" onclick={removeSelected}>Delete widgets</button>
+      </aside>
+    {:else if design && selected}
       {@const w = selected}
       <aside class="panel col props">
         <h2>Widget {w.id}</h2>
@@ -385,7 +551,8 @@
             {/if}
           </div>
         {/if}
-        <button class="danger" onclick={() => { const id = w.id; saveVc((widgets) => mapTree(widgets, (x) => (x.id === id ? null : x))); selectedId = null; }}>Delete widget</button>
+        <button onclick={() => (rowDialog = true)}>Duplicate row…</button>
+        <button class="danger" onclick={() => { removeSelected(); }}>Delete widget</button>
       </aside>
     {/if}
   </div>
@@ -396,6 +563,8 @@
   .hint { font-size: 12px; }
   .body { display: flex; gap: 12px; flex: 1; min-height: 480px; }
   .canvas { position: relative; flex: 1; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; min-height: 480px; }
+  .band { position: absolute; border: 1px dashed var(--accent, #4f9dff); background: rgba(79, 157, 255, 0.12); pointer-events: none; }
+  .grid { display: flex; align-items: center; gap: 4px; flex-direction: row; }
   .props { width: 260px; flex-shrink: 0; }
   .midi { gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
   .grow { flex: 1; }

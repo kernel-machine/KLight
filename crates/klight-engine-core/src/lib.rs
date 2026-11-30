@@ -6,6 +6,7 @@
 
 pub mod clock;
 pub mod compile;
+pub mod console_edit;
 pub mod effects;
 pub mod engine;
 pub mod faders;
