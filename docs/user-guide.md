@@ -231,6 +231,33 @@ something to release. A *Release bank* or *Release all faders* button is mapped
 with its own *MIDI learn*, like any button. One key can be mapped to several of
 them, to release them together.
 
+## Editing the console
+
+In Design mode the console is edited in bulk.
+
+- **Select**: click a widget; Shift-click adds or removes one; drag a
+  rectangle on an empty place of the console (or of a frame) to select every
+  widget of that level and page it fully contains.
+- **Move**: drag any selected widget and all of them move together. The
+  **Grid** box in the toolbar makes moves snap to 10 px (on by default); off,
+  they move by 1 px. Resizing always snaps to 10 px.
+- **Copy, paste, duplicate, delete**: Ctrl+C copies the selection (a frame
+  comes with its children), Ctrl+V pastes it into the selected frame, or onto
+  the console; Ctrl+D makes one copy next to the original; Delete removes the
+  selection. Each is one step of Undo. A copy has the same functions and
+  settings, but **not the MIDI mappings** of the original: a mapping belongs to
+  the widget it was made for.
+- **Duplicate row…** makes several copies in a row or column, with a gap.
+  Each copy can take **the next function** (the next one in the same folder of
+  the FX tree, by name: "Scene 2" comes before "Scene 10"), **the next
+  channel** of the fixture (a 16-bit channel counts once) or the next DMX
+  address, or **the same channel of the next member of a group**. Buttons and
+  faders still named after the old function take the name of the new one. If
+  there are not enough functions, channels or members, nothing is created.
+- **Align and distribute**: with several widgets of the same frame and page
+  selected, line them up on the left, right, top or bottom, center them, or
+  spread three or more at equal gaps.
+
 ## Areas: make movements fit the venue
 
 An *area* is a part of the room a movement should cover: the dance floor, the
