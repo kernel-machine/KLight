@@ -3,6 +3,7 @@
   import StatusBar from './components/StatusBar.svelte';
   import MasterBar from './components/MasterBar.svelte';
   import DmxMonitor from './components/DmxMonitor.svelte';
+  import StagePanel from './components/stage/StagePanel.svelte';
   import Notices from './components/Notices.svelte';
   import Fixtures from './screens/Fixtures.svelte';
   import Fx from './screens/Fx.svelte';
@@ -19,6 +20,7 @@
   ] as const;
 
   let monitor = $state(false);
+  let stage = $state(false);
   let theme = $state(pref<'dark' | 'light'>('theme', 'dark'));
 
   // Changes to the show, whoever made them, can be taken back while editing.
@@ -45,6 +47,7 @@
       <button disabled={!editing || !app.s.runtime?.undo_depth} title="Undo the last change to the show" onclick={() => run({ type: 'undo' })}>↶ Undo</button>
       <button disabled={!editing || !app.s.runtime?.redo_depth} title="Redo the change just undone" onclick={() => run({ type: 'redo' })}>↷ Redo</button>
       <button onclick={() => (monitor = !monitor)} class:active={monitor}>DMX monitor</button>
+      <button onclick={() => (stage = !stage)} class:active={stage} title="The stage seen from above, as the lights are driven">Stage</button>
       <button onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')} title="Theme">◐</button>
     </div>
   </header>
@@ -67,6 +70,9 @@
     {/if}
     {#if monitor && app.s.show}
       <DmxMonitor onclose={() => (monitor = false)} />
+    {/if}
+    {#if stage && app.s.show}
+      <StagePanel onclose={() => (stage = false)} />
     {/if}
   </main>
   <MasterBar />
