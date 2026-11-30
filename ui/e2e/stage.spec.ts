@@ -57,3 +57,27 @@ test('the stage panel shows a placed par as the DMX makes it look', async ({ pag
   await drive(page, { place: false, red: 0 });
   await expect(lights.first()).toHaveAttribute('data-look', 'off');
 });
+
+test('fixtures are placed with the tools, placed in one undo step', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await page.getByLabel('Manufacturer').selectOption('Generic');
+  await page.getByLabel('Model').selectOption('Generic/Dimmer');
+  await page.getByLabel('Count').fill('2');
+  await page.getByRole('button', { name: 'Patch', exact: true }).click();
+  await expect(page.locator('.tree li', { hasText: 'Dimmer 2' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  await page.getByRole('button', { name: /^Place all/ }).click();
+  const lights = page.getByRole('list', { name: 'Fixtures on the stage' }).locator('li');
+  // The RGB Par of the first test is still on the stage.
+  await expect(lights).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /^Place all/ })).toHaveCount(0);
+
+  // Placing all of them is one step: one undo takes both off again.
+  await page.getByRole('button', { name: /Undo/ }).click();
+  await expect(lights).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Place all/ })).toBeVisible();
+});

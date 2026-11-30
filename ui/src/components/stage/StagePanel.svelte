@@ -1,11 +1,14 @@
 <script lang="ts">
   // The stage seen from above (SPEC §7.8): every placed head drawn as the DMX
   // frames make it look. All the numbers come from the core (StageDecoder);
-  // this file only paints them. Read-only: fixtures are placed with commands.
+  // this file only paints them and turns a drag into one command. Editing
+  // is for Design mode with full permission.
   import { onDestroy } from 'svelte';
-  import { app, client } from '../../lib/app.svelte';
+  import { app, client, pref, run, setPref } from '../../lib/app.svelte';
   import { colorToHex, StageDecoder, type StageHeadInfo } from '../../lib/core';
-  import { beamEnd, fitPlan, readLook, strobeOn, toCanvas, type HeadLook } from '../../lib/stage';
+  import { beamEnd, fitPlan, hitHead, readLook, strobeOn, toCanvas, toPlan, type HeadLook, type Viewport } from '../../lib/stage';
+  import { moveCommand, snapDelta } from '../../lib/stageLayout';
+  import StageTools from './StageTools.svelte';
   import FloatingPanel from '../FloatingPanel.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -19,6 +22,13 @@
 
   const show = $derived(app.s.show);
   const plan = $derived({ w: show?.stage.width_m ?? 12, d: show?.stage.depth_m ?? 8 });
+  const editable = $derived(app.s.permission === 'full' && app.s.runtime?.state.mode === 'Design');
+  let selected = $state<ReadonlySet<number>>(new Set());
+  let snap = $state(pref<number>('stage.snap', 0.5));
+  $effect(() => setPref('stage.snap', snap));
+  // A drag in progress, in metres from where it started (drawn, not yet sent).
+  let drag: { id: number; x: number; y: number; px: number; py: number; dx: number; dy: number; moved: boolean } | null = null;
+  let viewport: Viewport = { scale: 1, ox: 0, oy: 0 };
   const placedCount = $derived(show?.stage.fixtures.length ?? 0);
 
   // A new decoder whenever the show changes (the client keeps unchanged
@@ -42,10 +52,53 @@
 
   /** Where cell `i` of a multi-head fixture is: spread along its width. */
   function cellPos(h: StageHeadInfo): [number, number] {
-    if (h.heads <= 1) return [h.x_m, h.y_m];
+    const mx = drag && selected.has(h.fixture) ? drag.dx : 0;
+    const my = drag && selected.has(h.fixture) ? drag.dy : 0;
+    if (h.heads <= 1) return [h.x_m + mx, h.y_m + my];
     const off = (h.head - (h.heads - 1) / 2) * 0.3;
     const a = (h.rotation_deg * Math.PI) / 180;
-    return [h.x_m + Math.cos(a) * off, h.y_m + Math.sin(a) * off];
+    return [h.x_m + mx + Math.cos(a) * off, h.y_m + my + Math.sin(a) * off];
+  }
+
+  const point = (e: PointerEvent): [number, number] => {
+    const r = canvas?.getBoundingClientRect();
+    return [e.clientX - (r?.left ?? 0), e.clientY - (r?.top ?? 0)];
+  };
+  function down(e: PointerEvent) {
+    const [px, py] = point(e);
+    const i = hitHead(viewport, heads.map((h) => { const [x_m, y_m] = cellPos(h); return { x_m, y_m }; }), px, py);
+    const hd = heads[i];
+    if (!hd) {
+      if (!e.shiftKey) selected = new Set();
+      return;
+    }
+    const next = new Set(e.shiftKey ? selected : []);
+    if (e.shiftKey && next.has(hd.fixture)) next.delete(hd.fixture);
+    else next.add(hd.fixture);
+    if (!selected.has(hd.fixture) || e.shiftKey) selected = next;
+    if (editable && next.has(hd.fixture)) {
+      drag = { id: hd.fixture, x: hd.x_m, y: hd.y_m, px, py, dx: 0, dy: 0, moved: false };
+      canvas?.setPointerCapture(e.pointerId);
+    }
+  }
+  function move(e: PointerEvent) {
+    if (!drag) return;
+    const [px, py] = point(e);
+    if (!drag.moved && Math.hypot(px - drag.px, py - drag.py) < 4) return;
+    const [ax, ay] = toPlan(viewport, drag.px, drag.py);
+    const [bx, by] = toPlan(viewport, px, py);
+    const [dx, dy] = snapDelta({ x: drag.x, y: drag.y }, bx - ax, by - ay, snap);
+    drag = { ...drag, dx, dy, moved: true };
+  }
+  function up() {
+    const d = drag;
+    if (!d) return;
+    // Kept until the engine confirms (the show changes), so the glyph does not jump back.
+    if (d.moved && app.s.show) {
+      const c = moveCommand(app.s.show, selected, d.dx, d.dy);
+      drag = null;
+      if (c) void run(c);
+    } else drag = null;
   }
 
   function frame(now: number) {
@@ -79,6 +132,7 @@
     const border = css.getPropertyValue('--border') || '#444';
     ctx.clearRect(0, 0, w, h);
     const v = fitPlan(w, h, plan.w, plan.d);
+    viewport = v;
     // The plan: a floor with a 1 m grid; the audience is at the bottom.
     const [x0, y0] = toCanvas(v, 0, 0);
     ctx.fillStyle = '#0b0c10';
@@ -150,6 +204,13 @@
       const level = l && lit ? l.intensity : 0;
       const hex = l ? colorToHex({ r: l.r * level, g: l.g * level, b: l.b * level }) : '#000';
       ctx.save();
+      if (selected.has(hd.fixture)) {
+        ctx.strokeStyle = '#4f9dff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, r + 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.fillStyle = hex;
       ctx.strokeStyle = level > 0 ? fg : muted;
       ctx.lineWidth = 1.5;
@@ -214,11 +275,12 @@
 
 <FloatingPanel title="Stage" prefKey="stage.size" resizeLabel="Resize stage" {onclose} fill defaults={{ w: 640, h: 440 }}>
   <div class="canvas" bind:this={box}>
-    <canvas bind:this={canvas} aria-label="Stage plan seen from above" style="width:100%;height:100%"></canvas>
+    <canvas bind:this={canvas} aria-label="Stage plan seen from above" style="width:100%;height:100%;touch-action:none" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas>
     {#if placedCount === 0}
       <p class="empty">No fixture is placed on the stage yet.</p>
     {/if}
   </div>
+  <StageTools {selected} {editable} bind:snap {plan} />
   <ul class="looks" aria-label="Fixtures on the stage">
     {#each summary as s (s.key)}
       <li data-look={s.look} data-intensity={s.intensity.toFixed(2)}>{s.name}</li>
