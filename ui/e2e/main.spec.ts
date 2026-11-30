@@ -325,7 +325,7 @@ test('scene editor, movement preview, knob and DMX channel desk', async ({ page 
   await expect(page.locator('.matrix .cell')).toHaveCount(2);
 
   // DMX monitor names fixtures and channels.
-  await page.getByRole('button', { name: 'DMX monitor' }).click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
   await expect(page.locator('.monitor .cell').first()).toContainText('Dimmer 1');
   await page.getByRole('button', { name: 'Close' }).click();
 
@@ -1317,7 +1317,7 @@ test('a scene is started, previewed on the lights and undone from its editor', a
   await level.fill('100');
   await expect(output).toHaveText('255');
   await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
-  await page.getByRole('button', { name: 'DMX monitor' }).click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
   const cell = page.locator('.monitor .cell[title*="Wheel spot — Dimmer"]');
   await expect(cell.locator('.v')).toHaveText('0', { timeout: 2000 });
   await page.getByRole('button', { name: 'Close' }).click();
@@ -1537,7 +1537,7 @@ test('a chaser shows its timeline, takes times per step and jumps to a step', as
   await expect(steps.locator('li.current, .current')).toHaveCount(0);
 
   // Stopped, a step picked is shown on the lights when the preview is on.
-  await page.getByRole('button', { name: 'DMX monitor' }).click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
   const cell = page.locator('.monitor .cell[title*="Wheel spot — Dimmer"] .v');
   await expect(cell).toHaveText('0');
   await page.getByLabel('Live preview on the lights').check();
@@ -2251,7 +2251,7 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
   await second.locator('input[type=range]').fill('1');
   await expect(second).toHaveClass(/\btaken\b/);
   await expect.poll(async () => (await channels()).map((c) => [c.address, c.value])).toEqual([[402, 255]]);
-  await page.getByRole('button', { name: 'DMX monitor' }).click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
   const cell = (address: number) => page.locator(`.monitor .cell[title^="${address}:"] .v`);
   await expect(cell(402)).toHaveText('255');
   await expect(cell(401)).toHaveText('0');
@@ -2294,7 +2294,7 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
   await midi(0x80, 61, 0);
   await expect(second).not.toHaveClass(/\btaken\b/);
   await expect.poll(channels).toEqual([]);
-  await page.getByRole('button', { name: 'DMX monitor' }).click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
   await expect(cell(402)).toHaveText('0');
   await page.getByRole('button', { name: 'Close' }).click();
 

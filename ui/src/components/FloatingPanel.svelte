@@ -51,6 +51,8 @@
 
   let moving: { x: number; y: number; right: number; bottom: number } | null = null;
   function startMove(e: PointerEvent) {
+    // The controls of the title row keep working; the rest of it is a handle.
+    if ((e.target as HTMLElement).closest('button, select, input, label, [role="tab"]')) return;
     moving = { x: e.clientX, y: e.clientY, right, bottom };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -98,15 +100,16 @@
     onpointerup={endResize}
     onpointercancel={endResize}
   ></div>
-  <div class="row head">
-    <h2
-      class="title"
-      title="Drag to move"
-      onpointerdown={startMove}
-      onpointermove={move}
-      onpointerup={endMove}
-      onpointercancel={endMove}
-    >{title}</h2>
+  <div
+    class="row head"
+    role="presentation"
+    title="Drag to move"
+    onpointerdown={startMove}
+    onpointermove={move}
+    onpointerup={endMove}
+    onpointercancel={endMove}
+  >
+    <h2 class="title">{title}</h2>
     {@render controls?.()}
     <span class="spacer"></span>
     <button onclick={onclose}>Close</button>
@@ -115,7 +118,8 @@
 </div>
 
 <style>
-  .title { cursor: move; user-select: none; touch-action: none; margin: 0; padding: 2px 6px; }
+  .head { cursor: move; user-select: none; touch-action: none; }
+  .title { margin: 0; padding: 2px 6px; }
   .floating { position: fixed; overflow: auto; z-index: 40; box-shadow: 0 8px 32px #000a; max-width: calc(100vw - 24px); max-height: calc(100vh - 60px); }
   .floating.fill { display: flex; flex-direction: column; overflow: hidden; }
   .floating.fill .head { flex: none; }

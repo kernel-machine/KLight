@@ -9,9 +9,6 @@
   import { beamEnd, fitPlan, hitHead, readLook, strobeOn, toCanvas, toPlan, type HeadLook, type Viewport } from '../../lib/stage';
   import { moveCommand, snapDelta } from '../../lib/stageLayout';
   import StageTools from './StageTools.svelte';
-  import FloatingPanel from '../FloatingPanel.svelte';
-
-  let { onclose }: { onclose: () => void } = $props();
 
   let heads = $state<StageHeadInfo[]>([]);
   let universes = $state<number[]>([]);
@@ -287,7 +284,7 @@
   });
 </script>
 
-<FloatingPanel title="Stage" prefKey="stage.size" resizeLabel="Resize stage" {onclose} fill defaults={{ w: 640, h: 440 }}>
+<div class="stage">
   <div class="canvas" bind:this={box}>
     <canvas bind:this={canvas} aria-label="Stage plan seen from above" style="width:100%;height:100%;touch-action:none" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas>
     {#if placedCount === 0}
@@ -300,9 +297,10 @@
       <li data-look={s.look} data-intensity={s.intensity.toFixed(2)}>{s.name}</li>
     {/each}
   </ul>
-</FloatingPanel>
+</div>
 
 <style>
+  .stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .canvas { flex: 1; min-height: 0; position: relative; }
   .empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); pointer-events: none; }
   .looks { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; list-style: none; }

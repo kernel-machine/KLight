@@ -45,7 +45,8 @@ test('the stage panel shows a placed par as the DMX makes it look', async ({ pag
   await expect(page.locator('.tree li', { hasText: 'RGB Par' }).last()).toBeVisible();
 
   // Opened before anything is placed, it says so.
-  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '2D view' }).click();
   await expect(page.getByText('No fixture is placed on the stage yet.')).toBeVisible();
 
   await drive(page, { place: true, red: 255 });
@@ -69,7 +70,8 @@ test('fixtures are placed with the tools, placed in one undo step', async ({ pag
   await page.getByRole('button', { name: 'Patch', exact: true }).click();
   await expect(page.locator('.tree li', { hasText: 'Dimmer 2' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Stage', exact: true }).click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '2D view' }).click();
   await page.getByRole('button', { name: /^Place all/ }).click();
   const lights = page.getByRole('list', { name: 'Fixtures on the stage' }).locator('li');
   // The RGB Par of the first test is still on the stage.

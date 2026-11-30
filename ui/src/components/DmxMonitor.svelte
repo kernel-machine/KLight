@@ -4,9 +4,7 @@
   import { app, client } from '../lib/app.svelte';
   import { channelMap, groupColor, groupsOf, GROUP_COLORS } from '../lib/show';
   import ChannelIcon from './ChannelIcon.svelte';
-  import FloatingPanel from './FloatingPanel.svelte';
 
-  let { onclose }: { onclose: () => void } = $props();
   let universe = $state(app.s.show?.universes[0]?.id ?? 1);
   let patchedOnly = $state(false);
 
@@ -20,15 +18,15 @@
   const cells = $derived(Array.from({ length: 512 }, (_, i) => i).filter((i) => !patchedOnly || map[i]));
 </script>
 
-<FloatingPanel title="DMX monitor" prefKey="monitor.size" resizeLabel="Resize monitor" {onclose}>
-  {#snippet controls()}
+<div class="dmx">
+  <div class="row bar-top">
     <select bind:value={universe} aria-label="Monitor universe">
       {#each show.universes as u (u.id)}
         <option value={u.id}>{u.id}: {u.name}</option>
       {/each}
     </select>
     <label class="row"><input type="checkbox" bind:checked={patchedOnly} /> Patched only</label>
-  {/snippet}
+  </div>
   <div class="cells">
     {#each cells as i (i)}
       {@const v = data[i] ?? 0}
@@ -52,9 +50,11 @@
       </div>
     {/each}
   </div>
-</FloatingPanel>
+</div>
 
 <style>
+  .dmx { flex: 1; min-height: 0; overflow: auto; }
+  .bar-top { gap: 8px; }
   .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 3px; margin-top: 8px; }
   .cell { position: relative; background: var(--panel-2); border-radius: 3px; padding: 2px 3px 5px; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; border-top: 4px solid var(--band); overflow: hidden; }
   .cell.patched { background: color-mix(in srgb, var(--band) 10%, var(--panel-2)); }
