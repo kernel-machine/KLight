@@ -9,6 +9,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:9411',
     channel: process.env.PW_CHANNEL || undefined,
+    // Kept only for a failure, to see where a flaky test went wrong on CI.
+    trace: 'retain-on-failure',
   },
   webServer: {
     command:
