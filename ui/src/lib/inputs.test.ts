@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { compareMessages, controllerRows, groupMappings, grownDevices, matchesQuery, mappingsOfWidget, sharedWith, withLearned } from './inputs';
+import { compareMessages, controllerRows, groupMappings, grownDevices, justMoved, matchesQuery, mappingsOfWidget, sharedWith, withLearned } from './inputs';
 import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, VirtualConsole, Widget } from './protocol';
 
-const info = (name: string, over: Partial<InputInfo> = {}): InputInfo => ({ name, kind: 'midi', connected: true, events: 0, ...over });
+const info = (name: string, over: Partial<InputInfo> = {}): InputInfo => ({ name, kind: 'midi', connected: true, events: 0, last_message: null, ...over });
 const dev = (name: string, over: Partial<InputDeviceConfig> = {}): InputDeviceConfig => ({
   name,
   kind: { type: 'midi' },
@@ -190,5 +190,22 @@ describe('mappingsOfWidget', () => {
     expect(mappingsOfWidget(ms, 4)).toHaveLength(5);
     expect(mappingsOfWidget(ms, 5)).toHaveLength(1);
     expect(mappingsOfWidget(ms, 9)).toHaveLength(0);
+  });
+});
+
+describe('justMoved', () => {
+  const heard = (name: string, events: number, last: InputMessage | null) => info(name, { events, last_message: last });
+  it('returns the control of a device whose counter grew', () => {
+    const prev = new Map([['A', 1]]);
+    expect(justMoved(prev, [heard('A', 2, cc(0, 21))])).toEqual({ device: 'A', message: cc(0, 21) });
+  });
+  it('is null when nothing grew, a device is new, or there is no last message', () => {
+    expect(justMoved(new Map([['A', 2]]), [heard('A', 2, cc(0, 21))])).toBeNull();
+    expect(justMoved(new Map(), [heard('A', 5, cc(0, 21))])).toBeNull();
+    expect(justMoved(new Map([['A', 1]]), [heard('A', 2, null)])).toBeNull();
+  });
+  it('takes the last device when several grew', () => {
+    const prev = new Map([['A', 0], ['B', 0]]);
+    expect(justMoved(prev, [heard('A', 1, cc(0, 1)), heard('B', 1, cc(0, 2))])?.device).toBe('B');
   });
 });

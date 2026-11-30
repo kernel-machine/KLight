@@ -5,6 +5,7 @@
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
   import { controllerRows } from '../lib/inputs';
   import { useActivity } from '../lib/activity.svelte';
+  import { describeInputMessage as describeMsg } from '../lib/show';
   import { learnMapping } from '../lib/learn';
   import type { InputDeviceConfig, InputMapping, InputProfileInfo, InputTarget } from '../lib/protocol';
 
@@ -24,6 +25,13 @@
   });
   const rows = $derived(controllerRows(status?.inputs ?? [], show.input_devices, show.input_mappings));
   const activity = useActivity(() => status?.inputs ?? []);
+
+  function lastOf(row: (typeof rows)[number]) {
+    const m = row.detected?.last_message;
+    if (!m) return null;
+    const key = JSON.stringify(m);
+    return { text: describeMsg(m), mapped: show.input_mappings.some((x) => x.device === row.name && JSON.stringify(x.message) === key) };
+  }
 
   function saveDevices(devices: InputDeviceConfig[]) {
     run({ type: 'set_input_devices', devices });
@@ -70,7 +78,7 @@
   <section class="panel">
     <h2>Inputs</h2>
     {#each rows as row (row.name)}
-      <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} save={saveDevices} />
+      <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
     {:else}<span class="muted">No MIDI/OSC devices.</span>{/each}
     <div class="row">
       <input bind:value={newOscName} style="width:120px" /> <input type="number" bind:value={newOscPort} style="width:90px" />
@@ -91,7 +99,7 @@
       <span class="muted">Widgets are mapped in the Virtual Console:</span>
       <button onclick={openConsole}>Open Virtual Console</button>
     </div>
-    <MappingList {rows} {learningFor} {relearn} cancelLearn={() => learnAbort?.abort()} />
+    <MappingList {rows} moved={activity.moved} {learningFor} {relearn} cancelLearn={() => learnAbort?.abort()} />
   </section>
 
   <OutputsPanel />

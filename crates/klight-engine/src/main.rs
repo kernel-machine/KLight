@@ -285,6 +285,7 @@ fn run(args: Args) -> Result<(), String> {
                         kind: i.kind,
                         connected: i.connected,
                         events: i.events,
+                        last_message: i.last_message,
                     })
                     .collect(),
                 takeovers: Vec::new(),

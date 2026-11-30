@@ -189,6 +189,10 @@ pub struct InputInfo {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub events: u64,
+    /// What the device sent last, clock excluded; with `events` the UI tells
+    /// a new press of the same control from no change.
+    #[serde(default)]
+    pub last_message: Option<klight_model::input_map::InputMessage>,
 }
 
 /// A fader or knob widget whose physical control has not caught up with it:
@@ -379,6 +383,14 @@ pub fn parse_client_message(text: &str) -> Result<ClientMessage, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_info_without_last_message_still_parses() {
+        let i: InputInfo =
+            serde_json::from_str(r#"{"name":"A","kind":"midi","connected":true,"events":3}"#)
+                .unwrap();
+        assert_eq!(i.last_message, None);
+    }
 
     #[test]
     fn parse_command_message() {

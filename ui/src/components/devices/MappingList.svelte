@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { app, pref, run, setPref } from '../../lib/app.svelte';
   import { groupMappings, matchesQuery, sharedWith, type ControllerRow } from '../../lib/inputs';
   import { describeInputMessage, describeInputTarget } from '../../lib/show';
-  import type { InputMapping } from '../../lib/protocol';
+  import type { InputMapping, InputMessage } from '../../lib/protocol';
 
-  let { rows, learningFor, relearn, cancelLearn }: { rows: ControllerRow[]; learningFor: string | null; relearn: (m: InputMapping) => void; cancelLearn: () => void } = $props();
+  let { rows, moved, learningFor, relearn, cancelLearn }: { rows: ControllerRow[]; moved: { device: string; message: InputMessage } | null; learningFor: string | null; relearn: (m: InputMapping) => void; cancelLearn: () => void } = $props();
 
   const show = $derived(app.s.show!);
   let query = $state('');
@@ -32,6 +33,19 @@
   const shared = $derived(new Map(show.input_mappings.map((m) => [m.id, sharedWith(show.input_mappings, m, show.virtual_console)])));
   const sharedTitle = (others: ReturnType<typeof sharedWith>) =>
     `Also drives: ${others.map((o) => describeInputTarget(show, o.target)).join(', ')}. Its LED shows the first mapping only.`;
+  const isMoved = (m: InputMapping) => moved !== null && m.device === moved.device && JSON.stringify(m.message) === JSON.stringify(moved.message);
+  // The control just moved opens its group and scrolls into view (not while
+  // filtering: the list is then the search result).
+  $effect(() => {
+    if (!moved || searching) return;
+    const device = moved.device;
+    if (!show.input_mappings.some((m) => m.device === device && JSON.stringify(m.message) === JSON.stringify(moved.message))) return;
+    if (!openGroups.includes(device)) {
+      openGroups = [...openGroups, device];
+      setPref('devices.openGroups', openGroups);
+    }
+    tick().then(() => document.querySelector('tr.moved')?.scrollIntoView({ block: 'nearest' }));
+  });
   const remove = (id: number) => run({ type: 'set_input_mappings', mappings: show.input_mappings.filter((x) => x.id !== id) });
 </script>
 
@@ -48,7 +62,7 @@
       <thead><tr><th>Control</th><th>Drives</th><th></th></tr></thead>
       <tbody>
         {#each g.mappings as m (m.id)}
-          <tr>
+          <tr class:moved={isMoved(m)}>
             <td>
               {describeInputMessage(m.message)}
               {#if (shared.get(m.id)?.length ?? 0) > 0}
@@ -75,6 +89,7 @@
 {/each}
 
 <style>
+  tr.moved { background: color-mix(in srgb, var(--ok, #3ecf6e) 28%, transparent); }
   details { margin-bottom: 4px; }
   summary { cursor: pointer; padding: 3px 0; }
 </style>

@@ -7,12 +7,15 @@
     devices,
     profiles,
     lit,
+    last,
     save,
   }: {
     row: ControllerRow;
     devices: InputDeviceConfig[];
     profiles: InputProfileInfo[];
     lit: boolean;
+    /** Last message heard, described, and whether a mapping uses it. */
+    last: { text: string; mapped: boolean } | null;
     save: (devices: InputDeviceConfig[]) => void;
   } = $props();
 
@@ -44,6 +47,9 @@
       <button title="Remove this controller's settings (its mappings stay)" onclick={() => save(devices.filter((_, j) => j !== cfg.index))}>×</button>
     {/if}
   </div>
+  {#if last}
+    <div class="muted" aria-label="Last message">Last: {last.text} — {last.mapped ? 'mapped' : 'not mapped'}</div>
+  {/if}
   {#if cfg}
     <div class="row">
       <select aria-label="Controller profile" value={cfg.device.profile ?? ''} onchange={(e) => patch({ profile: e.currentTarget.value || null, feedback_active: null, feedback_inactive: null })}>

@@ -39,6 +39,9 @@ pub struct InputDeviceStatus {
     /// Messages received from the device since start (clock pulses are not
     /// counted: they never stop and would keep an activity lamp lit).
     pub events: u64,
+    /// What the device sent last (clock excluded): with `events`, a client
+    /// can tell a new press of the same control from no change.
+    pub last_message: Option<InputMessage>,
 }
 
 /// Result of MIDI learn.
@@ -75,6 +78,8 @@ struct Shared {
     statuses: Mutex<BTreeMap<String, InputDeviceStatus>>,
     /// Messages received per device (survives reconnects).
     events: Mutex<BTreeMap<String, u64>>,
+    /// The last message of each device (clock pulses excluded).
+    last_messages: Mutex<BTreeMap<String, InputMessage>>,
     learn: Mutex<Option<LearnReply>>,
     /// Shared so the feedback loop can use it without copying every profile.
     profiles: Mutex<Arc<BTreeMap<String, ControllerProfile>>>,
@@ -192,6 +197,12 @@ impl InputManager {
             .lock()
             .map(|e| e.clone())
             .unwrap_or_default();
+        let last = self
+            .shared
+            .last_messages
+            .lock()
+            .map(|l| l.clone())
+            .unwrap_or_default();
         self.shared
             .statuses
             .lock()
@@ -199,6 +210,7 @@ impl InputManager {
                 s.values()
                     .map(|d| InputDeviceStatus {
                         events: events.get(&d.name).copied().unwrap_or(0),
+                        last_message: last.get(&d.name).cloned(),
                         ..d.clone()
                     })
                     .collect()
@@ -244,6 +256,7 @@ fn set_status(shared: &Shared, name: &str, kind: &str, connected: bool) {
                 kind: kind.to_owned(),
                 connected,
                 events: 0,
+                last_message: None,
             },
         );
     }
@@ -255,6 +268,35 @@ fn count_event(shared: &Shared, device: &str) {
         let n = e.entry(device.to_owned()).or_insert(0);
         *n = n.wrapping_add(1);
     }
+}
+
+/// Remembers the last message of a device.
+fn record_message(shared: &Shared, device: &str, message: &InputMessage) {
+    if let Ok(mut l) = shared.last_messages.lock() {
+        l.insert(device.to_owned(), message.clone());
+    }
+}
+
+/// The last message a device sent, if any.
+#[cfg(test)]
+fn last_message(shared: &Shared, device: &str) -> Option<InputMessage> {
+    shared
+        .last_messages
+        .lock()
+        .ok()
+        .and_then(|l| l.get(device).cloned())
+}
+
+/// Counts and records one received event (clock pulses are neither: they never
+/// stop). Returns the message the event stands for, if it has one.
+fn note_event(shared: &Shared, device: &str, ev: &InputEvent) -> Option<InputMessage> {
+    if let InputEvent::Midi(MidiEvent::Clock) = ev {
+        return None;
+    }
+    count_event(shared, device);
+    let (message, _) = ev.key_value()?;
+    record_message(shared, device, &message);
+    Some(message)
 }
 
 fn mapper_loop<H: InputHost + ?Sized>(
@@ -334,8 +376,7 @@ fn mapper_loop<H: InputHost + ?Sized>(
                         );
                         continue;
                     }
-                    count_event(shared, &device);
-                    if let Some((message, _)) = ev.key_value() {
+                    if let Some(message) = note_event(shared, &device, &ev) {
                         let reply = shared.learn.lock().ok().and_then(|mut l| l.take());
                         if let Some(reply) = reply {
                             reply(Learned {
@@ -586,5 +627,52 @@ mod tests {
         let e = shared.events.lock().map(|e| e.clone()).unwrap_or_default();
         assert_eq!(e.get("A"), Some(&2));
         assert_eq!(e.get("B"), Some(&1));
+    }
+
+    fn note_on(channel: u8, note: u8) -> InputEvent {
+        InputEvent::Midi(MidiEvent::NoteOn {
+            channel,
+            note,
+            velocity: 100,
+        })
+    }
+
+    #[test]
+    fn the_last_message_is_recorded_per_device() {
+        let shared = Shared::default();
+        note_event(&shared, "A", &note_on(0, 36));
+        note_event(&shared, "A", &note_on(0, 37));
+        note_event(&shared, "B", &note_on(1, 40));
+        assert_eq!(
+            last_message(&shared, "A"),
+            Some(InputMessage::MidiNote {
+                channel: 0,
+                note: 37
+            })
+        );
+        assert_eq!(
+            last_message(&shared, "B"),
+            Some(InputMessage::MidiNote {
+                channel: 1,
+                note: 40
+            })
+        );
+        assert_eq!(last_message(&shared, "C"), None);
+    }
+
+    #[test]
+    fn clock_pulses_change_neither_the_count_nor_the_last_message() {
+        let shared = Shared::default();
+        note_event(&shared, "A", &note_on(0, 36));
+        note_event(&shared, "A", &InputEvent::Midi(MidiEvent::Clock));
+        let events = shared.events.lock().map(|e| e.clone()).unwrap_or_default();
+        assert_eq!(events.get("A"), Some(&1));
+        assert_eq!(
+            last_message(&shared, "A"),
+            Some(InputMessage::MidiNote {
+                channel: 0,
+                note: 36
+            })
+        );
     }
 }

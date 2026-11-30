@@ -116,3 +116,13 @@ export function mappingsOfWidget(mappings: InputMapping[], id: number): InputMap
     return (t.type === 'widget' && t.id === id) || (t.type === 'fader_release' && t.fader === id) || (t.type === 'animation' && t.widget === id) || ((t.type === 'frame_page_next' || t.type === 'frame_page_previous') && t.frame === id);
   });
 }
+
+/**
+ * The control just moved: the last message of the device whose counter grew
+ * since `prev` (the last such device if several did).
+ */
+export function justMoved(prev: Map<string, number>, inputs: InputInfo[]): { device: string; message: InputMessage } | null {
+  const grown = inputs.filter((i) => i.events > (prev.get(i.name) ?? i.events) && i.last_message !== null);
+  const i = grown[grown.length - 1];
+  return i?.last_message ? { device: i.name, message: i.last_message } : null;
+}

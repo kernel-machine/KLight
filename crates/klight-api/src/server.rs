@@ -547,6 +547,7 @@ async fn broadcast_loop(s: AppState) {
     let mut rt_seq = s.shared.snapshot.load().seq;
     let mut tick: u64 = 0;
     let mut last_takeovers = Vec::new();
+    let mut last_inputs: Vec<u64> = Vec::new();
     let mut last_levels = Vec::new();
     let mut interval = tokio::time::interval(Duration::from_millis(25));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -587,16 +588,23 @@ async fn broadcast_loop(s: AppState) {
         let takeovers = current_takeovers(&s);
         let moved = takeovers != last_takeovers;
         last_takeovers = takeovers;
-        if (tick.is_multiple_of(20) || moved) && !clients.is_empty() {
+        if !clients.is_empty() {
+            // The control just moved on a controller is shown live: send the
+            // status as soon as a message arrives.
             let status = status_with_clients(&s);
-            for (_, h) in &clients {
-                s.hub.send(
-                    h,
-                    ServerMessage::Status {
-                        seq: 0,
-                        status: status.clone(),
-                    },
-                );
+            let inputs: Vec<u64> = status.inputs.iter().map(|i| i.events).collect();
+            let heard = inputs != last_inputs;
+            last_inputs = inputs;
+            if tick.is_multiple_of(20) || moved || heard {
+                for (_, h) in &clients {
+                    s.hub.send(
+                        h,
+                        ServerMessage::Status {
+                            seq: 0,
+                            status: status.clone(),
+                        },
+                    );
+                }
             }
         }
         if tick.is_multiple_of(2) {
