@@ -1,4 +1,4 @@
-<h1 align="center">kLight</h1>
+<h1 align="center">KLight</h1>
 
 <p align="center">
   <b>DMX lighting control for live shows, built to never go dark.</b><br>
