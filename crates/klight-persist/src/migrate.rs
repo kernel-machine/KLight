@@ -12,7 +12,7 @@ use crate::PersistError;
 type Migration = fn(Value) -> Result<Value, String>;
 
 /// `MIGRATIONS[i]` migrates from version `i` to `i + 1`.
-const MIGRATIONS: &[Migration] = &[v0_to_v1, v1_to_v2, v2_to_v3, v3_to_v4, v4_to_v5];
+const MIGRATIONS: &[Migration] = &[v0_to_v1, v1_to_v2, v2_to_v3, v3_to_v4, v4_to_v5, v5_to_v6];
 
 /// Version 0: pre-release files without `schema_version` and with
 /// `"cues"`-less settings. Adds the version field and default settings.
@@ -72,6 +72,14 @@ fn v3_to_v4(mut v: Value) -> Result<Value, String> {
 fn v4_to_v5(mut v: Value) -> Result<Value, String> {
     let obj = v.as_object_mut().ok_or("show is not a JSON object")?;
     obj.insert("schema_version".into(), Value::from(5));
+    Ok(v)
+}
+
+/// Version 6 adds the resume sync button action and mapping target: older
+/// shows are valid as they are, only the version number changes.
+fn v5_to_v6(mut v: Value) -> Result<Value, String> {
+    let obj = v.as_object_mut().ok_or("show is not a JSON object")?;
+    obj.insert("schema_version".into(), Value::from(6));
     Ok(v)
 }
 

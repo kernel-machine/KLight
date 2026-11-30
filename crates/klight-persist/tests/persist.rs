@@ -475,3 +475,20 @@ fn the_stage_layout_survives_a_save_and_a_load() {
     let bytes = serde_json::to_vec(&show).unwrap();
     assert_eq!(parse_show_bytes(&bytes).unwrap().stage, show.stage);
 }
+
+#[test]
+fn resume_sync_controls_load_from_the_v6_example() {
+    use klight_model::input_map::InputTarget;
+    use klight_model::vc::{ButtonAction, WidgetKind};
+    use klight_model::WidgetId;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/show_v6.json");
+    let show = parse_show_bytes(&std::fs::read(path).unwrap()).unwrap();
+    let button = show.virtual_console.find(WidgetId(1)).unwrap();
+    assert_eq!(
+        button.kind,
+        WidgetKind::Button {
+            action: ButtonAction::ResumeSync
+        }
+    );
+    assert_eq!(show.input_mappings[0].target, InputTarget::ResumeSync);
+}
