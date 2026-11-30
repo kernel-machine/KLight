@@ -19,6 +19,8 @@ const TAP_RESET_US: u64 = 2_000_000;
 /// External sources silent for longer than this are considered lost.
 const SOURCE_TIMEOUT_US: u64 = 1_000_000;
 const MIDI_PPQ: usize = 24;
+/// Link tempo changes smaller than this (0.01 BPM) are ignored.
+const LINK_BPM_STEP_MILLI: u32 = 10;
 
 #[derive(Debug, Clone)]
 pub struct MusicClock {
@@ -36,6 +38,10 @@ pub struct MusicClock {
     selected: SyncSource,
     /// The operator suspended the chosen source.
     held: bool,
+    /// Beats (fixed point, signed) added evenly over `slew_us` from the
+    /// anchor, to correct a small phase error without a jump.
+    slew: i64,
+    slew_us: u64,
 }
 
 impl Default for MusicClock {
@@ -88,6 +94,8 @@ impl MusicClock {
             beats_per_bar: 4,
             selected: SyncSource::Tap,
             held: false,
+            slew: 0,
+            slew_us: 0,
         }
     }
 
@@ -134,8 +142,18 @@ impl MusicClock {
         // beats = dt * bpm_milli / 60e9 ; fixed = beats << 32
         let num = (dt * u128::from(self.bpm_milli)) << 32;
         let delta = num / 60_000_000_000u128;
-        self.anchor_beat
-            .saturating_add(u64::try_from(delta).unwrap_or(u64::MAX))
+        let beat = self
+            .anchor_beat
+            .saturating_add(u64::try_from(delta).unwrap_or(u64::MAX));
+        if self.slew == 0 {
+            return beat;
+        }
+        let len = self.slew_us.max(1);
+        let done = dt.min(u128::from(len)) as i128;
+        let slewed = i128::from(self.slew) * done / i128::from(len);
+        // At most a quarter of a beat over a beat: slower than the tempo, so
+        // a negative correction never turns the clock back.
+        beat.saturating_add_signed(slewed as i64)
     }
 
     /// Microseconds corresponding to `beats` (fixed point) at the current tempo.
@@ -147,9 +165,16 @@ impl MusicClock {
     /// Sets the tempo without a phase jump.
     pub fn set_bpm(&mut self, now_us: u64, bpm_milli: u32) {
         let bpm_milli = bpm_milli.clamp(MIN_BPM_MILLI, MAX_BPM_MILLI);
-        self.anchor_beat = self.beat_at(now_us);
-        self.anchor_us = now_us.max(self.anchor_us);
+        let beat = self.beat_at(now_us);
+        self.anchor(now_us.max(self.anchor_us), beat);
         self.bpm_milli = bpm_milli;
+    }
+
+    /// Puts the beat position `beat` at `at_us`, ending any phase correction.
+    fn anchor(&mut self, at_us: u64, beat: u64) {
+        self.anchor_us = at_us;
+        self.anchor_beat = beat;
+        self.slew = 0;
     }
 
     pub fn set_manual_bpm(&mut self, now_us: u64, bpm: f64) {
@@ -195,8 +220,7 @@ impl MusicClock {
             // Align phase: the tap is a beat.
             let b = self.beat_at(now_us);
             let rounded = (b + BEAT / 2) & !(BEAT - 1);
-            self.anchor_beat = rounded;
-            self.anchor_us = now_us;
+            self.anchor(now_us, rounded);
             self.source = TempoSource::Tap;
             self.freewheel = false;
         }
@@ -243,18 +267,61 @@ impl MusicClock {
         }
     }
 
-    /// External tempo report (e.g. an Ableton Link bridge process).
-    pub fn external(&mut self, now_us: u64, bpm: f64, beat: f64) {
-        self.bpm_milli = bpm_to_milli(bpm);
-        self.anchor_us = now_us;
-        self.anchor_beat = if beat.is_finite() && beat >= 0.0 {
-            (beat * BEAT as f64) as u64
+    /// Ableton Link report: the session was at `beat`, at tempo `bpm`, at
+    /// time `at_us`. Ignored unless Link is chosen; while suspended it only
+    /// shows the session is still there.
+    ///
+    /// The tempo is followed without a phase jump. Only the place of the beat
+    /// within the bar is meaningful: an error up to a quarter of a beat is
+    /// corrected over the next beat, a larger one at once, and always
+    /// forwards, so the beat position never decreases.
+    pub fn link(&mut self, now_us: u64, bpm: f64, beat: f64, at_us: u64) {
+        if self.selected != SyncSource::Link || !beat.is_finite() {
+            return;
+        }
+        self.last_source_us = now_us;
+        if self.held {
+            return;
+        }
+        let first = self.source != TempoSource::Link || self.freewheel;
+        let milli = bpm_to_milli(bpm);
+        let milli = if first || milli.abs_diff(self.bpm_milli) >= LINK_BPM_STEP_MILLI {
+            milli
         } else {
-            self.beat_at(now_us)
+            self.bpm_milli
         };
+        self.set_bpm(now_us, milli);
         self.source = TempoSource::Link;
         self.freewheel = false;
-        self.last_source_us = now_us;
+
+        // Where the session is now, within the bar.
+        let bar = u64::from(self.beats_per_bar.max(1)) * BEAT;
+        let reported = (beat.rem_euclid(f64::from(self.beats_per_bar.max(1))) * BEAT as f64) as u64;
+        let age = u128::from(now_us.saturating_sub(at_us.min(now_us)));
+        // The report's tempo, not the possibly kept one, moved its beat.
+        let moved = ((age * u128::from(bpm_to_milli(bpm))) << 32) / 60_000_000_000u128;
+        let target = ((u128::from(reported) + moved) % u128::from(bar)) as u64;
+
+        let local = self.anchor_beat % bar;
+        let ahead = (target + bar - local) % bar;
+        let behind = bar - ahead;
+        let quarter = BEAT / 4;
+        if ahead <= quarter {
+            if first {
+                self.anchor_beat = self.anchor_beat.saturating_add(ahead);
+            } else {
+                self.start_slew(ahead as i64);
+            }
+        } else if behind <= quarter {
+            self.start_slew(-(behind as i64));
+        } else {
+            self.anchor_beat = self.anchor_beat.saturating_add(ahead);
+        }
+    }
+
+    fn start_slew(&mut self, beats: i64) {
+        self.slew = beats;
+        self.slew_us = self.beats_to_us(BEAT);
     }
 
     /// Detects lost sources. Returns true if the status changed.

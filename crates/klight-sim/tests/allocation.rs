@@ -846,3 +846,71 @@ fn faster_slower_and_overridden_effects_do_not_allocate_in_the_tick() {
     }
     assert_eq!(allocations, 0, "tick allocated {allocations} times");
 }
+
+/// Link reports arrive fifty times a second in the tick thread: following them
+/// allocates nothing, neither in the command nor in the ticks.
+#[test]
+fn following_link_does_not_allocate_in_the_tick() {
+    let mut e = engine(test_show());
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: Function {
+                id: FunctionId(1),
+                folder: None,
+                name: "fx".into(),
+                kind: FunctionKind::MatrixEffect(MatrixEffect {
+                    group: G_PIXELS,
+                    algorithm: MatrixAlgorithm::Rainbow { spread: 1.0 },
+                    period: TimeValue::Beats(4.0),
+                    direction: Direction::Forward,
+                    axis: MatrixAxis::Horizontal,
+                    controls: MatrixControls::Color,
+                    run_mode: RunMode::Loop,
+                    fade_in: TimeValue::ZERO,
+                    fade_out: TimeValue::ZERO,
+                }),
+            },
+        },
+    );
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(1) });
+    ok(
+        &mut e,
+        0,
+        Command::SetTempoSource {
+            source: SyncSource::Link,
+        },
+    );
+    let report = |e: &mut klight_engine_core::Engine, t: u64| {
+        // The session is a bit ahead and drifting: every report corrects it.
+        let r = e.apply(
+            t,
+            CommandEnvelope {
+                id: 0,
+                source: CommandSource::TimeSource {
+                    name: String::new(),
+                },
+                command: Command::LinkTempo {
+                    bpm: 128.0,
+                    beat: 0.1 + t as f64 * 128.01 / 60e6,
+                    at_us: t,
+                },
+            },
+        );
+        assert!(r.result.is_ok());
+        e.tick(t);
+    };
+    let mut t = 0u64;
+    for _ in 0..50 {
+        t += 22_727;
+        report(&mut e, t);
+    }
+    let n = count(|| {
+        for _ in 0..2000 {
+            t += 22_727;
+            report(&mut e, t);
+        }
+    });
+    assert_eq!(n, 0, "following Link allocated {n} times");
+}

@@ -408,9 +408,10 @@ pub enum Command {
     ClockPulse {
         at_us: u64,
     },
-    /// External tempo source report (e.g. Link bridge): tempo and beat phase.
-    ExternalTempo {
-        name: String,
+    /// Ableton Link report: the session's tempo and the beat position it was
+    /// at, at the given engine time. Only the place of the beat within the bar
+    /// matters.
+    LinkTempo {
         bpm: f64,
         beat: f64,
         at_us: u64,

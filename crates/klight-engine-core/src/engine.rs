@@ -960,10 +960,18 @@ impl Engine {
             env.command,
             Command::SetPreview { .. } | Command::ClearPreview
         );
+        // Time reports come many times a second and mostly change nothing a
+        // client sees: publish only when they do.
+        let tempo = matches!(
+            env.command,
+            Command::ClockPulse { .. } | Command::LinkTempo { .. }
+        )
+        .then(|| self.rt.music.status());
         let result = self.apply_inner(&env.source, env.command);
         // Whatever the command did to the raw channels, even if it failed.
         self.sync_faders();
-        if result.is_ok() && !preview {
+        let changed = tempo.is_none_or(|before| before != self.rt.music.status());
+        if result.is_ok() && !preview && changed {
             self.dirty = true;
         }
         CommandResult {
@@ -2589,11 +2597,14 @@ impl Engine {
             }
             Command::ResumeSync => self.resume_sync(source)?,
             Command::ClockPulse { at_us } => self.rt.music.clock_pulse(at_us.min(self.now_us)),
-            Command::ExternalTempo { bpm, beat, .. } => {
+            Command::LinkTempo { bpm, beat, at_us } => {
                 if !bpm.is_finite() || bpm <= 0.0 {
                     return Err(CommandError::invalid("BPM must be positive"));
                 }
-                self.rt.music.external(self.now_us, bpm, beat);
+                if !beat.is_finite() {
+                    return Err(CommandError::invalid("the beat is not a number"));
+                }
+                self.rt.music.link(self.now_us, bpm, beat, at_us);
             }
             Command::FramePageNext { frame } => self.step_frame_page(frame, true)?,
             Command::FramePagePrevious { frame } => self.step_frame_page(frame, false)?,
