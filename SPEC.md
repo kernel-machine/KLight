@@ -32,7 +32,8 @@ Order of priorities when they conflict:
 - Network output (Art-Net, sACN): the architecture must allow for it, but v1
   implements only the Enttec interfaces.
 - Show/timeline with audio track, audio triggers.
-- 3D visualizer.
+- 3D visualizer. The 2D stage visualizer (§7.8, §13) shows the output; it
+  never feeds back into it.
 - Tracking cue lists, hot backup, Ableton Link, automatic music
   synchronisation, 3D pointing: see §17 (the architecture must allow for them).
 - User scripts (possibly a WASM sandbox in the future, never JS in the engine).
@@ -161,8 +162,8 @@ intention, never computed by a client.
 
 ### 7.1 Show
 A `Show` contains: universes, patch (instantiated fixtures), fixture groups,
-functions, virtual console, configured I/O devices, input mappings, project
-settings. It has a `schema_version` field.
+functions, virtual console, configured I/O devices, input mappings, the stage
+layout (§7.8), project settings. It has a `schema_version` field.
 
 ### 7.2 Universes and patch
 - `Universe { id, name, output: Option<OutputAssignment> }` — 512 channels.
@@ -704,6 +705,27 @@ controller, OSC) always takes precedence over automation: a manual action on
 a control overrides what automation is doing on that control until the
 operator releases it.
 
+### 7.8 Stage layout
+A plan of the venue seen from above, used only to draw the output (§13
+*Stage*): it never changes what is sent to the lights.
+- `StageLayout { width_m, depth_m, fixtures: Vec<StagePlacement> }`: the size
+  of the plan in metres (finite, greater than zero).
+- `StagePlacement { fixture, x_m, y_m, height_m, rotation_deg, mount }`: where
+  a patched fixture is on the plan, its mounting height, the direction pan 0
+  points to on the plan, and whether it is hung or standing. Finite numbers;
+  at most one placement per fixture, and only for patched fixtures.
+- It is show data: saved with the show, edited only in Design mode, undoable.
+  Deleting a fixture removes its placement in the same undo step. A fixture
+  with no placement is not drawn.
+- What a light looks like is decoded from the DMX output by a pure core
+  function, the inverse of the intention → DMX conversion (§7.4): color,
+  intensity, pan and tilt in degrees, beam angle, strobe rate. The client
+  calls it through `klight-wasm` on the frames it receives, so the
+  visualizer shows exactly what the engine sends and adds nothing to the tick
+  loop.
+- The placement stores what §17 *3D pointing* needs (position, height,
+  rotation, mounting), but v1 computes no output from it.
+
 ---
 
 ## 8. Engine (klight-engine-core)
@@ -958,6 +980,14 @@ Main screens:
      **re-learn** per row (the mapping keeps its target). Widgets are mapped
      from the Virtual Console (**Map mode**, §7.6).
    - The row of the control just moved lights up (§10, last message).
+
+6. **Stage** — a floating, movable panel opened from any screen (like the
+   DMX monitor), also available full-window for a second screen. A top view
+   of the stage layout (§7.8): each placed fixture drawn with the color and
+   intensity of its output, moving heads with their beam in the direction of
+   pan, strobe flashing at its rate. In Design mode the fixtures are placed
+   by dragging (a group can be placed at once from its 2D grid); every drop
+   is one undo step. It lets a show be programmed with no lights connected.
 
 Always visible:
 - **Status bar**: output interface status, connected controllers, tick
