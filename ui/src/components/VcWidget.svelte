@@ -316,12 +316,10 @@
       {#if ghost !== null}<div class="ghost" data-testid="takeover-ghost" style="--p:{ghost}"></div>{/if}
     </div>
     <div class="val strong">{speedFader ? speedText(speed) : `${Math.round(level * 100)}%`}</div>
-    {#if channelFader && taken}
-      <button class="release" disabled={design} aria-label="Release {p.label || 'fader'}" title="Release"
+    {#if channelFader}
+      <button class="release" disabled={design || !taken} aria-label="Release {p.label || 'fader'}" title="Release"
         onpointerdown={(e) => !design && e.stopPropagation()}
         onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}>↺</button>
-    {:else if channelFader}
-      <span class="release-slot"></span>
     {/if}
   {:else if widget.kind.type === 'animation'}
     <div class="label" title={p.label}>{p.label}</div>
@@ -402,9 +400,9 @@
   .sel { outline: 2px dashed var(--warn); }
   /* A channel fader that holds its channels is lit. */
   .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
-  /* Round badge under the value; its place stays reserved so the fader does not resize. */
-  .release-slot { flex: none; height: 24px; margin-bottom: 4px; }
+  /* Round badge under the value; always there, active only while the fader holds its channels. */
   .release { flex: none; margin-bottom: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
+  .release:disabled { border-color: var(--border); color: var(--muted); opacity: 0.45; cursor: default; }
   .release:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 25%, var(--panel)); border-color: var(--warn); }
   .label { font-size: 12px; padding: 2px 4px; text-align: center; }
   /* A fader is narrow and its name says what it moves: two lines at most, the

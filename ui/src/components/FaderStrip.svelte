@@ -110,11 +110,7 @@ ${holder.releasing ? 'Being released by' : 'Held by'} the console fader "${holde
   {#if holder}
     <div class="holder" data-testid="channel-holder">VC: {holder.name}{holder.releasing ? ' ↓' : ''}</div>
   {/if}
-  {#if set}
-    <button class="release" title="Release" aria-label="Release {subject}" onclick={onrelease}>↺</button>
-  {:else}
-    <span class="release-slot"></span>
-  {/if}
+  <button class="release" title="Release" aria-label="Release {subject}" disabled={!set} onclick={onrelease}>↺</button>
 </div>
 
 {#snippet head()}
@@ -130,7 +126,7 @@ ${holder.releasing ? 'Being released by' : 'Held by'} the console fader "${holde
   /* Compact strip: address, icon and a two-line name on top (the whole header
      opens the presets), a long fader whose track fills up to the cap in the
      colour of the state, a large value that turns into a field when clicked,
-     and a round Release badge under the value, shown only while it can release (its place stays reserved). */
+     and a round Release badge under the value, always there, active only while it can release. */
   .strip { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 6px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--border); min-width: 0; }
   .strip.patched { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
   .strip.patched.alt { background: color-mix(in srgb, var(--ok) 8%, var(--panel)); }
@@ -166,7 +162,7 @@ ${holder.releasing ? 'Being released by' : 'Held by'} the console fader "${holde
   .holder { font-size: 10px; color: var(--accent); width: 100%; padding: 0 3px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Sits on the corner, partly outside the strip, so the fader keeps its length. */
-  .release-slot { height: 24px; }
   .release { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
-  .release:hover { background: color-mix(in srgb, var(--warn) 25%, var(--panel)); border-color: var(--warn); }
+  .release:disabled { border-color: var(--border); color: var(--muted); opacity: 0.45; cursor: default; }
+  .release:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 25%, var(--panel)); border-color: var(--warn); }
 </style>
