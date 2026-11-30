@@ -1,4 +1,5 @@
 <h1 align="center">KLight</h1>
+<img src="https://github.com/kernel-machine/KLight/raw/refs/heads/main/logo/logo-black.svg"></img>
 
 <p align="center">
   <b>DMX lighting control for live shows, built to never go dark.</b><br>
