@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compareMessages, controllerRows, groupMappings, grownDevices, matchesQuery } from './inputs';
-import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage } from './protocol';
+import { compareMessages, controllerRows, groupMappings, grownDevices, matchesQuery, sharedWith } from './inputs';
+import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, VirtualConsole, Widget } from './protocol';
 
 const info = (name: string, over: Partial<InputInfo> = {}): InputInfo => ({ name, kind: 'midi', connected: true, events: 0, ...over });
 const dev = (name: string, over: Partial<InputDeviceConfig> = {}): InputDeviceConfig => ({
@@ -127,5 +127,32 @@ describe('matchesQuery', () => {
   it('is case-insensitive and needs every word', () => {
     expect(matchesQuery('CC 7 ch 1 → Grand master', 'grand cc')).toBe(true);
     expect(matchesQuery('CC 7 ch 1 → Grand master', 'grand blackout')).toBe(false);
+  });
+});
+
+describe('sharedWith', () => {
+  const note = { type: 'midi_note', channel: 0, note: 36 } as const;
+  const m = (id: number, target: InputMapping['target'], device = 'pad', message: InputMessage = note): InputMapping => ({ id, device, message, target });
+
+  it('is empty when a control drives one thing', () => {
+    const ms = [m(1, { type: 'widget', id: 4 }), m(2, { type: 'blackout' }, 'pad', { ...note, note: 37 })];
+    expect(sharedWith(ms, ms[0]).map((x) => x.id)).toEqual([]);
+  });
+
+  it('lists the other mappings of the same control, not of other devices or controls', () => {
+    const ms = [m(1, { type: 'widget', id: 4 }), m(2, { type: 'blackout' }), m(3, { type: 'tap_tempo' }, 'other'), m(4, { type: 'grand_master' }, 'pad', { ...note, note: 1 })];
+    expect(sharedWith(ms, ms[0]).map((x) => x.id)).toEqual([2]);
+    expect(sharedWith(ms, ms[1]).map((x) => x.id)).toEqual([1]);
+  });
+
+  it('does not count the same control on two pages of one frame', () => {
+    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 } });
+    const button = (id: number, page: number): Widget => ({ id, kind: { type: 'button', action: 'Toggle' }, props: props(page), function: null, children: [] });
+    const console: VirtualConsole = {
+      widgets: [{ id: 1, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: props(0), function: null, children: [button(4, 0), button(6, 1)] }, button(8, 0)],
+    };
+    const ms = [m(1, { type: 'widget', id: 4 }), m(2, { type: 'widget', id: 6 }), m(3, { type: 'widget', id: 8 })];
+    expect(sharedWith(ms, ms[0], console).map((x) => x.id)).toEqual([3]);
+    expect(sharedWith(ms, ms[1], console).map((x) => x.id)).toEqual([3]);
   });
 });

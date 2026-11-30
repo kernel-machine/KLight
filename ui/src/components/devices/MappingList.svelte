@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, pref, run, setPref } from '../../lib/app.svelte';
-  import { groupMappings, matchesQuery, type ControllerRow } from '../../lib/inputs';
+  import { groupMappings, matchesQuery, sharedWith, type ControllerRow } from '../../lib/inputs';
   import { describeInputMessage, describeInputTarget } from '../../lib/show';
 
   let { rows }: { rows: ControllerRow[] } = $props();
@@ -27,6 +27,10 @@
     })),
   );
   const visible = $derived(searching ? groups.filter((g) => g.mappings.length) : groups);
+  // Computed once per change of the show, not per row render.
+  const shared = $derived(new Map(show.input_mappings.map((m) => [m.id, sharedWith(show.input_mappings, m, show.virtual_console)])));
+  const sharedTitle = (others: ReturnType<typeof sharedWith>) =>
+    `Also drives: ${others.map((o) => describeInputTarget(show, o.target)).join(', ')}. Its LED shows the first mapping only.`;
   const remove = (id: number) => run({ type: 'set_input_mappings', mappings: show.input_mappings.filter((x) => x.id !== id) });
 </script>
 
@@ -44,7 +48,13 @@
       <tbody>
         {#each g.mappings as m (m.id)}
           <tr>
-            <td>{describeInputMessage(m.message)}</td>
+            <td>
+              {describeInputMessage(m.message)}
+              {#if (shared.get(m.id)?.length ?? 0) > 0}
+                {@const others = shared.get(m.id) ?? []}
+                <span class="badge warn" title={sharedTitle(others)}>×{others.length + 1}</span>
+              {/if}
+            </td>
             <td>{describeInputTarget(show, m.target)}</td>
             <td><button title="Remove mapping" aria-label="Remove mapping" onclick={() => remove(m.id)}>×</button></td>
           </tr>

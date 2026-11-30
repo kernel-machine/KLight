@@ -1,7 +1,8 @@
 // Pure helpers of the Devices screen: how controllers and mappings are
 // listed. What a mapping does, and whether two of them clash, is the core's
 // (see `describeInputTarget` and `mappingConflicts` in `show.ts`).
-import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage } from './protocol';
+import { mappingConflicts } from './show';
+import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, VirtualConsole } from './protocol';
 
 export type ControllerRow = {
   name: string;
@@ -85,4 +86,13 @@ export function matchesQuery(text: string, query: string): boolean {
     .split(/\s+/)
     .filter(Boolean)
     .every((w) => t.includes(w));
+}
+
+/**
+ * The other mappings of the same control that are shown at the same time as
+ * `m` (a control used on different pages of one frame is not shared). The rule
+ * is the core's, through `mappingConflicts`.
+ */
+export function sharedWith(mappings: InputMapping[], m: InputMapping, console?: VirtualConsole): InputMapping[] {
+  return mappingConflicts(mappings, m.device, m.message, m.target, console).others;
 }
