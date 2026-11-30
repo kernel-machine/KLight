@@ -159,6 +159,29 @@ fn a_small_phase_error_is_slewed_out_smoothly() {
     }
 }
 
+/// The first report followed (after choosing Link, or after Sync gives the
+/// tempo back) corrects a small error like any other: without a jump.
+#[test]
+fn locking_again_slews_a_small_phase_error() {
+    for offset in [0.2, -0.2] {
+        let mut c = linked();
+        let s = Session {
+            bpm: 120.0,
+            beat: 0.0,
+        };
+        let t = s.drive(&mut c, MS, 2_000 * MS);
+        c.tap(t);
+        let moved = Session { beat: offset, ..s };
+        let t = moved.drive(&mut c, t, t + 2_000 * MS);
+        c.resume();
+        let before = c.beat_at(t);
+        c.link(t, moved.bpm, moved.beat_at(t), t);
+        assert!(c.beat_at(t).abs_diff(before) < BEAT / 1000, "{offset}");
+        let t = moved.drive(&mut c, t, t + 4_000 * MS);
+        assert!(moved.error(&c, t).abs() < 0.001, "{offset}");
+    }
+}
+
 #[test]
 fn a_large_phase_error_is_aligned_at_once_forwards() {
     for offset in [1.5, -1.5, -0.3] {

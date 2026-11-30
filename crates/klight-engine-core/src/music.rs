@@ -283,6 +283,8 @@ impl MusicClock {
         if self.held {
             return;
         }
+        // Locking, the first time or again: take even the smallest difference
+        // of tempo.
         let first = self.source != TempoSource::Link || self.freewheel;
         let milli = bpm_to_milli(bpm);
         let milli = if first || milli.abs_diff(self.bpm_milli) >= LINK_BPM_STEP_MILLI {
@@ -307,11 +309,7 @@ impl MusicClock {
         let behind = bar - ahead;
         let quarter = BEAT / 4;
         if ahead <= quarter {
-            if first {
-                self.anchor_beat = self.anchor_beat.saturating_add(ahead);
-            } else {
-                self.start_slew(ahead as i64);
-            }
+            self.start_slew(ahead as i64);
         } else if behind <= quarter {
             self.start_slew(-(behind as i64));
         } else {
