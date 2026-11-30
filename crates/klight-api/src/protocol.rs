@@ -230,6 +230,18 @@ pub struct SystemStatus {
     /// Current musical beat position.
     pub beat: f64,
     pub show_path: Option<String>,
+    /// Ableton Link; `None` when the engine was built without it.
+    #[serde(default)]
+    pub link: Option<LinkInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct LinkInfo {
+    /// Joined to the network: Link is the chosen tempo source.
+    pub enabled: bool,
+    /// Other participants of the session.
+    pub peers: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -64,12 +64,14 @@ fn supervisor_restarts_killed_and_frozen_engine_with_state() {
         output: None,
     });
     klight_persist::save_show(&show_path, &show, 2).unwrap();
-    let state = RuntimeState {
+    let mut state = RuntimeState {
         grand_master: 0.3,
         mode: OperatingMode::Show,
         ..RuntimeState::default()
     };
-    klight_persist::save_runtime(&klight_persist::runtime_path(&show_path), &state).unwrap();
+    state.tempo.sync = SyncSource::MidiClock;
+    let runtime_path = klight_persist::runtime_path(&show_path);
+    klight_persist::save_runtime(&runtime_path, &state).unwrap();
 
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -111,23 +113,31 @@ fn supervisor_restarts_killed_and_frozen_engine_with_state() {
         }
     });
 
-    let check_state = || {
+    let check_state = |sync| {
         let rt = wait("engine API", Duration::from_secs(20), || runtime(port));
         assert!((rt.state.grand_master - 0.3).abs() < 1e-6, "{rt:?}");
         assert_eq!(rt.state.mode, OperatingMode::Show);
+        assert_eq!(rt.state.tempo.sync, sync, "{rt:?}");
     };
 
+    // A normal start restores the state but begins on Tap.
     let pid1 = rx.recv_timeout(Duration::from_secs(20)).unwrap();
-    check_state();
+    check_state(SyncSource::Tap);
 
-    // 1. Crash: SIGKILL.
-    Command::new("kill")
-        .args(["-9", &pid1.to_string()])
-        .status()
-        .unwrap();
+    // 1. Crash: SIGKILL, while an external tempo source is chosen (written
+    // into the saved state while the engine cannot overwrite it).
+    let signal = |signal: &str, pid: u32| {
+        Command::new("kill")
+            .args([signal, &pid.to_string()])
+            .status()
+            .unwrap();
+    };
+    signal("-STOP", pid1);
+    klight_persist::save_runtime(&runtime_path, &state).unwrap();
+    signal("-9", pid1);
     let pid2 = rx.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_ne!(pid1, pid2);
-    check_state();
+    check_state(SyncSource::MidiClock);
 
     // 2. Hang: SIGSTOP freezes the engine; heartbeat stops.
     Command::new("kill")
@@ -136,7 +146,7 @@ fn supervisor_restarts_killed_and_frozen_engine_with_state() {
         .unwrap();
     let pid3 = rx.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_ne!(pid2, pid3);
-    check_state();
+    check_state(SyncSource::MidiClock);
 
     sup.kill().unwrap();
     let _ = sup.wait();
