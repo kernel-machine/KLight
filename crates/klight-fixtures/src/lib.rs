@@ -1,24 +1,30 @@
 //! Fixture definitions: QLC+ `.qxf` parsing, resolved profiles and unit
 //! conversions. Pure code: reading files from disk is up to the caller.
 
+pub mod beam;
 pub mod color_sequence;
 pub mod convert;
+pub mod decode;
 pub mod profile;
 pub mod qxf;
 pub mod qxi;
+pub mod stage;
 mod xml;
 
 use std::collections::BTreeMap;
 
 use klight_model::{DefinitionKey, FixtureDefinition};
 
+pub use beam::{beam_in_space, Beam, FloorPool, PlanBeam};
 pub use convert::{
     apply_calibration, limits_to_dmx, nearest_wheel_value, orient_pan_tilt, unorient_pan_tilt,
     Converter, Ignored, Resolved,
 };
+pub use decode::{decode_head, HeadLook};
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};
+pub use stage::{StageDecoder, StageHead};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum QxfError {

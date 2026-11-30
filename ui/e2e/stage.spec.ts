@@ -1,0 +1,85 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * Drives the engine over a second connection (the UI under test only watches):
+ * places the last "RGB Par" on the stage if `place`, then sets its red channel.
+ */
+async function drive(page: Page, opts: { place: boolean; red: number }) {
+  await page.evaluate(async ({ place, red }) => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    const show = await new Promise<{ fixtures: Array<{ id: number; name: string; universe: number; address: number }> }>((ok) => {
+      ws.onmessage = (ev) => {
+        const m = JSON.parse(ev.data as string);
+        if (m.type === 'snapshot') ok(m.show);
+      };
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', name: 'e2e' }));
+    });
+    const f = show.fixtures.filter((x) => x.name.startsWith('RGB Par')).at(-1);
+    if (!f) throw new Error('no RGB Par patched');
+    const commands: unknown[] = [];
+    if (place) commands.push({ type: 'place_fixtures', placements: [{ fixture: f.id, x_m: 4, y_m: 3, height_m: 5, rotation_deg: 0, mount: 'Hung' }] });
+    commands.push({ type: 'set_channel', universe: f.universe, address: f.address, value: red });
+    let id = 1000;
+    for (const command of commands) {
+      const mine = id++;
+      await new Promise<void>((ok) => {
+        ws.onmessage = (ev) => {
+          const m = JSON.parse(ev.data as string);
+          if (m.id === mine) ok();
+        };
+        ws.send(JSON.stringify({ type: 'command', id: mine, command }));
+      });
+    }
+    ws.close();
+  }, opts);
+}
+
+test('the stage panel shows a placed par as the DMX makes it look', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await page.getByLabel('Manufacturer').selectOption('Generic');
+  await page.getByLabel('Model').selectOption('Generic/RGB Par');
+  await page.getByRole('button', { name: 'Patch', exact: true }).click();
+  await expect(page.locator('.tree li', { hasText: 'RGB Par' }).last()).toBeVisible();
+
+  // Opened before anything is placed, it says so.
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '2D view' }).click();
+  await expect(page.getByText('No fixture is placed on the stage yet.')).toBeVisible();
+
+  await drive(page, { place: true, red: 255 });
+  const lights = page.getByRole('list', { name: 'Fixtures on the stage' }).locator('li');
+  await expect(lights).toHaveCount(1);
+  await expect(lights.first()).toHaveAttribute('data-look', /^#ff0000$/i);
+
+  // Back to black: the head is drawn off.
+  await drive(page, { place: false, red: 0 });
+  await expect(lights.first()).toHaveAttribute('data-look', 'off');
+});
+
+test('fixtures are placed with the tools, placed in one undo step', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await page.getByLabel('Manufacturer').selectOption('Generic');
+  await page.getByLabel('Model').selectOption('Generic/Dimmer');
+  await page.getByLabel('Count').fill('2');
+  await page.getByRole('button', { name: 'Patch', exact: true }).click();
+  await expect(page.locator('.tree li', { hasText: 'Dimmer 2' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '2D view' }).click();
+  await page.getByRole('button', { name: /^Place all/ }).click();
+  const lights = page.getByRole('list', { name: 'Fixtures on the stage' }).locator('li');
+  // The RGB Par of the first test is still on the stage.
+  await expect(lights).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /^Place all/ })).toHaveCount(0);
+
+  // Placing all of them is one step: one undo takes both off again.
+  await page.getByRole('button', { name: /Undo/ }).click();
+  await expect(lights).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Place all/ })).toBeVisible();
+});

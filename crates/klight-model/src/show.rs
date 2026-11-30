@@ -13,6 +13,7 @@ use crate::ids::{
 use crate::input_map::{InputDeviceConfig, InputMapping};
 use crate::palette::Palette;
 use crate::patch::{Area, FixtureGroup, PatchedFixture, Universe};
+use crate::stage::StageLayout;
 use crate::vc::VirtualConsole;
 
 /// Current show file schema version. Bump together with a migration in
@@ -72,6 +73,9 @@ pub struct Show {
     pub input_devices: Vec<InputDeviceConfig>,
     #[serde(default)]
     pub input_mappings: Vec<InputMapping>,
+    /// Plan of the venue, used only to draw the output (SPEC §7.8).
+    #[serde(default)]
+    pub stage: StageLayout,
     #[serde(default)]
     pub settings: ShowSettings,
 }
@@ -111,6 +115,7 @@ impl Show {
             virtual_console: VirtualConsole::default(),
             input_devices: Vec::new(),
             input_mappings: Vec::new(),
+            stage: StageLayout::default(),
             settings: ShowSettings::default(),
         }
     }

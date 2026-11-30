@@ -39,6 +39,7 @@ function show(addresses: number[]): Show {
     virtual_console: { widgets: [] },
     input_devices: [],
     input_mappings: [],
+    stage: { width_m: 12, depth_m: 8, fixtures: [] },
     settings: { tick_hz: 44, design_pin: null, output_refresh_ms: 1000 },
   };
 }

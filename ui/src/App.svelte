@@ -2,7 +2,7 @@
   import { app, goto, pref, run, setPref } from './lib/app.svelte';
   import StatusBar from './components/StatusBar.svelte';
   import MasterBar from './components/MasterBar.svelte';
-  import DmxMonitor from './components/DmxMonitor.svelte';
+  import Monitor from './components/Monitor.svelte';
   import Notices from './components/Notices.svelte';
   import Fixtures from './screens/Fixtures.svelte';
   import Fx from './screens/Fx.svelte';
@@ -44,7 +44,7 @@
     <div class="row">
       <button disabled={!editing || !app.s.runtime?.undo_depth} title="Undo the last change to the show" onclick={() => run({ type: 'undo' })}>↶ Undo</button>
       <button disabled={!editing || !app.s.runtime?.redo_depth} title="Redo the change just undone" onclick={() => run({ type: 'redo' })}>↷ Redo</button>
-      <button onclick={() => (monitor = !monitor)} class:active={monitor}>DMX monitor</button>
+      <button onclick={() => (monitor = !monitor)} class:active={monitor} title="DMX channels and the 2D stage view">Monitor</button>
       <button onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')} title="Theme">◐</button>
     </div>
   </header>
@@ -66,7 +66,7 @@
       <Devices />
     {/if}
     {#if monitor && app.s.show}
-      <DmxMonitor onclose={() => (monitor = false)} />
+      <Monitor onclose={() => (monitor = false)} />
     {/if}
   </main>
   <MasterBar />

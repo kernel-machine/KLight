@@ -9,6 +9,7 @@ import type { InputMapping } from "./InputMapping";
 import type { Palette } from "./Palette";
 import type { PatchedFixture } from "./PatchedFixture";
 import type { ShowSettings } from "./ShowSettings";
+import type { StageLayout } from "./StageLayout";
 import type { Universe } from "./Universe";
 import type { VirtualConsole } from "./VirtualConsole";
 
@@ -25,4 +26,8 @@ areas: Array<Area>, palettes: Array<Palette>, functions: Array<Function>,
 /**
  * Folders organising functions, per function type.
  */
-function_folders: Array<FunctionFolder>, virtual_console: VirtualConsole, input_devices: Array<InputDeviceConfig>, input_mappings: Array<InputMapping>, settings: ShowSettings, };
+function_folders: Array<FunctionFolder>, virtual_console: VirtualConsole, input_devices: Array<InputDeviceConfig>, input_mappings: Array<InputMapping>, 
+/**
+ * Plan of the venue, used only to draw the output (SPEC §7.8).
+ */
+stage: StageLayout, settings: ShowSettings, };

@@ -832,6 +832,92 @@ impl MatrixView {
     }
 }
 
+// ---------------------------------------------------------------- stage
+
+/// What the stage panel draws (SPEC §7.8): the heads placed on the plan and,
+/// from the DMX frames, how each one looks now. Create one per show version;
+/// call `set_frame` for each frame that arrives, then `decode`.
+#[wasm_bindgen]
+pub struct StageView {
+    decoder: klight_fixtures::StageDecoder,
+    looks: Vec<f32>,
+}
+
+impl StageView {
+    pub fn from_json(show_json: &str) -> Result<Self, String> {
+        let show: Show = parse(show_json, "show")?;
+        Ok(Self {
+            decoder: klight_fixtures::StageDecoder::build(&show),
+            looks: Vec::new(),
+        })
+    }
+
+    fn heads_json(&self) -> String {
+        let heads: Vec<serde_json::Value> = self
+            .decoder
+            .heads()
+            .iter()
+            .map(|h| {
+                serde_json::json!({
+                    "fixture": h.fixture.0,
+                    "name": h.name,
+                    "kind": h.kind,
+                    "head": h.head,
+                    "heads": h.heads,
+                    "universe": h.universe.0,
+                    "x_m": h.x_m,
+                    "y_m": h.y_m,
+                    "height_m": h.height_m,
+                    "rotation_deg": h.rotation_deg,
+                    "mount": h.mount,
+                })
+            })
+            .collect();
+        to_json(&heads)
+    }
+}
+
+#[wasm_bindgen]
+impl StageView {
+    #[wasm_bindgen(constructor)]
+    pub fn new(show_json: &str) -> Result<StageView, JsError> {
+        Self::from_json(show_json).map_err(|e| JsError::new(&e))
+    }
+
+    /// JSON array, one entry per head drawn (see `StageHead`).
+    pub fn heads(&self) -> String {
+        self.heads_json()
+    }
+
+    /// The universes whose frames are needed.
+    pub fn universes(&self) -> Vec<u32> {
+        self.decoder.universes().iter().map(|u| u.0).collect()
+    }
+
+    /// Names of the floats per head returned by `looks`, in order.
+    pub fn look_fields() -> Vec<String> {
+        klight_fixtures::stage::LOOK_FIELDS
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect()
+    }
+
+    pub fn set_frame(&mut self, universe: u32, data: &[u8]) {
+        self.decoder.set_frame(UniverseId(universe), data);
+    }
+
+    pub fn decode(&mut self) {
+        self.decoder.decode();
+    }
+
+    /// One flat run of `look_fields().len()` floats per head, in the order of
+    /// `heads()`. Absent angles are NaN.
+    pub fn looks(&mut self) -> Vec<f32> {
+        self.decoder.write_looks(&mut self.looks);
+        self.looks.clone()
+    }
+}
+
 // ---------------------------------------------------------------- colors
 
 /// Linear RGB → `#rrggbb` (sRGB).
@@ -958,6 +1044,23 @@ pub fn color_sequence_json(n: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_stage_view_lists_placed_heads_and_decodes_their_frames() {
+        let show = Show::new("t");
+        let json = serde_json::to_string(&show).unwrap();
+        let mut view = StageView::from_json(&json).unwrap();
+        assert_eq!(view.heads(), "[]");
+        assert!(view.universes().is_empty());
+        view.set_frame(1, &[255; 512]);
+        view.decode();
+        assert!(view.looks().is_empty());
+        assert_eq!(
+            StageView::look_fields().len(),
+            klight_fixtures::stage::LOOK_FIELDS.len()
+        );
+        assert!(StageView::from_json("nope").is_err());
+    }
 
     #[test]
     fn beat_flash_bits_match_the_core() {

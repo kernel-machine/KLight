@@ -1143,6 +1143,8 @@ impl Engine {
                             w.id.0, w.props.speed
                         )
                     }));
+                    let patched: Vec<FixtureId> = s.fixtures.iter().map(|f| f.id).collect();
+                    warnings.extend(s.stage.sanitize(|f| patched.contains(&f)));
                     Ok(warnings)
                 });
                 self.rt.frame_pages.clear();
@@ -1211,6 +1213,7 @@ impl Engine {
                 for p in &mut s.palettes {
                     p.per_fixture.retain(|e| !removed.contains(&e.fixture));
                 }
+                s.stage.unplace(&removed);
                 s.universes.retain(|u| u.id != id);
                 Ok(if removed.is_empty() {
                     Vec::new()
@@ -1311,6 +1314,7 @@ impl Engine {
                 for p in &mut s.palettes {
                     p.per_fixture.retain(|e| e.fixture != id);
                 }
+                s.stage.unplace(&[id]);
                 Ok(Vec::new())
             }),
             Command::SetGroup { group } => self.edit(|s| {
@@ -1335,6 +1339,24 @@ impl Engine {
                 unbind(&mut s.virtual_console.widgets, &|b| {
                     matches!(*b, ChannelBinding::GroupChannel { group, .. } if group == id)
                 });
+                Ok(Vec::new())
+            }),
+            Command::SetStageSize { width_m, depth_m } => self.edit(|s| {
+                klight_model::stage::check_size(width_m, depth_m)
+                    .map_err(|e| CommandError::invalid(e.to_string()))?;
+                s.stage.width_m = width_m;
+                s.stage.depth_m = depth_m;
+                Ok(Vec::new())
+            }),
+            Command::PlaceFixtures { placements } => self.edit(|s| {
+                let patched: Vec<FixtureId> = s.fixtures.iter().map(|f| f.id).collect();
+                s.stage
+                    .place(&placements, |f| patched.contains(&f))
+                    .map_err(|e| CommandError::invalid(e.to_string()))?;
+                Ok(Vec::new())
+            }),
+            Command::UnplaceFixtures { fixtures } => self.edit(|s| {
+                s.stage.unplace(&fixtures);
                 Ok(Vec::new())
             }),
             Command::AddArea { name } => self.edit(|s| {

@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 klight-fixtures = { path = "../crates/klight-fixtures" }
+klight-model = { path = "../crates/klight-model" }
 klight-persist = { path = "../crates/klight-persist" }
 klight-api = { path = "../crates/klight-api" }
 klight-input = { path = "../crates/klight-input", default-features = false }
@@ -44,5 +45,11 @@ doc = false
 [[bin]]
 name = "midi"
 path = "fuzz_targets/midi.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "decode_head"
+path = "fuzz_targets/decode_head.rs"
 test = false
 doc = false

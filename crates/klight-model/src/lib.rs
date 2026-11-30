@@ -15,6 +15,7 @@ pub mod palette;
 pub mod patch;
 pub mod runtime;
 pub mod show;
+pub mod stage;
 pub mod tree;
 pub mod validate;
 pub mod vc;
@@ -48,3 +49,4 @@ pub use runtime::{
     RuntimeSnapshot, RuntimeState, TempoSource, TempoStatus, MIN_FOCUS_ZOOM,
 };
 pub use show::{Show, ShowSettings, SCHEMA_VERSION};
+pub use stage::{Mount, StageError, StageLayout, StagePlacement};
