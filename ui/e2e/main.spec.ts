@@ -2070,7 +2070,7 @@ test('soft takeover: a see-through cursor shows the physical fader until it reac
   await page.getByRole('button', { name: 'Slider', exact: true }).click();
   await page.getByLabel('Label', { exact: true }).fill('Master');
   await page.getByLabel('Label', { exact: true }).press('Enter');
-  await page.getByLabel('Mode').selectOption('GrandMaster');
+  await page.getByRole('combobox', { name: /^Mode/ }).selectOption('GrandMaster');
 
   // A controller on the remote MIDI bridge, its CC 7 mapped to the slider.
   await page.evaluate(async () => {
@@ -2337,7 +2337,7 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
   await page.getByRole('button', { name: 'Slider', exact: true }).click();
   const label = page.getByLabel('Label', { exact: true });
   await expect(label).toHaveValue('Fader');
-  await page.getByLabel('Mode').selectOption('Channel');
+  await page.getByRole('combobox', { name: /^Mode/ }).selectOption('Channel');
   const binding = page.getByLabel('Channel binding');
   await binding.selectOption('group_channel');
   await expect(label).toHaveValue('Front · Intensity');
