@@ -39,8 +39,14 @@
     const d = new StageDecoder(s);
     decoder?.free();
     decoder = d;
+    // The new decoder starts dark: hand it the frames already received, or the
+    // panel blinks until the next frame arrives.
+    for (const [u, data] of seen) if (d.universes().includes(u)) d.setFrame(u, Uint8Array.from(data));
     heads = d.heads();
-    universes = d.universes();
+    // Keep the same array when the universes did not change, so the
+    // subscription is not dropped and renewed at every edit.
+    const next = d.universes();
+    if (next.length !== universes.length || next.some((u, i) => u !== universes[i])) universes = next;
   });
   $effect(() => (universes.length ? client.watchDmx(universes) : undefined));
 
