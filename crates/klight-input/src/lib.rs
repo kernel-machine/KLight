@@ -12,6 +12,9 @@ pub mod osc;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Whether this build has the Ableton Link driver.
+pub const LINK_AVAILABLE: bool = cfg!(feature = "link");
+
 pub use feedback::{
     Behavior, ControllerProfile, FeedbackTime, FeedbackTracker, Look, ProfileKind, WidgetState,
 };

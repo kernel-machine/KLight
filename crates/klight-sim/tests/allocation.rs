@@ -9,6 +9,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
+use klight_engine_core::{Engine, EngineConfig};
 use klight_model::function::{Direction, MovementShape, RunMode};
 use klight_model::vc::{
     ChannelBinding, SliderMode, VirtualConsole, Widget, WidgetKind, WidgetProps,
@@ -851,7 +852,11 @@ fn faster_slower_and_overridden_effects_do_not_allocate_in_the_tick() {
 /// allocates nothing, neither in the command nor in the ticks.
 #[test]
 fn following_link_does_not_allocate_in_the_tick() {
-    let mut e = engine(test_show());
+    let config = EngineConfig {
+        link_available: true,
+        ..EngineConfig::default()
+    };
+    let mut e = Engine::new(test_show(), config);
     ok(
         &mut e,
         0,
@@ -882,7 +887,7 @@ fn following_link_does_not_allocate_in_the_tick() {
             source: SyncSource::Link,
         },
     );
-    let report = |e: &mut klight_engine_core::Engine, t: u64| {
+    let report = |e: &mut Engine, t: u64| {
         // The session is a bit ahead and drifting: every report corrects it.
         let r = e.apply(
             t,

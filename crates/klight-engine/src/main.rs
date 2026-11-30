@@ -144,7 +144,11 @@ fn run(args: Args) -> Result<(), String> {
     let show = initial_show(&args.show);
     let library = Arc::new(load_library(&args.fixture_dirs));
 
-    let mut engine = Engine::new(show, EngineConfig::default());
+    let config = EngineConfig {
+        link_available: klight_input::LINK_AVAILABLE,
+        ..EngineConfig::default()
+    };
+    let mut engine = Engine::new(show, config);
     if args.restore {
         let rp = klight_persist::runtime_path(&args.show);
         match klight_persist::load_runtime(&rp) {

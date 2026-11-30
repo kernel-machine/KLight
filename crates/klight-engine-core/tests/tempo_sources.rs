@@ -157,7 +157,7 @@ fn automation_cannot_take_over_or_change_the_chosen_source() {
         Command::ResumeSync,
     ] {
         let r = from(&mut e, MS, auto(), command.clone());
-        assert_eq!(r.result, Err(CommandError::Overridden), "{command:?}");
+        assert_eq!(r.result, Err(CommandError::NotPermitted), "{command:?}");
     }
     assert_eq!(tempo(&mut e, MS).sync, SyncSource::MidiClock);
     // With Tap chosen automation may set the tempo, as before.
@@ -165,6 +165,49 @@ fn automation_cannot_take_over_or_change_the_chosen_source() {
     let r = from(&mut e, 3 * MS, auto(), Command::SetBpm { bpm: 90.0 });
     assert!(r.result.is_ok());
     assert_eq!(tempo(&mut e, 3 * MS).bpm, 90.0);
+}
+
+/// Time reports drive the clock: only the inputs that measure them may send
+/// them, not a client of the API, a controller or automation.
+#[test]
+fn only_time_sources_report_the_time() {
+    let mut e = link_engine(test_show());
+    let others = [
+        CommandSource::LocalUi,
+        CommandSource::Remote {
+            client: ClientId(1),
+        },
+        CommandSource::Midi {
+            device: "pad".into(),
+        },
+        CommandSource::Osc {
+            device: "desk".into(),
+        },
+        CommandSource::Automation {
+            name: "sync".into(),
+        },
+    ];
+    let link = Command::LinkTempo {
+        bpm: 150.0,
+        beat: 1.5,
+        at_us: MS,
+    };
+    for (sync, report) in [
+        (SyncSource::Link, link),
+        (SyncSource::MidiClock, Command::ClockPulse { at_us: MS }),
+    ] {
+        choose(&mut e, MS, sync);
+        let before = tempo(&mut e, MS);
+        for source in &others {
+            let r = from(&mut e, MS, source.clone(), report.clone());
+            assert_eq!(r.result, Err(CommandError::NotPermitted), "{source:?}");
+        }
+        assert_eq!(tempo(&mut e, MS), before);
+        for source in [clock_source(), CommandSource::Internal] {
+            let r = from(&mut e, MS, source, report.clone());
+            assert!(r.result.is_ok(), "{:?}", r.result);
+        }
+    }
 }
 
 #[test]

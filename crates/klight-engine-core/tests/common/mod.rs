@@ -118,6 +118,16 @@ pub fn engine(show: Show) -> Engine {
     Engine::new(show, EngineConfig::default())
 }
 
+/// An engine whose host runs an Ableton Link driver.
+#[allow(dead_code)]
+pub fn link_engine(show: Show) -> Engine {
+    let config = EngineConfig {
+        link_available: true,
+        ..EngineConfig::default()
+    };
+    Engine::new(show, config)
+}
+
 pub fn ui(id: u64, command: Command) -> CommandEnvelope {
     CommandEnvelope {
         id,

@@ -53,6 +53,9 @@ pub struct EngineConfig {
     /// Maximum commands applied per tick (the rest wait for the next tick).
     pub max_commands_per_tick: usize,
     pub undo_limit: usize,
+    /// The host runs an Ableton Link driver: without one Link cannot be the
+    /// tempo source.
+    pub link_available: bool,
 }
 
 impl Default for EngineConfig {
@@ -60,11 +63,15 @@ impl Default for EngineConfig {
         Self {
             max_commands_per_tick: 256,
             undo_limit: 100,
+            link_available: false,
         }
     }
 }
 
 type EditResult = Result<Vec<String>, CommandError>;
+
+/// Why Link is refused without a driver (see [`EngineConfig::link_available`]).
+const NO_LINK: &str = "this engine was built without Ableton Link";
 
 /// How long a preview lasts after the last time it was sent: an editor that
 /// goes away (closed page, lost connection) leaves nothing on the lights.
@@ -235,9 +242,18 @@ fn finite01(v: f32, what: &str) -> Result<f32, CommandError> {
 /// Refuses sources below the operator's priority.
 fn operator_only(source: &CommandSource) -> Result<(), CommandError> {
     if source.priority() < CommandSource::LocalUi.priority() {
-        return Err(CommandError::Overridden);
+        return Err(CommandError::NotPermitted);
     }
     Ok(())
+}
+
+/// Refuses time reports from anything but the inputs that measure the time:
+/// they drive the clock without the operator's take over.
+fn time_source_only(source: &CommandSource) -> Result<(), CommandError> {
+    match source {
+        CommandSource::TimeSource { .. } | CommandSource::Internal => Ok(()),
+        _ => Err(CommandError::NotPermitted),
+    }
 }
 
 impl Engine {
@@ -2593,11 +2609,18 @@ impl Engine {
             Command::SetBpm { bpm } => self.set_bpm_by_hand(source, bpm)?,
             Command::SetTempoSource { source: chosen } => {
                 operator_only(source)?;
+                if chosen == SyncSource::Link && !self.config.link_available {
+                    return Err(CommandError::invalid(NO_LINK));
+                }
                 self.rt.music.select(self.now_us, chosen);
             }
             Command::ResumeSync => self.resume_sync(source)?,
-            Command::ClockPulse { at_us } => self.rt.music.clock_pulse(at_us.min(self.now_us)),
+            Command::ClockPulse { at_us } => {
+                time_source_only(source)?;
+                self.rt.music.clock_pulse(at_us.min(self.now_us));
+            }
             Command::LinkTempo { bpm, beat, at_us } => {
+                time_source_only(source)?;
                 if !bpm.is_finite() || bpm <= 0.0 {
                     return Err(CommandError::invalid("BPM must be positive"));
                 }
@@ -2850,7 +2873,12 @@ impl Engine {
             1.0
         };
         self.rt.blackout = state.blackout;
-        self.rt.music.restore(self.now_us, &state.tempo);
+        let mut tempo = state.tempo.clone();
+        if tempo.sync == SyncSource::Link && !self.config.link_available {
+            tempo.reset_sync();
+            warnings.push(format!("tempo source back to Tap: {NO_LINK}"));
+        }
+        self.rt.music.restore(self.now_us, &tempo);
         self.rt.programmer_entries = state.programmer.clone();
         warnings.extend(self.rebuild_programmer());
         warnings.extend(self.restore_channels(state));

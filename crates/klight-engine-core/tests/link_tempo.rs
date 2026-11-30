@@ -11,6 +11,7 @@ mod common;
 
 use common::*;
 use klight_engine_core::music::{MusicClock, BEAT};
+use klight_engine_core::Engine;
 use klight_model::*;
 use proptest::prelude::*;
 
@@ -249,7 +250,7 @@ fn reports_are_ignored_unless_link_is_chosen() {
 
 #[test]
 fn the_engine_follows_link_reports_and_publishes_changes_only() {
-    let mut e = engine(test_show());
+    let mut e = link_engine(test_show());
     ok(
         &mut e,
         0,
@@ -257,7 +258,7 @@ fn the_engine_follows_link_reports_and_publishes_changes_only() {
             source: SyncSource::Link,
         },
     );
-    let report = |e: &mut klight_engine_core::Engine, t: u64, bpm: f64| {
+    let report = |e: &mut Engine, t: u64, bpm: f64| {
         let r = e.apply(
             t,
             CommandEnvelope {
@@ -285,6 +286,81 @@ fn the_engine_follows_link_reports_and_publishes_changes_only() {
     assert!(report(&mut e, 1_000 * MS, 141.0) > seq);
 }
 
+/// A command as the Link driver sends it.
+fn report_from_link(e: &mut Engine, t: u64, command: Command) -> CommandResult {
+    e.apply(
+        t,
+        CommandEnvelope {
+            id: 0,
+            source: CommandSource::TimeSource {
+                name: "link".into(),
+            },
+            command,
+        },
+    )
+}
+
+#[test]
+fn an_engine_without_a_link_driver_refuses_link() {
+    let mut e = engine(test_show());
+    let error = err(
+        &mut e,
+        0,
+        Command::SetTempoSource {
+            source: SyncSource::Link,
+        },
+    );
+    assert!(
+        matches!(error, CommandError::InvalidValue { .. }),
+        "{error:?}"
+    );
+    e.tick(MS);
+    assert_eq!(e.shared().snapshot.load().state.tempo.sync, SyncSource::Tap);
+}
+
+#[test]
+fn restoring_link_without_a_driver_goes_back_to_tap_and_says_so() {
+    let mut e = link_engine(test_show());
+    ok(
+        &mut e,
+        0,
+        Command::SetTempoSource {
+            source: SyncSource::Link,
+        },
+    );
+    let r = report_from_link(
+        &mut e,
+        MS,
+        Command::LinkTempo {
+            bpm: 140.0,
+            beat: 0.0,
+            at_us: MS,
+        },
+    );
+    assert!(r.result.is_ok());
+    e.tick(MS);
+    let state = e.shared().snapshot.load().state.clone();
+
+    let mut restarted = engine(test_show());
+    let warnings = restarted.restore(0, &state);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("Ableton Link"), "{warnings:?}");
+    restarted.tick(MS);
+    let tempo = restarted.shared().snapshot.load().state.tempo.clone();
+    assert_eq!(tempo.sync_state(), SyncState::Off);
+    assert_eq!(tempo.source, TempoSource::Internal);
+    assert_eq!(tempo.bpm, 140.0);
+
+    // With a driver the choice survives.
+    let mut restarted = link_engine(test_show());
+    assert!(restarted.restore(0, &state).is_empty());
+    restarted.tick(MS);
+    assert_eq!(
+        restarted.shared().snapshot.load().state.tempo.sync,
+        SyncSource::Link
+    );
+}
+
 #[test]
 fn nonsense_reports_are_refused() {
     let mut e = engine(test_show());
@@ -294,7 +370,12 @@ fn nonsense_reports_are_refused() {
             beat,
             at_us: 0,
         };
-        err(&mut e, MS, command);
+        let r = report_from_link(&mut e, MS, command);
+        assert!(
+            matches!(r.result, Err(CommandError::InvalidValue { .. })),
+            "{:?}",
+            r.result
+        );
     }
 }
 
