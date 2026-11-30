@@ -133,6 +133,7 @@ klight/
 │   ├── klight-engine-core/   # tick loop, layers, merge, function execution. No I/O, injected clock.
 │   ├── klight-io/            # driver trait + Enttec Pro, Open DMX, fake driver
 │   ├── klight-input/         # MIDI, OSC, controller profiles, mappings, feedback
+│   ├── klight-link/          # Ableton Link: FFI to the official C++ library (vendor/)
 │   ├── klight-persist/       # show file, schema versions, migrations, atomic writes, autosave
 │   ├── klight-api/           # protocol (message types) + WebSocket server
 │   ├── klight-engine/        # binary: assembles everything
@@ -419,6 +420,10 @@ Types for v1 (parity with QLC+):
   `XYPad`, `SpeedDial` (tap tempo, multipliers). The UI does not offer new
   speed dials: tempo is tapped from the global control. Shows that already
   contain one keep working.
+- A `Button` with the action *Resume sync* gives the clock back to the
+  suspended tempo source (§8.4): lit while the source drives the clock,
+  blinking like a paused one while it is suspended, off with Tap chosen. A
+  control can be mapped to the same action.
 - Area focus: an `XYPad` bound to an area draws the area and its focus and
   moves the focus center; its `WidgetSetValue` (the zoom fader beside the pad,
   `show_zoom` in the widget properties, default on) sets the zoom with the
@@ -786,9 +791,25 @@ value to what the layers below give (a 16-bit channel as one value).
 
 ### 8.4 Musical clock
 - First-class concept in the core: **BPM, beat, bar, phase**.
-- Sources, selectable with priority and fallback: tap tempo (v1), MIDI clock
-  (v1), Ableton Link (see §17), sync from DJ software (future).
-- If the active source is lost, the clock **keeps running at the last known
+- **Tempo source**, chosen by the operator in a menu, one at a time: **Tap**
+  (the default), **MIDI clock** or **Ableton Link**; sync from DJ software is
+  future work. Only the chosen source drives the clock: reports of any other
+  one are ignored. The choice is runtime state, not part of the show: opening
+  the software starts on Tap; a restart by the supervisor after a crash keeps
+  the choice.
+- **The operator wins.** With an external source chosen, a tap or a BPM set by
+  hand takes the clock over and **suspends** the source, with no timeout, until
+  the operator **resumes** it (the Sync button, a virtual console button or a
+  mapped control) or chooses a source in the menu. Automation can neither take
+  over nor change the source.
+- **Ableton Link** is receive only: kLight follows the tempo and the beat phase
+  of the session (its quantum is the bar) and never proposes a tempo of its
+  own. No start/stop sync. Tempo changes and small phase errors (up to a
+  quarter of a beat) are followed without the beat ever jumping; larger ones
+  are aligned at once, always forward. With no other peer, nothing is reported.
+  kLight joins the Link session only while Link is the chosen source; whoever
+  starts a session sets its first tempo.
+- If the chosen source is lost, the clock **keeps running at the last known
   BPM** (freewheel) and reports it in the status bar; it never stops.
 - Chasers and effects with times in beats stay locked to the phase.
 - Test: with a virtual clock, a chaser at 1 step per beat at 120 BPM changes
@@ -888,8 +909,10 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   the state the core publishes trails behind its movement, and seeing there a
   value the control has sent is not a change made elsewhere.
 - **Time sources** (feeding the musical clock §8.4): tap tempo from any
-  mapped input, incoming MIDI clock. Other sources (Ableton Link, DJ
-  software) arrive as external processes through the API (§17).
+  mapped input, incoming MIDI clock, and Ableton Link, an input driver thread
+  of the engine process (`klight-link` wraps the official library). Other
+  sources (DJ software) will arrive as external processes through the API
+  (§17).
 
 ### 10.1 Feedback and colors
 - The widget color is reproduced on the controller when supported.
@@ -984,7 +1007,8 @@ Main screens:
      control, what it drives and the device. A control that drives several
      things at once is marked, listing what else it drives (the rule is the
      core's, §10).
-   - **Learn** for the global targets (grand master, blackout, tap tempo) and
+   - **Learn** for the global targets (grand master, blackout, tap tempo,
+     resume sync) and
      **re-learn** per row (the mapping keeps its target). Widgets are mapped
      from the Virtual Console (**Map mode**, §7.6).
    - The row of the control just moved lights up (§10, last message).
@@ -999,8 +1023,10 @@ Main screens:
 
 Always visible:
 - **Status bar**: output interface status, connected controllers, tick
-  jitter, last autosave, connected remote clients, Design/Show mode, BPM and
-  musical clock source.
+  jitter, last autosave, connected remote clients, Design/Show mode, BPM, the
+  tempo source menu (§8.4) with the state of the chosen source (waiting,
+  following, lost, suspended; Link peers) and the **Sync** button while it is
+  suspended.
 - **Blackout** and **grand master** always reachable.
 - **DMX monitor** (channels per universe) that can be opened from any screen.
 
@@ -1187,10 +1213,6 @@ Not to be implemented now, but the v1 choices must not make them hard.
   command stream and the same state; if the primary stops responding, it
   takes over the output. Made possible by the core as the single source of
   truth and by determinism.
-- **Ableton Link**: the library is GPLv2+ (or Ableton's commercial license).
-  If kLight is not GPL, it must be implemented as a **separate process**
-  (`klight-link`, GPL) that talks to the core through the API as a time
-  source; no direct linking of the library into the core.
 - **Automatic music synchronisation** (SoundSwitch style):
   1. track position sources (DJ software/console, audio analysis from line
      input) as external input sources;
@@ -1215,6 +1237,11 @@ To be confirmed with the project owner before the indicated milestone:
   Open point: a CLA for outside contributors, needed before accepting
   contributions if commercial licenses or a later change of license are to
   stay possible.
+- ~~Ableton Link~~ — decided: the official C++ library, linked into the engine
+  (never into the core). It is GPLv2-or-later, used under GPLv3; a future
+  proprietary license of kLight would need Ableton's commercial license. Its
+  sources and Asio (BSL-1.0) are git submodules (`THIRD-PARTY.md`); the cargo
+  feature `link`, on by default, builds them.
 - ~~UI framework~~ — decided: Svelte + TypeScript, with the core's pure
   functions shared through WebAssembly (`klight-wasm`) instead of a Rust UI.
 - JSON vs SQLite show file: JSON proposed (before M2).
