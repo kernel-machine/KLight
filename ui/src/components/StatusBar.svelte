@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
+  import { useActivity } from '../lib/activity.svelte';
 
   const st = $derived(app.s.status);
   const rt = $derived(app.s.runtime?.state);
@@ -10,25 +11,8 @@
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
     return s < 60 ? `${s}s ago` : `${Math.round(s / 60)} min ago`;
   }
-  // MIDI/OSC activity lamp: lit for a moment whenever a controller's message
-  // counter grows between two status updates.
-  const LAMP_MS = 600;
-  let lampOn = $state(false);
-  let lastEvents = new Map<string, number>();
-  let lampTimer: ReturnType<typeof setTimeout> | undefined;
-  $effect(() => {
-    const next = new Map((st?.inputs ?? []).map((i) => [i.name, i.events]));
-    const active = [...next].some(([name, n]) => n > (lastEvents.get(name) ?? n));
-    lastEvents = next;
-    if (active) {
-      lampOn = true;
-      clearTimeout(lampTimer);
-      lampTimer = setTimeout(() => (lampOn = false), LAMP_MS);
-    }
-  });
-  // Only on teardown: this must not run on every status update, or it would
-  // cancel the pending "lamp off" and leave the lamp on.
-  $effect(() => () => clearTimeout(lampTimer));
+  // MIDI/OSC activity lamp: lit for a moment whenever a controller sends a message.
+  const activity = useActivity(() => st?.inputs ?? []);
 
   const outClass = (state: string) => (state === 'ok' ? 'ok' : state === 'connecting' ? 'warn' : 'danger');
 </script>
@@ -45,7 +29,7 @@
     {/each}
     <span class="badge">{st.inputs.filter((i) => i.connected).length} controllers</span>
     <span class="badge" title="Lights up when a controller sends MIDI/OSC messages" aria-label="Input activity">
-      <i class="lamp" class:on={lampOn}></i> MIDI
+      <i class="lamp" class:on={activity.any}></i> MIDI
     </span>
     <span class="badge {st.jitter.p99_us > 5000 ? 'warn' : ''}" title="min/avg/max {st.jitter.min_us}/{st.jitter.avg_us}/{st.jitter.max_us} µs">
       Jitter p99 {(st.jitter.p99_us / 1000).toFixed(1)} ms
