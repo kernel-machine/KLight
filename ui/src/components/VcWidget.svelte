@@ -308,15 +308,18 @@
         value={level}
         disabled={design || (speedFader && !playing)}
         class="fader vertical"
+        style:--p={level}
+        style:--fill={taken || !channelFader ? 'var(--c)' : 'color-mix(in srgb, var(--c) 45%, transparent)'}
+        style:--ticks="60%"
         oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })}
       />
       {#if ghost !== null}<div class="ghost" data-testid="takeover-ghost" style="--p:{ghost}"></div>{/if}
     </div>
-    <div class="val">{speedFader ? speedText(speed) : `${Math.round(level * 100)}%`}</div>
-    {#if channelFader}
-      <button class="release" disabled={design || !taken} aria-label="Release {p.label || 'fader'}"
+    <div class="val strong">{speedFader ? speedText(speed) : `${Math.round(level * 100)}%`}</div>
+    {#if channelFader && taken}
+      <button class="release" disabled={design} aria-label="Release {p.label || 'fader'}" title="Release"
         onpointerdown={(e) => !design && e.stopPropagation()}
-        onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}>Release</button>
+        onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}>↺</button>
     {/if}
   {:else if widget.kind.type === 'animation'}
     <div class="label" title={p.label}>{p.label}</div>
@@ -397,11 +400,13 @@
   .sel { outline: 2px dashed var(--warn); }
   /* A channel fader that holds its channels is lit. */
   .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
-  .release { font-size: 10px; padding: 0 6px; margin-bottom: 4px; line-height: 18px; max-width: calc(100% - 4px); overflow: hidden; }
+  /* Round badge in the corner (the resize handle owns the right one). */
+  .release { position: absolute; left: 3px; bottom: 3px; z-index: 2; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
+  .release:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 25%, var(--panel)); border-color: var(--warn); }
   .label { font-size: 12px; padding: 2px 4px; text-align: center; }
   /* A fader is narrow and its name says what it moves: two lines at most, the
      whole of it as a tooltip. */
-  .w.slider > .label { flex: none; max-width: 100%; box-sizing: border-box; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .w.slider > .label { font-size: 13px; font-weight: 600; flex: none; max-width: 100%; box-sizing: border-box; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .anim { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: center; padding: 0 6px 4px; width: 100%; box-sizing: border-box; overflow: auto; }
   .anim button { padding: 0 8px; line-height: 20px; }
   .anim button.lit { background: var(--c); color: #000; font-weight: 700; }
@@ -409,6 +414,7 @@
   .ctl input { width: 100%; }
   .big { font-size: 22px; font-weight: 700; }
   .val { font-size: 11px; color: var(--muted); }
+  .val.strong { font-size: 16px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
   .fader-box { position: relative; flex: 1; min-height: 0; width: min(52px, calc(100% - 8px)); }
   .vertical { width: 100%; height: 100%; }
   /* The physical fader on its way to the cap: a see-through cap that goes away once it is caught. */

@@ -143,7 +143,7 @@ name of its function. Change the binding and the name follows; unbind it and it
 is "Fader" again. A name you typed yourself is never replaced.
 
 **Taking and releasing.** A fader does nothing until you move it: then it takes
-its channels and lights up. *Release* under the fader gives the channels back to
+its channels and lights up. The ↺ badge on the fader gives the channels back to
 what plays below, at once or in the fader's *Release fade* (in beats). A *Button*
 can do the same with the actions *Release bank* (every channel fader in the
 button's frame) and *Release all faders*. Neither touches the channels you set
@@ -226,7 +226,7 @@ does not grab the channel back by being nudged. The LED of a channel fader is on
 while it holds its channels and off otherwise.
 
 **Release from the controller.** With a channel fader selected, *Learn release*
-maps a key to the *Release* button under it; its LED is on while there is
+maps a key to the ↺ release badge on it; its LED is on while there is
 something to release. A *Release bank* or *Release all faders* button is mapped
 with its own *MIDI learn*, like any button. One key can be mapped to several of
 them, to release them together.
