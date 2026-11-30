@@ -149,7 +149,7 @@ klight/
 
 Dependency rule: `model` depends on nothing in the project; `engine-core`
 depends only on `model` and `fixtures`; I/O lives only in `io`, `input`,
-`persist`, `api` and the binaries.
+`link`, `persist`, `api` and the binaries.
 
 **No duplicated logic in the UI.** Anything the UI needs to compute the way
 the engine does (effect previews, group layouts, patch checks, color

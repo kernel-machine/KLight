@@ -33,7 +33,8 @@ The same pure functions are compiled to WebAssembly for the UI (see
 | `crates/klight-fixtures` | `.qxf` parser, fixture profiles, units ↔ DMX conversions |
 | `crates/klight-engine-core` | Tick loop, layers, HTP/LTP merge, fades, chasers, cue lists, effects, musical clock |
 | `crates/klight-io` | Output drivers (Enttec Pro, Open DMX, fake) and device manager |
-| `crates/klight-input` | MIDI/OSC, mappings, soft takeover, controller profiles, feedback |
+| `crates/klight-input` | MIDI/OSC, mappings, soft takeover, controller profiles, feedback, Ableton Link driver |
+| `crates/klight-link` | Ableton Link: safe wrapper of the official C++ library (`vendor/link`, a git submodule) |
 | `crates/klight-persist` | Show files, migrations, atomic writes, backups, autosave |
 | `crates/klight-api` | WebSocket protocol and server |
 | `crates/klight-engine` | Engine binary |
@@ -49,7 +50,7 @@ The same pure functions are compiled to WebAssembly for the UI (see
 
 Dependency rule: `klight-model` depends on nothing in the project;
 `klight-engine-core` only on `klight-model` and `klight-fixtures`. I/O lives
-only in `io`, `input`, `persist`, `api` and the binaries.
+only in `io`, `input`, `link`, `persist`, `api` and the binaries.
 
 ## System dependencies
 
@@ -60,6 +61,19 @@ plus the WebAssembly bindings generator, same version as the crate:
 ```
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 ```
+
+A **C++17 compiler** and the **git submodules** are needed for Ableton Link:
+
+```
+git submodule update --init --recursive   # after cloning without --recursive
+```
+
+To build without Link, and so without C++ and submodules:
+`cargo build -p klight-engine --no-default-features` (cargo feature `link`, on
+by default). Build from a git clone: the source archives GitHub generates do not
+contain the submodules. To move to another Link release, check out its tag in
+`crates/klight-link/vendor/link`, run the submodule update again, and compare
+the declarations in `crates/klight-link/src/ffi.rs` with `abl_link.h`.
 
 **Linux (Debian/Ubuntu)**
 
@@ -143,6 +157,7 @@ cd ui && npm test && npm run check                       # Vitest + type check
 cd ui && npm run build && PW_CHANNEL=chrome npm run e2e  # Playwright (engine must be built)
 cd fuzz && cargo +nightly fuzz run qxf                   # also: show_file, api_message, osc, midi
 cargo test -p klight-io --features hardware-tests        # with real Enttec interfaces
+cargo test -p klight-link -- --ignored                   # two Link peers (needs multicast)
 ```
 
 What they cover:
@@ -163,6 +178,22 @@ What they cover:
 - **Fuzzing**: the `.qxf` parser, show files, API messages, OSC and MIDI.
 - **End-to-end tests** (Playwright): the main flows of the UI against a real
   engine.
+
+### Ableton Link, by hand
+
+With Live, or `LinkHut` from the Link repository
+(`cmake -S crates/klight-link/vendor/link -B target/linkhut && cmake --build target/linkhut --target LinkHut`),
+on the same network:
+
+1. Choose *Ableton Link* in the status bar: the peer count appears and kLight
+   takes the session's tempo.
+2. Change the tempo in Live: kLight follows it, with no visible jump in a
+   running effect.
+3. A chaser in beats changes step on Live's beat and starts bars with it.
+4. Press *Tap*: kLight keeps its own tempo for as long as you like; *Sync*
+   brings it back to the session.
+5. Unplug the network: the status bar reports the source lost and the tempo
+   keeps running (freewheel); plug it back and kLight locks again.
 
 ## Code rules
 
@@ -199,6 +230,7 @@ nightly:
 | Job | What |
 |---|---|
 | `rust` | fmt, clippy and tests on Linux, Windows and macOS |
+| `without-link` | clippy and tests of the engine without Ableton Link (no C++) |
 | `ui` | generated bindings up to date, type check, unit tests, build, end-to-end tests |
 | `licenses` | `cargo deny check licenses` |
 | `soak` | soak self-check, then 30 minutes (24 hours nightly) |

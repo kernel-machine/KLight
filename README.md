@@ -66,8 +66,8 @@ value, it's in the scene. Undo is always one click away.
   cue list players and frames. It's designed in *Design mode* and locked in
   *Show mode*.
 - **Simple Desk** for quick, selection-based control and palettes.
-- **Musical clock**: tap tempo, incoming MIDI clock, chasers and effects that
-  follow the beat.
+- **Musical clock**: tap tempo, incoming MIDI clock or **Ableton Link**,
+  chasers and effects that follow the beat.
 - **Controllers**: MIDI with *learn*, soft takeover and LED color feedback
   (QLC+ controller profiles), and OSC.
 - **Outputs**: Enttec DMX USB Pro and Enttec Open DMX, with hot-plug.
@@ -88,12 +88,12 @@ value, it's in the scene. Undo is always one click away.
 
 ## Try it
 
-You need [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/) 20 or
-later. The full list of system libraries is in
+You need [Rust](https://rustup.rs/), [Node.js](https://nodejs.org/) 20 or
+later and a C++ compiler (for Ableton Link). The full list of system libraries is in
 [DEVELOPMENT.md](DEVELOPMENT.md#system-dependencies).
 
 ```sh
-git clone https://github.com/kernel-machine/kLight.git && cd kLight
+git clone --recursive https://github.com/kernel-machine/kLight.git && cd kLight
 scripts/update-qlcplus-fixtures.sh            # the QLC+ fixture library (optional)
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 cargo build --release -p klight-engine -p klight-supervisor
@@ -103,6 +103,9 @@ cd ui && npm ci && npm run build && cd ..
 
 Then open <http://localhost:9400/>. No interface plugged in? Everything works
 the same, and the DMX monitor shows what would go out.
+
+Already cloned without `--recursive`? Run
+`git submodule update --init --recursive`.
 
 The [user guide](docs/user-guide.md) walks through the screens.
 
@@ -118,4 +121,5 @@ how it is designed.
 kLight is free software under the [GNU General Public License, version 3 or
 later](LICENSE). The QLC+ fixture definitions and controller profiles it can
 download keep their own license (Apache License 2.0) and are not part of this
-repository.
+repository. Ableton Link and Asio are included as git submodules under their own
+licenses ([third-party code](THIRD-PARTY.md)).

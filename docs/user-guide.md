@@ -119,7 +119,34 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
 
 Blackout and grand master are always at the top; the DMX monitor can be opened
 from any screen. The bottom bar shows output status, controllers, jitter, last
-save, connected clients, mode and BPM.
+save, connected clients, mode, BPM and the tempo source.
+
+## Tempo
+
+Beats drive chasers, effects and fades set in beats. The *Tempo* menu in the
+bottom bar chooses where the tempo comes from, one source at a time:
+
+- **Tap** (how kLight starts): the *Tap* button, a tap button of the console or
+  a mapped control.
+- **MIDI clock**: the clock any connected MIDI device sends. It is followed only
+  when chosen here.
+- **Ableton Link**: kLight joins the Link session of the local network and
+  follows its tempo and bar; it never changes the tempo of the others. The bar
+  shows the number of peers. If kLight is the first to join, the session starts
+  at the tempo kLight shows then.
+
+With MIDI clock or Link chosen, a **tap takes over**: kLight keeps your tempo
+until you press **Sync** in the bottom bar (or a console button set to *Resume
+sync*, or a control mapped to it in *Devices*), which blinks meanwhile. Choosing
+a source in the menu does the same. There is no timeout.
+
+If the source disappears, the tempo keeps running at its last value and the bar
+says so. The choice is not saved in the show: kLight starts on *Tap* (after a
+crash, the supervisor restarts it with the source you had chosen).
+
+**Network.** Link uses UDP multicast (224.76.78.75, port 20808) on the local
+network: allow it in the firewall, and use a network that lets devices see each
+other (guest Wi-Fi often does not).
 
 ## Channel faders and fader banks
 
