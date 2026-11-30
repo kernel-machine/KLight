@@ -1,0 +1,263 @@
+//! The stage decoder (SPEC §7.8): the DMX frames of the universes → the look
+//! of every placed head, in one flat buffer.
+//!
+//! It is built once per show and then fed with frames. It is not in the tick
+//! loop, but the browser runs it at the rate of the frames, so frames and
+//! looks live in buffers made at build time and a frame costs no allocation
+//! (but the name of a gobo, when one is selected).
+
+use std::sync::Arc;
+
+use klight_model::patch::ColorCalibration;
+use klight_model::{
+    FixtureDefinition, FixtureId, FixtureKind, Mount, Orientation, Show, UniverseId,
+};
+
+use crate::beam::{beam_on_plan, BeamShape};
+use crate::convert::Converter;
+use crate::decode::{decode_head, HeadLook};
+use crate::profile::FixtureProfile;
+
+const FRAME: usize = 512;
+
+/// Names of the floats of one head in [`StageDecoder::write_looks`], in order.
+/// The TS reader (`ui/src/lib/stage.ts`) is tested against this list.
+pub const LOOK_FIELDS: [&str; 13] = [
+    "r",
+    "g",
+    "b",
+    "intensity",
+    "pan",
+    "tilt",
+    "beam",
+    "strobe_hz",
+    "flags",
+    "beam_dir",
+    "beam_length",
+    "beam_half",
+    "beam_elevation",
+];
+/// `flags`: the shutter is open.
+pub const FLAG_SHUTTER_OPEN: u32 = 1;
+/// `flags`: the head tells its color (`r`, `g`, `b`; otherwise they are 1).
+pub const FLAG_HAS_COLOR: u32 = 2;
+/// `flags`: the beam fields (`beam_*`) are valid.
+pub const FLAG_HAS_BEAM: u32 = 4;
+
+/// What does not change for a head while the show does not change.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StageHead {
+    pub fixture: FixtureId,
+    pub name: String,
+    pub kind: FixtureKind,
+    pub head: u16,
+    /// Heads of the fixture (a pixel bar has many).
+    pub heads: u16,
+    pub universe: UniverseId,
+    pub x_m: f32,
+    pub y_m: f32,
+    pub height_m: f32,
+    pub rotation_deg: f32,
+    pub mount: Mount,
+}
+
+struct Entry {
+    def: Arc<FixtureDefinition>,
+    profile: Arc<FixtureProfile>,
+    orientation: Orientation,
+    calibration: Option<ColorCalibration>,
+    /// Index into `frames`, and the offset of the fixture address.
+    frame: usize,
+    offset: usize,
+}
+
+pub struct StageDecoder {
+    heads: Vec<StageHead>,
+    entries: Vec<Entry>,
+    placements: Vec<klight_model::StagePlacement>,
+    universes: Vec<UniverseId>,
+    frames: Vec<Vec<u8>>,
+    looks: Vec<HeadLook>,
+    beams: Vec<Option<BeamShape>>,
+}
+
+impl StageDecoder {
+    /// One entry per head of every placed fixture whose definition and mode
+    /// exist (the others are not drawn). Frames start dark.
+    pub fn build(show: &Show) -> Self {
+        let mut d = Self {
+            heads: Vec::new(),
+            entries: Vec::new(),
+            placements: Vec::new(),
+            universes: Vec::new(),
+            frames: Vec::new(),
+            looks: Vec::new(),
+            beams: Vec::new(),
+        };
+        let mut shared: Vec<(
+            klight_model::DefinitionKey,
+            String,
+            Arc<FixtureDefinition>,
+            Arc<FixtureProfile>,
+        )> = Vec::new();
+        for p in &show.stage.fixtures {
+            let Some(f) = show.fixture(p.fixture) else {
+                continue;
+            };
+            let Some((def, mode)) = show.definition_and_mode(f) else {
+                continue;
+            };
+            let found = shared
+                .iter()
+                .find(|(k, m, _, _)| *k == f.definition && *m == f.mode)
+                .map(|(_, _, d, pr)| (d.clone(), pr.clone()));
+            let (def, profile) = found.unwrap_or_else(|| {
+                let pair = (
+                    Arc::new(def.clone()),
+                    Arc::new(FixtureProfile::build(def, mode)),
+                );
+                shared.push((
+                    f.definition.clone(),
+                    f.mode.clone(),
+                    pair.0.clone(),
+                    pair.1.clone(),
+                ));
+                pair
+            });
+            let frame = match d.universes.iter().position(|u| *u == f.universe) {
+                Some(i) => i,
+                None => {
+                    d.universes.push(f.universe);
+                    d.frames.push(vec![0; FRAME]);
+                    d.universes.len().saturating_sub(1)
+                }
+            };
+            let heads = profile.head_count().max(1);
+            for head in 0..heads {
+                d.heads.push(StageHead {
+                    fixture: f.id,
+                    name: f.name.clone(),
+                    kind: def.kind,
+                    head,
+                    heads,
+                    universe: f.universe,
+                    x_m: p.x_m,
+                    y_m: p.y_m,
+                    height_m: p.height_m,
+                    rotation_deg: p.rotation_deg,
+                    mount: p.mount,
+                });
+                d.entries.push(Entry {
+                    def: def.clone(),
+                    profile: profile.clone(),
+                    orientation: f.orientation,
+                    calibration: f.calibration,
+                    frame,
+                    offset: usize::from(f.address.saturating_sub(1)),
+                });
+                d.placements.push(*p);
+            }
+        }
+        d.looks = vec![HeadLook::default(); d.heads.len()];
+        d.beams = vec![None; d.heads.len()];
+        d.decode();
+        d
+    }
+
+    pub fn heads(&self) -> &[StageHead] {
+        &self.heads
+    }
+
+    /// The universes to subscribe to.
+    pub fn universes(&self) -> &[UniverseId] {
+        &self.universes
+    }
+
+    /// Stores the frame of a universe (ignored if no placed head is in it).
+    /// Missing bytes read as 0, bytes past 512 are dropped.
+    pub fn set_frame(&mut self, universe: UniverseId, data: &[u8]) {
+        let Some(i) = self.universes.iter().position(|u| *u == universe) else {
+            return;
+        };
+        if let Some(frame) = self.frames.get_mut(i) {
+            for (n, b) in frame.iter_mut().enumerate() {
+                *b = data.get(n).copied().unwrap_or(0);
+            }
+        }
+    }
+
+    /// Decodes every head from the frames stored.
+    pub fn decode(&mut self) {
+        for (i, e) in self.entries.iter().enumerate() {
+            let bytes = self
+                .frames
+                .get(e.frame)
+                .and_then(|f| f.get(e.offset..))
+                .unwrap_or(&[]);
+            let conv = Converter {
+                def: &e.def,
+                profile: &e.profile,
+                orientation: e.orientation,
+                calibration: e.calibration.as_ref(),
+            };
+            let head = self.heads.get(i).map_or(0, |h| h.head);
+            let look = decode_head(&conv, head, bytes);
+            let beam = self.placements.get(i).and_then(|p| beam_on_plan(p, &look));
+            if let Some(slot) = self.looks.get_mut(i) {
+                *slot = look;
+            }
+            if let Some(slot) = self.beams.get_mut(i) {
+                *slot = beam;
+            }
+        }
+    }
+
+    pub fn looks(&self) -> &[HeadLook] {
+        &self.looks
+    }
+
+    pub fn beams(&self) -> &[Option<BeamShape>] {
+        &self.beams
+    }
+
+    /// Writes `LOOK_FIELDS.len()` floats per head into `out` (cleared first),
+    /// in the order of [`heads`](Self::heads). Fields that are absent are NaN
+    /// (`pan`, `tilt`, `beam`) or 0 (`strobe_hz`).
+    pub fn write_looks(&self, out: &mut Vec<f32>) {
+        out.clear();
+        for (look, beam) in self.looks.iter().zip(&self.beams) {
+            let c = look.color;
+            let mut flags = 0;
+            if look.shutter_open {
+                flags |= FLAG_SHUTTER_OPEN;
+            }
+            if c.is_some() {
+                flags |= FLAG_HAS_COLOR;
+            }
+            if beam.is_some() {
+                flags |= FLAG_HAS_BEAM;
+            }
+            let b = beam.unwrap_or(BeamShape {
+                dir_deg: 0.0,
+                length_m: 0.0,
+                half_angle_deg: 0.0,
+                elevation_deg: 0.0,
+            });
+            out.extend_from_slice(&[
+                c.map_or(1.0, |c| c.r),
+                c.map_or(1.0, |c| c.g),
+                c.map_or(1.0, |c| c.b),
+                look.intensity,
+                look.pan_deg.unwrap_or(f32::NAN),
+                look.tilt_deg.unwrap_or(f32::NAN),
+                look.beam_deg.unwrap_or(f32::NAN),
+                look.strobe_hz.unwrap_or(0.0),
+                flags as f32,
+                b.dir_deg,
+                b.length_m,
+                b.half_angle_deg,
+                b.elevation_deg,
+            ]);
+        }
+    }
+}

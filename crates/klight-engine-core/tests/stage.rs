@@ -174,3 +174,59 @@ fn placing_fixtures_does_not_change_the_output() {
     e.tick(2_000);
     assert_eq!((dmx(&e, 1), dmx(&e, 2)), before);
 }
+
+// ---- what the stage panel draws, from the real engine output ----------------
+
+fn stage_looks(e: &klight_engine_core::Engine) -> klight_fixtures::StageDecoder {
+    let mut d = klight_fixtures::StageDecoder::build(e.show());
+    if let Some(frame) = e.frame(U1) {
+        d.set_frame(U1, frame);
+    }
+    d.decode();
+    d
+}
+
+fn look_of(d: &klight_fixtures::StageDecoder, f: FixtureId) -> klight_fixtures::decode::HeadLook {
+    let i = d.heads().iter().position(|h| h.fixture == f).unwrap();
+    d.looks()[i].clone()
+}
+
+#[test]
+fn the_decoder_sees_what_the_engine_sends() {
+    let mut e = engine(test_show());
+    place(&mut e, vec![at(DIM1, 1.0), at(DIM2, 2.0), at(RGB, 3.0)]);
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: scene(
+                1,
+                vec![
+                    explicit(
+                        fixture(RGB),
+                        AttributeValue::Color {
+                            color: Color {
+                                r: 1.0,
+                                g: 0.0,
+                                b: 0.0,
+                            },
+                        },
+                    ),
+                    explicit(fixture(RGB), intensity(1.0)),
+                    explicit(fixture(DIM1), intensity(0.5)),
+                ],
+                0,
+            ),
+        },
+    );
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(1) });
+    e.tick(1_000);
+    let d = stage_looks(&e);
+    let red = look_of(&d, RGB);
+    let c = red.color.unwrap();
+    assert!(c.r > 0.99 && c.g < 0.01 && c.b < 0.01, "{red:?}");
+    let dim = look_of(&d, DIM1);
+    assert!((dim.intensity - 0.5).abs() < 0.01, "{dim:?}");
+    let off = look_of(&d, DIM2);
+    assert_eq!(off.intensity, 0.0);
+}

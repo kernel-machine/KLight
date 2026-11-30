@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
   AreaCalibration,
   AreaEdge,
@@ -45,6 +45,21 @@ import type {
   Show,
   VirtualConsole,
 } from './protocol';
+
+/** One head drawn on the stage plan (what does not change with the DMX). */
+export interface StageHeadInfo {
+  fixture: number;
+  name: string;
+  kind: string;
+  head: number;
+  heads: number;
+  universe: number;
+  x_m: number;
+  y_m: number;
+  height_m: number;
+  rotation_deg: number;
+  mount: 'Hung' | 'Standing';
+}
 
 export async function initCore(): Promise<void> {
   await init();
@@ -446,6 +461,40 @@ export class Movement {
   /** This movement (on an area) written in degrees for a head calibrated as `calibration`. */
   inDegrees(calibration: AreaCalibration): MovementEffect {
     return JSON.parse(this.v.in_degrees(JSON.stringify(calibration))) as MovementEffect;
+  }
+  free() {
+    this.v.free();
+  }
+}
+
+/** The heads placed on the stage and how each looks now, decoded by the core
+ *  from the DMX frames (see `stage.ts` for reading the numbers). */
+export class StageDecoder {
+  private v: StageView;
+  constructor(show: Show) {
+    this.v = new StageView(JSON.stringify(show));
+  }
+  /** One entry per head drawn. */
+  heads(): StageHeadInfo[] {
+    return JSON.parse(this.v.heads()) as StageHeadInfo[];
+  }
+  /** The universes whose frames are needed. */
+  universes(): number[] {
+    return Array.from(this.v.universes());
+  }
+  /** Names of the floats per head returned by `looks()`. */
+  static lookFields(): string[] {
+    return StageView.look_fields();
+  }
+  setFrame(universe: number, data: Uint8Array) {
+    this.v.set_frame(universe, data);
+  }
+  decode() {
+    this.v.decode();
+  }
+  /** `lookFields().length` floats per head, in the order of `heads()`. */
+  looks(): Float32Array {
+    return this.v.looks();
   }
   free() {
     this.v.free();

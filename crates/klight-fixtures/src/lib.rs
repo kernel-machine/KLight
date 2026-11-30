@@ -8,6 +8,7 @@ pub mod decode;
 pub mod profile;
 pub mod qxf;
 pub mod qxi;
+pub mod stage;
 mod xml;
 
 use std::collections::BTreeMap;
@@ -23,6 +24,7 @@ pub use decode::{decode_head, HeadLook};
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};
+pub use stage::{StageDecoder, StageHead};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum QxfError {
