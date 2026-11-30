@@ -144,11 +144,24 @@
     selection.copy(vc.widgets);
   }
 
+  function cutSelection() {
+    selection.cut(vc.widgets);
+  }
+
   function paste() {
     const clip = selection.clipboard;
     if (!clip) return;
     const parent = pasteParent(clip, selected && (selected.kind.type === 'frame' || selected.kind.type === 'solo_frame') ? selected.id : null, vc.widgets);
     const into = parent === null ? null : { frame: parent, page: app.s.runtime?.state.frame_pages.find((p) => p.frame === parent)?.page ?? 0 };
+    if (clip.cut) {
+      // A move: the same widgets, once; whatever is already gone is the core's to refuse.
+      const to = clip.parent === (into?.frame ?? null) ? clip.at : into ? PASTE_IN_FRAME : PASTE_ON_CONSOLE;
+      const ids = clip.widgets.map((w) => w.id);
+      edit({ type: 'reparent_widgets', ids, parent: into?.frame ?? null, page: into?.page ?? 0, ...to });
+      selection.set(ids);
+      selection.clipboard = null;
+      return;
+    }
     const at = clip.parent === (into?.frame ?? null) ? pastePosition(clip, into?.frame ?? null) : into ? PASTE_IN_FRAME : PASTE_ON_CONSOLE;
     edit({ type: 'add_widgets', parent: into?.frame ?? null, page: into?.page ?? 0, ...at, widgets: clip.widgets }, true);
   }
@@ -184,6 +197,7 @@
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && key === 'c') copySelection();
+    else if (mod && key === 'x') cutSelection();
     else if (mod && key === 'v') paste();
     else if (mod && key === 'd') duplicateOnce();
     else if ((key === 'delete' || key === 'backspace') && selection.ids.length) removeSelected();

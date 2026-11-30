@@ -207,6 +207,71 @@ pub(crate) fn add_widgets(
     Ok(())
 }
 
+/// Takes the widget `id` out of the tree, wherever it is.
+fn take(widgets: &mut Vec<Widget>, id: WidgetId) -> Option<Widget> {
+    if let Some(at) = widgets.iter().position(|w| w.id == id) {
+        return Some(widgets.remove(at));
+    }
+    widgets.iter_mut().find_map(|w| take(&mut w.children, id))
+}
+
+/// Moves `ids` (the ones not under another of them, with what they hold) into
+/// `parent` and `page`, their top left at (`x`, `y`), never above or left of the
+/// frame. Ids, bindings and input mappings stay as they are.
+pub(crate) fn reparent_widgets(
+    show: &mut Show,
+    compiled: &CompiledShow,
+    ids: &[WidgetId],
+    parent: Option<WidgetId>,
+    page: u16,
+    (x, y): (i32, i32),
+) -> Result<(), CommandError> {
+    if ids.is_empty() {
+        return Err(CommandError::invalid("no widgets to move"));
+    }
+    let selected: BTreeSet<WidgetId> = ids.iter().copied().collect();
+    let mut tops = Vec::new();
+    for id in &selected {
+        let w = show
+            .virtual_console
+            .find(*id)
+            .ok_or_else(|| CommandError::not_found(*id))?;
+        if !has_selected_ancestor(&show.virtual_console, *id, &selected) {
+            tops.push(w);
+        }
+    }
+    check_parent_page(show, parent, page)?;
+    // Not into itself, nor into anything it holds.
+    if let Some(target) = parent {
+        let inside = tops.iter().any(|w| {
+            let mut found = false;
+            w.for_each(&mut |c| found |= c.id == target);
+            found
+        });
+        if inside {
+            return Err(CommandError::invalid("a frame cannot go into itself"));
+        }
+    }
+    let left = tops.iter().map(|w| w.props.x).min().unwrap_or(0);
+    let top = tops.iter().map(|w| w.props.y).min().unwrap_or(0);
+    let (dx, dy) = (x.max(0).saturating_sub(left), y.max(0).saturating_sub(top));
+    let order: Vec<WidgetId> = tops.iter().map(|w| w.id).collect();
+    // The console as it will be, to say no before touching the show.
+    let mut candidate = show.clone();
+    for id in order {
+        let Some(mut w) = take(&mut candidate.virtual_console.widgets, id) else {
+            continue;
+        };
+        w.props.x = w.props.x.saturating_add(dx);
+        w.props.y = w.props.y.saturating_add(dy);
+        w.props.page = page;
+        insert(&mut candidate, parent, w)?;
+    }
+    check_console(show, compiled, &candidate.virtual_console)?;
+    show.virtual_console = candidate.virtual_console;
+    Ok(())
+}
+
 /// Whether an ancestor of `id` is in `selected`.
 fn has_selected_ancestor(
     console: &VirtualConsole,

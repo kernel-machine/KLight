@@ -31,7 +31,7 @@ use crate::compile::{
 };
 use crate::console_edit::{
     add_widgets, apply_arrange, apply_move, check_console, check_parent_page, duplicate_widgets,
-    find_mut, plan_arrange, plan_move,
+    find_mut, plan_arrange, plan_move, reparent_widgets,
 };
 use crate::effects::{
     cycle_turns, effect_size, movement_size, render_matrix, render_movement, Focus,
@@ -1653,6 +1653,19 @@ impl Engine {
                 }
                 self.edit(|s| {
                     apply_move(s, &plan);
+                    Ok(Vec::new())
+                })
+            }
+            Command::ReparentWidgets {
+                ids,
+                parent,
+                page,
+                x,
+                y,
+            } => {
+                let compiled = self.compiled.clone();
+                self.edit(|s| {
+                    reparent_widgets(s, &compiled, &ids, parent, page, (x, y))?;
                     Ok(Vec::new())
                 })
             }

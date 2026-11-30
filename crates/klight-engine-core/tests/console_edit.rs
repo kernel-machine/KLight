@@ -979,3 +979,127 @@ fn only_the_selected_widgets_step_never_their_children() {
     duplicate(&mut e, &[1], 1, (0, 400), DuplicateStep::NextFunction).unwrap();
     assert_eq!(console(&e)[1].children[0].function, Some(FunctionId(1)));
 }
+
+// -------------------------------------------------------- ReparentWidgets
+
+fn reparent(
+    e: &mut Engine,
+    ids: &[u32],
+    parent: Option<u32>,
+    page: u16,
+    at: (i32, i32),
+) -> Result<CommandOutcome, CommandError> {
+    e.apply(
+        2,
+        ui(
+            0,
+            Command::ReparentWidgets {
+                ids: ids.iter().map(|i| WidgetId(*i)).collect(),
+                parent: parent.map(WidgetId),
+                page,
+                x: at.0,
+                y: at.1,
+            },
+        ),
+    )
+    .result
+}
+
+#[test]
+fn widgets_move_into_a_frame_keeping_ids_mappings_and_layout() {
+    let mut e = engine_with_scenes();
+    set(
+        &mut e,
+        vec![
+            frame(1, 0, 0, vec![]),
+            button(2, 300, 300),
+            button(3, 340, 320),
+        ],
+    );
+    reparent(&mut e, &[2, 3], Some(1), 1, (10, 24)).unwrap();
+    let c = console(&e);
+    assert_eq!(c.len(), 1);
+    let kids = &c[0].children;
+    assert_eq!(kids.iter().map(|w| w.id.0).collect::<Vec<_>>(), vec![2, 3]);
+    // The block keeps its shape, its top left at the given place, on that page.
+    assert_eq!(
+        kids.iter().map(pos).collect::<Vec<_>>(),
+        vec![(10, 24), (50, 44)]
+    );
+    assert!(kids.iter().all(|w| w.props.page == 1));
+    ok(&mut e, 3, Command::Undo);
+    assert_eq!(console(&e).len(), 3);
+}
+
+#[test]
+fn widgets_move_out_of_a_frame_onto_the_console() {
+    let mut e = engine_with_scenes();
+    set(&mut e, vec![frame(1, 0, 0, vec![button(2, 10, 24)])]);
+    reparent(&mut e, &[2], None, 0, (50, 60)).unwrap();
+    let c = console(&e);
+    assert_eq!(c.iter().map(|w| w.id.0).collect::<Vec<_>>(), vec![1, 2]);
+    assert!(c[0].children.is_empty());
+    assert_eq!(pos(&c[1]), (50, 60));
+}
+
+#[test]
+fn a_frame_moves_with_its_children_and_never_into_itself() {
+    let mut e = engine_with_scenes();
+    set(
+        &mut e,
+        vec![
+            frame(1, 0, 0, vec![frame(2, 10, 24, vec![button(3, 10, 24)])]),
+            frame(4, 500, 0, vec![]),
+        ],
+    );
+    // Into itself or into what it holds: refused, nothing changes.
+    for target in [1, 2] {
+        assert!(matches!(
+            reparent(&mut e, &[1], Some(target), 0, (0, 0)).unwrap_err(),
+            CommandError::InvalidValue { .. }
+        ));
+    }
+    reparent(&mut e, &[2], Some(4), 0, (10, 24)).unwrap();
+    let c = console(&e);
+    assert!(c[0].children.is_empty());
+    assert_eq!(c[1].children[0].id, WidgetId(2));
+    assert_eq!(c[1].children[0].children[0].id, WidgetId(3));
+}
+
+#[test]
+fn reparenting_checks_the_target_and_the_widgets() {
+    let mut e = engine_with_scenes();
+    set(&mut e, vec![frame(1, 0, 0, vec![]), button(2, 0, 0)]);
+    // Not a frame, unknown, page the frame does not have, none to move.
+    assert!(reparent(&mut e, &[1], Some(2), 0, (0, 0)).is_err());
+    assert!(matches!(
+        reparent(&mut e, &[2], Some(99), 0, (0, 0)).unwrap_err(),
+        CommandError::NotFound { .. }
+    ));
+    assert!(reparent(&mut e, &[2], Some(1), 5, (0, 0)).is_err());
+    assert!(reparent(&mut e, &[2], None, 3, (0, 0)).is_err());
+    assert!(reparent(&mut e, &[], None, 0, (0, 0)).is_err());
+    assert!(matches!(
+        reparent(&mut e, &[99], None, 0, (0, 0)).unwrap_err(),
+        CommandError::NotFound { .. }
+    ));
+    assert_eq!(console(&e).len(), 2);
+}
+
+#[test]
+fn reparenting_keeps_the_input_mappings() {
+    let mut show = test_show();
+    show.virtual_console.widgets = vec![frame(1, 0, 0, vec![]), button(2, 0, 0)];
+    show.input_mappings = vec![InputMapping {
+        id: MappingId(1),
+        device: "pad".into(),
+        message: InputMessage::MidiCc {
+            channel: 0,
+            controller: 1,
+        },
+        target: InputTarget::Widget { id: WidgetId(2) },
+    }];
+    let mut e = engine(show);
+    reparent(&mut e, &[2], Some(1), 0, (10, 24)).unwrap();
+    assert_eq!(e.show().input_mappings.len(), 1);
+}

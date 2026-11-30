@@ -247,6 +247,10 @@ In Design mode the console is edited in bulk.
   selection. Each is one step of Undo. A copy has the same functions and
   settings, but **not the MIDI mappings** of the original: a mapping belongs to
   the widget it was made for.
+- **Move into or out of a frame**: Ctrl+X, then Ctrl+V into the selected frame
+  (or, with no frame selected, back where it was cut from). Unlike a copy, this
+  moves the same widgets: they keep their **MIDI mappings**. A frame cannot be
+  moved into itself.
 - **Duplicate row…** makes several copies in a row or column, with a gap.
   Each copy can take **the next function** (the next one in the same folder of
   the FX tree, by name: "Scene 2" comes before "Scene 10"), **the next

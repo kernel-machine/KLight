@@ -234,6 +234,18 @@ pub enum Command {
         dx: i32,
         dy: i32,
     },
+    /// Moves widgets (with their children) into `parent` and `page`, keeping
+    /// their ids, bindings and input mappings: the block keeps its layout, its
+    /// top left at (x, y). A frame cannot go into itself or into what it holds.
+    ReparentWidgets {
+        ids: Vec<WidgetId>,
+        /// Frame the widgets go into (`None`: the console itself).
+        parent: Option<WidgetId>,
+        /// Page of the parent.
+        page: u16,
+        x: i32,
+        y: i32,
+    },
     /// Aligns or spreads widgets that share a frame and a page.
     ArrangeWidgets {
         ids: Vec<WidgetId>,
@@ -458,6 +470,7 @@ impl Command {
                 | Command::AddFaderBank { .. }
                 | Command::AddWidgets { .. }
                 | Command::MoveWidgets { .. }
+                | Command::ReparentWidgets { .. }
                 | Command::ArrangeWidgets { .. }
                 | Command::DuplicateWidgets { .. }
                 | Command::StoreProgrammerAsScene { .. }

@@ -98,7 +98,7 @@ class VcSelection {
   /** Selected widgets, the first one chosen first. */
   ids = $state<number[]>([]);
   /** What Ctrl+C took: whole trees, and where from. */
-  clipboard = $state<{ widgets: Widget[]; parent: number | null; at: { x: number; y: number } } | null>(null);
+  clipboard = $state<{ widgets: Widget[]; parent: number | null; at: { x: number; y: number }; cut: boolean } | null>(null);
   /** Grid on: moves go by 10 px. */
   grid = $state(loadGrid());
   /** Movement of the widgets being dragged, shared so that they go together. */
@@ -148,8 +148,14 @@ class VcSelection {
     const parent = parentOf(widgets, first.id) ?? null;
     // One parent only: a copy of widgets from several frames has no shape.
     const same = picked.filter((w) => (parentOf(widgets, w.id) ?? null) === parent);
-    this.clipboard = { widgets: structuredClone($state.snapshot(same)) as Widget[], parent, at: topLeft(same) };
+    this.clipboard = { widgets: structuredClone($state.snapshot(same)) as Widget[], parent, at: topLeft(same), cut: false };
     return same.length;
+  }
+  /** Ctrl+X: as a copy, but the paste moves the widgets instead of copying them. */
+  cut(widgets: Widget[]): number {
+    const n = this.copy(widgets);
+    if (this.clipboard && n > 0) this.clipboard.cut = true;
+    return n;
   }
 }
 

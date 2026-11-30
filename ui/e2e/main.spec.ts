@@ -2632,6 +2632,21 @@ test('design editing: duplicate a row with the next function', async ({ page }) 
   expect(xs[1]! - xs[0]!).toBeGreaterThan(0);
 });
 
+test('design editing: cut and paste moves a widget into a frame', async ({ page }) => {
+  await openDesignConsole(page, [frameWidget(1, 20, 20, []), buttonWidget(2, 500, 20, 'Mover', 901)]);
+  await page.locator('.w.button', { hasText: 'Mover' }).click();
+  await page.keyboard.press('Control+x');
+  await page.locator('.canvas .w.frame').first().click({ position: { x: 5, y: 150 } });
+  await page.keyboard.press('Control+v');
+  await expect.poll(async () => (await consoleOf(page)).length).toBe(1);
+  const [frame] = await consoleOf(page);
+  // The same widget (same id), now inside the frame.
+  expect(frame!.children.map((c) => c.id)).toEqual([2]);
+  expect(frame!.children[0]!.function).toBe(901);
+  await page.getByRole('button', { name: '↶ Undo' }).click();
+  await expect.poll(async () => (await consoleOf(page)).length).toBe(2);
+});
+
 test('design editing: Delete in a dialog does not delete the widgets', async ({ page }) => {
   await openDesignConsole(page, [buttonWidget(1, 20, 20, 'Keep', null)]);
   await page.locator('.w.button').first().click();

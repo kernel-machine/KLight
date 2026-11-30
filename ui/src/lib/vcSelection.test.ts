@@ -57,6 +57,20 @@ describe('clipboard', () => {
   });
 });
 
+describe('cut', () => {
+  it('is a copy marked to be moved, and a new copy is not', () => {
+    selection.set([4]);
+    expect(selection.cut(tree)).toBe(1);
+    expect(selection.clipboard?.cut).toBe(true);
+    selection.copy(tree);
+    expect(selection.clipboard?.cut).toBe(false);
+    selection.clear();
+    selection.clipboard = null;
+    expect(selection.cut(tree)).toBe(0);
+    expect(selection.clipboard).toBeNull();
+  });
+});
+
 describe('paste position', () => {
   it('goes a little off the originals in the same parent, else in the corner', () => {
     const from = { parent: 1, at: { x: 10, y: 24 } };
