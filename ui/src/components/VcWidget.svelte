@@ -4,6 +4,7 @@
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
   import { selection } from '../lib/vcSelection.svelte';
+  import { mappingsOfWidget } from '../lib/inputs';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
   import { padFromFocus, knobFromZoom, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
 
@@ -24,6 +25,8 @@
   } = $props();
 
   const p = $derived(widget.props);
+  // Map mode: how many mappings this widget has (shown when there is at least one).
+  const mapped = $derived(app.mapMode && design ? mappingsOfWidget(app.s.show?.input_mappings ?? [], widget.id).length : 0);
   const active = $derived(app.s.runtime?.state.active.find((a) => a.id === widget.function));
   const isOn = $derived.by(() => {
     const state = app.s.runtime?.state;
@@ -239,6 +242,8 @@
 <div
   class="w {widget.kind.type}"
   class:sel={chosen}
+  class:learning={app.learningWidget === widget.id}
+  data-widget-id={widget.id}
   class:on={isOn}
   class:taken
   class:beat={beat.on}
@@ -252,6 +257,7 @@
   role="button"
   tabindex="0"
 >
+  {#if mapped > 0}<span class="mapped" title="{mapped} mapping{mapped === 1 ? '' : 's'}">{mapped}</span>{/if}
   {#if widget.kind.type === 'frame' || widget.kind.type === 'solo_frame'}
     <div class="label">{p.label}{widget.kind.type === 'solo_frame' ? ' (solo)' : ''}</div>
     {#if paged && paged.pages > 1}
@@ -398,6 +404,9 @@
   .w.frame, .w.solo_frame { justify-content: flex-start; background: color-mix(in srgb, var(--panel) 80%, transparent); }
   .w.label { border: none; background: transparent; }
   .sel { outline: 2px dashed var(--warn); }
+  /* The widget a MIDI learn is waiting for. */
+  .learning { outline: 2px solid var(--accent); }
+  .mapped { position: absolute; top: 2px; left: 2px; z-index: 2; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--accent); color: var(--bg); font-size: 10px; line-height: 14px; text-align: center; pointer-events: none; }
   /* A channel fader that holds its channels is lit. */
   .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
   /* Round badge under the value; always there, active only while the fader holds its channels. */

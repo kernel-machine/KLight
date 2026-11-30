@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, notify, run } from '../lib/app.svelte';
   import { learnMapping } from '../lib/learn';
+  import { mappingsOfWidget } from '../lib/inputs';
   import { editQueue } from '../lib/queue';
   import { animationControls, widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, nextId } from '../lib/show';
@@ -194,6 +195,10 @@
 
   function onkey(e: KeyboardEvent) {
     if (!design || isTyping(e.target) || rowDialog || bankDialog) return;
+    if (e.key === 'Escape' && learnAbort) {
+      learnAbort.abort();
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (mod && key === 'c') copySelection();
@@ -255,8 +260,7 @@
   }
 
   // ---- MIDI mapping of the selected widget (same mappings as the Devices screen)
-  const mappingsOf = (id: number) =>
-    show.input_mappings.filter((m) => (m.target.type === 'widget' && m.target.id === id) || (m.target.type === 'fader_release' && m.target.fader === id) || (m.target.type === 'animation' && m.target.widget === id) || ((m.target.type === 'frame_page_next' || m.target.type === 'frame_page_previous') && m.target.frame === id));
+  const mappingsOf = (id: number) => mappingsOfWidget(show.input_mappings, id);
   type LearnKind = 'widget' | 'fader_release' | 'frame_page_next' | 'frame_page_previous' | AnimationControl;
   const isControl = (k: LearnKind): k is AnimationControl => !['widget', 'fader_release', 'frame_page_next', 'frame_page_previous'].includes(k);
   /** What a mapping of the selected widget drives, when it is not the widget itself. */
@@ -265,18 +269,46 @@
   let learningFor = $state<string | null>(null);
   let learnAbort: AbortController | null = null;
 
+  let learnRun: Promise<unknown> | null = null;
   async function learnMidi(w: Widget, kind: LearnKind = 'widget') {
     if (learningFor !== null) return;
     learningFor = `${w.id}:${kind}`;
+    app.learningWidget = w.id;
     learnAbort = new AbortController();
     const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : isControl(kind) ? { type: 'animation', widget: w.id, control: kind } : { type: kind, frame: w.id };
     try {
-      await learnMapping(target, { signal: learnAbort.signal });
+      await (learnRun = learnMapping(target, { signal: learnAbort.signal }));
     } finally {
       learningFor = null;
+      app.learningWidget = null;
       learnAbort = null;
+      learnRun = null;
     }
   }
+
+  // ---- Map mode: clicking a widget (which selects it) also learns a control for it.
+  async function mapClick(e: PointerEvent) {
+    if (!app.mapMode || !design) return;
+    const el = (e.target as Element | null)?.closest('[data-widget-id]');
+    const id = el ? Number(el.getAttribute('data-widget-id')) : NaN;
+    const w = allWidgets(vc.widgets).find((x) => x.id === id);
+    if (!w) return;
+    // Another widget was waiting: stop that learn before starting this one.
+    learnAbort?.abort();
+    await learnRun?.catch(() => {});
+    await learnMidi(w);
+  }
+  // Map mode ends with Design mode, and a pending learn with it.
+  $effect(() => {
+    if (!design) app.mapMode = false;
+  });
+  $effect(() => {
+    if (!app.mapMode) learnAbort?.abort();
+  });
+  // Leaving the screen turns Map mode off, like any pending learn.
+  $effect(() => () => {
+    app.mapMode = false;
+  });
 
   // Leaving the screen ends a pending learn.
   $effect(() => () => learnAbort?.abort());
@@ -374,13 +406,14 @@
       <button onclick={() => add({ type: 'label' }, 'Label', 140, 30)}>Label</button>
       <button onclick={() => add({ type: 'clock' }, 'Clock', 140, 60)}>Clock</button>
       <button onclick={() => add({ type: 'animation' }, 'Animation', 260, 120)} title="Controls of a movement or matrix effect">Animation</button>
+      <label class="grid" title="Click a widget, then move a control on the controller to map it"><input type="checkbox" aria-label="Map mode" bind:checked={app.mapMode} /> Map</label>
       <label class="grid" title="Moves snap to 10 px"><input type="checkbox" aria-label="Grid" checked={selection.grid} onchange={(e) => selection.setGrid(e.currentTarget.checked)} /> Grid</label>
     </div>
   {:else}
     <div class="muted hint">Show mode: widgets are live. Switch to Design mode to edit the layout.</div>
   {/if}
   <div class="body">
-    <div class="canvas" role="presentation" bind:this={canvasEl} onpointerdown={startBand} onpointermove={moveBand} onpointerup={endBand}>
+    <div class="canvas" role="presentation" bind:this={canvasEl} onpointerdowncapture={mapClick} onpointerdown={startBand} onpointermove={moveBand} onpointerup={endBand}>
       {#each vc.widgets as w (w.id)}
         <VcWidget
           widget={w}

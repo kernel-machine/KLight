@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, goto, run } from '../lib/app.svelte';
+  import { app, goto, notify, run } from '../lib/app.svelte';
   import ControllerCard from '../components/devices/ControllerCard.svelte';
   import MappingList from '../components/devices/MappingList.svelte';
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
@@ -52,6 +52,13 @@
   }
   const relearn = (m: InputMapping) => learn(`mapping:${m.id}`, m.target, m.id);
 
+  /** Opens the console with Map mode on, if it can be (Design mode, full permission). */
+  function openConsole() {
+    goto('vc');
+    if (app.s.runtime?.state.mode === 'Design' && app.s.permission === 'full') app.mapMode = true;
+    else notify('Switch to Design mode to map widgets', 'info');
+  }
+
   // Leaving the screen ends a pending learn.
   $effect(() => () => learnAbort?.abort());
 
@@ -82,7 +89,7 @@
     </div>
     <div class="row">
       <span class="muted">Widgets are mapped in the Virtual Console:</span>
-      <button onclick={() => goto('vc')}>Open Virtual Console</button>
+      <button onclick={openConsole}>Open Virtual Console</button>
     </div>
     <MappingList {rows} {learningFor} {relearn} cancelLearn={() => learnAbort?.abort()} />
   </section>

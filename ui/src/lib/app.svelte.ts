@@ -21,6 +21,10 @@ class AppState {
   notices = $state<{ id: number; text: string; kind: 'error' | 'warning' | 'info' }[]>([]);
   /** Current screen (a local preference). */
   tab = $state<TabId>(pref<TabId>('tab', 'vc'));
+  /** Virtual Console Map mode (Design mode only): clicking a widget learns a control for it. Not saved. */
+  mapMode = $state(false);
+  /** The widget a pending MIDI learn is for, if any. */
+  learningWidget = $state<number | null>(null);
 }
 
 export const app = new AppState();

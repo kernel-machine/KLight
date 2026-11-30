@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareMessages, controllerRows, groupMappings, grownDevices, matchesQuery, sharedWith, withLearned } from './inputs';
+import { compareMessages, controllerRows, groupMappings, grownDevices, matchesQuery, mappingsOfWidget, sharedWith, withLearned } from './inputs';
 import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, VirtualConsole, Widget } from './protocol';
 
 const info = (name: string, over: Partial<InputInfo> = {}): InputInfo => ({ name, kind: 'midi', connected: true, events: 0, ...over });
@@ -172,5 +172,23 @@ describe('withLearned', () => {
     expect(out).toHaveLength(2);
     expect(out[0]).toEqual(before[0]);
     expect(out[1]).toEqual({ id: 2, device: 'pad', message: cc(0, 7), target: { type: 'tap_tempo' } });
+  });
+});
+
+describe('mappingsOfWidget', () => {
+  const t = (target: InputMapping['target']): InputMapping => ({ id: 1, device: 'd', message: cc(0, 1), target });
+  it('counts the mappings that drive a widget, its release, animation controls and page buttons', () => {
+    const ms = [
+      t({ type: 'widget', id: 4 }),
+      t({ type: 'fader_release', fader: 4 }),
+      t({ type: 'animation', widget: 4, control: 'level' }),
+      t({ type: 'frame_page_next', frame: 4 }),
+      t({ type: 'frame_page_previous', frame: 4 }),
+      t({ type: 'widget', id: 5 }),
+      t({ type: 'blackout' }),
+    ];
+    expect(mappingsOfWidget(ms, 4)).toHaveLength(5);
+    expect(mappingsOfWidget(ms, 5)).toHaveLength(1);
+    expect(mappingsOfWidget(ms, 9)).toHaveLength(0);
   });
 });

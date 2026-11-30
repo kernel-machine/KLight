@@ -108,3 +108,11 @@ export function withLearned(mappings: InputMapping[], learned: { device: string;
   }
   return [...mappings, { id: nextId(mappings), device: learned.device, message: learned.message, target }];
 }
+
+/** Mappings that drive a widget: itself, its release button, its animation controls and its page buttons. */
+export function mappingsOfWidget(mappings: InputMapping[], id: number): InputMapping[] {
+  return mappings.filter((m) => {
+    const t = m.target;
+    return (t.type === 'widget' && t.id === id) || (t.type === 'fader_release' && t.fader === id) || (t.type === 'animation' && t.widget === id) || ((t.type === 'frame_page_next' || t.type === 'frame_page_previous') && t.frame === id);
+  });
+}
