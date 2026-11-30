@@ -4,15 +4,11 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-const SOURCE: &str = "vendor/link/extensions/abl_link/src/abl_link.cpp";
-const ASIO: &str = "vendor/link/modules/asio-standalone/asio/include";
+mod watch;
+use watch::{watched, ASIO_DIRS, SOURCE};
 
 fn main() -> ExitCode {
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed={SOURCE}");
-    println!("cargo:rerun-if-changed={ASIO}/asio/version.hpp");
-    // The old layout of the asio submodule had no second `asio` directory.
-    let asio = [ASIO, "vendor/link/modules/asio-standalone/include"]
+    let asio = ASIO_DIRS
         .into_iter()
         .find(|dir| Path::new(dir).join("asio/version.hpp").is_file());
     let (true, Some(asio)) = (Path::new(SOURCE).is_file(), asio) else {
@@ -24,6 +20,9 @@ fn main() -> ExitCode {
         eprintln!("error: submodule crates/klight-link/vendor/link is not checked out");
         return ExitCode::FAILURE;
     };
+    for path in watched(asio) {
+        println!("cargo:rerun-if-changed={path}");
+    }
 
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let mut build = cc::Build::new();
