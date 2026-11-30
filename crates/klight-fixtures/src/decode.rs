@@ -50,14 +50,14 @@ impl Default for HeadLook {
     }
 }
 
-/// The 16-bit value of a slot in the bytes of a fixture (`channels` starts at
-/// the fixture address): the coarse byte alone is scaled like the engine
-/// does (`v × 257`), with a fine byte the two are joined. `None` if the coarse
-/// byte is not in `channels`; a missing fine byte reads as 0.
 /// Rate (Hz, slowest..fastest) assumed for a strobe range the definition does
 /// not give in Hz.
 const NOMINAL_STROBE_HZ: (f32, f32) = (1.0, 25.0);
 
+/// The 16-bit value of a slot in the bytes of a fixture (`channels` starts at
+/// the fixture address): the coarse byte alone is scaled like the engine
+/// does (`v × 257`), with a fine byte the two are joined. `None` if the coarse
+/// byte is not in `channels`; a missing fine byte reads as 0.
 fn read16(slot: &Slot, channels: &[u8]) -> Option<u16> {
     let coarse = u16::from(*channels.get(usize::from(slot.offset))?);
     Some(match slot.fine {

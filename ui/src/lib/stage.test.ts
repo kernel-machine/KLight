@@ -82,6 +82,10 @@ describe('the flat buffer of the core', () => {
     expect(look!.shutterOpen).toBe(true);
     expect(look!.beam).not.toBeNull();
     expect(look!.beam!.half).toBeGreaterThan(0);
+    // Hung, at the center of tilt: the pool is on the floor under the head.
+    const pool = look!.beam!.pool!;
+    expect(Math.hypot(pool.dx, pool.dy)).toBeLessThan(0.2);
+    expect(pool.across).toBeGreaterThan(0.5);
   });
 
   it('is dark when the dimmer is at zero, and has no beam', () => {
@@ -128,9 +132,9 @@ describe('plan and canvas', () => {
 
   it('draws the beam clockwise from the audience (down on the plan)', () => {
     const h = { x_m: 5, y_m: 2 };
-    const [x0, y0] = beamEnd(h, { dir: 0, reach: 0.5, half: 10, elevation: 0, pool: 0 }, 8);
+    const [x0, y0] = beamEnd(h, { dir: 0, reach: 0.5, half: 10, elevation: 0, pool: null }, 8);
     expect([x0, y0].map((n) => Math.round(n * 100) / 100)).toEqual([5, 6]);
-    const [x1, y1] = beamEnd(h, { dir: 90, reach: 0.5, half: 10, elevation: 0, pool: 0 }, 8);
+    const [x1, y1] = beamEnd(h, { dir: 90, reach: 0.5, half: 10, elevation: 0, pool: null }, 8);
     expect([x1, y1].map((n) => Math.round(n * 100) / 100)).toEqual([1, 2]);
   });
 });

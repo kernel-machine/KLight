@@ -16,11 +16,11 @@ pub const DEFAULT_STAGE_DEPTH: f32 = 8.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(default)]
 pub struct StageLayout {
     pub width_m: f32,
     pub depth_m: f32,
     /// At most one per fixture, only for patched fixtures.
-    #[serde(default)]
     pub fixtures: Vec<StagePlacement>,
 }
 
@@ -54,8 +54,8 @@ pub struct StagePlacement {
     pub y_m: f32,
     /// Mounting height above the floor.
     pub height_m: f32,
-    /// The direction pan 0 points to on the plan, in degrees clockwise from
-    /// "towards the audience" (down on the plan).
+    /// The direction a positive tilt leans the beam to at pan 0, on the plan,
+    /// in degrees clockwise from "towards the audience" (down on the plan).
     pub rotation_deg: f32,
     #[serde(default)]
     pub mount: Mount,
@@ -182,6 +182,12 @@ mod tests {
             rotation_deg: 0.0,
             mount: Mount::Hung,
         }
+    }
+
+    #[test]
+    fn a_layout_without_a_size_takes_the_default_one() {
+        let s: StageLayout = serde_json::from_str(r#"{"fixtures": []}"#).unwrap();
+        assert_eq!(s, StageLayout::default());
     }
 
     #[test]

@@ -29,6 +29,21 @@ pub struct Beam {
     pub half_angle_deg: f32,
 }
 
+/// Where a beam lights the floor: an ellipse, longer along the beam.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FloorPool {
+    /// Center of the ellipse from the point of the floor under the head,
+    /// `[x, y]`. It is a little farther than where the axis of the beam lands.
+    pub offset_m: [f32; 2],
+    /// Half axis along the direction of the beam on the plan.
+    pub along_m: f32,
+    /// Half axis across it.
+    pub across_m: f32,
+}
+
+/// A cone this close to grazing the floor has no pool (it would not close).
+const MIN_CLOSED_CONE: f32 = 1e-3;
+
 /// A beam seen from above.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlanBeam {
@@ -41,11 +56,8 @@ pub struct PlanBeam {
     pub half_angle_deg: f32,
     /// Angle below the horizontal, `-90..=90`: positive points at the floor.
     pub elevation_deg: f32,
-    /// Radius of the pool of light around the head, in metres: the width of
-    /// the cone at a throw as long as the head is high, as much as the beam
-    /// is vertical. 0 for a beam lying level; the floor spot of a beam
-    /// pointing straight down.
-    pub pool_m: f32,
+    /// Where it lights the floor, if it does.
+    pub pool: Option<FloorPool>,
 }
 
 fn wrap360(a: f32) -> f32 {
@@ -61,9 +73,10 @@ fn wrap360(a: f32) -> f32 {
 /// head is dark, its shutter is closed, or it cannot move (no pan and no
 /// tilt: a par is drawn by its glyph alone).
 ///
-/// Pan is added to the placement's rotation. Tilt 0 is level; for a `Hung`
-/// head a positive tilt points down and for a `Standing` one it points up. A
-/// tilt past the vertical turns the beam over.
+/// At tilt 0, the center of its range, the beam leaves along the mount axis:
+/// straight down for a `Hung` head, straight up for a `Standing` one. Tilt
+/// leans it towards the heading `rotation + pan` (the other way when
+/// negative); past 90° a hung head points above the horizontal.
 pub fn beam_in_space(placement: &StagePlacement, look: &HeadLook) -> Option<Beam> {
     if !look.shutter_open || look.intensity <= 0.0 {
         return None;
@@ -80,13 +93,12 @@ pub fn beam_in_space(placement: &StagePlacement, look: &HeadLook) -> Option<Beam
     {
         return None;
     }
-    let below = match p.mount {
-        Mount::Hung => tilt,
-        Mount::Standing => -tilt,
-    }
-    .to_radians();
+    let up = match p.mount {
+        Mount::Hung => -1.0,
+        Mount::Standing => 1.0,
+    };
     let heading = (p.rotation_deg + pan).to_radians();
-    let level = below.cos();
+    let (level, vertical) = tilt.to_radians().sin_cos();
     let half = look
         .beam_deg
         .filter(|b| b.is_finite())
@@ -94,7 +106,7 @@ pub fn beam_in_space(placement: &StagePlacement, look: &HeadLook) -> Option<Beam
         / 2.0;
     Some(Beam {
         origin: [p.x_m, p.y_m, p.height_m.max(0.0)],
-        direction: [-heading.sin() * level, heading.cos() * level, -below.sin()],
+        direction: [-heading.sin() * level, heading.cos() * level, up * vertical],
         half_angle_deg: half.clamp(1.0, 80.0),
     })
 }
@@ -109,8 +121,29 @@ impl Beam {
             reach,
             half_angle_deg: self.half_angle_deg,
             elevation_deg: (-dz).clamp(-1.0, 1.0).asin().to_degrees(),
-            pool_m: self.origin[2] * self.half_angle_deg.to_radians().tan() * dz.abs(),
+            pool: self.floor_pool(),
         }
+    }
+
+    /// Where the cone meets the floor, or `None` when it does not close on it:
+    /// the beam points up, or its upper edge is level or higher.
+    pub fn floor_pool(&self) -> Option<FloorPool> {
+        let [dx, dy, dz] = self.direction;
+        let height = self.origin[2];
+        // Cosine of the angle from straight down.
+        let down = -dz;
+        let (sin_half, cos_half) = self.half_angle_deg.to_radians().sin_cos();
+        // cos² of the half angle − sin² of the angle from straight down.
+        let k = cos_half * cos_half - (dx * dx + dy * dy);
+        if down <= 0.0 || k <= MIN_CLOSED_CONE {
+            return None;
+        }
+        let shift = height * down / k;
+        Some(FloorPool {
+            offset_m: [dx * shift, dy * shift],
+            along_m: height * cos_half * sin_half / k,
+            across_m: height * sin_half / k.sqrt(),
+        })
     }
 }
 
@@ -146,15 +179,61 @@ mod tests {
         (a - b).abs() < 1e-3
     }
 
+    fn pool(p: &StagePlacement, l: &HeadLook) -> Option<FloorPool> {
+        beam_in_space(p, l).and_then(|b| b.floor_pool())
+    }
+
     #[test]
-    fn a_hung_head_tilted_down_points_at_the_floor_from_its_height() {
-        let b = beam_in_space(&placed(0.0, Mount::Hung), &look(0.0, 90.0)).unwrap();
+    fn a_hung_head_at_rest_lights_the_floor_under_itself() {
+        let b = beam_in_space(&placed(0.0, Mount::Hung), &look(0.0, 0.0)).unwrap();
         assert_eq!(b.origin, [2.0, 3.0, 5.0]);
         let [x, y, z] = b.direction;
         assert!(near(x, 0.0) && near(y, 0.0) && near(z, -1.0), "{b:?}");
-        // Straight down, the pool is the spot on the floor.
         let spot = 5.0 * (DEFAULT_BEAM_DEG / 2.0).to_radians().tan();
-        assert!(near(b.on_plan().pool_m, spot), "{b:?}");
+        let s = b.floor_pool().unwrap();
+        assert!(
+            near(s.offset_m[0], 0.0) && near(s.offset_m[1], 0.0),
+            "{s:?}"
+        );
+        assert!(near(s.along_m, spot) && near(s.across_m, spot), "{s:?}");
+    }
+
+    #[test]
+    fn a_tilted_head_lights_the_floor_away_from_itself() {
+        // 45° at 5 m: the axis lands 5 m away, towards the audience.
+        let s = pool(&placed(0.0, Mount::Hung), &look(0.0, 45.0)).unwrap();
+        // The edges of the cone land at h·tan(45° ∓ half).
+        let half = DEFAULT_BEAM_DEG / 2.0;
+        let near_edge = 5.0 * (45.0 - half).to_radians().tan();
+        let far_edge = 5.0 * (45.0 + half).to_radians().tan();
+        assert!(near(s.offset_m[0], 0.0), "{s:?}");
+        assert!(near(s.offset_m[1], (near_edge + far_edge) / 2.0), "{s:?}");
+        assert!(near(s.along_m, (far_edge - near_edge) / 2.0), "{s:?}");
+        assert!(s.along_m > s.across_m, "{s:?}");
+        // The pool follows the heading: turned 90°, it is to the left.
+        let s = pool(&placed(90.0, Mount::Hung), &look(0.0, 45.0)).unwrap();
+        assert!(s.offset_m[0] < -5.0 && near(s.offset_m[1], 0.0), "{s:?}");
+    }
+
+    #[test]
+    fn there_is_no_pool_when_the_cone_does_not_close_on_the_floor() {
+        let hung = placed(0.0, Mount::Hung);
+        // Upper edge level or higher, level, and upwards.
+        for tilt in [80.0, 90.0, 135.0] {
+            assert_eq!(pool(&hung, &look(0.0, tilt)), None, "{tilt}");
+        }
+        let stand = placed(0.0, Mount::Standing);
+        assert_eq!(pool(&stand, &look(0.0, 0.0)), None);
+        // A standing head turned past the horizontal lights the floor.
+        assert!(pool(&stand, &look(0.0, 135.0)).is_some());
+    }
+
+    #[test]
+    fn at_the_center_of_tilt_a_head_points_along_its_mount_axis() {
+        let hung = beam_in_space(&placed(0.0, Mount::Hung), &look(0.0, 0.0)).unwrap();
+        assert!(near(hung.direction[2], -1.0), "{hung:?}");
+        let stand = beam_in_space(&placed(0.0, Mount::Standing), &look(0.0, 0.0)).unwrap();
+        assert!(near(stand.direction[2], 1.0), "{stand:?}");
     }
 
     #[test]
@@ -167,56 +246,48 @@ mod tests {
     }
 
     #[test]
-    fn the_pool_grows_smoothly_as_the_beam_turns_vertical() {
-        let p = placed(0.0, Mount::Hung);
-        let at = |tilt: f32| plan(&p, &look(0.0, tilt)).map_or(-1.0, |b| b.pool_m);
-        let (level, mid, near, down) = (at(0.0), at(45.0), at(80.0), at(90.0));
-        assert!(level.abs() < 1e-4, "{level}");
-        assert!(
-            0.0 < mid && mid < near && near < down,
-            "{mid} {near} {down}"
-        );
-        // Past the vertical it falls again: the beam turns over.
-        let over = at(100.0);
-        assert!(over < down && over > 0.0, "{over}");
-    }
-
-    #[test]
     fn pan_turns_the_beam_from_the_rotation_of_the_fixture() {
-        let b = plan(&placed(0.0, Mount::Hung), &look(0.0, 0.0)).unwrap();
+        let b = plan(&placed(0.0, Mount::Hung), &look(0.0, 90.0)).unwrap();
         assert!(near(b.dir_deg, 0.0) && near(b.reach, 1.0), "{b:?}");
-        let b = plan(&placed(90.0, Mount::Hung), &look(-135.0, 0.0)).unwrap();
+        let b = plan(&placed(90.0, Mount::Hung), &look(-135.0, 90.0)).unwrap();
         assert!(near(b.dir_deg, 315.0), "{b:?}");
     }
 
     #[test]
-    fn tilt_foreshortens_the_beam_seen_from_above() {
-        let down = plan(&placed(0.0, Mount::Hung), &look(0.0, 90.0)).unwrap();
-        let half = plan(&placed(0.0, Mount::Hung), &look(0.0, 60.0)).unwrap();
+    fn tilt_shows_more_of_the_beam_seen_from_above() {
+        let down = plan(&placed(0.0, Mount::Hung), &look(0.0, 0.0)).unwrap();
+        let some = plan(&placed(0.0, Mount::Hung), &look(0.0, 30.0)).unwrap();
         assert!(near(down.reach, 0.0) && near(down.elevation_deg, 90.0));
-        assert!(near(half.reach, 0.5), "{half:?}");
+        assert!(
+            near(some.reach, 0.5) && near(some.elevation_deg, 60.0),
+            "{some:?}"
+        );
     }
 
     #[test]
-    fn past_the_vertical_the_beam_points_the_other_way() {
-        let b = plan(&placed(0.0, Mount::Hung), &look(0.0, 120.0)).unwrap();
+    fn a_negative_tilt_leans_the_beam_the_other_way() {
+        let b = plan(&placed(0.0, Mount::Hung), &look(0.0, -30.0)).unwrap();
         assert!(
             near(b.dir_deg, 180.0) && near(b.elevation_deg, 60.0),
             "{b:?}"
         );
-        let b = plan(&placed(0.0, Mount::Hung), &look(0.0, -120.0)).unwrap();
+    }
+
+    #[test]
+    fn past_the_horizontal_a_hung_head_points_up() {
+        let b = plan(&placed(0.0, Mount::Hung), &look(0.0, 120.0)).unwrap();
         assert!(
-            near(b.dir_deg, 180.0) && near(b.elevation_deg, -60.0),
+            near(b.dir_deg, 0.0) && near(b.elevation_deg, -30.0),
             "{b:?}"
         );
     }
 
     #[test]
-    fn a_standing_head_tilts_up_where_a_hung_one_tilts_down() {
+    fn a_standing_head_points_up_where_a_hung_one_points_down() {
         let hung = plan(&placed(0.0, Mount::Hung), &look(0.0, 30.0)).unwrap();
         let stand = plan(&placed(0.0, Mount::Standing), &look(0.0, 30.0)).unwrap();
-        assert!(near(hung.elevation_deg, 30.0) && near(stand.elevation_deg, -30.0));
-        assert!(near(hung.reach, stand.reach));
+        assert!(near(hung.elevation_deg, 60.0) && near(stand.elevation_deg, -60.0));
+        assert!(near(hung.reach, stand.reach) && near(hung.dir_deg, stand.dir_deg));
     }
 
     #[test]

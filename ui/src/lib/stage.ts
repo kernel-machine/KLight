@@ -6,10 +6,11 @@ import { StageDecoder, type StageHeadInfo } from './core';
 
 /** Order of the floats per head: must equal `LOOK_FIELDS` in the core
  *  (checked against the real wasm module in `stage.test.ts`). */
-export const LOOK_FIELDS = ['r', 'g', 'b', 'intensity', 'pan', 'tilt', 'beam', 'strobe_hz', 'flags', 'beam_dir', 'beam_reach', 'beam_half', 'beam_elevation', 'beam_pool'] as const;
+export const LOOK_FIELDS = ['r', 'g', 'b', 'intensity', 'pan', 'tilt', 'beam', 'strobe_hz', 'flags', 'beam_dir', 'beam_reach', 'beam_half', 'beam_elevation', 'pool_dx', 'pool_dy', 'pool_along', 'pool_across'] as const;
 export const FLAG_SHUTTER_OPEN = 1;
 export const FLAG_HAS_COLOR = 2;
 export const FLAG_HAS_BEAM = 4;
+export const FLAG_HAS_POOL = 8;
 
 export interface BeamLook {
   /** Degrees clockwise from "towards the audience" (down on the plan). */
@@ -18,8 +19,18 @@ export interface BeamLook {
   reach: number;
   half: number;
   elevation: number;
-  /** Radius in metres of the pool of light around the head (0 when level). */
-  pool: number;
+  /** Where the beam lights the floor, or null when it does not. */
+  pool: PoolLook | null;
+}
+
+/** An ellipse of light on the floor, longer along the beam. */
+export interface PoolLook {
+  /** Center in metres from the point under the head. */
+  dx: number;
+  dy: number;
+  /** Half axes in metres: along the beam on the plan, and across it. */
+  along: number;
+  across: number;
 }
 
 export interface HeadLook {
@@ -59,7 +70,10 @@ export function readLook(buf: Float32Array, i: number): HeadLook | null {
     strobeHz: f(7),
     shutterOpen: (flags & FLAG_SHUTTER_OPEN) !== 0,
     hasColor: (flags & FLAG_HAS_COLOR) !== 0,
-    beam: (flags & FLAG_HAS_BEAM) !== 0 ? { dir: f(9), reach: f(10), half: f(11), elevation: f(12), pool: f(13) } : null,
+    beam:
+      (flags & FLAG_HAS_BEAM) !== 0
+        ? { dir: f(9), reach: f(10), half: f(11), elevation: f(12), pool: (flags & FLAG_HAS_POOL) !== 0 ? { dx: f(13), dy: f(14), along: f(15), across: f(16) } : null }
+        : null,
   };
 }
 

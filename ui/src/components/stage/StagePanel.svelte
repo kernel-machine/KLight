@@ -36,6 +36,7 @@
     const d = new StageDecoder(s);
     decoder?.free();
     decoder = d;
+    stale = true;
     // The new decoder starts dark: hand it the frames already received, or the
     // panel blinks until the next frame arrives.
     for (const [u, data] of seen) if (d.universes().includes(u)) d.setFrame(u, Uint8Array.from(data));
@@ -49,12 +50,19 @@
 
   const SIZE = 0.5; // metres: the drawn size of a glyph
   // Drawing choices of this view, not physics: the core gives the beam in
-  // space and its top view (direction, how much is seen, pool in metres).
-  const BEAM_LENGTH_M = 8; // a beam lying level is drawn this long
+  // space and its top view (direction, how much is seen, pool on the floor).
+  const BEAM_LENGTH_M = 8; // a level beam that lights no floor is drawn this long
   const MIN_POOL_PX = 4; // a pool smaller than this is drawn this big
+  const FULL_POOL_M = 2; // a longer pool is drawn fainter: the same light, spread
   let raf = 0;
   let lastSummary = 0;
   const seen = new Map<number, number[]>();
+  // Decoding and reading the styles are redone only when their input changes.
+  let looks: Array<HeadLook | null> = [];
+  let stale = true;
+  let colors: { fg: string; muted: string; border: string } | null = null;
+  const themeWatch = new MutationObserver(() => (colors = null));
+  themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const hexOf = (l: HeadLook) => colorToHex({ r: l.r * l.intensity, g: l.g * l.intensity, b: l.b * l.intensity });
 
   /** Where cell `i` of a multi-head fixture is: spread along its width. */
@@ -126,17 +134,27 @@
       if (data && seen.get(u) !== data) {
         seen.set(u, data);
         d.setFrame(u, Uint8Array.from(data));
+        stale = true;
       }
     }
-    d.decode();
-    const buf = d.looks();
+    if (stale) {
+      stale = false;
+      d.decode();
+      const buf = d.looks();
+      looks = heads.map((_, i) => readLook(buf, i));
+    }
     const ctx = c.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const css = getComputedStyle(c);
-    const fg = css.getPropertyValue('--text') || '#ddd';
-    const muted = css.getPropertyValue('--muted') || '#888';
-    const border = css.getPropertyValue('--border') || '#444';
+    if (!colors) {
+      const css = getComputedStyle(c);
+      colors = {
+        fg: css.getPropertyValue('--text') || '#ddd',
+        muted: css.getPropertyValue('--muted') || '#888',
+        border: css.getPropertyValue('--border') || '#444',
+      };
+    }
+    const { fg, muted, border } = colors;
     ctx.clearRect(0, 0, w, h);
     const v = fitPlan(w, h, plan.w, plan.d);
     viewport = v;
@@ -166,7 +184,6 @@
     ctx.textAlign = 'center';
     ctx.fillText('Audience', x0 + (plan.w * v.scale) / 2, y0 + plan.d * v.scale + 14);
 
-    const looks = heads.map((_, i) => readLook(buf, i));
     // Beams first, so the glyphs are on top of them.
     ctx.globalCompositeOperation = 'lighter';
     heads.forEach((hd, i) => {
@@ -175,30 +192,42 @@
       const lit = strobeOn(l.strobeHz, now);
       const [bx, by] = cellPos(hd);
       const [sx, sy] = toCanvas(v, bx, by);
-      const [ex, ey] = toCanvas(v, ...beamEnd({ x_m: bx, y_m: by }, l.beam, BEAM_LENGTH_M));
       const alpha = (lit ? 0.45 : 0) * Math.min(1, l.intensity);
       const col = colorToHex({ r: l.r, g: l.g, b: l.b });
       ctx.fillStyle = col;
       ctx.globalAlpha = alpha;
-      const ang = Math.atan2(ey - sy, ex - sx);
-      const len = Math.hypot(ex - sx, ey - sy);
-      // How much of the cone is seen and how big the pool is both change
-      // smoothly with the tilt (core); only the sizes in pixels are chosen here.
-      // The minimum fades in with the tilt, so a level beam has no pool.
-      const poolPx = Math.max(MIN_POOL_PX * (1 - l.beam.reach), l.beam.pool * v.scale);
-      if (poolPx >= 0.5) {
+      const half = (l.beam.half * Math.PI) / 180;
+      const pool = l.beam.pool;
+      if (pool) {
+        // The cone goes from the head to the sides of the pool on the floor.
+        const [cx, cy] = toCanvas(v, bx + pool.dx, by + pool.dy);
+        const dir = Math.atan2(cy - sy, cx - sx);
+        const along = Math.max(MIN_POOL_PX, pool.along * v.scale);
+        const across = Math.max(MIN_POOL_PX, pool.across * v.scale);
+        if (Math.hypot(cx - sx, cy - sy) >= 1) {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(cx + Math.sin(dir) * across, cy - Math.cos(dir) * across);
+          ctx.lineTo(cx - Math.sin(dir) * across, cy + Math.cos(dir) * across);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.globalAlpha = alpha * Math.min(1, FULL_POOL_M / pool.along);
         ctx.beginPath();
-        ctx.arc(sx, sy, poolPx, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, along, across, dir, 0, Math.PI * 2);
         ctx.fill();
-      }
-      if (len >= 1) {
-        const half = (l.beam.half * Math.PI) / 180;
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + Math.cos(ang - half) * len, sy + Math.sin(ang - half) * len);
-        ctx.lineTo(sx + Math.cos(ang + half) * len, sy + Math.sin(ang + half) * len);
-        ctx.closePath();
-        ctx.fill();
+      } else {
+        const [ex, ey] = toCanvas(v, ...beamEnd({ x_m: bx, y_m: by }, l.beam, BEAM_LENGTH_M));
+        const ang = Math.atan2(ey - sy, ex - sx);
+        const len = Math.hypot(ex - sx, ey - sy);
+        if (len >= 1) {
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + Math.cos(ang - half) * len, sy + Math.sin(ang - half) * len);
+          ctx.lineTo(sx + Math.cos(ang + half) * len, sy + Math.sin(ang + half) * len);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     });
     ctx.globalAlpha = 1;
@@ -237,7 +266,7 @@
       ctx.shadowBlur = 0;
       ctx.stroke();
       if (hd.kind === 'MovingHead' || hd.kind === 'Scanner') {
-        // A notch towards where it is rotated: where pan 0 points.
+        // A notch towards its rotation: where tilt leans the beam at pan 0.
         const a = (hd.rotation_deg * Math.PI) / 180;
         ctx.beginPath();
         ctx.moveTo(px, py);
@@ -279,6 +308,7 @@
   raf = requestAnimationFrame(frame);
   onDestroy(() => {
     cancelAnimationFrame(raf);
+    themeWatch.disconnect();
     decoder?.free();
     decoder = null;
   });

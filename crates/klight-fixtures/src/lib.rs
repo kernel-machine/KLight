@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use klight_model::{DefinitionKey, FixtureDefinition};
 
-pub use beam::{beam_in_space, Beam, PlanBeam};
+pub use beam::{beam_in_space, Beam, FloorPool, PlanBeam};
 pub use convert::{
     apply_calibration, limits_to_dmx, nearest_wheel_value, orient_pan_tilt, unorient_pan_tilt,
     Converter, Ignored, Resolved,

@@ -22,7 +22,7 @@ const FRAME: usize = 512;
 
 /// Names of the floats of one head in [`StageDecoder::write_looks`], in order.
 /// The TS reader (`ui/src/lib/stage.ts`) is tested against this list.
-pub const LOOK_FIELDS: [&str; 14] = [
+pub const LOOK_FIELDS: [&str; 17] = [
     "r",
     "g",
     "b",
@@ -36,7 +36,10 @@ pub const LOOK_FIELDS: [&str; 14] = [
     "beam_reach",
     "beam_half",
     "beam_elevation",
-    "beam_pool",
+    "pool_dx",
+    "pool_dy",
+    "pool_along",
+    "pool_across",
 ];
 /// `flags`: the shutter is open.
 pub const FLAG_SHUTTER_OPEN: u32 = 1;
@@ -44,6 +47,8 @@ pub const FLAG_SHUTTER_OPEN: u32 = 1;
 pub const FLAG_HAS_COLOR: u32 = 2;
 /// `flags`: the beam fields (`beam_*`) are valid.
 pub const FLAG_HAS_BEAM: u32 = 4;
+/// `flags`: the beam lights the floor and the `pool_*` fields are valid.
+pub const FLAG_HAS_POOL: u32 = 8;
 
 /// What does not change for a head while the show does not change.
 #[derive(Debug, Clone, PartialEq)]
@@ -240,14 +245,16 @@ impl StageDecoder {
             }
             // The panel is a top view: it gets the beam seen from above.
             let b = beam.map(|b| b.on_plan());
-            let (dir, reach, half, elevation, pool) = b.map_or((0.0, 0.0, 0.0, 0.0, 0.0), |b| {
-                (
-                    b.dir_deg,
-                    b.reach,
-                    b.half_angle_deg,
-                    b.elevation_deg,
-                    b.pool_m,
-                )
+            let (dir, reach, half, elevation) = b.map_or((0.0, 0.0, 0.0, 0.0), |b| {
+                (b.dir_deg, b.reach, b.half_angle_deg, b.elevation_deg)
+            });
+            let pool = b.and_then(|b| b.pool);
+            if pool.is_some() {
+                flags |= FLAG_HAS_POOL;
+            }
+            let (pool_dx, pool_dy, along, across) = pool.map_or((0.0, 0.0, 0.0, 0.0), |p| {
+                let [x, y] = p.offset_m;
+                (x, y, p.along_m, p.across_m)
             });
             out.extend_from_slice(&[
                 c.map_or(1.0, |c| c.r),
@@ -263,7 +270,10 @@ impl StageDecoder {
                 reach,
                 half,
                 elevation,
-                pool,
+                pool_dx,
+                pool_dy,
+                along,
+                across,
             ]);
         }
     }

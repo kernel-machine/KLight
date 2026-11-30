@@ -11,7 +11,7 @@ export type StagePlacement = { fixture: FixtureId, x_m: number, y_m: number,
  */
 height_m: number, 
 /**
- * The direction pan 0 points to on the plan, in degrees clockwise from
- * "towards the audience" (down on the plan).
+ * The direction a positive tilt leans the beam to at pan 0, on the plan,
+ * in degrees clockwise from "towards the audience" (down on the plan).
  */
 rotation_deg: number, mount: Mount, };

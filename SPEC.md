@@ -711,8 +711,8 @@ A plan of the venue seen from above, used only to draw the output (§13
 - `StageLayout { width_m, depth_m, fixtures: Vec<StagePlacement> }`: the size
   of the plan in metres (finite, greater than zero).
 - `StagePlacement { fixture, x_m, y_m, height_m, rotation_deg, mount }`: where
-  a patched fixture is on the plan, its mounting height, the direction pan 0
-  points to on the plan, and whether it is hung or standing. Finite numbers;
+  a patched fixture is on the plan, its mounting height, its rotation on the
+  plan, and whether it is hung or standing. Finite numbers;
   at most one placement per fixture, and only for patched fixtures.
 - It is show data: saved with the show, edited only in Design mode, undoable.
   Deleting a fixture removes its placement in the same undo step. A fixture
@@ -725,9 +725,12 @@ A plan of the venue seen from above, used only to draw the output (§13
   loop.
 - The beam of a moving head is computed by the core in space (origin,
   direction, cone angle), the same for every view; each view projects it (the
-  top view: direction on the plan, how much of it is seen from above, pool of
-  light in metres). How long a beam is drawn and how small a pool may get are
-  choices of the view.
+  top view: direction on the plan, how much of it is seen from above, and the
+  pool of light where the cone meets the floor, an ellipse in metres). At the
+  center of pan and tilt the beam leaves along the mount axis: straight down
+  for a hung head, straight up for a standing one; tilt leans it towards the
+  heading `rotation + pan`. How long a beam that does not light the floor is
+  drawn, and how small or faint a pool may get, are choices of the view.
 - The placement stores what §17 *3D pointing* needs (position, height,
   rotation, mounting), but v1 computes no output from it.
 
