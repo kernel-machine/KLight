@@ -4,8 +4,8 @@
 
 use klight_model::inspect::{ChannelChoice, FixtureChannelChoice};
 use klight_model::vc::{
-    ButtonAction, ChannelBinding, FaderBankBinding, SliderMode, VirtualConsole, Widget, WidgetKind,
-    WidgetProps, MAX_BANK_FADERS,
+    ButtonAction, ChannelBinding, DuplicateStep, FaderBankBinding, SliderMode, VirtualConsole,
+    Widget, WidgetKind, WidgetProps, MAX_BANK_FADERS,
 };
 use klight_model::{
     Attribute, FixtureId, FunctionId, GroupId, Show, TimeValue, WidgetId, UNIVERSE_SIZE,
@@ -503,6 +503,154 @@ pub fn name_faders(show: &Show, compiled: &CompiledShow, console: &mut VirtualCo
         }
     }
     walk(show, compiled, &mut console.widgets);
+}
+
+// ---------------------------------------------------------------- duplicates
+
+/// Label of a button nobody has named yet.
+const DEFAULT_BUTTON_LABEL: &str = "Button";
+
+/// The attribute of the channel at `offset` of a fixture, and which of the
+/// channels with that attribute of its head it is (as `GroupChannel` counts).
+fn channel_attribute(fixture: &CompiledFixture, offset: u16) -> Option<(Attribute, u16)> {
+    let slot = fixture
+        .profile
+        .slots
+        .iter()
+        .position(|s| s.offset == offset)?;
+    let attribute = fixture.profile.slots.get(slot)?.attribute;
+    let slot = u16::try_from(slot).ok()?;
+    let head = fixture
+        .profile
+        .heads
+        .iter()
+        .find(|h| h.slots.contains(&slot))?;
+    let occurrence = head
+        .slots
+        .iter()
+        .take_while(|&&s| s != slot)
+        .filter(|&&s| {
+            fixture
+                .profile
+                .slots
+                .get(usize::from(s))
+                .is_some_and(|c| c.attribute == attribute)
+        })
+        .count();
+    Some((attribute, u16::try_from(occurrence).ok()?))
+}
+
+/// The bindings of the `count` copies of a fader bound to `binding`, each one
+/// step further than the one before, or why there are not that many.
+pub(crate) fn next_bindings(
+    show: &Show,
+    compiled: &CompiledShow,
+    binding: &ChannelBinding,
+    step: &DuplicateStep,
+    count: u16,
+) -> Result<Vec<ChannelBinding>, String> {
+    let wanted = usize::from(count);
+    let take = |all: Vec<ChannelBinding>, at: usize, what: &str| {
+        let later: Vec<_> = all.into_iter().skip(at.saturating_add(1)).collect();
+        if later.len() < wanted {
+            return Err(format!(
+                "more copies than there are {what} after this one ({} left)",
+                later.len()
+            ));
+        }
+        Ok(later.into_iter().take(wanted).collect())
+    };
+    match (step, binding) {
+        (DuplicateStep::None, b) => Ok(vec![*b; wanted]),
+        (DuplicateStep::NextFunction, b) => Ok(vec![*b; wanted]),
+        (DuplicateStep::NextChannel, &ChannelBinding::FixtureChannel { fixture, channel }) => {
+            playable(show, compiled, fixture)?;
+            let all: Vec<_> = fixture_channels(show, compiled, fixture)
+                .iter()
+                .map(|c| ChannelBinding::FixtureChannel {
+                    fixture,
+                    channel: c.channel,
+                })
+                .collect();
+            let at = all
+                .iter()
+                .position(|b| *b == *binding)
+                .ok_or_else(|| format!("channel {} is not a channel to step from", channel + 1))?;
+            take(all, at, "channels")
+        }
+        (DuplicateStep::NextChannel, &ChannelBinding::Raw { universe, address }) => {
+            let last = usize::from(address).saturating_add(wanted);
+            if last > klight_model::UNIVERSE_SIZE {
+                return Err(format!(
+                    "more copies than there are addresses after {address} (up to {})",
+                    klight_model::UNIVERSE_SIZE
+                ));
+            }
+            Ok((1..=count)
+                .map(|i| ChannelBinding::Raw {
+                    universe,
+                    address: address.saturating_add(i),
+                })
+                .collect())
+        }
+        (DuplicateStep::NextChannel, ChannelBinding::GroupChannel { .. }) => {
+            Err("a group fader drives every member already: there is no next channel".into())
+        }
+        (
+            DuplicateStep::NextMember { group },
+            &ChannelBinding::FixtureChannel { fixture, channel },
+        ) => {
+            let f = playable(show, compiled, fixture)?;
+            let (attribute, index) = channel_attribute(f, channel)
+                .ok_or_else(|| format!("channel {} has no attribute", channel + 1))?;
+            let all: Vec<_> = group_items(show, compiled, *group, attribute, index)?
+                .faders
+                .into_iter()
+                .filter_map(|i| i.channel)
+                .collect();
+            let at = all
+                .iter()
+                .position(|b| *b == *binding)
+                .ok_or("this fader is not on a member of the group")?;
+            take(all, at, "members")
+        }
+        (DuplicateStep::NextMember { .. }, _) => {
+            Err("only a fader on a channel of a fixture can go on to the next member".into())
+        }
+    }
+}
+
+/// The label of `copy`, a copy of `original` bound to something else: the
+/// name of what it moves now when the label was just the name of what the
+/// original moved, or nobody had chosen one.
+pub(crate) fn relabel_copy(
+    show: &Show,
+    compiled: &CompiledShow,
+    original: &Widget,
+    copy: &mut Widget,
+) {
+    if matches!(copy.kind, WidgetKind::Slider { .. }) {
+        let (before, now) = (moves(original), moves(copy));
+        let label = &copy.props.label;
+        if now != before && (is_plain(label) || names(show, compiled, before).contains(label)) {
+            copy.props.label = names(show, compiled, now)
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| PLAIN_LABEL.into());
+        }
+    } else if original.function != copy.function {
+        let old = original
+            .function
+            .and_then(|id| show.function(id))
+            .map(|f| f.name.as_str());
+        let new = copy.function.and_then(|id| show.function(id));
+        let label = copy.props.label.as_str();
+        if let Some(new) = new {
+            if label.is_empty() || label == DEFAULT_BUTTON_LABEL || Some(label) == old {
+                copy.props.label = new.name.clone();
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- banks

@@ -15,7 +15,7 @@ use crate::patch::{
 };
 use crate::show::{Show, ShowSettings};
 use crate::validate::{AddressConflict, PatchError};
-use crate::vc::{FaderBankBinding, SliderMode, VirtualConsole};
+use crate::vc::{Arrangement, DuplicateStep, FaderBankBinding, SliderMode, VirtualConsole, Widget};
 
 /// Where a command comes from. Determines its priority.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -215,6 +215,39 @@ pub enum Command {
         mode: SliderMode,
         #[serde(default)]
         binding: FaderBankBinding,
+    },
+    /// Pastes copies of widgets (with their children): new ids, same bindings,
+    /// no input mappings. The block keeps its layout, its top left at (x, y).
+    AddWidgets {
+        /// Frame the copies go into (`None`: the console itself).
+        parent: Option<WidgetId>,
+        /// Page of the parent.
+        page: u16,
+        x: i32,
+        y: i32,
+        /// As copied; their ids are ignored.
+        widgets: Vec<Widget>,
+    },
+    /// Moves widgets together by (dx, dy).
+    MoveWidgets {
+        ids: Vec<WidgetId>,
+        dx: i32,
+        dy: i32,
+    },
+    /// Aligns or spreads widgets that share a frame and a page.
+    ArrangeWidgets {
+        ids: Vec<WidgetId>,
+        arrangement: Arrangement,
+    },
+    /// `count` copies (1 to 64) of the widgets, copy *i* shifted by *i* times
+    /// (dx, dy), each binding moved on by *i* steps as `step` says.
+    DuplicateWidgets {
+        ids: Vec<WidgetId>,
+        count: u16,
+        dx: i32,
+        dy: i32,
+        #[serde(default)]
+        step: DuplicateStep,
     },
     /// Saves the programmer contents into a scene (new or replacing `id`).
     StoreProgrammerAsScene {
@@ -423,6 +456,10 @@ impl Command {
                 | Command::SetInputDevices { .. }
                 | Command::SetInputMappings { .. }
                 | Command::AddFaderBank { .. }
+                | Command::AddWidgets { .. }
+                | Command::MoveWidgets { .. }
+                | Command::ArrangeWidgets { .. }
+                | Command::DuplicateWidgets { .. }
                 | Command::StoreProgrammerAsScene { .. }
                 | Command::StoreProgrammerInPalette { .. }
                 | Command::Undo
@@ -532,5 +569,53 @@ mod tests {
         let s = serde_json::to_string(&c).unwrap();
         assert_eq!(s, r#"{"type":"set_grand_master","level":0.5}"#);
         assert_eq!(serde_json::from_str::<Command>(&s).unwrap(), c);
+    }
+
+    #[test]
+    fn console_edit_commands_roundtrip_and_step_defaults_to_none() {
+        use crate::vc::{Arrangement, DuplicateStep};
+        let ids = vec![WidgetId(1), WidgetId(2)];
+        let commands = [
+            (
+                Command::MoveWidgets {
+                    ids: ids.clone(),
+                    dx: 10,
+                    dy: -10,
+                },
+                r#"{"type":"move_widgets","ids":[1,2],"dx":10,"dy":-10}"#,
+            ),
+            (
+                Command::ArrangeWidgets {
+                    ids: ids.clone(),
+                    arrangement: Arrangement::DistributeHorizontal,
+                },
+                r#"{"type":"arrange_widgets","ids":[1,2],"arrangement":"distribute_horizontal"}"#,
+            ),
+            (
+                Command::DuplicateWidgets {
+                    ids,
+                    count: 3,
+                    dx: 110,
+                    dy: 0,
+                    step: DuplicateStep::NextMember { group: GroupId(4) },
+                },
+                r#"{"type":"duplicate_widgets","ids":[1,2],"count":3,"dx":110,"dy":0,"step":{"type":"next_member","group":4}}"#,
+            ),
+        ];
+        for (command, json) in commands {
+            assert_eq!(serde_json::to_string(&command).unwrap(), json);
+            assert_eq!(serde_json::from_str::<Command>(json).unwrap(), command);
+        }
+        let bare: Command = serde_json::from_str(
+            r#"{"type":"duplicate_widgets","ids":[1],"count":1,"dx":1,"dy":2}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            bare,
+            Command::DuplicateWidgets {
+                step: DuplicateStep::None,
+                ..
+            }
+        ));
     }
 }

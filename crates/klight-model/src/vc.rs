@@ -251,6 +251,50 @@ pub enum FaderBankBinding {
     Functions { functions: Vec<FunctionId> },
 }
 
+/// Most copies one `DuplicateWidgets` makes.
+pub const MAX_DUPLICATES: u16 = 64;
+
+/// How `ArrangeWidgets` lines widgets up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum Arrangement {
+    /// Left edges on the leftmost one.
+    Left,
+    /// Right edges on the rightmost one.
+    Right,
+    /// Top edges on the topmost one.
+    Top,
+    /// Bottom edges on the lowest one.
+    Bottom,
+    /// Centers on the vertical axis of the whole group.
+    CenterHorizontal,
+    /// Centers on the horizontal axis of the whole group.
+    CenterVertical,
+    /// Equal gaps between the widgets, the first and last staying put.
+    DistributeHorizontal,
+    DistributeVertical,
+}
+
+/// What a copy made by `DuplicateWidgets` is bound to, compared with the
+/// widget it copies: copy *i* is *i* steps on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum DuplicateStep {
+    /// Bindings are copied as they are.
+    #[default]
+    None,
+    /// The next function in the same folder, in FX tree order.
+    NextFunction,
+    /// Channel faders: the next channel of the same fixture (a 16-bit channel
+    /// counts once); raw bindings: the next address.
+    NextChannel,
+    /// Channel faders on a fixture channel: the same channel on the next
+    /// member of `group`.
+    NextMember { group: GroupId },
+}
+
 fn one_page() -> u16 {
     1
 }

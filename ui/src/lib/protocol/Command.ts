@@ -2,8 +2,10 @@
 import type { AreaCalibration } from "./AreaCalibration";
 import type { AreaEdge } from "./AreaEdge";
 import type { AreaId } from "./AreaId";
+import type { Arrangement } from "./Arrangement";
 import type { AttributeValue } from "./AttributeValue";
 import type { ControlKey } from "./ControlKey";
+import type { DuplicateStep } from "./DuplicateStep";
 import type { EffectOverride } from "./EffectOverride";
 import type { FaderBankBinding } from "./FaderBankBinding";
 import type { FixtureDefinition } from "./FixtureDefinition";
@@ -31,6 +33,7 @@ import type { TimeValue } from "./TimeValue";
 import type { Universe } from "./Universe";
 import type { UniverseId } from "./UniverseId";
 import type { VirtualConsole } from "./VirtualConsole";
+import type { Widget } from "./Widget";
 import type { WidgetId } from "./WidgetId";
 
 export type Command = { "type": "load_show", show: Show, } | { "type": "set_show_name", name: string, } | { "type": "set_show_settings", settings: ShowSettings, } | { "type": "add_universe", universe: Universe, } | { "type": "rename_universe", id: UniverseId, name: string, } | { "type": "remove_universe", id: UniverseId, } | { "type": "set_universe_output", id: UniverseId, output: OutputAssignment | null, } | { "type": "import_definition", definition: FixtureDefinition, } | { "type": "patch_fixture", fixture: PatchedFixture, force: boolean, } | { "type": "unpatch_fixture", id: FixtureId, } | { "type": "set_group", group: FixtureGroup, } | { "type": "remove_group", id: GroupId, } | { "type": "add_area", name: string, } | { "type": "rename_area", area: AreaId, name: string, } | { "type": "delete_area", area: AreaId, } | { "type": "set_area_calibration", fixture: FixtureId, area: AreaId, calibration: AreaCalibration | null, } | { "type": "calibrate_area_edge", fixtures: Array<FixtureId>, area: AreaId, edge: AreaEdge, } | { "type": "set_palette", palette: Palette, } | { "type": "remove_palette", id: PaletteId, } | { "type": "set_function", function: Function, } | { "type": "set_function_folder", folder: FunctionFolder, } | { "type": "remove_function_folder", id: FolderId, } | { "type": "remove_function", id: FunctionId, } | { "type": "set_virtual_console", console: VirtualConsole, } | { "type": "set_input_devices", devices: Array<InputDeviceConfig>, } | { "type": "set_input_mappings", mappings: Array<InputMapping>, } | { "type": "add_fader_bank", 
@@ -49,7 +52,19 @@ pages: number, count: number,
 /**
  * Size of each fader.
  */
-width: number, height: number, mode: SliderMode, binding: FaderBankBinding, } | { "type": "store_programmer_as_scene", id: FunctionId | null, name: string, } | { "type": "store_programmer_in_palette", id: PaletteId | null, name: string, kind: PaletteKind, } | { "type": "undo" } | { "type": "redo" } | { "type": "start_function", id: FunctionId, } | { "type": "stop_function", id: FunctionId, } | { "type": "stop_all" } | { "type": "set_function_level", id: FunctionId, level: number, } | { "type": "set_effect_override", id: FunctionId, value: EffectOverride, } | { "type": "reset_effect_overrides", id: FunctionId, } | { "type": "set_function_speed", id: FunctionId, speed: number, } | { "type": "cue_go", id: FunctionId, } | { "type": "cue_back", id: FunctionId, } | { "type": "cue_pause", id: FunctionId, } | { "type": "cue_go_to", id: FunctionId, index: number, } | { "type": "chaser_go_to", id: FunctionId, index: number, } | { "type": "programmer_set", target: Target, value: AttributeValue, } | { "type": "programmer_clear" } | { "type": "set_preview", values: Array<SceneValue>, members: Array<Target>, } | { "type": "clear_preview" } | { "type": "set_channel", universe: UniverseId, 
+width: number, height: number, mode: SliderMode, binding: FaderBankBinding, } | { "type": "add_widgets", 
+/**
+ * Frame the copies go into (`None`: the console itself).
+ */
+parent: WidgetId | null, 
+/**
+ * Page of the parent.
+ */
+page: number, x: number, y: number, 
+/**
+ * As copied; their ids are ignored.
+ */
+widgets: Array<Widget>, } | { "type": "move_widgets", ids: Array<WidgetId>, dx: number, dy: number, } | { "type": "arrange_widgets", ids: Array<WidgetId>, arrangement: Arrangement, } | { "type": "duplicate_widgets", ids: Array<WidgetId>, count: number, dx: number, dy: number, step: DuplicateStep, } | { "type": "store_programmer_as_scene", id: FunctionId | null, name: string, } | { "type": "store_programmer_in_palette", id: PaletteId | null, name: string, kind: PaletteKind, } | { "type": "undo" } | { "type": "redo" } | { "type": "start_function", id: FunctionId, } | { "type": "stop_function", id: FunctionId, } | { "type": "stop_all" } | { "type": "set_function_level", id: FunctionId, level: number, } | { "type": "set_effect_override", id: FunctionId, value: EffectOverride, } | { "type": "reset_effect_overrides", id: FunctionId, } | { "type": "set_function_speed", id: FunctionId, speed: number, } | { "type": "cue_go", id: FunctionId, } | { "type": "cue_back", id: FunctionId, } | { "type": "cue_pause", id: FunctionId, } | { "type": "cue_go_to", id: FunctionId, index: number, } | { "type": "chaser_go_to", id: FunctionId, index: number, } | { "type": "programmer_set", target: Target, value: AttributeValue, } | { "type": "programmer_clear" } | { "type": "set_preview", values: Array<SceneValue>, members: Array<Target>, } | { "type": "clear_preview" } | { "type": "set_channel", universe: UniverseId, 
 /**
  * 1-based DMX address.
  */

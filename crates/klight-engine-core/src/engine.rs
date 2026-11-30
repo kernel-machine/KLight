@@ -29,7 +29,10 @@ use crate::compile::{
     CompiledFunction, CompiledMatrix, CompiledMovement, CompiledShow, LogicalChannel, Merge, Role,
     StepContent, NO_ADDR, NO_CHANNEL,
 };
-use crate::console_edit::{check_console, check_parent_page};
+use crate::console_edit::{
+    add_widgets, apply_arrange, apply_move, check_console, check_parent_page, duplicate_widgets,
+    find_mut, plan_arrange, plan_move,
+};
 use crate::effects::{
     cycle_turns, effect_size, movement_size, render_matrix, render_movement, Focus,
 };
@@ -1629,6 +1632,53 @@ impl Engine {
                     Ok(Vec::new())
                 })
             }
+            Command::AddWidgets {
+                parent,
+                page,
+                x,
+                y,
+                widgets,
+            } => {
+                let compiled = self.compiled.clone();
+                self.edit(|s| {
+                    add_widgets(s, &compiled, parent, page, (x, y), widgets)?;
+                    Ok(Vec::new())
+                })
+            }
+            Command::MoveWidgets { ids, dx, dy } => {
+                let plan = plan_move(&self.show, &ids, dx, dy)?;
+                // Nothing to move (against the edge): not an undo step.
+                if plan.is_empty() {
+                    return Ok(Vec::new());
+                }
+                self.edit(|s| {
+                    apply_move(s, &plan);
+                    Ok(Vec::new())
+                })
+            }
+            Command::ArrangeWidgets { ids, arrangement } => {
+                let plan = plan_arrange(&self.show, &ids, arrangement)?;
+                if plan.is_empty() {
+                    return Ok(Vec::new());
+                }
+                self.edit(|s| {
+                    apply_arrange(s, &plan);
+                    Ok(Vec::new())
+                })
+            }
+            Command::DuplicateWidgets {
+                ids,
+                count,
+                dx,
+                dy,
+                step,
+            } => {
+                let compiled = self.compiled.clone();
+                self.edit(|s| {
+                    duplicate_widgets(s, &compiled, &ids, count, (dx, dy), &step)?;
+                    Ok(Vec::new())
+                })
+            }
             Command::SetVirtualConsole { mut console } => {
                 let compiled = self.compiled.clone();
                 self.edit(|s| {
@@ -2875,18 +2925,6 @@ impl Engine {
 }
 
 /// The widget `id` of a tree, to change it.
-fn find_mut(widgets: &mut [Widget], id: WidgetId) -> Option<&mut Widget> {
-    for w in widgets {
-        if w.id == id {
-            return Some(w);
-        }
-        if let Some(found) = find_mut(&mut w.children, id) {
-            return Some(found);
-        }
-    }
-    None
-}
-
 /// Takes the bindings `gone` picks off the faders.
 fn unbind(widgets: &mut [Widget], gone: &dyn Fn(&ChannelBinding) -> bool) {
     for w in widgets {
