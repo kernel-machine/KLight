@@ -6,7 +6,7 @@ import { StageDecoder, type StageHeadInfo } from './core';
 
 /** Order of the floats per head: must equal `LOOK_FIELDS` in the core
  *  (checked against the real wasm module in `stage.test.ts`). */
-export const LOOK_FIELDS = ['r', 'g', 'b', 'intensity', 'pan', 'tilt', 'beam', 'strobe_hz', 'flags', 'beam_dir', 'beam_length', 'beam_half', 'beam_elevation'] as const;
+export const LOOK_FIELDS = ['r', 'g', 'b', 'intensity', 'pan', 'tilt', 'beam', 'strobe_hz', 'flags', 'beam_dir', 'beam_length', 'beam_half', 'beam_elevation', 'beam_pool'] as const;
 export const FLAG_SHUTTER_OPEN = 1;
 export const FLAG_HAS_COLOR = 2;
 export const FLAG_HAS_BEAM = 4;
@@ -17,6 +17,8 @@ export interface BeamLook {
   length: number;
   half: number;
   elevation: number;
+  /** Radius in metres of the pool of light around the head (0 when level). */
+  pool: number;
 }
 
 export interface HeadLook {
@@ -56,7 +58,7 @@ export function readLook(buf: Float32Array, i: number): HeadLook | null {
     strobeHz: f(7),
     shutterOpen: (flags & FLAG_SHUTTER_OPEN) !== 0,
     hasColor: (flags & FLAG_HAS_COLOR) !== 0,
-    beam: (flags & FLAG_HAS_BEAM) !== 0 ? { dir: f(9), length: f(10), half: f(11), elevation: f(12) } : null,
+    beam: (flags & FLAG_HAS_BEAM) !== 0 ? { dir: f(9), length: f(10), half: f(11), elevation: f(12), pool: f(13) } : null,
   };
 }
 

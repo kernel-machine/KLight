@@ -181,12 +181,14 @@
       ctx.globalAlpha = alpha;
       const ang = Math.atan2(ey - sy, ex - sx);
       const len = Math.hypot(ex - sx, ey - sy);
-      if (len < 4 || Math.abs(l.beam.elevation) > 75) {
-        // Pointing (nearly) straight down or up: a pool of light under it.
+      // The core says how long the cone is and how big the pool is; both
+      // change smoothly with the tilt, so there is nothing to decide here.
+      if (l.beam.pool > 0) {
         ctx.beginPath();
-        ctx.arc(sx, sy, SIZE * v.scale * 1.6, 0, Math.PI * 2);
+        ctx.arc(sx, sy, l.beam.pool * v.scale, 0, Math.PI * 2);
         ctx.fill();
-      } else {
+      }
+      if (len >= 1) {
         const half = (l.beam.half * Math.PI) / 180;
         ctx.beginPath();
         ctx.moveTo(sx, sy);

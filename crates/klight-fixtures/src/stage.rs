@@ -22,7 +22,7 @@ const FRAME: usize = 512;
 
 /// Names of the floats of one head in [`StageDecoder::write_looks`], in order.
 /// The TS reader (`ui/src/lib/stage.ts`) is tested against this list.
-pub const LOOK_FIELDS: [&str; 13] = [
+pub const LOOK_FIELDS: [&str; 14] = [
     "r",
     "g",
     "b",
@@ -36,6 +36,7 @@ pub const LOOK_FIELDS: [&str; 13] = [
     "beam_length",
     "beam_half",
     "beam_elevation",
+    "beam_pool",
 ];
 /// `flags`: the shutter is open.
 pub const FLAG_SHUTTER_OPEN: u32 = 1;
@@ -242,6 +243,7 @@ impl StageDecoder {
                 length_m: 0.0,
                 half_angle_deg: 0.0,
                 elevation_deg: 0.0,
+                pool_m: 0.0,
             });
             out.extend_from_slice(&[
                 c.map_or(1.0, |c| c.r),
@@ -257,6 +259,7 @@ impl StageDecoder {
                 b.length_m,
                 b.half_angle_deg,
                 b.elevation_deg,
+                b.pool_m,
             ]);
         }
     }

@@ -28,6 +28,10 @@ pub struct BeamShape {
     /// Angle below the horizontal, `-90..=90`: positive points at the floor,
     /// ±90 is straight down or up (the plan then shows a pool, not a cone).
     pub elevation_deg: f32,
+    /// Radius of the pool of light drawn around the head, in metres. It is 0
+    /// for a beam lying level and grows smoothly to its full size as the beam
+    /// turns to the vertical, where the cone has no length left.
+    pub pool_m: f32,
 }
 
 fn wrap360(a: f32) -> f32 {
@@ -77,11 +81,16 @@ pub fn beam_on_plan(placement: &StagePlacement, look: &HeadLook) -> Option<BeamS
         .filter(|b| b.is_finite())
         .unwrap_or(DEFAULT_BEAM_DEG)
         / 2.0;
+    let half = half.clamp(1.0, 80.0);
+    // A beam pointing down makes a pool as wide as its cone at the height of
+    // the head (at least 1 m high, so a standing head still makes a pool).
+    let full = (placement.height_m.max(1.0) * half.to_radians().tan()).clamp(0.3, 3.0);
     Some(BeamShape {
         dir_deg: wrap360(dir),
         length_m: BEAM_LENGTH_M * elevation.to_radians().cos().max(0.0),
-        half_angle_deg: half.clamp(1.0, 80.0),
+        half_angle_deg: half,
         elevation_deg: elevation,
+        pool_m: full * elevation.to_radians().sin().abs(),
     })
 }
 
@@ -111,6 +120,26 @@ mod tests {
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3
+    }
+
+    #[test]
+    fn the_pool_grows_smoothly_as_the_beam_turns_vertical() {
+        let p = placed(0.0, Mount::Hung);
+        let at = |tilt: f32| beam_on_plan(&p, &look(0.0, tilt)).map(|b| b.pool_m);
+        let (level, mid, near, down) = (at(0.0), at(45.0), at(80.0), at(90.0));
+        assert!(level.is_some_and(|r| r.abs() < 1e-4));
+        let (mid, near, down) = (
+            mid.unwrap_or(-1.0),
+            near.unwrap_or(-1.0),
+            down.unwrap_or(-1.0),
+        );
+        assert!(
+            0.0 < mid && mid < near && near < down,
+            "{mid} {near} {down}"
+        );
+        // Past the vertical it falls again: the beam turns over.
+        let over = at(100.0).unwrap_or(-1.0);
+        assert!(over < down && over > 0.0, "{over}");
     }
 
     #[test]
