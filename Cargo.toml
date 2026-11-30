@@ -6,6 +6,7 @@ members = [
     "crates/klight-engine-core",
     "crates/klight-io",
     "crates/klight-input",
+    "crates/klight-link",
     "crates/klight-persist",
     "crates/klight-api",
     "crates/klight-engine",
@@ -29,6 +30,7 @@ klight-fixtures = { path = "crates/klight-fixtures" }
 klight-engine-core = { path = "crates/klight-engine-core" }
 klight-io = { path = "crates/klight-io" }
 klight-input = { path = "crates/klight-input" }
+klight-link = { path = "crates/klight-link" }
 klight-persist = { path = "crates/klight-persist" }
 klight-api = { path = "crates/klight-api" }
 klight-sim = { path = "crates/klight-sim" }
