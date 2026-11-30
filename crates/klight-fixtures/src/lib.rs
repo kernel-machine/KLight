@@ -1,6 +1,7 @@
 //! Fixture definitions: QLC+ `.qxf` parsing, resolved profiles and unit
 //! conversions. Pure code: reading files from disk is up to the caller.
 
+pub mod beam;
 pub mod color_sequence;
 pub mod convert;
 pub mod decode;
@@ -13,6 +14,7 @@ use std::collections::BTreeMap;
 
 use klight_model::{DefinitionKey, FixtureDefinition};
 
+pub use beam::{beam_on_plan, BeamShape};
 pub use convert::{
     apply_calibration, limits_to_dmx, nearest_wheel_value, orient_pan_tilt, unorient_pan_tilt,
     Converter, Ignored, Resolved,
