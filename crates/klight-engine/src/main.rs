@@ -319,6 +319,12 @@ fn run(args: Args) -> Result<(), String> {
                 inputs.bridge_input(client, device, bytes)
             })
         }),
+        key_in: Some({
+            let inputs = inputs.clone();
+            Arc::new(move |client, code: &str, mods, down| {
+                inputs.key_input(client, code, mods, down)
+            })
+        }),
         learn: Some({
             let (inputs, link) = (inputs.clone(), link.clone());
             Arc::new(move |client| {

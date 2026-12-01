@@ -2785,3 +2785,52 @@ test('OS2L: DJ software connects, gives the tempo, is learned and lit', async ({
   await expect(page.getByRole('dialog', { name: 'VirtualDJ' })).toHaveCount(0);
   await expect(card).toContainText('Set up');
 });
+
+test('keyboard: a key is learned for a button and plays it in Show mode', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await sendCommands(page, [{ type: 'set_mode', mode: 'Design', pin: null }]);
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+  await page.getByRole('button', { name: 'New matrix effect', exact: true }).click();
+  await expect(page.locator('.matrix .cell')).not.toHaveCount(0);
+  await page.getByRole('button', { name: 'Virtual Console' }).click();
+  await expect.poll(async () => (await runtime(page)).state.mode).toBe('Design');
+
+  await page.locator('.canvas').click({ position: { x: 2, y: 2 } });
+  await page.locator('.toolbar').getByRole('button', { name: 'Button', exact: true }).click();
+  await page.getByLabel('Label', { exact: true }).fill('Keyed');
+  await page.getByLabel('Label', { exact: true }).press('Tab');
+  await page.getByRole('button', { name: /^Function: / }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(/^Select Matrix \d+$/).last().check();
+  await dialog.getByRole('button', { name: 'Assign' }).click();
+
+  // A key the browser keeps is refused; another one is learned.
+  const panel = page.locator('aside');
+  await panel.getByRole('button', { name: 'Learn key' }).click();
+  await page.keyboard.press('F5');
+  await expect(page.getByText(/F5 is kept by the browser/)).toBeVisible();
+  await panel.getByRole('button', { name: 'Learn key' }).click();
+  await page.keyboard.press('Shift+KeyG');
+  await expect(page.getByText('Mapped Shift+G on keyboard')).toBeVisible();
+
+  // Design mode: the key does nothing. Show mode: it plays the button.
+  // Earlier tests may leave functions running: count against that.
+  const running = async () => (await runtime(page)).state.active.length;
+  const before = await running();
+  await page.keyboard.press('Shift+KeyG');
+  await page.waitForTimeout(300);
+  expect(await running()).toBe(before);
+  await sendCommands(page, [{ type: 'set_mode', mode: 'Show', pin: null }]);
+  await expect.poll(async () => (await runtime(page)).state.mode).toBe('Show');
+  // The page has seen the mode change: the editing tools are gone.
+  await expect(page.locator('.toolbar')).toHaveCount(0);
+  await page.keyboard.press('Shift+KeyG');
+  await expect.poll(running).toBe(before + 1);
+  await page.keyboard.press('Shift+KeyG');
+  await expect.poll(running).toBe(before);
+  // Without its modifier the key is not the binding.
+  await page.keyboard.press('KeyG');
+  await page.waitForTimeout(300);
+  expect(await running()).toBe(before);
+});

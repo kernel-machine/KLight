@@ -185,6 +185,11 @@ export class EngineClient {
     this.socket?.close();
   }
 
+  /** A key of this keyboard pressed or released: the core maps it (SPEC §10.4). */
+  keyIn(code: string, mods: { ctrl: boolean; shift: boolean; alt: boolean }, down: boolean) {
+    this.raw({ type: 'key_in', code, ...mods, down });
+  }
+
   private raw(m: ClientMessage) {
     this.socket?.send(JSON.stringify(m));
   }

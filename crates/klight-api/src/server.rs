@@ -41,6 +41,7 @@ pub struct ApiConfig {
 
 pub type StatusFn = Arc<dyn Fn() -> SystemStatus + Send + Sync>;
 pub type MidiInFn = Arc<dyn Fn(ClientId, &str, &[u8]) + Send + Sync>;
+pub type KeyInFn = Arc<dyn Fn(ClientId, &str, [bool; 3], bool) + Send + Sync>;
 pub type LearnFn = Arc<dyn Fn(ClientId) + Send + Sync>;
 pub type PortsFn = Arc<dyn Fn() -> Vec<SerialPortInfo> + Send + Sync>;
 pub type TakeoversFn = Arc<dyn Fn() -> Vec<TakeoverInfo> + Send + Sync>;
@@ -50,6 +51,7 @@ pub type InputProfilesFn = Arc<dyn Fn() -> Vec<InputProfileInfo> + Send + Sync>;
 pub struct ApiHooks {
     pub status: StatusFn,
     pub midi_in: Option<MidiInFn>,
+    pub key_in: Option<KeyInFn>,
     pub learn: Option<LearnFn>,
     pub ports: Option<PortsFn>,
     pub input_profiles: Option<InputProfilesFn>,
@@ -509,6 +511,20 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 }
                 if let Some(f) = &s.hooks.midi_in {
                     f(id, &device, &bytes);
+                }
+            }
+            Ok(ClientMessage::KeyIn {
+                code,
+                ctrl,
+                shift,
+                alt,
+                down,
+            }) => {
+                if permission == Permission::ReadOnly {
+                    continue;
+                }
+                if let Some(f) = &s.hooks.key_in {
+                    f(id, &code, [ctrl, shift, alt], down);
                 }
             }
             Ok(ClientMessage::MidiLearn) => {

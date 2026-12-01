@@ -172,3 +172,39 @@ fn the_faders_of_a_new_bank_start_without_mappings() {
     );
     assert_eq!(targets(&e), vec![InputTarget::GrandMaster]);
 }
+
+fn key_mapping(code: &str, ctrl: bool) -> InputMapping {
+    InputMapping {
+        id: MappingId(1),
+        device: "keyboard".into(),
+        message: InputMessage::Key {
+            code: code.into(),
+            ctrl,
+            shift: false,
+            alt: false,
+        },
+        target: on(1),
+    }
+}
+
+#[test]
+fn a_key_the_browser_keeps_cannot_be_mapped() {
+    let mut e = engine(test_show());
+    set(&mut e, vec![fader(1)]);
+    err(
+        &mut e,
+        2,
+        Command::SetInputMappings {
+            mappings: vec![key_mapping("KeyW", true)],
+        },
+    );
+    assert!(e.show().input_mappings.is_empty());
+    ok(
+        &mut e,
+        3,
+        Command::SetInputMappings {
+            mappings: vec![key_mapping("KeyW", false)],
+        },
+    );
+    assert_eq!(e.show().input_mappings.len(), 1);
+}

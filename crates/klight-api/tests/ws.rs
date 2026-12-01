@@ -55,6 +55,7 @@ async fn connect_command_ack_and_updates() {
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
         midi_in: None,
+        key_in: None,
         learn: None,
         ports: None,
         input_profiles: None,
@@ -201,6 +202,7 @@ async fn the_levels_below_channel_faders_are_sent_to_clients() {
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
         midi_in: None,
+        key_in: None,
         learn: None,
         ports: None,
         input_profiles: None,
@@ -260,6 +262,7 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
         midi_in: None,
+        key_in: None,
         learn: None,
         ports: None,
         input_profiles: None,

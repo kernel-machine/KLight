@@ -1764,6 +1764,9 @@ impl Engine {
                 Ok(Vec::new())
             }),
             Command::SetInputMappings { mappings } => self.edit(|s| {
+                if let Some(why) = mappings.iter().find_map(|m| m.message.refusal()) {
+                    return Err(CommandError::invalid(why));
+                }
                 s.input_mappings = mappings;
                 Ok(Vec::new())
             }),

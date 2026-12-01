@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, TrySendError};
+use klight_model::input_map::KEYBOARD_DEVICE;
 use klight_model::input_map::{InputDeviceKind, InputMessage};
 use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show, WidgetId};
 
@@ -78,6 +79,15 @@ enum Raw {
         client: ClientId,
         device: String,
         bytes: Vec<u8>,
+    },
+    /// A key of a client's keyboard.
+    Key {
+        client: ClientId,
+        code: String,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+        down: bool,
     },
     Connected {
         device: String,
@@ -213,6 +223,20 @@ impl InputManager {
             client,
             device: device.to_owned(),
             bytes: bytes.to_vec(),
+        });
+    }
+
+    /// A key pressed or released on the keyboard of a remote client. Held
+    /// keys repeat on their own: the mapper acts on the first press only.
+    pub fn key_input(&self, client: ClientId, code: &str, mods: [bool; 3], down: bool) {
+        let [ctrl, shift, alt] = mods;
+        let _ = self.tx.try_send(Raw::Key {
+            client,
+            code: code.to_owned(),
+            ctrl,
+            shift,
+            alt,
+            down,
         });
     }
 
@@ -420,6 +444,30 @@ fn mapper_loop<H: InputHost + ?Sized>(
                                 .map(InputEvent::Midi)
                                 .collect::<Vec<_>>(),
                             src,
+                            host.now_us(),
+                        )
+                    }
+                    Raw::Key {
+                        client,
+                        code,
+                        ctrl,
+                        shift,
+                        alt,
+                        down,
+                    } => {
+                        let event = InputEvent::Key {
+                            code,
+                            ctrl,
+                            shift,
+                            alt,
+                            down,
+                        };
+                        // Any client's keyboard is one device: a key held on
+                        // two of them is one key held.
+                        (
+                            KEYBOARD_DEVICE.to_owned(),
+                            vec![event],
+                            CommandSource::Remote { client },
                             host.now_us(),
                         )
                     }

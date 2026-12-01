@@ -109,6 +109,19 @@ pub enum ClientMessage {
         device: String,
         bytes: Vec<u8>,
     },
+    /// A key of the client's keyboard, pressed or released: the core maps it
+    /// to a widget (SPEC §10.4). Key repeat is not sent.
+    KeyIn {
+        /// The physical key (`KeyboardEvent.code`).
+        code: String,
+        #[serde(default)]
+        ctrl: bool,
+        #[serde(default)]
+        shift: bool,
+        #[serde(default)]
+        alt: bool,
+        down: bool,
+    },
     /// MIDI learn: the next input message received by the core is reported back.
     MidiLearn,
     Ping,

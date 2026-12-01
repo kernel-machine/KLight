@@ -29,6 +29,54 @@ pub enum InputMessage {
     Os2lCmd {
         id: u32,
     },
+    /// A key of the computer keyboard (SPEC §10.4), with the modifiers held.
+    /// `code` is the physical key (`KeyboardEvent.code`, e.g. `KeyA`,
+    /// `Digit1`, `F6`, `ArrowUp`), so a binding does not depend on the layout.
+    Key {
+        code: String,
+        #[serde(default)]
+        ctrl: bool,
+        #[serde(default)]
+        shift: bool,
+        #[serde(default)]
+        alt: bool,
+    },
+}
+
+/// The device name of every keyboard binding: clients forward their key
+/// events under it, and mappings of keys carry it.
+pub const KEYBOARD_DEVICE: &str = "keyboard";
+
+impl InputMessage {
+    /// Why this message cannot be a mapping, if it cannot. Only keys can be
+    /// refused: the keys the browser or the system keeps for itself, and
+    /// those that do not name one key.
+    pub fn refusal(&self) -> Option<String> {
+        let InputMessage::Key {
+            code, ctrl, alt, ..
+        } = self
+        else {
+            return None;
+        };
+        let known =
+            !code.is_empty() && code.len() <= 24 && code.chars().all(|c| c.is_ascii_alphanumeric());
+        if !known {
+            return Some(format!("{code:?} is not a key"));
+        }
+        let modifier = ["Shift", "Control", "Alt", "Meta", "OS", "AltGraph"]
+            .iter()
+            .any(|m| code.starts_with(m));
+        let letter_or_digit = (code.starts_with("Key") && code.len() == 4)
+            || (code.starts_with("Digit") && code.len() == 6);
+        let reserved = modifier
+            || matches!(
+                code.as_str(),
+                "Escape" | "Tab" | "F1" | "F5" | "F11" | "F12" | "ContextMenu" | "PrintScreen"
+            )
+            || (*ctrl && (letter_or_digit || matches!(code.as_str(), "F4" | "Tab")))
+            || (*alt && matches!(code.as_str(), "F4" | "Tab" | "ArrowLeft" | "ArrowRight"));
+        reserved.then(|| format!("{code} is kept by the browser or the system"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -129,4 +177,65 @@ pub struct InputDeviceConfig {
     /// LED while the widget is off; `None` = off.
     #[serde(default)]
     pub feedback_inactive: Option<LedBehavior>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(code: &str, ctrl: bool, alt: bool) -> InputMessage {
+        InputMessage::Key {
+            code: code.into(),
+            ctrl,
+            shift: false,
+            alt,
+        }
+    }
+
+    #[test]
+    fn ordinary_keys_are_accepted() {
+        for m in [
+            key("KeyA", false, false),
+            key("Digit1", false, false),
+            key("F6", false, false),
+            key("ArrowUp", true, false),
+            key("Space", false, false),
+            key("KeyG", false, true),
+        ] {
+            assert_eq!(m.refusal(), None, "{m:?}");
+        }
+    }
+
+    #[test]
+    fn keys_the_browser_or_system_keeps_are_refused() {
+        for m in [
+            key("ControlLeft", false, false),
+            key("ShiftRight", false, false),
+            key("MetaLeft", false, false),
+            key("Escape", false, false),
+            key("Tab", false, false),
+            key("F5", false, false),
+            key("F11", false, false),
+            key("KeyW", true, false),
+            key("Digit3", true, false),
+            key("F4", false, true),
+            key("ArrowLeft", false, true),
+            key("", false, false),
+            key("Key A", false, false),
+        ] {
+            assert!(m.refusal().is_some(), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn other_messages_are_never_refused() {
+        assert_eq!(
+            InputMessage::MidiNote {
+                channel: 0,
+                note: 1
+            }
+            .refusal(),
+            None
+        );
+    }
 }

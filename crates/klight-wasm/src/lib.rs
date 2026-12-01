@@ -614,6 +614,14 @@ pub fn widgets_never_shown_together(console: &str, a: u32, b: u32) -> bool {
         .is_ok_and(|c| c.never_shown_together(WidgetId(a), WidgetId(b)))
 }
 
+/// Why the JSON `InputMessage` cannot be mapped (a key the browser or the
+/// system keeps for itself), if it cannot; the rule is the core's.
+#[wasm_bindgen]
+pub fn input_message_refusal(message: &str) -> Option<String> {
+    serde_json::from_str::<klight_model::input_map::InputMessage>(message)
+        .map_or_else(|e| Some(e.to_string()), |m| m.refusal())
+}
+
 /// `[left, right, bottom, top]`: the degrees at which a head calibrated as the
 /// JSON `AreaCalibration` points at each edge of its area.
 #[wasm_bindgen]

@@ -1021,6 +1021,35 @@ drive the lights. kLight is the server side.
   OS2L thread restarts. Nothing is switched.
 - **`beat`** feeds the musical clock (§8.4); `strength` is ignored.
 
+### 10.4 Keyboard
+The computer keyboard is an input like a controller: the same mappings, the
+same press and release.
+- A key binding is a mapping (§10) whose message is `Key { code, ctrl, shift,
+  alt }` and whose device is `keyboard`. `code` is the physical key
+  (`KeyboardEvent.code`), so a binding does not depend on the layout. Modifiers
+  are part of the binding: `A` and `Shift+A` are two keys.
+- It can drive what a MIDI key can: a widget (buttons, cue list GO and the
+  rest), the release button of a fader, the page buttons of a frame, the
+  controls of an animation widget, and the global actions. The core knows
+  nothing of physical keys: the mapping is saved with the show and resolved
+  here, in the input layer.
+- A client **forwards** its key events (`key_in`: the key, the modifiers it
+  went down with, down or up) when a mapping of that key exists. The command
+  source is `Remote { client }`, so permissions and priority are those of any
+  client: read-only clients cannot play keys (§11). Key repeat is not sent and,
+  if it were, is not a new press: the mapper acts on the edge of the control.
+- Keys act **only in Show mode** and never while a text field has the focus;
+  Design mode keeps its own shortcuts. A key held when the focus is lost or
+  the mode changes is released.
+- Visibility is the same as for MIDI (§10): a key bound to a widget on a page
+  that is not showing does nothing, and a key held while the page changes is
+  released with the widget it pressed.
+- **Learn** a key from the Virtual Console: *Learn key*, then press it. The
+  clash warning of §10 applies. Keys the browser or the system keeps (modifiers
+  alone, `Esc`, `Tab`, `F1`, `F5`, `F11`, `F12`, Ctrl with a letter or a digit,
+  `Alt+F4`…) are refused by the core (`InputMessage::refusal`, exposed through
+  `klight-wasm`) when learning and when the mappings are set.
+
 ---
 
 ## 11. API (klight-api)
