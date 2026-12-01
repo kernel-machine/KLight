@@ -372,7 +372,9 @@ async fn keys_held_by_a_client_are_released_when_it_disconnects() {
     ] {
         ws.send(Message::Text(text.into())).await.unwrap();
     }
-    drop(ws);
+    // Close cleanly: dropping a socket with unread server data makes TCP send
+    // a RST, which can discard the keys still in flight.
+    ws.close(None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         while seen.lock().unwrap().len() < 4 {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -446,7 +448,7 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
     ] {
         ws.send(Message::Text(text.into())).await.unwrap();
     }
-    drop(ws);
+    ws.close(None).await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
         while seen.lock().unwrap().len() < 4 {
             tokio::time::sleep(Duration::from_millis(10)).await;
