@@ -1,7 +1,7 @@
 //! WebSocket server. Talks to the engine only through the command queue and
 //! the published snapshots, so it can never block the tick loop.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -60,6 +60,8 @@ pub struct ApiHooks {
 }
 
 const CLIENT_QUEUE: usize = 1024;
+/// Keys one client may hold at once; a press beyond is ignored.
+const MAX_HELD_KEYS: usize = 32;
 
 struct ClientHandle {
     tx: mpsc::Sender<ServerMessage>,
@@ -443,9 +445,10 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
     } else {
         CommandSource::Remote { client: id }
     };
-    // Keys this client holds, with the modifiers they went down with: let go
-    // when it leaves, since it can no longer say so itself.
-    let mut held_keys: BTreeMap<String, [bool; 3]> = BTreeMap::new();
+    // Keys this client holds, each with the modifiers it went down with
+    // (`G` and `Shift+G` are two keys): let go when it leaves, since it can
+    // no longer say so itself.
+    let mut held_keys: BTreeSet<(String, [bool; 3])> = BTreeSet::new();
     while let Some(Ok(msg)) = stream.next().await {
         let text = match msg {
             Message::Text(t) => t,
@@ -526,13 +529,26 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 if permission == Permission::ReadOnly {
                     continue;
                 }
-                if down {
-                    held_keys.insert(code.clone(), [ctrl, shift, alt]);
-                } else {
-                    held_keys.remove(&code);
+                // A key that can never be bound (not a key, or one the browser
+                // keeps) has nothing to press: it is neither forwarded nor
+                // kept, so a client cannot fill the map with made-up codes.
+                if klight_model::input_map::key_refusal(&code, ctrl, alt).is_some() {
+                    continue;
                 }
+                let mods = [ctrl, shift, alt];
+                let key = (code, mods);
+                if down {
+                    // More keys than hands: the press is ignored.
+                    if held_keys.len() >= MAX_HELD_KEYS && !held_keys.contains(&key) {
+                        continue;
+                    }
+                    held_keys.insert(key.clone());
+                } else {
+                    held_keys.remove(&key);
+                }
+                let (code, _) = key;
                 if let Some(f) = &s.hooks.key_in {
-                    f(id, &code, [ctrl, shift, alt], down);
+                    f(id, &code, mods, down);
                 }
             }
             Ok(ClientMessage::MidiLearn) => {

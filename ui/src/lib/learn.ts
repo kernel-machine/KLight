@@ -1,7 +1,7 @@
 import { app, client, notify, run } from './app.svelte';
 import { LearnCancelled } from './client';
-import { inputMessageRefusal } from './core';
-import { KEYBOARD_DEVICE, keyMessage } from './keyboard';
+import { inputMessageRefusal, keyboardDevice } from './core';
+import { keyMessage } from './keyboard';
 import { withLearned } from './inputs';
 import { describeInputMessage, describeInputTarget, mappingConflicts } from './show';
 import type { InputMessage, InputTarget } from './protocol';
@@ -32,7 +32,7 @@ export async function learnKey(target: InputTarget, opts: { signal: AbortSignal;
     notify(why, 'warning');
     return false;
   }
-  return commitLearned({ device: KEYBOARD_DEVICE, message }, target, opts.replace);
+  return commitLearned({ device: keyboardDevice(), message }, target, opts.replace);
 }
 
 /** The next key pressed with its modifiers; null if cancelled by `signal` or Esc. */
@@ -71,7 +71,7 @@ async function commitLearned(l: { device: string; message: InputMessage }, targe
   }
   if (clashes.length) {
     const used = clashes.map((m) => describeInputTarget(show, m.target)).join(', ');
-    const led = l.device === KEYBOARD_DEVICE ? '' : ', and its LED shows the first mapping only';
+    const led = l.device === keyboardDevice() ? '' : ', and its LED shows the first mapping only';
     const ok = window.confirm(`${describeInputMessage(l.message)} on ${l.device} is already mapped to ${used}.\n\nMap it to ${what} too? The control will drive both${led}.`);
     if (!ok) return false;
   }

@@ -238,3 +238,21 @@ fn a_loaded_show_loses_the_keys_that_cannot_be_mapped() {
         },
     );
 }
+
+/// The show the engine starts with (read from disk at boot, not through
+/// `LoadShow`) must not keep a key the browser keeps either: otherwise every
+/// later edit of the mappings is refused.
+#[test]
+fn the_show_the_engine_starts_with_loses_the_keys_that_cannot_be_mapped() {
+    let mut show = test_show();
+    show.input_mappings = vec![key_mapping("Tab", false), key_mapping("KeyG", false)];
+    let mut e = engine(show);
+    assert_eq!(e.show().input_mappings, vec![key_mapping("KeyG", false)]);
+    ok(
+        &mut e,
+        1,
+        Command::SetInputMappings {
+            mappings: vec![key_mapping("KeyG", false)],
+        },
+    );
+}

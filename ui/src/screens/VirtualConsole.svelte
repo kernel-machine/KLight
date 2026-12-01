@@ -547,6 +547,10 @@
               {#if w.kind.type === 'animation'}
                 {#each w.function === null ? [] : animationControls(show, w.function) as c (c.control)}
                   <button disabled={learningFor !== null} onclick={() => learnMidi(w, c.control)}>Learn {c.label.toLowerCase()}</button>
+                  <!-- A key is a button: it can start, stop or reset, not move a fader. -->
+                  {#if !c.level}
+                    <button title="Binds a key of the keyboard, used in Show mode" disabled={learningFor !== null} onclick={() => learnMidi(w, c.control, 'key')}>Key: {c.label.toLowerCase()}</button>
+                  {/if}
                 {/each}
               {:else}
               <button disabled={learningFor !== null} onclick={() => learnMidi(w)}>MIDI learn</button>

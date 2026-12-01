@@ -591,7 +591,7 @@ impl Mapper {
         for m in show
             .input_mappings
             .iter()
-            .filter(|m| m.device == device && m.message == key)
+            .filter(|m| m.matches(device, &key))
         {
             if !target_is_live(&m.target, visible) {
                 continue;

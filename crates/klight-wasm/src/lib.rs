@@ -629,6 +629,25 @@ pub fn input_message_refusal(message: &str) -> Option<String> {
         .map_or_else(|e| Some(e.to_string()), |m| m.refusal())
 }
 
+/// The device name of every keyboard binding; the core's.
+#[wasm_bindgen]
+pub fn keyboard_device() -> String {
+    klight_model::input_map::KEYBOARD_DEVICE.to_owned()
+}
+
+/// Whether the JSON `InputMessage` (a key) is bound by one of the JSON
+/// `InputMapping[]`, matched as the core matches it; false if either does not
+/// parse.
+#[wasm_bindgen]
+pub fn key_is_bound(mappings: &str, message: &str) -> bool {
+    let Ok(mappings) = serde_json::from_str::<Vec<klight_model::input_map::InputMapping>>(mappings)
+    else {
+        return false;
+    };
+    serde_json::from_str::<klight_model::input_map::InputMessage>(message)
+        .is_ok_and(|m| klight_model::input_map::key_is_bound(&mappings, &m))
+}
+
 /// `[left, right, bottom, top]`: the degrees at which a head calibrated as the
 /// JSON `AreaCalibration` points at each edge of its area.
 #[wasm_bindgen]

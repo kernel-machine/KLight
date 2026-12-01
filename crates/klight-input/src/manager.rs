@@ -62,6 +62,31 @@ pub struct LinkStatus {
     pub peers: u32,
 }
 
+/// How long a key release waits for room in a full mapper queue.
+const KEY_RELEASE_WAIT: Duration = Duration::from_millis(250);
+
+/// Hands a key to the mapper. A press may be dropped when the queue is full
+/// (the key is pressed again); a release may not, or what it pressed stays
+/// pressed: it waits a little for room. Neither is dropped without a word.
+fn send_key(tx: &Sender<Raw>, raw: Raw) {
+    let down = matches!(raw, Raw::Key { down: true, .. });
+    let sent = if down {
+        match tx.try_send(raw) {
+            Ok(()) | Err(TrySendError::Disconnected(_)) => true,
+            Err(TrySendError::Full(_)) => false,
+        }
+    } else {
+        match tx.send_timeout(raw, KEY_RELEASE_WAIT) {
+            Ok(()) | Err(crossbeam_channel::SendTimeoutError::Disconnected(_)) => true,
+            Err(crossbeam_channel::SendTimeoutError::Timeout(_)) => false,
+        }
+    };
+    if !sent {
+        let what = if down { "press" } else { "release" };
+        tracing::warn!("input queue full: key {what} dropped");
+    }
+}
+
 /// Result of MIDI learn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Learned {
@@ -232,14 +257,17 @@ impl InputManager {
     /// keys repeat on their own: the mapper acts on the first press only.
     pub fn key_input(&self, client: ClientId, code: &str, mods: [bool; 3], down: bool) {
         let [ctrl, shift, alt] = mods;
-        let _ = self.tx.try_send(Raw::Key {
-            client,
-            code: code.to_owned(),
-            ctrl,
-            shift,
-            alt,
-            down,
-        });
+        send_key(
+            &self.tx,
+            Raw::Key {
+                client,
+                code: code.to_owned(),
+                ctrl,
+                shift,
+                alt,
+                down,
+            },
+        );
     }
 
     /// Controller profiles available to devices, by id (sorted by name).
@@ -978,6 +1006,38 @@ mod tests {
             Vec::new()
         }
         fn send_bridge(&self, _: ClientId, _: &str, _: Vec<u8>) {}
+    }
+
+    fn key(down: bool) -> Raw {
+        Raw::Key {
+            client: ClientId(1),
+            code: "KeyG".into(),
+            ctrl: false,
+            shift: false,
+            alt: false,
+            down,
+        }
+    }
+
+    /// A key release lost in a full queue would leave a Flash button pressed:
+    /// it waits for the mapper to make room.
+    #[test]
+    fn a_key_release_waits_for_room_in_a_full_queue() {
+        let (tx, rx) = crossbeam_channel::bounded::<Raw>(1);
+        tx.try_send(key(true)).unwrap();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            let first = rx.recv().unwrap();
+            let second = rx.recv_timeout(Duration::from_secs(1)).ok();
+            (first, second)
+        });
+        send_key(&tx, key(false));
+        let (first, second) = reader.join().unwrap();
+        assert!(matches!(first, Raw::Key { down: true, .. }));
+        assert!(
+            matches!(second, Some(Raw::Key { down: false, .. })),
+            "the release was dropped"
+        );
     }
 
     /// The thread that reads OS2L carries the beats, timed as they are

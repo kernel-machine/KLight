@@ -100,6 +100,22 @@ impl Show {
         });
     }
 
+    /// Removes the mappings whose message cannot be mapped (a key the browser
+    /// or the system keeps, SPEC §10.4) and says why for each. Such a mapping
+    /// would make every later `SetInputMappings` fail, as that command refuses
+    /// the whole list; so every way a show comes in goes through here.
+    pub fn drop_refused_mappings(&mut self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        self.input_mappings.retain(|m| match m.message.refusal() {
+            Some(why) => {
+                warnings.push(format!("input mapping {} dropped: {why}", m.id.0));
+                false
+            }
+            None => true,
+        });
+        warnings
+    }
+
     pub fn new(name: &str) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,

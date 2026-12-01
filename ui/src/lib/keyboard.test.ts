@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { KEYBOARD_DEVICE, KeyForwarder, keyMessage } from './keyboard';
+import { KeyForwarder, keyMessage } from './keyboard';
+import { keyboardDevice } from './core';
 import { describeInputMessage } from './show';
 import type { InputMapping } from './protocol';
 
 const bound = (code: string, mods: Partial<{ ctrl: boolean; shift: boolean; alt: boolean }> = {}): InputMapping => ({
   id: 1,
-  device: KEYBOARD_DEVICE,
+  device: keyboardDevice(),
   message: { type: 'key', code, ctrl: false, shift: false, alt: false, ...mods },
   target: { type: 'widget', id: 5 },
 });
@@ -50,6 +51,15 @@ describe('KeyForwarder', () => {
     expect(f.keydown(ev('KeyA', { repeat: true }))).toBe(true);
     expect(f.keydown(ev('KeyA', { repeat: true }))).toBe(true);
     expect(sent).toHaveLength(1);
+  });
+
+  it('never presses on key repeat, even for a key it did not see go down', () => {
+    // Held before Show mode began, or after everything was let go.
+    const { f, sent } = setup([bound('KeyA')]);
+    expect(f.keydown(ev('KeyA', { repeat: true }))).toBe(true);
+    expect(f.keyup(ev('KeyA'))).toBe(false);
+    expect(f.keydown(ev('KeyB', { repeat: true }))).toBe(false);
+    expect(sent).toEqual([]);
   });
 
   it('leaves an unbound key, or one with other modifiers, to the browser', () => {

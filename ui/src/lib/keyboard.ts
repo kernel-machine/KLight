@@ -3,11 +3,8 @@
 // release semantics as any other control. What the UI decides is local to the
 // keyboard: whether the key is one the operator is typing, and which events
 // to swallow.
-import { isModifierKey } from './core';
+import { isModifierKey, keyIsBound } from './core';
 import type { InputMapping, InputMessage } from './protocol';
-
-/** The device name of every keyboard binding (`KEYBOARD_DEVICE` of the core). */
-export const KEYBOARD_DEVICE = 'keyboard';
 
 export type KeyMessage = Extract<InputMessage, { type: 'key' }>;
 
@@ -31,8 +28,6 @@ export function keyIsForField(target: EventTarget | null): boolean {
 
 type Send = (code: string, mods: { ctrl: boolean; shift: boolean; alt: boolean }, down: boolean) => void;
 
-const sameKey = (a: KeyMessage, b: KeyMessage) => a.code === b.code && a.ctrl === b.ctrl && a.shift === b.shift && a.alt === b.alt;
-
 /**
  * Forwards the keys bound to something. Remembers each key held with the
  * modifiers it went down with, so its release matches its press even if a
@@ -51,7 +46,7 @@ export class KeyForwarder {
   ) {}
 
   private bound(m: KeyMessage): boolean {
-    return this.bindings().some((b) => b.device === KEYBOARD_DEVICE && b.message.type === 'key' && sameKey(b.message, m));
+    return keyIsBound(this.bindings(), m);
   }
 
   private emit(m: KeyMessage, down: boolean) {
@@ -61,9 +56,10 @@ export class KeyForwarder {
   /** Returns true if the event was taken (the caller stops its default). */
   keydown(e: KeyLike & { repeat: boolean; target: EventTarget | null }): boolean {
     if (!this.active() || keyIsForField(e.target)) return false;
-    // A key held down repeats: it is the same press.
-    if (e.repeat && this.held.has(e.code)) return true;
     const m = keyMessage(e);
+    // A key held down repeats: never a press (SPEC §10.4), even for a key
+    // that went down before keys were active. It is still swallowed if bound.
+    if (e.repeat) return this.held.has(e.code) || (m !== null && this.bound(m));
     if (!m || !this.bound(m)) return false;
     this.held.set(e.code, m);
     this.emit(m, true);

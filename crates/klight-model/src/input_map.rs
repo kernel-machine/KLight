@@ -57,32 +57,39 @@ pub fn is_modifier_key(code: &str) -> bool {
 
 impl InputMessage {
     /// Why this message cannot be a mapping, if it cannot. Only keys can be
-    /// refused: the keys the browser or the system keeps for itself, and
-    /// those that do not name one key.
+    /// refused: see [`key_refusal`].
     pub fn refusal(&self) -> Option<String> {
-        let InputMessage::Key {
-            code, ctrl, alt, ..
-        } = self
-        else {
-            return None;
-        };
-        let known =
-            !code.is_empty() && code.len() <= 24 && code.chars().all(|c| c.is_ascii_alphanumeric());
-        if !known {
-            return Some(format!("{code:?} is not a key"));
+        match self {
+            InputMessage::Key {
+                code, ctrl, alt, ..
+            } => key_refusal(code, *ctrl, *alt),
+            _ => None,
         }
-        let modifier = is_modifier_key(code);
-        let letter_or_digit = (code.starts_with("Key") && code.len() == 4)
-            || (code.starts_with("Digit") && code.len() == 6);
-        let reserved = modifier
-            || matches!(
-                code.as_str(),
-                "Escape" | "Tab" | "F1" | "F5" | "F11" | "F12" | "ContextMenu" | "PrintScreen"
-            )
-            || (*ctrl && (letter_or_digit || matches!(code.as_str(), "F4" | "Tab")))
-            || (*alt && matches!(code.as_str(), "F4" | "Tab" | "ArrowLeft" | "ArrowRight"));
-        reserved.then(|| format!("{code} is kept by the browser or the system"))
     }
+}
+
+/// Why a key cannot be bound, if it cannot: the keys the browser or the
+/// system keeps for itself, and codes that do not name one key. Shift does
+/// not matter.
+pub fn key_refusal(code: &str, ctrl: bool, alt: bool) -> Option<String> {
+    let known =
+        !code.is_empty() && code.len() <= 24 && code.chars().all(|c| c.is_ascii_alphanumeric());
+    if !known {
+        // A made-up code may be long: do not repeat it whole.
+        let shown: String = code.chars().take(24).collect();
+        return Some(format!("{shown:?} is not a key"));
+    }
+    let modifier = is_modifier_key(code);
+    let letter_or_digit = (code.starts_with("Key") && code.len() == 4)
+        || (code.starts_with("Digit") && code.len() == 6);
+    let reserved = modifier
+        || matches!(
+            code,
+            "Escape" | "Tab" | "F1" | "F5" | "F11" | "F12" | "ContextMenu" | "PrintScreen"
+        )
+        || (ctrl && (letter_or_digit || matches!(code, "F4" | "Tab")))
+        || (alt && matches!(code, "F4" | "Tab" | "ArrowLeft" | "ArrowRight"));
+    reserved.then(|| format!("{code} is kept by the browser or the system"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -142,6 +149,19 @@ pub struct InputMapping {
     pub device: String,
     pub message: InputMessage,
     pub target: InputTarget,
+}
+
+impl InputMapping {
+    /// Whether a message from a device is the control of this mapping.
+    pub fn matches(&self, device: &str, message: &InputMessage) -> bool {
+        self.device == device && self.message == *message
+    }
+}
+
+/// Whether a key is bound to something (SPEC §10.4): a client forwards it
+/// only then.
+pub fn key_is_bound(mappings: &[InputMapping], key: &InputMessage) -> bool {
+    mappings.iter().any(|m| m.matches(KEYBOARD_DEVICE, key))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -231,6 +251,33 @@ mod tests {
         ] {
             assert!(m.refusal().is_some(), "{m:?}");
         }
+    }
+
+    #[test]
+    fn a_key_is_bound_with_its_modifiers_on_the_keyboard_only() {
+        let mapping = |device: &str| InputMapping {
+            id: MappingId(1),
+            device: device.into(),
+            message: InputMessage::Key {
+                code: "KeyG".into(),
+                ctrl: false,
+                shift: true,
+                alt: false,
+            },
+            target: InputTarget::Blackout,
+        };
+        let shift_g = InputMessage::Key {
+            code: "KeyG".into(),
+            ctrl: false,
+            shift: true,
+            alt: false,
+        };
+        assert!(key_is_bound(&[mapping(KEYBOARD_DEVICE)], &shift_g));
+        assert!(!key_is_bound(&[mapping("APC mini")], &shift_g));
+        assert!(!key_is_bound(
+            &[mapping(KEYBOARD_DEVICE)],
+            &key("KeyG", false, false)
+        ));
     }
 
     #[test]

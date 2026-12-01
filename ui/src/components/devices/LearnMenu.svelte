@@ -1,16 +1,22 @@
 <script lang="ts">
   // The Learn button: a menu of the global targets that can be learned from a
-  // controller, and the way to the widgets (mapped from the Virtual Console).
+  // controller or bound to a key, and the way to the widgets (mapped from the
+  // Virtual Console).
   let {
     targets,
+    keyTargets,
     busy,
     onlearn,
+    onlearnkey,
     onconsole,
   }: {
     targets: Array<{ key: string; label: string }>;
+    /** The global targets a key can drive: the buttons, not the levels. */
+    keyTargets: Array<{ key: string; label: string }>;
     /** A learn is already running: one at a time. */
     busy: boolean;
     onlearn: (key: string) => void;
+    onlearnkey: (key: string) => void;
     onconsole: () => void;
   } = $props();
 
@@ -34,6 +40,11 @@
       <div class="muted head">Map a global control</div>
       {#each targets as t (t.key)}
         <button role="menuitem" onclick={() => pick(() => onlearn(t.key))}>{t.label}</button>
+      {/each}
+      <hr />
+      <div class="muted head">Bind a key (Show mode)</div>
+      {#each keyTargets as t (t.key)}
+        <button role="menuitem" onclick={() => pick(() => onlearnkey(t.key))}>Key: {t.label.toLowerCase()}</button>
       {/each}
       <hr />
       <button role="menuitem" title="Widgets are mapped from the Virtual Console" onclick={() => pick(onconsole)}>Map widgets in the Virtual Console →</button>
