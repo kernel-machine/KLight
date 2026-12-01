@@ -9,6 +9,7 @@ use klight_model::{
     AnimationControl, Command, FunctionId, FunctionKind, RuntimeSnapshot, Show, WidgetId,
 };
 
+use crate::dj::DjControls;
 use crate::midi::MidiEvent;
 
 /// A device-independent input event.
@@ -20,6 +21,20 @@ pub enum InputEvent {
         path: String,
         value: Option<f32>,
     },
+    /// A button of DJ software pressed or released (OS2L).
+    Os2lButton {
+        name: String,
+        page: String,
+        on: bool,
+    },
+    /// A command of DJ software with its value, normalised (OS2L).
+    Os2lCmd {
+        id: u32,
+        value: f32,
+    },
+    /// The software of a control went away while it may have been holding
+    /// something: whatever the control holds is let go, and nothing else.
+    Gone(InputMessage),
 }
 
 impl InputEvent {
@@ -61,6 +76,16 @@ impl InputEvent {
                     .filter(|v| v.is_finite())
                     .map_or(1.0, |v| v.clamp(0.0, 1.0)),
             )),
+            InputEvent::Os2lButton { name, page, on } => Some((
+                InputMessage::Os2lButton {
+                    name: name.clone(),
+                    page: page.clone(),
+                },
+                if *on { 1.0 } else { 0.0 },
+            )),
+            InputEvent::Os2lCmd { id, value } => value
+                .is_finite()
+                .then(|| (InputMessage::Os2lCmd { id: *id }, value.clamp(0.0, 1.0))),
             _ => None,
         }
     }
@@ -256,10 +281,12 @@ pub struct Mapper {
     /// it had lost its channels: another one, or one more, and the control
     /// has to catch up again.
     catching: BTreeMap<TakeoverKey, (WidgetId, u32)>,
+    /// Buttons and commands of DJ software.
+    dj: DjControls,
 }
 
 /// The effect an animation widget is bound to, with its kind.
-fn animated(show: &Show, widget: WidgetId) -> Option<(FunctionId, &FunctionKind)> {
+pub(crate) fn animated(show: &Show, widget: WidgetId) -> Option<(FunctionId, &FunctionKind)> {
     let w = show.virtual_console.find(widget)?;
     if !matches!(w.kind, WidgetKind::Animation) {
         return None;
@@ -462,6 +489,7 @@ impl Mapper {
         self.takeover.retain(|(d, ..), _| d != device);
         self.pressed.retain(|(d, _), _| d != device);
         self.catching.retain(|(d, ..), _| d != device);
+        self.dj.reset_device(device);
     }
 
     pub fn translate(
@@ -471,9 +499,19 @@ impl Mapper {
         device: &str,
         event: &InputEvent,
     ) -> Vec<Command> {
+        if let InputEvent::Gone(message) = event {
+            return self.dj.gone(show, device, message);
+        }
         let Some((key, value)) = event.key_value() else {
             return Vec::new();
         };
+        if matches!(
+            key,
+            InputMessage::Os2lButton { .. } | InputMessage::Os2lCmd { .. }
+        ) {
+            let visible = self.visible.refresh(show, rt);
+            return self.dj.translate(show, rt, visible, device, &key, value);
+        }
         let mut out = Vec::new();
         self.visible.refresh(show, rt);
         let visible = &self.visible.set;

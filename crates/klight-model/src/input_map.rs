@@ -1,4 +1,4 @@
-//! Global input mappings (MIDI/OSC → actions), stored in the show.
+//! Global input mappings (MIDI/OSC/OS2L → actions), stored in the show.
 
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,18 @@ pub enum InputMessage {
     },
     Osc {
         path: String,
+    },
+    /// An OS2L button (VirtualDJ `os2l_button`): its name and, if the
+    /// software sends one, its page, both as received.
+    Os2lButton {
+        name: String,
+        #[serde(default)]
+        page: String,
+    },
+    /// An OS2L command (VirtualDJ `os2l_cmd`), by its number. It carries a
+    /// value, which is set as it is (SPEC §10.3).
+    Os2lCmd {
+        id: u32,
     },
 }
 
@@ -74,8 +86,8 @@ impl InputTarget {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct InputMapping {
     pub id: MappingId,
-    /// Device name (MIDI port name or OSC listener name). Devices are
-    /// matched by name so they are recognised after hot-plug.
+    /// Device name (MIDI port name, OSC listener or OS2L input name). Devices
+    /// are matched by name so they are recognised after hot-plug.
     pub device: String,
     pub message: InputMessage,
     pub target: InputTarget,
@@ -86,7 +98,13 @@ pub struct InputMapping {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputDeviceKind {
     Midi,
-    Osc { port: u16 },
+    Osc {
+        port: u16,
+    },
+    /// An OS2L server on a TCP port, advertised on the network (SPEC §10.3).
+    Os2l {
+        port: u16,
+    },
 }
 
 /// What a controller LED does in one widget state, chosen by the user among

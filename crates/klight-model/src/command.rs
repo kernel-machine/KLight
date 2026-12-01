@@ -34,7 +34,11 @@ pub enum CommandSource {
     Osc {
         device: String,
     },
-    /// External tempo source (MIDI clock, Ableton Link bridge, ...).
+    /// A button or a command of DJ software (OS2L): an operator.
+    Os2l {
+        device: String,
+    },
+    /// External tempo source (MIDI clock, Ableton Link, OS2L beats, ...).
     TimeSource {
         name: String,
     },
@@ -53,7 +57,8 @@ impl CommandSource {
             CommandSource::LocalUi
             | CommandSource::Remote { .. }
             | CommandSource::Midi { .. }
-            | CommandSource::Osc { .. } => 200,
+            | CommandSource::Osc { .. }
+            | CommandSource::Os2l { .. } => 200,
             CommandSource::TimeSource { .. } => 100,
             CommandSource::Automation { .. } => 10,
         }
@@ -298,6 +303,11 @@ pub enum Command {
     StopFunction {
         id: FunctionId,
     },
+    /// Starts the function, or stops it if it runs: decided by the engine, so
+    /// that two in a row never see the same state.
+    ToggleFunction {
+        id: FunctionId,
+    },
     StopAll,
     /// Playback level of a function (scales its intensity), `0..=1`.
     SetFunctionLevel {
@@ -388,6 +398,8 @@ pub enum Command {
     SetBlackout {
         on: bool,
     },
+    /// Switches the blackout (like [`Command::ToggleFunction`]).
+    ToggleBlackout,
     /// Operator releases a control: automation may drive it again.
     ReleaseControl {
         control: ControlKey,
@@ -414,6 +426,18 @@ pub enum Command {
     LinkTempo {
         bpm: f64,
         beat: f64,
+        at_us: u64,
+    },
+    /// OS2L beat: a beat of the song fell at the given engine time. `pos` is
+    /// its number (negative before the first beat of the grid); only its place
+    /// within the bar matters. `change` says that the tempo or the phase
+    /// changed since the previous one.
+    Os2lBeat {
+        bpm: f64,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        pos: i64,
+        #[serde(default)]
+        change: bool,
         at_us: u64,
     },
     WidgetPress {

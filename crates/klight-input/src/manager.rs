@@ -1,5 +1,5 @@
-//! Input manager: device threads (MIDI with hot-plug, OSC), mapping to
-//! commands, MIDI learn and controller feedback.
+//! Input manager: device threads (MIDI with hot-plug, OSC, OS2L), mapping to
+//! commands, learn and feedback.
 
 use std::collections::BTreeMap;
 use std::net::UdpSocket;
@@ -13,9 +13,18 @@ use crossbeam_channel::{Receiver, Sender};
 use klight_model::input_map::{InputDeviceKind, InputMessage};
 use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show, WidgetId};
 
-use crate::feedback::{ControllerProfile, FeedbackTime, FeedbackTracker};
+use crate::feedback::{ButtonFeedback, ControllerProfile, FeedbackTime, FeedbackTracker};
 use crate::mapping::{InputEvent, Mapper, Waiting};
 use crate::midi::{self, MidiEvent};
+use crate::os2l::{self, Message as Os2lMessage};
+use crate::os2l_server;
+
+/// How long a button event waits for room in the queue: one that is lost could
+/// leave a flash lit.
+const OS2L_QUEUE_WAIT: Duration = Duration::from_millis(200);
+/// How long after a button of DJ software is learned its `off` is taken for
+/// the release of that press.
+const LEARNED_RELEASE: Duration = Duration::from_secs(3);
 
 /// What the input subsystem needs from the engine process.
 pub trait InputHost: Send + Sync + 'static {
@@ -79,6 +88,15 @@ enum Raw {
     Connected {
         device: String,
     },
+    /// A button or a command of DJ software.
+    Os2l {
+        device: String,
+        event: InputEvent,
+    },
+    /// DJ software connected: it has to be told every light.
+    Os2lConnected {
+        device: String,
+    },
 }
 
 #[derive(Default)]
@@ -118,6 +136,8 @@ impl InputManager {
         if let Ok(mut p) = shared.profiles.lock() {
             *p = Arc::new(profiles);
         }
+        // Feedback for DJ software, from the mapper to the OS2L thread.
+        let (feedback_tx, feedback_rx) = crossbeam_channel::bounded::<(String, Vec<u8>)>(1024);
         let mut threads = Vec::new();
         {
             let (stop, shared, host) = (stop.clone(), shared.clone(), host.clone());
@@ -126,7 +146,7 @@ impl InputManager {
                     .name("klight-input".into())
                     .spawn(move || {
                         guarded("input mapper", &stop, || {
-                            mapper_loop(&*host, &rx, &shared, &stop)
+                            mapper_loop(&*host, &rx, &feedback_tx, &shared, &stop)
                         });
                     })?,
             );
@@ -151,6 +171,18 @@ impl InputManager {
                     .name("klight-osc".into())
                     .spawn(move || {
                         guarded("osc", &stop, || osc_supervisor(&*host, &tx, &shared, &stop));
+                    })?,
+            );
+        }
+        {
+            let (stop, shared, tx, host) = (stop.clone(), shared.clone(), tx.clone(), host.clone());
+            threads.push(
+                std::thread::Builder::new()
+                    .name("klight-os2l".into())
+                    .spawn(move || {
+                        guarded("os2l", &stop, || {
+                            os2l_loop(&*host, &tx, &feedback_rx, &shared, &stop)
+                        });
                     })?,
             );
         }
@@ -321,7 +353,8 @@ fn last_message(shared: &Shared, device: &str) -> Option<InputMessage> {
 /// Counts and records one received event (clock pulses are neither: they never
 /// stop). Returns the message the event stands for, if it has one.
 fn note_event(shared: &Shared, device: &str, ev: &InputEvent) -> Option<InputMessage> {
-    if let InputEvent::Midi(MidiEvent::Clock) = ev {
+    // Nor is the release made up for software that went away: it sent nothing.
+    if matches!(ev, InputEvent::Midi(MidiEvent::Clock) | InputEvent::Gone(_)) {
         return None;
     }
     count_event(shared, device);
@@ -333,11 +366,15 @@ fn note_event(shared: &Shared, device: &str, ev: &InputEvent) -> Option<InputMes
 fn mapper_loop<H: InputHost + ?Sized>(
     host: &H,
     rx: &Receiver<Raw>,
+    to_os2l: &Sender<(String, Vec<u8>)>,
     shared: &Shared,
     stop: &AtomicBool,
 ) {
     let mut mapper = Mapper::new();
     let mut feedback: BTreeMap<String, FeedbackTracker> = BTreeMap::new();
+    let mut buttons: BTreeMap<String, ButtonFeedback> = BTreeMap::new();
+    // The button just learned by its press, whose release is still to come.
+    let mut learned: Option<(String, InputMessage, Instant)> = None;
     let mut last_feedback = Instant::now();
     let start = Instant::now();
     while !stop.load(Ordering::Relaxed) {
@@ -396,6 +433,23 @@ fn mapper_loop<H: InputHost + ?Sized>(
                         }
                         continue;
                     }
+                    Raw::Os2l { device, event } => {
+                        // The software changed the light of its own button:
+                        // tell it again what the light is.
+                        if let Some((message @ InputMessage::Os2lButton { .. }, _)) =
+                            event.key_value()
+                        {
+                            buttons.entry(device.clone()).or_default().touched(message);
+                        }
+                        let src = CommandSource::Os2l {
+                            device: device.clone(),
+                        };
+                        (device, vec![event], src, host.now_us())
+                    }
+                    Raw::Os2lConnected { device } => {
+                        buttons.entry(device).or_default().resync();
+                        continue;
+                    }
                 };
                 for ev in events {
                     if let InputEvent::Midi(MidiEvent::Clock) = ev {
@@ -410,12 +464,20 @@ fn mapper_loop<H: InputHost + ?Sized>(
                     if let Some(message) = note_event(shared, &device, &ev) {
                         let reply = shared.learn.lock().ok().and_then(|mut l| l.take());
                         if let Some(reply) = reply {
+                            if matches!(ev, InputEvent::Os2lButton { on: true, .. }) {
+                                learned = Some((device.clone(), message.clone(), Instant::now()));
+                            }
                             reply(Learned {
                                 device: device.clone(),
                                 message,
                             });
                             continue;
                         }
+                    }
+                    // Every message of such a button presses what it drives:
+                    // the release of the press that taught it must not.
+                    if is_release_of(&ev, &device, &mut learned) {
+                        continue;
                     }
                     mapper.set_fader_levels(host.fader_levels());
                     for cmd in mapper.translate(&show, &rt, &device, &ev) {
@@ -449,6 +511,21 @@ fn mapper_loop<H: InputHost + ?Sized>(
                 .map(|p| Arc::clone(&p))
                 .unwrap_or_default();
             for dev in &show.input_devices {
+                if matches!(dev.kind, InputDeviceKind::Os2l { .. }) {
+                    // DJ software has its own protocol, and no profile.
+                    let tracker = buttons.entry(dev.name.clone()).or_default();
+                    let time = FeedbackTime { blink_on, beat };
+                    for light in tracker.update(&show, &rt, &dev.name, time) {
+                        tracing::debug!(device = dev.name, ?light, "OS2L feedback");
+                        let bytes = os2l::feedback(&light.name, &light.page, light.on);
+                        if to_os2l.try_send((dev.name.clone(), bytes)).is_err() {
+                            // Dropped: say everything again later.
+                            tracker.resync();
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 let Some(profile) = dev.profile.as_ref().and_then(|p| profiles.get(p)) else {
                     continue;
                 };
@@ -470,6 +547,21 @@ fn mapper_loop<H: InputHost + ?Sized>(
             }
         }
     }
+}
+
+/// Whether `ev` releases the button just learned; its next message settles it.
+fn is_release_of(
+    ev: &InputEvent,
+    device: &str,
+    learned: &mut Option<(String, InputMessage, Instant)>,
+) -> bool {
+    let Some((message, value)) = ev.key_value() else {
+        return false;
+    };
+    let same = |(d, m, _): &mut (String, InputMessage, Instant)| d == device && *m == message;
+    learned
+        .take_if(same)
+        .is_some_and(|(.., at)| value < 0.5 && at.elapsed() < LEARNED_RELEASE)
 }
 
 fn send_feedback<H: InputHost + ?Sized>(host: &H, shared: &Shared, device: &str, bytes: Vec<u8>) {
@@ -606,7 +698,7 @@ fn osc_supervisor<H: InputHost + ?Sized>(
                 .iter()
                 .filter_map(|d| match d.kind {
                     InputDeviceKind::Osc { port } => Some((d.name.clone(), port)),
-                    InputDeviceKind::Midi => None,
+                    InputDeviceKind::Midi | InputDeviceKind::Os2l { .. } => None,
                 })
                 .collect();
             sockets.retain(|name, (port, _)| wanted.get(name) == Some(port));
@@ -642,6 +734,122 @@ fn osc_supervisor<H: InputHost + ?Sized>(
         if !any {
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+}
+
+/// Serves the configured OS2L inputs: beats go straight to the engine, with the
+/// time they were read at, buttons and commands to the mapper.
+fn os2l_loop<H: InputHost + ?Sized>(
+    host: &H,
+    tx: &Sender<Raw>,
+    feedback: &Receiver<(String, Vec<u8>)>,
+    shared: &Shared,
+    stop: &AtomicBool,
+) {
+    let mut server = os2l_server::Server::advertised();
+    let mut events = Vec::new();
+    let mut last_check: Option<Instant> = None;
+    while !stop.load(Ordering::Relaxed) {
+        if last_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            last_check = Some(Instant::now());
+            let show = host.show();
+            let wanted: BTreeMap<String, u16> = show
+                .input_devices
+                .iter()
+                .filter_map(|d| match d.kind {
+                    InputDeviceKind::Os2l { port } => Some((d.name.clone(), port)),
+                    InputDeviceKind::Midi | InputDeviceKind::Osc { .. } => None,
+                })
+                .collect();
+            let failed = server.sync(&wanted, &mut events);
+            for (name, e) in &failed {
+                tracing::warn!(device = name, "cannot listen for OS2L: {e}");
+            }
+            // What closing did, before the removed inputs are dropped.
+            for event in events.drain(..) {
+                os2l_event(host, tx, shared, event);
+            }
+            forget_removed(shared, "os2l", &wanted);
+            // Every wanted input is listed, connected once a client is.
+            for name in wanted.keys() {
+                list_status(shared, name, "os2l");
+            }
+        }
+        while let Ok((device, bytes)) = feedback.try_recv() {
+            server.send(&device, &bytes);
+        }
+        server.poll(&mut events);
+        let idle = events.is_empty();
+        for event in events.drain(..) {
+            os2l_event(host, tx, shared, event);
+        }
+        if idle {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+fn os2l_event<H: InputHost + ?Sized>(
+    host: &H,
+    tx: &Sender<Raw>,
+    shared: &Shared,
+    event: os2l_server::Event,
+) {
+    let queue = |raw| {
+        if tx.send_timeout(raw, OS2L_QUEUE_WAIT).is_err() {
+            tracing::warn!("input queue full: OS2L event dropped");
+        }
+    };
+    match event {
+        os2l_server::Event::Connected { device } => {
+            set_status(shared, &device, "os2l", true);
+            queue(Raw::Os2lConnected { device });
+        }
+        os2l_server::Event::Empty { device } => set_status(shared, &device, "os2l", false),
+        os2l_server::Event::Received {
+            device,
+            message: Os2lMessage::Beat { bpm, pos, change },
+        } => host.submit(
+            CommandSource::TimeSource {
+                name: format!("os2l:{device}"),
+            },
+            Command::Os2lBeat {
+                bpm,
+                pos,
+                change,
+                at_us: host.now_us(),
+            },
+        ),
+        os2l_server::Event::Received { device, message } => {
+            // What the software sends differs with the way its action is
+            // written: the log shows it.
+            tracing::debug!(device, ?message, "OS2L received");
+            if let Some(event) = message.into_event() {
+                queue(Raw::Os2l { device, event });
+            }
+        }
+        os2l_server::Event::Released { device, control } => queue(Raw::Os2l {
+            device,
+            event: InputEvent::Gone(control),
+        }),
+    }
+}
+
+/// Lists a device, as not connected until something says otherwise.
+fn list_status(shared: &Shared, name: &str, kind: &str) {
+    let listed = shared
+        .statuses
+        .lock()
+        .is_ok_and(|s| s.get(name).is_some_and(|d| d.kind == kind));
+    if !listed {
+        set_status(shared, name, kind, false);
+    }
+}
+
+/// Drops the status of the devices of a kind that are not configured any more.
+fn forget_removed(shared: &Shared, kind: &str, wanted: &BTreeMap<String, u16>) {
+    if let Ok(mut s) = shared.statuses.lock() {
+        s.retain(|name, d| d.kind != kind || wanted.contains_key(name));
     }
 }
 
