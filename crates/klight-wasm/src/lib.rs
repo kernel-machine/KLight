@@ -573,6 +573,33 @@ pub fn set_scene_channel(
 
 // ---------------------------------------------------------------- matrix
 
+/// The Art-Net port-address a universe is sent to when the show names none.
+#[wasm_bindgen]
+pub fn artnet_default_universe(universe: u32) -> u16 {
+    klight_model::artnet::default_port_address(universe)
+}
+
+/// A typed Art-Net universe as the engine accepts it: the value, `-1` for
+/// blank (the universe's default) or `-2` for text that is refused (not a
+/// whole number in the 15-bit port-address range).
+#[wasm_bindgen]
+pub fn artnet_universe_from_text(text: &str) -> i32 {
+    match klight_model::artnet::parse_port_address(text) {
+        Ok(Some(v)) => i32::from(v),
+        Ok(None) => -1,
+        Err(_) => -2,
+    }
+}
+
+/// The Art-Net universe to select when a node is picked: the only one it
+/// outputs, or `current` when it has several. `current` and the result are
+/// `-1` for "none".
+#[wasm_bindgen]
+pub fn artnet_universe_for_node(node_outputs: &[u16], current: i32) -> i32 {
+    let current = u16::try_from(current).ok();
+    klight_model::artnet::universe_for_node(node_outputs, current).map_or(-1, i32::from)
+}
+
 /// Brightness (0..=1) of a linear RGB color, as a matrix that drives the
 /// dimmer reads it: its brightest component.
 #[wasm_bindgen]

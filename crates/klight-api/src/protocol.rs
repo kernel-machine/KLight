@@ -191,6 +191,19 @@ pub struct SerialPortInfo {
     pub is_ftdi: bool,
 }
 
+/// An Art-Net node found on the network (`GET /api/artnet/nodes`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ArtNetNodeInfo {
+    pub ip: String,
+    pub short_name: String,
+    pub long_name: String,
+    /// Port-addresses (15 bits) the node outputs.
+    pub output_universes: Vec<u16>,
+    /// Port-addresses the node reads.
+    pub input_universes: Vec<u16>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct InputInfo {

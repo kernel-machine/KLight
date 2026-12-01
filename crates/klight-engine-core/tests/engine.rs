@@ -1690,6 +1690,101 @@ fn rename_universe() {
     ));
 }
 
+fn artnet_output(address: Option<&str>, universe: Option<u16>) -> Option<OutputAssignment> {
+    Some(OutputAssignment {
+        kind: OutputKind::ArtNet,
+        serial_number: None,
+        port_hint: None,
+        address: address.map(str::to_owned),
+        artnet_universe: universe,
+    })
+}
+
+#[test]
+fn artnet_output_is_validated() {
+    let mut e = engine(test_show());
+    for (address, universe) in [
+        (Some("node.local"), None),
+        (Some("1.2.3.4:99999"), None),
+        (None, Some(0x8000)),
+    ] {
+        assert!(matches!(
+            err(
+                &mut e,
+                0,
+                Command::SetUniverseOutput {
+                    id: U1,
+                    output: artnet_output(address, universe)
+                }
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+    }
+    // Addresses that parse but can never be sent to.
+    for address in ["1.2.3.4:0", "0.0.0.0", "239.255.0.1"] {
+        assert!(matches!(
+            err(
+                &mut e,
+                0,
+                Command::SetUniverseOutput {
+                    id: U1,
+                    output: artnet_output(Some(address), None)
+                }
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+    }
+    for (address, universe) in [
+        (None, None),
+        (Some("192.168.1.20"), Some(0x7FFF)),
+        (Some("192.168.1.255"), None),
+        (Some("127.0.0.1:7000"), Some(0)),
+    ] {
+        ok(
+            &mut e,
+            0,
+            Command::SetUniverseOutput {
+                id: U1,
+                output: artnet_output(address, universe),
+            },
+        );
+    }
+}
+
+#[test]
+fn artnet_output_of_a_new_universe_is_validated() {
+    let mut e = engine(test_show());
+    let universe = |id: u32, output| Universe {
+        id: UniverseId(id),
+        name: format!("U{id}"),
+        output,
+    };
+    for (id, address, port_address) in [
+        (90, Some("node.local"), None),
+        (91, None, Some(0x8000)),
+        (92, Some("1.2.3.4:0"), None),
+    ] {
+        assert!(matches!(
+            err(
+                &mut e,
+                0,
+                Command::AddUniverse {
+                    universe: universe(id, artnet_output(address, port_address))
+                }
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+        assert!(e.show().universe(UniverseId(id)).is_none());
+    }
+    ok(
+        &mut e,
+        0,
+        Command::AddUniverse {
+            universe: universe(93, artnet_output(Some("10.0.0.5"), Some(3))),
+        },
+    );
+}
+
 fn pan16(e: &klight_engine_core::Engine, address: usize) -> u16 {
     u16::from_be_bytes([dmx(e, address), dmx(e, address + 1)])
 }

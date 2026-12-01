@@ -116,6 +116,8 @@ fn main() {
         kind: OutputKind::Fake,
         serial_number: Some("soak".into()),
         port_hint: None,
+        address: None,
+        artnet_universe: None,
     });
     show.functions.push(scene(
         1,

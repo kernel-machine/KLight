@@ -9,4 +9,13 @@ export type OutputAssignment = { kind: OutputKind, serial_number: string | null,
 /**
  * Optional port path used only when no serial number is known.
  */
-port_hint: string | null, };
+port_hint: string | null, 
+/**
+ * Art-Net: IP address of the node. `None` broadcasts the universe.
+ */
+address: string | null, 
+/**
+ * Art-Net: 15-bit port-address (net, sub-net, universe) the frames are
+ * sent to. `None` uses the id of the universe minus one.
+ */
+artnet_universe: number | null, };

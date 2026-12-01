@@ -9,6 +9,7 @@ export type { AreaEdge } from "./AreaEdge";
 export type { AreaFocus } from "./AreaFocus";
 export type { AreaId } from "./AreaId";
 export type { Arrangement } from "./Arrangement";
+export type { ArtNetNodeInfo } from "./ArtNetNodeInfo";
 export type { Attribute } from "./Attribute";
 export type { AttributeKind } from "./AttributeKind";
 export type { AttributeTiming } from "./AttributeTiming";
