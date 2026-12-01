@@ -1000,16 +1000,16 @@ drive the lights. kLight is the server side.
 - **`cmd`** (`os2l_cmd id value`) is a control named by its id; `param` 0..100 is
   the value 0..1. It **sets** faders, knobs and speed dials at once, with **no
   soft takeover** (it is often sent from a point of the track). On anything else
-  it presses when the value rises to 50 or more, or repeats itself: a switch
-  switches at every press and a trigger acts; a momentary target is released by
-  a value below 50 or, if none comes, by the next press.
+  it presses when the value rises to 50 or more, or repeats itself, and each
+  press switches or does the action as a `btn` message does; a momentary target
+  is released by a value below 50 or, if none comes, by the next press.
 - Mappings, learn, pages and priority (operator) are those of every input.
-- **Feedback**: each mapped `btn` of a visible target that is not momentary is sent
-  `{"evt":"feedback","name":…,"state":"on"|"off"}` (with `page` when it has one)
-  when its light changes, all of them when a client connects, and again shortly
-  after the client presses it. A paused function counts as on, without blinking.
-  A momentary target is **told nothing**, so that the software keeps sending its
-  release. `cmd` has no feedback.
+- **Feedback**: each mapped `btn` of a visible target that is not momentary is
+  sent `{"evt":"feedback","name":…,"state":"on"|"off"}` (with `page` when it has
+  one) when its light changes, all of them when a client connects, and again
+  shortly after the client presses it. A paused function counts as on, without
+  blinking. A momentary target is **told nothing**, so that the software keeps
+  sending its release. `cmd` has no feedback.
 - When a client disconnects, what it was holding on momentary targets is
   **released**, so that a flash never stays lit. Nothing is switched.
 - **`beat`** feeds the musical clock (§8.4); `strength` is ignored.
