@@ -17,6 +17,11 @@ const SERVICE_TYPE: &str = "_os2l._tcp.local.";
 pub const MAX_CLIENTS: usize = 4;
 /// A client that lets this much feedback pile up has stopped reading.
 const MAX_OUTBOX: usize = 64 * 1024;
+/// Pauses of the thread: with a client, whose beats are timed as they are
+/// read; with nobody connected yet; with no OS2L input at all.
+const WAIT_SERVING: Duration = Duration::from_millis(2);
+const WAIT_LISTENING: Duration = Duration::from_millis(20);
+const WAIT_UNUSED: Duration = Duration::from_millis(100);
 /// Reads taken from one client in one round, so that it cannot starve others.
 const READS_PER_ROUND: usize = 16;
 /// A silent connection is probed after this long, so that a computer that
@@ -302,6 +307,17 @@ impl Server {
         Some(listener.socket.local_addr().ok()?.port())
     }
 
+    /// How long to sleep after a round in which nothing happened.
+    pub(crate) fn idle_wait(&self) -> Duration {
+        if self.listeners.values().any(|l| !l.clients.is_empty()) {
+            WAIT_SERVING
+        } else if self.listeners.is_empty() {
+            WAIT_UNUSED
+        } else {
+            WAIT_LISTENING
+        }
+    }
+
     /// Queues bytes for every client of an input.
     pub(crate) fn send(&mut self, device: &str, bytes: &[u8]) {
         if let Some(l) = self.listeners.get_mut(device) {
@@ -584,6 +600,24 @@ mod tests {
         }
         assert!(!addresses.is_empty(), "the service was not found");
         assert!(addresses.iter().all(|a| a.is_ipv4()), "{addresses:?}");
+    }
+
+    /// The thread sleeps for as long as there is nothing to wait for.
+    #[test]
+    fn waits_longer_with_less_to_serve() {
+        let none = Server::default().idle_wait();
+        let (mut server, port) = open();
+        let listening = server.idle_wait();
+        let Some(_client) = connect(port) else {
+            unreachable!("cannot connect to the server");
+        };
+        assert_eq!(events(&mut server, 1), vec![connected()]);
+        let serving = server.idle_wait();
+        assert!(serving <= Duration::from_millis(2), "{serving:?}");
+        assert!(listening >= Duration::from_millis(10), "{listening:?}");
+        assert!(none >= Duration::from_millis(50), "{none:?}");
+        // Short enough to stop at once.
+        assert!(none <= Duration::from_millis(200), "{none:?}");
     }
 
     #[test]

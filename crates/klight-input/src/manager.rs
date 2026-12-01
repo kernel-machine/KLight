@@ -819,7 +819,7 @@ fn os2l_loop<H: InputHost + ?Sized>(
             os2l_event(host, &mut queue, shared, event);
         }
         if idle {
-            std::thread::sleep(Duration::from_millis(2));
+            std::thread::sleep(server.idle_wait());
         }
     }
 }
