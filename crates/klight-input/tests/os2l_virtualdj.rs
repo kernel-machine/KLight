@@ -445,3 +445,65 @@ fn a_lost_connection_releases_flashes_and_switches_nothing() {
         assert_eq!(m.translate(&toggle, &lit, DEVICE, &gone(control)), vec![]);
     }
 }
+
+/// A command sends no release: the next press ends the flash it holds, also
+/// when the page of its widget is not showing any more.
+#[test]
+fn the_next_command_press_releases_a_flash_on_a_hidden_page() {
+    const FRAME: WidgetId = WidgetId(10);
+    const OTHER: WidgetId = WidgetId(2);
+    let mut s = show(
+        ButtonAction::Flash,
+        &[(one(), InputTarget::Widget { id: W })],
+    );
+    let first = s.virtual_console.widgets.remove(0);
+    s.virtual_console.widgets = vec![Widget {
+        id: FRAME,
+        kind: WidgetKind::Frame {
+            pages: 3,
+            circular: false,
+            page_names: Vec::new(),
+        },
+        props: WidgetProps::default(),
+        function: None,
+        children: vec![
+            first.clone(),
+            // The same pad flashes another widget on the third page.
+            Widget {
+                id: OTHER,
+                props: WidgetProps {
+                    page: 2,
+                    ..WidgetProps::default()
+                },
+                ..first
+            },
+        ],
+    }];
+    s.input_mappings.push(InputMapping {
+        id: MappingId(2),
+        device: DEVICE.into(),
+        message: one(),
+        target: InputTarget::Widget { id: OTHER },
+    });
+    let mut m = Mapper::new();
+    let mut rt = RuntimeSnapshot::default();
+    let mut press_on = |page: u16| {
+        rt.seq += 1;
+        rt.state.frame_pages = vec![vc::FramePage { frame: FRAME, page }];
+        let event = InputEvent::Os2lCmd { id: 1, value: 1.0 };
+        m.translate(&s, &rt, DEVICE, &event)
+    };
+    assert_eq!(press_on(0), vec![Command::WidgetPress { id: W }]);
+    assert_eq!(press_on(1), vec![Command::WidgetRelease { id: W }]);
+    // Nothing is held, and nothing is visible.
+    assert_eq!(press_on(1), vec![]);
+    // On another page the press ends the last flash and starts its own.
+    assert_eq!(press_on(0), vec![Command::WidgetPress { id: W }]);
+    assert_eq!(
+        press_on(2),
+        vec![
+            Command::WidgetRelease { id: W },
+            Command::WidgetPress { id: OTHER }
+        ]
+    );
+}

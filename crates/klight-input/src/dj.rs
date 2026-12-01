@@ -140,10 +140,13 @@ impl DjControls {
             on && last.is_none_or(|last| last < 0.5 || last == value)
         };
         let held_before = self.held.get(&control).cloned().unwrap_or_default();
-        let mut out = if on {
-            Vec::new()
-        } else {
+        // A button lets go with `off`. A command sends no release: its next
+        // press ends what it holds, also on a page that is not showing.
+        let lets_go = !on || (!button && pressed);
+        let mut out = if lets_go {
             self.release(show, &control)
+        } else {
+            Vec::new()
         };
         let mappings = show.input_mappings.iter().filter(|m| {
             m.device == device && m.message == *message && target_is_live(&m.target, visible)
@@ -161,15 +164,11 @@ impl DjControls {
                     if on && self.held.entry(control.clone()).or_default().insert(id) {
                         out.push(Command::WidgetPress { id });
                     }
-                } else if pressed {
-                    // No release came: this press ends the last one.
-                    let held = self.held.entry(control.clone()).or_default();
-                    if held_before.contains(&id) {
-                        held.remove(&id);
-                        out.push(Command::WidgetRelease { id });
-                    } else if held.insert(id) {
-                        out.push(Command::WidgetPress { id });
-                    }
+                } else if pressed
+                    && !held_before.contains(&id)
+                    && self.held.entry(control.clone()).or_default().insert(id)
+                {
+                    out.push(Command::WidgetPress { id });
                 }
             } else if pressed {
                 out.extend(press(show, &m.target));
