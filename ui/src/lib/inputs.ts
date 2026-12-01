@@ -64,6 +64,22 @@ export function newDevice(name: string, kind: string, port?: number): InputDevic
   return { name, kind: of, profile: null, feedback_active: null, feedback_inactive: null };
 }
 
+/**
+ * The OS2L input to add for a typed name and port, or why it cannot be
+ * added. The name is trimmed, so " VirtualDJ" is the same as "VirtualDJ".
+ */
+export function newOs2lInput(
+  name: string,
+  port: number,
+  devices: InputDeviceConfig[],
+): { device: InputDeviceConfig } | { error: 'name' | 'taken' | 'port' } {
+  const n = name.trim();
+  if (n === '') return { error: 'name' };
+  if (devices.some((d) => d.name === n)) return { error: 'taken' };
+  if (!Number.isInteger(port) || port <= 0 || port >= 65536) return { error: 'port' };
+  return { device: newDevice(n, 'os2l', port) };
+}
+
 /** Devices whose event counter grew since `prev` (a device seen for the first time has not grown). */
 export function grownDevices(prev: Map<string, number>, inputs: InputInfo[]): string[] {
   return inputs.filter((i) => i.events > (prev.get(i.name) ?? i.events)).map((i) => i.name);

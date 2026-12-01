@@ -6,9 +6,9 @@
   import MappingList from '../components/devices/MappingList.svelte';
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
   import TempoSource from '../components/devices/TempoSource.svelte';
-  import { controllerRows, newDevice } from '../lib/inputs';
+  import { controllerRows } from '../lib/inputs';
   import { useActivity } from '../lib/activity.svelte';
-  import { describeInputMessage as describeMsg } from '../lib/show';
+  import { describeInputMessage as describeMsg, describeInputTarget } from '../lib/show';
   import { learnMapping } from '../lib/learn';
   import type { InputDeviceConfig, InputMapping, InputProfileInfo, InputTarget } from '../lib/protocol';
 
@@ -36,8 +36,8 @@
     return { text: describeMsg(m), mapped: show.input_mappings.some((x) => x.device === row.name && JSON.stringify(x.message) === key) };
   }
 
-  function saveDevices(devices: InputDeviceConfig[]) {
-    run({ type: 'set_input_devices', devices });
+  function saveDevices(devices: InputDeviceConfig[]): Promise<boolean> {
+    return run({ type: 'set_input_devices', devices });
   }
 
   // ---- MIDI learn: one at a time, for a global target or to re-learn a row.
@@ -65,7 +65,8 @@
       learnAbort = null;
     }
   }
-  const relearn = (m: InputMapping) => learn(`mapping:${m.id}`, m.target, 'a new control for this mapping', m.id);
+  const relearn = (m: InputMapping) =>
+    learn(`mapping:${m.id}`, m.target, `a new control for ${describeInputTarget(show, m.target)} (now ${m.device} · ${describeMsg(m.message)})`, m.id);
   function learnGlobal(key: string) {
     const g = GLOBALS.find((x) => x.target.type === key);
     if (g) learn(key, g.target, g.label);
@@ -113,7 +114,7 @@
 </div>
 
 {#if addOpen}
-  <AddInputDialog taken={(name) => show.input_devices.some((d) => d.name === name)} onadd={(name, port) => saveDevices([...show.input_devices, newDevice(name, 'os2l', port)])} onclose={() => (addOpen = false)} />
+  <AddInputDialog devices={show.input_devices} onadd={(device) => saveDevices([...show.input_devices, device])} onclose={() => (addOpen = false)} />
 {/if}
 
 <style>
