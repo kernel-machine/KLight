@@ -49,9 +49,9 @@
   const remove = (id: number) => run({ type: 'set_input_mappings', mappings: show.input_mappings.filter((x) => x.id !== id) });
 </script>
 
-<div class="row">
+<div class="row head">
   <h3 class="grow">Mappings</h3>
-  <input type="search" placeholder="Filter mappings…" aria-label="Filter mappings" bind:value={query} />
+  <input type="search" placeholder="Filter by control, target or device…" aria-label="Filter mappings" bind:value={query} />
 </div>
 {#each visible as g (g.device)}
   <details open={searching || openGroups.includes(g.device)} ontoggle={(e) => toggled(g.device, e.currentTarget.open)}>
@@ -64,7 +64,7 @@
         {#each g.mappings as m (m.id)}
           <tr class:moved={isMoved(m)}>
             <td>
-              {describeInputMessage(m.message)}
+              <code>{describeInputMessage(m.message)}</code>
               {#if (shared.get(m.id)?.length ?? 0) > 0}
                 {@const others = shared.get(m.id) ?? []}
                 <span class="badge warn" title={sharedTitle(others)}>×{others.length + 1}</span>
@@ -90,6 +90,12 @@
 
 <style>
   tr.moved { background: color-mix(in srgb, var(--ok, #3ecf6e) 28%, transparent); }
-  details { margin-bottom: 4px; }
-  summary { cursor: pointer; padding: 3px 0; }
+  .head { margin: 16px 0 6px; }
+  .head h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .head input { width: 260px; max-width: 100%; }
+  details { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; overflow: hidden; }
+  summary { cursor: pointer; padding: 8px 12px; background: var(--panel-2); }
+  table { margin: 0; }
+  thead th { font-size: 12px; font-weight: 500; color: var(--muted); }
+  code { background: var(--bg); border-radius: 4px; padding: 2px 6px; font-size: 13px; }
 </style>

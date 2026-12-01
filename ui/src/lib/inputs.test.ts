@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareMessages, controllerRows, groupMappings, grownDevices, justMoved, matchesQuery, mappingsOfWidget, newDevice, OS2L_PORT, sharedWith, withLearned } from './inputs';
+import { compareMessages, controllerRows, groupMappings, grownDevices, justMoved, matchesQuery, mappingsOfWidget, newDevice, newOs2lInput, OS2L_PORT, sharedWith, withLearned } from './inputs';
 import { describeInputMessage } from './show';
 import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, VirtualConsole, Widget } from './protocol';
 
@@ -228,5 +228,16 @@ describe('justMoved', () => {
   it('takes the last device when several grew', () => {
     const prev = new Map([['A', 0], ['B', 0]]);
     expect(justMoved(prev, [heard('A', 1, cc(0, 1)), heard('B', 1, cc(0, 2))])?.device).toBe('B');
+  });
+});
+
+describe('newOs2lInput', () => {
+  it('trims the name before checking it is free and before saving it', () => {
+    expect(newOs2lInput('VirtualDJ ', OS2L_PORT, [dev('VirtualDJ')])).toEqual({ error: 'taken' });
+    expect(newOs2lInput('  Rekordbox ', 9000, [dev('VirtualDJ')])).toEqual({ device: newDevice('Rekordbox', 'os2l', 9000) });
+  });
+  it('refuses an empty name and a port out of range', () => {
+    expect(newOs2lInput('   ', OS2L_PORT, [])).toEqual({ error: 'name' });
+    for (const p of [0, 65536, 80.5, Number.NaN]) expect(newOs2lInput('VirtualDJ', p, [])).toEqual({ error: 'port' });
   });
 });

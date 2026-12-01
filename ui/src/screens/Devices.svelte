@@ -1,12 +1,14 @@
 <script lang="ts">
   import { app, goto, notify, run } from '../lib/app.svelte';
+  import AddInputDialog from '../components/devices/AddInputDialog.svelte';
   import ControllerCard from '../components/devices/ControllerCard.svelte';
+  import LearnMenu from '../components/devices/LearnMenu.svelte';
   import MappingList from '../components/devices/MappingList.svelte';
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
   import TempoSource from '../components/devices/TempoSource.svelte';
-  import { controllerRows, newDevice, OS2L_PORT } from '../lib/inputs';
+  import { controllerRows } from '../lib/inputs';
   import { useActivity } from '../lib/activity.svelte';
-  import { describeInputMessage as describeMsg } from '../lib/show';
+  import { describeInputMessage as describeMsg, describeInputTarget } from '../lib/show';
   import { learnMapping } from '../lib/learn';
   import type { InputDeviceConfig, InputMapping, InputProfileInfo, InputTarget } from '../lib/protocol';
 
@@ -34,8 +36,8 @@
     return { text: describeMsg(m), mapped: show.input_mappings.some((x) => x.device === row.name && JSON.stringify(x.message) === key) };
   }
 
-  function saveDevices(devices: InputDeviceConfig[]) {
-    run({ type: 'set_input_devices', devices });
+  function saveDevices(devices: InputDeviceConfig[]): Promise<boolean> {
+    return run({ type: 'set_input_devices', devices });
   }
 
   // ---- MIDI learn: one at a time, for a global target or to re-learn a row.
@@ -47,11 +49,14 @@
   ];
   /** What is being learned: a global target (its type) or a mapping (its id). */
   let learningFor = $state<string | null>(null);
+  /** What the banner names while a learn is running. */
+  let learningLabel = $state('');
   let learnAbort: AbortController | null = null;
 
-  async function learn(key: string, target: InputTarget, replace?: number) {
+  async function learn(key: string, target: InputTarget, label: string, replace?: number) {
     if (learningFor !== null) return;
     learningFor = key;
+    learningLabel = label;
     learnAbort = new AbortController();
     try {
       await learnMapping(target, { signal: learnAbort.signal, replace });
@@ -60,7 +65,12 @@
       learnAbort = null;
     }
   }
-  const relearn = (m: InputMapping) => learn(`mapping:${m.id}`, m.target, m.id);
+  const relearn = (m: InputMapping) =>
+    learn(`mapping:${m.id}`, m.target, `a new control for ${describeInputTarget(show, m.target)} (now ${m.device} · ${describeMsg(m.message)})`, m.id);
+  function learnGlobal(key: string) {
+    const g = GLOBALS.find((x) => x.target.type === key);
+    if (g) learn(key, g.target, g.label);
+  }
 
   /** Opens the console with Map mode on, if it can be (Design mode, full permission). */
   function openConsole() {
@@ -72,42 +82,30 @@
   // Leaving the screen ends a pending learn.
   $effect(() => () => learnAbort?.abort());
 
-  let newOs2lName = $state('VirtualDJ');
-  let newOs2lPort = $state(OS2L_PORT);
+  let addOpen = $state(false);
 </script>
+
+{#if learningFor !== null}
+  <div class="banner" role="status">
+    <i class="pulse"></i>
+    <span class="grow">Learning <b>{learningLabel}</b> — move a control on a controller</span>
+    <button onclick={() => learnAbort?.abort()}>Cancel</button>
+  </div>
+{/if}
 
 <div class="devices">
   <section class="panel">
-    <h2>Inputs</h2>
+    <div class="head">
+      <h2 class="grow">Inputs</h2>
+      <button onclick={() => (addOpen = true)}>+ Add input</button>
+      <LearnMenu targets={GLOBALS.map((g) => ({ key: g.target.type, label: g.label }))} busy={learningFor !== null} onlearn={learnGlobal} onconsole={openConsole} />
+    </div>
     <TempoSource />
-    {#each rows as row (row.name)}
-      <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
-    {:else}<span class="muted">No MIDI or OS2L devices.</span>{/each}
-    <details class="add">
-      <summary>Add VirtualDJ or other DJ software (OS2L)</summary>
-      <div class="row">
-        <input bind:value={newOs2lName} aria-label="OS2L input name" style="width:120px" />
-        <input type="number" bind:value={newOs2lPort} aria-label="OS2L port" style="width:90px" />
-        <button disabled={show.input_devices.some((d) => d.name === newOs2lName)} onclick={() => saveDevices([...show.input_devices, newDevice(newOs2lName, 'os2l', newOs2lPort)])}>Add</button>
-      </div>
-    </details>
-    <h3>Map a control</h3>
-    <div class="box">
-      <div class="row">
-        <span class="muted">Press Learn, then move a control on the controller:</span>
-      </div>
-      <div class="row">
-        {#each GLOBALS as g (g.target.type)}
-          {#if learningFor === g.target.type}
-            <span class="muted">Waiting for {g.label}…</span>
-            <button onclick={() => learnAbort?.abort()}>Cancel</button>
-          {:else}
-            <button disabled={learningFor !== null} onclick={() => learn(g.target.type, g.target)}>{g.label}</button>
-          {/if}
-        {/each}
-        <span class="grow"></span>
-        <button title="Widgets are mapped from the Virtual Console" onclick={openConsole}>Map widgets in the Virtual Console →</button>
-      </div>
+    <h3>Controllers</h3>
+    <div class="list">
+      {#each rows as row (row.name)}
+        <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
+      {:else}<span class="muted empty">No MIDI or OS2L devices.</span>{/each}
     </div>
     <MappingList {rows} moved={activity.moved} {learningFor} {relearn} cancelLearn={() => learnAbort?.abort()} />
   </section>
@@ -115,10 +113,18 @@
   <OutputsPanel />
 </div>
 
+{#if addOpen}
+  <AddInputDialog devices={show.input_devices} onadd={(device) => saveDevices([...show.input_devices, device])} onclose={() => (addOpen = false)} />
+{/if}
+
 <style>
   .devices { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; align-items: start; }
   @media (max-width: 900px) { .devices { grid-template-columns: 1fr; } }
-  .box { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
-  .add { margin: 4px 0 8px; }
-  .add summary { cursor: pointer; }
+  .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .head h2 { margin: 0; }
+  h3 { margin: 16px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .list { border: 1px solid var(--border); border-radius: 6px; }
+  .empty { display: block; padding: 8px 12px; }
+  .banner { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+  .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 </style>
