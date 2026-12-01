@@ -21,6 +21,7 @@ thiserror.workspace = true
 tracing.workspace = true
 arc-swap.workspace = true
 serde.workspace = true
+socket2.workspace = true
 serialport = { workspace = true, optional = true }
 
 [dev-dependencies]

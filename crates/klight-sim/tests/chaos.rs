@@ -49,6 +49,8 @@ fn rig() -> Rig {
         kind: OutputKind::Fake,
         serial_number: Some("u1".into()),
         port_hint: None,
+        address: None,
+        artnet_universe: None,
     });
     show.universes.push(Universe {
         id: UniverseId(2),
@@ -57,6 +59,8 @@ fn rig() -> Rig {
             kind: OutputKind::Fake,
             serial_number: Some("u2".into()),
             port_hint: None,
+            address: None,
+            artnet_universe: None,
         }),
     });
     let mut dim2 = show.fixtures[0].clone();

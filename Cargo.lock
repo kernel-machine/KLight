@@ -788,6 +788,7 @@ dependencies = [
  "proptest",
  "serde",
  "serialport",
+ "socket2",
  "thiserror",
  "tracing",
 ]

@@ -12,6 +12,8 @@ pub const UNIVERSE_SIZE: usize = 512;
 pub enum OutputKind {
     EnttecPro,
     OpenDmx,
+    /// Art-Net over UDP (SPEC §9.4).
+    ArtNet,
     /// In-memory output (tests, simulation, dry runs).
     Fake,
 }
@@ -25,6 +27,13 @@ pub struct OutputAssignment {
     pub serial_number: Option<String>,
     /// Optional port path used only when no serial number is known.
     pub port_hint: Option<String>,
+    /// Art-Net: IP address of the node. `None` broadcasts the universe.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// Art-Net: 15-bit port-address (net, sub-net, universe) the frames are
+    /// sent to. `None` uses the id of the universe minus one.
+    #[serde(default)]
+    pub artnet_universe: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

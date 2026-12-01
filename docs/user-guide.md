@@ -401,6 +401,13 @@ movement uses is refused and lists them.
 - **Enttec DMX USB Pro**: recommended for live use, it repeats the last frame by itself.
 - **Enttec Open DMX**: the PC generates the signal; if the engine stops, the
   output stops too ("no hardware buffer" badge).
+- **Art-Net**: over the network. Choose Art-Net for a universe, then a node from
+  the list or "Broadcast". The Devices screen lists the Art-Net nodes that answer
+  on the network (refreshed every few seconds). The Art-Net universe the frames go
+  to is the universe number minus one unless you set another; picking a node that
+  outputs a single universe fills it in. If no node shows up, check that the
+  computer and the nodes are on the same subnet and that the firewall lets UDP
+  port 6454 through.
 
 ## Saving
 

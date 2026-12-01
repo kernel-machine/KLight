@@ -57,6 +57,7 @@ async fn connect_command_ack_and_updates() {
         midi_in: None,
         learn: None,
         ports: None,
+        artnet_nodes: None,
         input_profiles: None,
         takeovers: None,
     };
@@ -203,6 +204,7 @@ async fn the_levels_below_channel_faders_are_sent_to_clients() {
         midi_in: None,
         learn: None,
         ports: None,
+        artnet_nodes: None,
         input_profiles: None,
         takeovers: None,
     };
@@ -262,6 +264,7 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
         midi_in: None,
         learn: None,
         ports: None,
+        artnet_nodes: None,
         input_profiles: None,
         takeovers: Some({
             let waiting = waiting.clone();

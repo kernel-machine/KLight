@@ -188,6 +188,15 @@ fn run(args: Args) -> Result<(), String> {
         d.sync(&shared.show.load());
     }
 
+    // Art-Net nodes on the network, for the Devices screen.
+    let artnet_scanner = match klight_io::NodeScanner::start() {
+        Ok(s) => Some(Arc::new(s)),
+        Err(e) => {
+            tracing::warn!("cannot look for Art-Net nodes: {e}");
+            None
+        }
+    };
+
     // Persistence.
     let autosave = Arc::new(
         Autosaver::spawn(shared.clone(), AutosaveConfig::new(args.show.clone()))
@@ -338,6 +347,7 @@ fn run(args: Args) -> Result<(), String> {
             })
         }),
         ports: None,
+        artnet_nodes: None,
         input_profiles: None,
         takeovers: Some({
             let inputs = inputs.clone();
@@ -386,6 +396,23 @@ fn run(args: Args) -> Result<(), String> {
                     product: p.product,
                 })
                 .collect()
+        })),
+        artnet_nodes: Some(Arc::new(move || {
+            artnet_scanner
+                .as_ref()
+                .map(|s| {
+                    s.nodes()
+                        .into_iter()
+                        .map(|n| klight_api::ArtNetNodeInfo {
+                            ip: n.ip.to_string(),
+                            short_name: n.short_name,
+                            long_name: n.long_name,
+                            output_universes: n.output_universes,
+                            input_universes: n.input_universes,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
         })),
         ..api_hooks
     };

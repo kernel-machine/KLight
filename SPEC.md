@@ -29,8 +29,8 @@ Order of priorities when they conflict:
 
 ## 2. Non-goals (v1)
 
-- Network output (Art-Net, sACN): the architecture must allow for it, but v1
-  implements only the Enttec interfaces.
+- sACN output: the architecture must allow for it, but only the Enttec
+  interfaces and Art-Net (§9.4) are implemented.
 - Show/timeline with audio track, audio triggers.
 - 3D visualizer. The 2D stage visualizer (§7.8, §13) shows the output; it
   never feeds back into it.
@@ -866,7 +866,21 @@ trait OutputDriver: Send {
 `FakeOutput` that records all frames with timestamps and can simulate errors
 (disconnection, latency, partial write). Used in all tests.
 
-Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
+### 9.4 Art-Net
+- One `ArtNetOutput` per universe, on the same `OutputDriver` trait: `ArtDmx`
+  (opcode 0x5000, protocol 14) over UDP, port 6454, sequence numbers 1..=255.
+  The target is the IP of a node (`address`, optionally `ip:port`) or, with none,
+  the broadcast address.
+- The 15-bit port-address of the frames is `artnet_universe`; when the show names
+  none it is the universe id minus one (universe 1 is Art-Net universe 0).
+- No hardware buffer is assumed: frames are repeated at the DMX rate, so a lost
+  packet is corrected by the next one.
+- **Node discovery**: a `NodeScanner` listens on port 6454 (address and port
+  shared with other Art-Net software on the machine) and broadcasts an `ArtPoll`
+  every 3 s. `ArtPollReply` packets are parsed by a pure function; a node that
+  stays silent for 10 s is forgotten. The Devices screen lists the nodes
+  (`GET /api/artnet/nodes`) and offers them as targets of an Art-Net output.
+- sACN is not implemented (same trait).
 
 ---
 

@@ -33,6 +33,14 @@ impl DriverFactory for SystemFactory {
     fn create(&self, a: &OutputAssignment) -> Result<Box<dyn OutputDriver>, DriverError> {
         match a.kind {
             OutputKind::Fake => self.fakes.create(a),
+            OutputKind::ArtNet => {
+                let address = crate::artnet::ArtNetOutput::parse_address(a.address.as_deref())?;
+                let port_address = a.artnet_universe.ok_or(DriverError::NotFound(None))?;
+                Ok(Box::new(crate::artnet::ArtNetOutput::new(
+                    address,
+                    port_address,
+                )))
+            }
             #[cfg(feature = "serial")]
             OutputKind::EnttecPro | OutputKind::OpenDmx => {
                 let port = crate::discovery::resolve_port(a)?;
@@ -81,6 +89,14 @@ impl DriverFactory for Arc<FakeFactory> {
     fn create(&self, a: &OutputAssignment) -> Result<Box<dyn OutputDriver>, DriverError> {
         self.as_ref().create(a)
     }
+}
+
+/// Fills in what an assignment leaves to the universe it belongs to.
+fn with_defaults(universe: UniverseId, mut a: OutputAssignment) -> OutputAssignment {
+    if a.kind == OutputKind::ArtNet && a.artnet_universe.is_none() {
+        a.artnet_universe = Some(crate::artnet::default_port_address(universe.0));
+    }
+    a
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -200,7 +216,7 @@ impl DeviceManager {
         }));
         let ctx = WorkerCtx {
             universe,
-            assignment: assignment.clone(),
+            assignment: with_defaults(universe, assignment.clone()),
             factory: self.factory.clone(),
             shared: self.shared.clone(),
             config: self.config,

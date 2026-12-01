@@ -43,6 +43,7 @@ pub type StatusFn = Arc<dyn Fn() -> SystemStatus + Send + Sync>;
 pub type MidiInFn = Arc<dyn Fn(ClientId, &str, &[u8]) + Send + Sync>;
 pub type LearnFn = Arc<dyn Fn(ClientId) + Send + Sync>;
 pub type PortsFn = Arc<dyn Fn() -> Vec<SerialPortInfo> + Send + Sync>;
+pub type ArtNetNodesFn = Arc<dyn Fn() -> Vec<ArtNetNodeInfo> + Send + Sync>;
 pub type TakeoversFn = Arc<dyn Fn() -> Vec<TakeoverInfo> + Send + Sync>;
 pub type InputProfilesFn = Arc<dyn Fn() -> Vec<InputProfileInfo> + Send + Sync>;
 
@@ -52,6 +53,8 @@ pub struct ApiHooks {
     pub midi_in: Option<MidiInFn>,
     pub learn: Option<LearnFn>,
     pub ports: Option<PortsFn>,
+    /// Art-Net nodes seen on the network lately.
+    pub artnet_nodes: Option<ArtNetNodesFn>,
     pub input_profiles: Option<InputProfilesFn>,
     /// Faders still travelling to the value of their widget (soft takeover).
     pub takeovers: Option<TakeoversFn>,
@@ -228,6 +231,7 @@ pub async fn serve(
         .route("/api/library/definition", get(library_definition))
         .route("/api/runtime", get(runtime_state))
         .route("/api/ports", get(ports))
+        .route("/api/artnet/nodes", get(artnet_nodes))
         .route("/api/input-profiles", get(input_profiles));
     if let Some(dir) = &config.static_dir {
         let index = dir.join("index.html");
@@ -275,6 +279,16 @@ async fn ports(State(s): State<AppState>) -> impl IntoResponse {
     let f = s.hooks.ports.clone();
     let list = tokio::task::spawn_blocking(move || f.map(|f| f()).unwrap_or_default())
         .await
+        .unwrap_or_default();
+    Json(list)
+}
+
+async fn artnet_nodes(State(s): State<AppState>) -> impl IntoResponse {
+    let list: Vec<ArtNetNodeInfo> = s
+        .hooks
+        .artnet_nodes
+        .as_ref()
+        .map(|f| f())
         .unwrap_or_default();
     Json(list)
 }
