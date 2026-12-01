@@ -197,6 +197,8 @@ pub(crate) struct Server {
     listeners: BTreeMap<String, Listener>,
     /// `None` in tests: nothing is announced on the network.
     advertiser: Option<Advertiser>,
+    /// The inputs that could not be opened: their port and why.
+    failures: BTreeMap<String, (u16, ErrorKind)>,
 }
 
 impl Server {
@@ -205,12 +207,14 @@ impl Server {
         Self {
             listeners: BTreeMap::new(),
             advertiser: Some(Advertiser { daemon: None }),
+            failures: BTreeMap::new(),
         }
     }
 
     /// Opens, moves and closes listeners so that there is one for each of the
-    /// `wanted` inputs (name → port). Returns the inputs that could not be
-    /// opened, with why; they are tried again at the next call.
+    /// `wanted` inputs (name → port). Inputs that could not be opened are
+    /// tried again at the next call; returned, with why, are those that failed
+    /// now and not the same way the call before.
     pub(crate) fn sync(
         &mut self,
         wanted: &BTreeMap<String, u16>,
@@ -226,6 +230,7 @@ impl Server {
             self.close(&name, out);
         }
         let mut failed = Vec::new();
+        self.failures.retain(|name, _| wanted.contains_key(name));
         for (name, &port) in wanted {
             if self.listeners.contains_key(name) {
                 continue;
@@ -242,6 +247,7 @@ impl Server {
                         .as_mut()
                         .and_then(|a| a.register(name, bound));
                     tracing::info!(device = name, port = bound, "OS2L listening");
+                    self.failures.remove(name);
                     self.listeners.insert(
                         name.clone(),
                         Listener {
@@ -252,7 +258,12 @@ impl Server {
                         },
                     );
                 }
-                Err(e) => failed.push((name.clone(), e)),
+                Err(e) => {
+                    let why = (port, e.kind());
+                    if self.failures.insert(name.clone(), why) != Some(why) {
+                        failed.push((name.clone(), e));
+                    }
+                }
             }
         }
         failed
@@ -573,6 +584,9 @@ mod tests {
         let wanted = BTreeMap::from([("dj".to_owned(), port)]);
         let mut server = Server::default();
         assert_eq!(server.sync(&wanted, &mut Vec::new()).len(), 1);
+        // The same failure is not reported at every check.
+        assert!(server.sync(&wanted, &mut Vec::new()).is_empty());
+        assert_eq!(server.port_of("dj"), None);
         drop(taken);
         assert!(server.sync(&wanted, &mut Vec::new()).is_empty());
         assert_eq!(server.port_of("dj"), Some(port));
