@@ -8,7 +8,7 @@ use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 
 use klight_model::input_map::InputMessage;
-use mdns_sd::{ServiceDaemon, ServiceInfo};
+use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
 
 use crate::os2l::{Decoder, Message};
 
@@ -157,8 +157,12 @@ impl Advertiser {
         // A host name of our own, so as not to answer for the system's one.
         let host = format!("klight-{}-{port}.local.", std::process::id());
         let none: Option<std::collections::HashMap<String, String>> = None;
-        let info = ServiceInfo::new(SERVICE_TYPE, &instance, &host, "", port, none)
-            .map(ServiceInfo::enable_addr_auto);
+        let info = ServiceInfo::new(SERVICE_TYPE, &instance, &host, "", port, none).map(|info| {
+            let mut info = info.enable_addr_auto();
+            // The server listens on IPv4 only.
+            info.set_interfaces(vec![IfKind::IPv4]);
+            info
+        });
         let advertised = info.and_then(|info| {
             let name = info.get_fullname().to_owned();
             daemon.register(info).map(|()| name)
@@ -516,6 +520,35 @@ mod tests {
             limit.is_some_and(|t| t <= Duration::from_secs(30)),
             "{limit:?}"
         );
+    }
+
+    /// The server listens on IPv4: an advertised IPv6 address would refuse
+    /// whoever picks it.
+    #[test]
+    #[ignore = "needs multicast on a network: cargo test -p klight-input -- --ignored"]
+    fn only_ipv4_addresses_are_advertised() {
+        let mut advertiser = Advertiser { daemon: None };
+        let device = format!("test {}", std::process::id());
+        let Some(name) = advertiser.register(&device, 8010) else {
+            unreachable!("cannot advertise");
+        };
+        let Ok(browser) = ServiceDaemon::new() else {
+            unreachable!("cannot browse");
+        };
+        let Ok(found) = browser.browse(SERVICE_TYPE) else {
+            unreachable!("cannot browse");
+        };
+        let until = Instant::now() + Duration::from_secs(5);
+        let mut addresses = Vec::new();
+        while let Ok(event) = found.recv_deadline(until) {
+            if let mdns_sd::ServiceEvent::ServiceResolved(info) = event {
+                if info.fullname == name {
+                    addresses.extend(info.addresses.iter().cloned());
+                }
+            }
+        }
+        assert!(!addresses.is_empty(), "the service was not found");
+        assert!(addresses.iter().all(|a| a.is_ipv4()), "{addresses:?}");
     }
 
     #[test]
