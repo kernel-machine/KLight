@@ -6,7 +6,7 @@ import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, InputTar
 
 export type ControllerRow = {
   name: string;
-  kind: 'midi' | 'osc' | string;
+  kind: 'midi' | 'osc' | 'os2l' | string;
   /** What the system sees now (`status.inputs`). */
   detected: InputInfo | null;
   /** What the show configures (`show.input_devices`). */
@@ -29,7 +29,7 @@ export function controllerRows(inputs: InputInfo[], devices: InputDeviceConfig[]
     const config = index >= 0 ? { device: devices[index], index } : null;
     return {
       name,
-      kind: detected?.kind ?? (config ? config.device.kind.type : 'midi'),
+      kind: detected?.kind ?? config?.device.kind.type ?? kindOfMessage(mappings.find((m) => m.device === name)?.message),
       detected,
       config,
       mappings: counts.get(name) ?? 0,
@@ -48,17 +48,41 @@ export function controllerRows(inputs: InputInfo[], devices: InputDeviceConfig[]
   return [...configured, ...detectedOnly, ...mappedOnly].map(row);
 }
 
+/** The kind of device that sends a message. */
+function kindOfMessage(m: InputMessage | undefined): string {
+  if (m?.type === 'osc') return 'osc';
+  if (m?.type === 'os2l_button' || m?.type === 'os2l_cmd') return 'os2l';
+  return 'midi';
+}
+
+/** TCP port of a new OS2L input (the range of the reference implementation). */
+export const OS2L_PORT = 8010;
+
+/** The settings of a new device of a kind, with its default port. */
+export function newDevice(name: string, kind: string, port?: number): InputDeviceConfig {
+  const of: InputDeviceConfig['kind'] =
+    kind === 'osc' ? { type: 'osc', port: port ?? 9000 } : kind === 'os2l' ? { type: 'os2l', port: port ?? OS2L_PORT } : { type: 'midi' };
+  return { name, kind: of, profile: null, feedback_active: null, feedback_inactive: null };
+}
+
 /** Devices whose event counter grew since `prev` (a device seen for the first time has not grown). */
 export function grownDevices(prev: Map<string, number>, inputs: InputInfo[]): string[] {
   return inputs.filter((i) => i.events > (prev.get(i.name) ?? i.events)).map((i) => i.name);
 }
 
-const KIND_ORDER = { midi_note: 0, midi_cc: 1, osc: 2 } as const;
+const KIND_ORDER = { midi_note: 0, midi_cc: 1, osc: 2, os2l_button: 3, os2l_cmd: 4 } as const;
 
-/** Order of controls in a list: notes, then CCs, then OSC; MIDI by channel then number, OSC by path. */
+const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Order of controls in a list: notes, CCs, OSC, OS2L buttons, OS2L commands;
+ * MIDI by channel then number, OSC by path, buttons by page then name.
+ */
 export function compareMessages(a: InputMessage, b: InputMessage): number {
   if (a.type !== b.type) return KIND_ORDER[a.type] - KIND_ORDER[b.type];
-  if (a.type === 'osc' && b.type === 'osc') return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+  if (a.type === 'osc' && b.type === 'osc') return compareText(a.path, b.path);
+  if (a.type === 'os2l_button' && b.type === 'os2l_button') return compareText(a.page, b.page) || compareText(a.name, b.name);
+  if (a.type === 'os2l_cmd' && b.type === 'os2l_cmd') return a.id - b.id;
   if (a.type === 'midi_note' && b.type === 'midi_note') return a.channel - b.channel || a.note - b.note;
   if (a.type === 'midi_cc' && b.type === 'midi_cc') return a.channel - b.channel || a.controller - b.controller;
   return 0;

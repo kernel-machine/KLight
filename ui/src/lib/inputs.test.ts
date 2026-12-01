@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compareMessages, controllerRows, groupMappings, grownDevices, justMoved, matchesQuery, mappingsOfWidget, sharedWith, withLearned } from './inputs';
+import { compareMessages, controllerRows, groupMappings, grownDevices, justMoved, matchesQuery, mappingsOfWidget, newDevice, OS2L_PORT, sharedWith, withLearned } from './inputs';
+import { describeInputMessage } from './show';
 import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, VirtualConsole, Widget } from './protocol';
 
 const info = (name: string, over: Partial<InputInfo> = {}): InputInfo => ({ name, kind: 'midi', connected: true, events: 0, last_message: null, ...over });
@@ -59,6 +60,13 @@ describe('controllerRows', () => {
     expect(controllerRows([], [], [map(1, 'X')])[0].kind).toBe('midi');
   });
 
+  it('takes the kind of an unknown controller from what its mappings send', () => {
+    const only = (message: InputMessage) => controllerRows([], [], [{ ...map(1, 'X'), message }])[0].kind;
+    expect(only({ type: 'osc', path: '/a' })).toBe('osc');
+    expect(only({ type: 'os2l_button', name: 'a', page: '' })).toBe('os2l');
+    expect(only({ type: 'os2l_cmd', id: 1 })).toBe('os2l');
+  });
+
   it('orders configured (config order), then detected-only, then mapping-only, ties by name', () => {
     const rows = controllerRows(
       [info('D2'), info('D1'), info('C1')],
@@ -83,6 +91,8 @@ describe('grownDevices', () => {
 const cc = (channel: number, controller: number): InputMessage => ({ type: 'midi_cc', channel, controller });
 const note = (channel: number, n: number): InputMessage => ({ type: 'midi_note', channel, note: n });
 const osc = (path: string): InputMessage => ({ type: 'osc', path });
+const djButton = (name: string, page = ''): InputMessage => ({ type: 'os2l_button', name, page });
+const djCmd = (id: number): InputMessage => ({ type: 'os2l_cmd', id });
 const sortMsgs = (ms: InputMessage[]) => [...ms].sort(compareMessages);
 
 describe('compareMessages', () => {
@@ -104,6 +114,24 @@ describe('compareMessages', () => {
     const b: InputMapping = { ...map(2, 'A'), message: cc(0, 5) };
     const sorted = [a, b].sort((x, y) => compareMessages(x.message, y.message));
     expect(sorted.map((m) => m.id)).toEqual([1, 2]);
+  });
+});
+
+describe('OS2L', () => {
+  it('lists buttons by page and name, then commands by number', () => {
+    const sorted = sortMsgs([djCmd(10), djButton('b'), djCmd(2), djButton('a', 'fx'), djButton('a'), osc('/z')]);
+    expect(sorted).toEqual([osc('/z'), djButton('a'), djButton('b'), djButton('a', 'fx'), djCmd(2), djCmd(10)]);
+  });
+  it('names buttons and commands', () => {
+    expect(describeInputMessage(djButton('strobe'))).toBe('Button "strobe"');
+    expect(describeInputMessage(djButton('strobe', 'fx'))).toBe('Button "strobe" (page "fx")');
+    expect(describeInputMessage(djCmd(3))).toBe('Command 3');
+  });
+  it('sets up a new device with the default port of its kind', () => {
+    expect(newDevice('VirtualDJ', 'os2l').kind).toEqual({ type: 'os2l', port: OS2L_PORT });
+    expect(newDevice('O', 'osc').kind).toEqual({ type: 'osc', port: 9000 });
+    expect(newDevice('O', 'os2l', 9996).kind).toEqual({ type: 'os2l', port: 9996 });
+    expect(newDevice('M', 'midi').kind).toEqual({ type: 'midi' });
   });
 });
 

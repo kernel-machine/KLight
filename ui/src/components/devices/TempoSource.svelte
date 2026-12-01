@@ -9,6 +9,8 @@
   const tempo = $derived(app.s.runtime?.state.tempo);
   const disabled = $derived(app.s.connection !== 'connected' || app.s.permission === 'read_only');
   const label = $derived(tempo ? tempoLabel(tempo, syncState(tempo), status?.link) : null);
+  /** OS2L chosen with nothing for the DJ software to connect to. */
+  const unheard = $derived(tempo?.sync === 'Os2l' && !app.s.show?.input_devices.some((d) => d.kind.type === 'os2l'));
 </script>
 
 {#if tempo && label}
@@ -27,6 +29,7 @@
       </select>
     </label>
     <span class="badge {label.warn ? 'warn' : ''}">{tempo.bpm.toFixed(1)} BPM · {label.text}</span>
+    {#if unheard}<span class="muted">Add the DJ software below to receive its beats.</span>{/if}
   </div>
 {/if}
 

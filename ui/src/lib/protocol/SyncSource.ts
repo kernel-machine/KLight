@@ -3,4 +3,4 @@
 /**
  * The tempo source the operator chose (SPEC §8.4). Only it drives the clock.
  */
-export type SyncSource = "Tap" | "MidiClock" | "Link";
+export type SyncSource = "Tap" | "MidiClock" | "Link" | "Os2l";
