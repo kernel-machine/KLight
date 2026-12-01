@@ -133,6 +133,9 @@ struct Listener {
     clients: Vec<Client>,
     /// The name it is advertised under.
     advertised: Option<String>,
+    /// The last accept failed, and was logged: it is not logged again until
+    /// one succeeds.
+    accept_failed: bool,
 }
 
 /// Advertises the inputs with DNS-SD. A failure is logged and the server works
@@ -185,8 +188,13 @@ impl Drop for Advertiser {
     fn drop(&mut self) {
         if let Some(daemon) = self.daemon.take() {
             // Waits a moment for the goodbye to go out.
-            if let Ok(done) = daemon.shutdown() {
-                let _ = done.recv_timeout(Duration::from_millis(500));
+            match daemon.shutdown() {
+                Ok(done) => {
+                    if let Err(e) = done.recv_timeout(Duration::from_millis(500)) {
+                        tracing::debug!("OS2L advertiser not stopped in time: {e}");
+                    }
+                }
+                Err(e) => tracing::debug!("OS2L advertiser not stopped: {e}"),
             }
         }
     }
@@ -255,6 +263,7 @@ impl Server {
                             socket,
                             clients: Vec::new(),
                             advertised,
+                            accept_failed: false,
                         },
                     );
                 }
@@ -314,14 +323,29 @@ impl Server {
                     kept.push(client);
                 } else {
                     tracing::info!(device, peer = %client.peer, "OS2L client disconnected");
-                    let _ = client.stream.shutdown(Shutdown::Both);
+                    // Usually fails because the other end is gone already.
+                    if let Err(e) = client.stream.shutdown(Shutdown::Both) {
+                        tracing::debug!(device, peer = %client.peer, "OS2L shutdown: {e}");
+                    }
                     lost.push(client);
                 }
             }
             listener.clients = kept;
             release(device, lost, &listener.clients, out);
-            // An error other than "nobody is waiting" is retried next round.
-            while let Ok((stream, peer)) = listener.socket.accept() {
+            loop {
+                let (stream, peer) = match listener.socket.accept() {
+                    Ok(accepted) => accepted,
+                    Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    // Tried again next round.
+                    Err(e) => {
+                        if !std::mem::replace(&mut listener.accept_failed, true) {
+                            tracing::warn!(device, "OS2L cannot accept a client: {e}");
+                        }
+                        break;
+                    }
+                };
+                listener.accept_failed = false;
                 if listener.clients.len() >= MAX_CLIENTS {
                     tracing::warn!(device, %peer, "OS2L client refused: too many");
                     continue;
