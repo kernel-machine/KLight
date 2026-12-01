@@ -90,7 +90,7 @@
       <div class="row">
         <input bind:value={newOscName} aria-label="OSC listener name" style="width:120px" />
         <input type="number" bind:value={newOscPort} aria-label="OSC port" style="width:90px" />
-        <button onclick={() => saveDevices([...show.input_devices, newDevice(newOscName, 'osc', newOscPort)])}>Add</button>
+        <button disabled={show.input_devices.some((d) => d.name === newOscName)} onclick={() => saveDevices([...show.input_devices, newDevice(newOscName, 'osc', newOscPort)])}>Add</button>
       </div>
     </details>
     <details class="add">

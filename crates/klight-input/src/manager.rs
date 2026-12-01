@@ -106,7 +106,8 @@ enum Raw {
 
 #[derive(Default)]
 struct Shared {
-    statuses: Mutex<BTreeMap<String, InputDeviceStatus>>,
+    /// By name and kind: devices of two kinds may share a name.
+    statuses: Mutex<BTreeMap<(String, String), InputDeviceStatus>>,
     /// Messages received per device (survives reconnects).
     events: Mutex<BTreeMap<String, u64>>,
     /// The last message of each device (clock pulses excluded).
@@ -318,7 +319,7 @@ fn guarded(name: &str, stop: &AtomicBool, mut f: impl FnMut()) {
 fn set_status(shared: &Shared, name: &str, kind: &str, connected: bool) {
     if let Ok(mut s) = shared.statuses.lock() {
         s.insert(
-            name.to_owned(),
+            (name.to_owned(), kind.to_owned()),
             InputDeviceStatus {
                 name: name.to_owned(),
                 kind: kind.to_owned(),
@@ -909,11 +910,13 @@ fn os2l_event<H: InputHost + ?Sized>(
     }
 }
 
+/// Whether DJ software is connected to an OS2L input.
 fn is_connected(shared: &Shared, name: &str) -> bool {
+    let key = (name.to_owned(), "os2l".to_owned());
     shared
         .statuses
         .lock()
-        .is_ok_and(|s| s.get(name).is_some_and(|d| d.connected))
+        .is_ok_and(|s| s.get(&key).is_some_and(|d| d.connected))
 }
 
 /// Marks the devices of a kind as not connected.
@@ -927,10 +930,8 @@ fn disconnect_all(shared: &Shared, kind: &str) {
 
 /// Lists a device, as not connected until something says otherwise.
 fn list_status(shared: &Shared, name: &str, kind: &str) {
-    let listed = shared
-        .statuses
-        .lock()
-        .is_ok_and(|s| s.get(name).is_some_and(|d| d.kind == kind));
+    let key = (name.to_owned(), kind.to_owned());
+    let listed = shared.statuses.lock().is_ok_and(|s| s.contains_key(&key));
     if !listed {
         set_status(shared, name, kind, false);
     }
@@ -939,7 +940,7 @@ fn list_status(shared: &Shared, name: &str, kind: &str) {
 /// Drops the status of the devices of a kind that are not configured any more.
 fn forget_removed(shared: &Shared, kind: &str, wanted: &BTreeMap<String, u16>) {
     if let Ok(mut s) = shared.statuses.lock() {
-        s.retain(|name, d| d.kind != kind || wanted.contains_key(name));
+        s.retain(|(name, _), d| d.kind != kind || wanted.contains_key(name));
     }
 }
 
@@ -998,6 +999,23 @@ mod tests {
             queue.flush();
         }
         assert_eq!(got, vec![1, 2, 3]);
+    }
+
+    /// An OSC listener and an OS2L input may be given the same name: each has
+    /// a status of its own.
+    #[test]
+    fn devices_of_two_kinds_may_share_a_name() {
+        let shared = Shared::default();
+        set_status(&shared, "dj", "os2l", true);
+        set_status(&shared, "dj", "osc", true);
+        assert!(is_connected(&shared, "dj"));
+        list_status(&shared, "dj", "os2l");
+        let listed: Vec<(String, bool)> = shared
+            .statuses
+            .lock()
+            .map(|s| s.values().map(|d| (d.kind.clone(), d.connected)).collect())
+            .unwrap_or_default();
+        assert_eq!(listed, vec![("os2l".into(), true), ("osc".into(), true)]);
     }
 
     #[test]
