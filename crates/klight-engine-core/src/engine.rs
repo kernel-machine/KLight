@@ -932,12 +932,13 @@ impl Engine {
     fn control_key(cmd: &Command) -> Option<ControlKey> {
         Some(match cmd {
             Command::SetGrandMaster { .. } => ControlKey::GrandMaster,
-            Command::SetBlackout { .. } => ControlKey::Blackout,
+            Command::SetBlackout { .. } | Command::ToggleBlackout => ControlKey::Blackout,
             Command::SetAreaFocus { area, .. } | Command::ResetAreaFocus { area, .. } => {
                 ControlKey::AreaFocus(*area)
             }
             Command::StartFunction { id }
             | Command::StopFunction { id }
+            | Command::ToggleFunction { id }
             | Command::SetFunctionLevel { id, .. }
             | Command::SetFunctionSpeed { id, .. }
             | Command::SetEffectOverride { id, .. }
@@ -980,7 +981,7 @@ impl Engine {
         // client sees: publish only when they do.
         let tempo = matches!(
             env.command,
-            Command::ClockPulse { .. } | Command::LinkTempo { .. }
+            Command::ClockPulse { .. } | Command::LinkTempo { .. } | Command::Os2lBeat { .. }
         )
         .then(|| self.rt.music.status());
         let result = self.apply_inner(&env.source, env.command);
@@ -2458,6 +2459,13 @@ impl Engine {
         match cmd {
             Command::StartFunction { id } => self.start_function(id)?,
             Command::StopFunction { id } => self.stop_function(id)?,
+            Command::ToggleFunction { id } => {
+                if self.is_active(id) {
+                    self.stop_function(id)?;
+                } else {
+                    self.start_function(id)?;
+                }
+            }
             Command::StopAll => self.stop_all(),
             Command::SetFunctionLevel { id, level } => {
                 let level = finite01(level, "level")?;
@@ -2602,6 +2610,7 @@ impl Engine {
                 self.go_to_focus(area, Focus::WHOLE, glide)?;
             }
             Command::SetBlackout { on } => self.rt.blackout = on,
+            Command::ToggleBlackout => self.rt.blackout = !self.rt.blackout,
             Command::ReleaseControl { control } => {
                 self.rt.holds.remove(&control);
             }
@@ -2628,6 +2637,20 @@ impl Engine {
                     return Err(CommandError::invalid("the beat is not a number"));
                 }
                 self.rt.music.link(self.now_us, bpm, beat, at_us);
+            }
+            Command::Os2lBeat {
+                bpm,
+                pos,
+                change,
+                at_us,
+            } => {
+                time_source_only(source)?;
+                if !bpm.is_finite() || bpm <= 0.0 {
+                    return Err(CommandError::invalid("BPM must be positive"));
+                }
+                self.rt
+                    .music
+                    .os2l_beat(self.now_us, bpm, pos, change, at_us);
             }
             Command::FramePageNext { frame } => self.step_frame_page(frame, true)?,
             Command::FramePagePrevious { frame } => self.step_frame_page(frame, false)?,

@@ -7,9 +7,10 @@ export const SYNC_SOURCES: ReadonlyArray<{ value: SyncSource; label: string }> =
   { value: 'Tap', label: 'Tap' },
   { value: 'MidiClock', label: 'MIDI clock' },
   { value: 'Link', label: 'Ableton Link' },
+  { value: 'Os2l', label: 'VirtualDJ (OS2L)' },
 ];
 
-const SHORT: Record<SyncSource, string> = { Tap: 'Tap', MidiClock: 'MIDI clock', Link: 'Link' };
+const SHORT: Record<SyncSource, string> = { Tap: 'Tap', MidiClock: 'MIDI clock', Link: 'Link', Os2l: 'OS2L' };
 
 /** What follows the BPM in the status bar, and whether it deserves attention. */
 export function tempoLabel(tempo: TempoStatus, state: SyncState, link: LinkInfo | null | undefined): { text: string; warn: boolean } {

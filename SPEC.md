@@ -48,8 +48,8 @@ Order of priorities when they conflict:
 2. **Single source of truth: the core.** The show (patch, functions, virtual
    console, input mappings) and its runtime state live in the core. Clients
    draw and send commands; they have no state of their own that affects the output.
-3. **Everything enters through a command queue.** UI, remote clients, MIDI
-   and keyboard produce typed `Command`s, validated before being applied.
+3. **Everything enters through a command queue.** UI, remote clients, MIDI,
+   OS2L and keyboard produce typed `Command`s, validated before being applied.
    No component modifies the state directly.
 4. **The update loop is sacred.** Fixed rate, no allocation in the hot path,
    no blocking I/O, no contended locks.
@@ -76,7 +76,7 @@ Order of priorities when they conflict:
 │                                                      │
 │  API server ──► Command queue ──► Show state         │
 │  Input drivers ┘                   │   (immutable    │
-│  (MIDI)                            │    snapshots)   │
+│  (MIDI, OS2L)                      │    snapshots)   │
 │                                    ▼                 │
 │                     44 Hz tick loop ──► Universe     │
 │                                    │      merge      │
@@ -110,6 +110,7 @@ Order of priorities when they conflict:
 | `.qxf` parsing | `quick-xml` | QLC+ fixture format |
 | Serial / FTDI | `serialport` (break supported); consider `libftdi1`/D2XX only if needed for Open DMX | Enttec |
 | MIDI | `midir` | Cross-platform |
+| OS2L | TCP + `serde_json`, DNS-SD with `mdns-sd` | DJ software (VirtualDJ), <https://os2l.org> |
 | Tests | `proptest`, `insta` (snapshots), `cargo-fuzz` | Property, golden, fuzzing |
 | UI | **Tauri 2** + **TypeScript** + **Svelte** | Same UI for desktop and remote |
 | Core logic in the UI | `klight-wasm` (`wasm-bindgen`) | The UI calls the engine's own pure functions; no duplicated logic |
@@ -131,7 +132,7 @@ klight/
 │   ├── klight-fixtures/      # .qxf parser, fixture library, physical units ↔ DMX conversions
 │   ├── klight-engine-core/   # tick loop, layers, merge, function execution. No I/O, injected clock.
 │   ├── klight-io/            # driver trait + Enttec Pro, Open DMX, fake driver
-│   ├── klight-input/         # MIDI, controller profiles, mappings, feedback
+│   ├── klight-input/         # MIDI, OS2L, controller profiles, mappings, feedback
 │   ├── klight-link/          # Ableton Link: FFI to the official C++ library (vendor/)
 │   ├── klight-persist/       # show file, schema versions, migrations, atomic writes, autosave
 │   ├── klight-api/           # protocol (message types) + WebSocket server
@@ -550,7 +551,7 @@ only for a fan) and a **Reset**.
   stopped and when it starts again (a tweak survives re-triggering), until
   Reset or a show load. They are restored after a restart. They apply
   wherever the function plays (alone, as a chaser step or in a collection).
-- Each control is mappable to MIDI (`InputTarget::Animation { widget,
+- Each control is mappable to MIDI/OS2L (`InputTarget::Animation { widget,
   control }`), the continuous ones with soft takeover like faders (§10.1);
   colors are not continuous: they are set from palette color presets.
 
@@ -791,8 +792,8 @@ value to what the layers below give (a 16-bit channel as one value).
 ### 8.4 Musical clock
 - First-class concept in the core: **BPM, beat, bar, phase**.
 - **Tempo source**, chosen by the operator in a menu, one at a time: **Tap**
-  (the default), **MIDI clock** or **Ableton Link**; sync from DJ software is
-  future work. Only the chosen source drives the clock: reports of any other
+  (the default), **MIDI clock**, **Ableton Link** or **OS2L** (the beats of DJ
+  software, §10.3). Only the chosen source drives the clock: reports of any other
   one are ignored. The choice is runtime state, not part of the show: opening
   the software starts on Tap; a restart by the supervisor after a crash keeps
   the choice.
@@ -813,6 +814,15 @@ value to what the layers below give (a 16-bit channel as one value).
   are aligned at once, always forward. With no other peer, nothing is reported.
   kLight joins the Link session only while Link is the chosen source; whoever
   starts a session sets its first tempo.
+- **OS2L** sends one message per beat, with the tempo and the number of the beat
+  (its remainder by the bar is its place in the bar). The tempo is followed
+  without the beat ever jumping. A phase error up to a quarter of a beat is
+  corrected by halves over the following beats, so that the jitter of the network
+  barely moves the phase. A larger one is aligned at once, always forward, when
+  the clock is locking, when the message says the beat changed, or when two
+  messages in a row agree on it; a single message that is late moves nothing.
+  The source is lost after two and a half beats without a message (at least
+  one second).
 - If the chosen source is lost, the clock **keeps running at the last known
   BPM** (freewheel) and reports it in the status bar; it never stops.
 - Chasers and effects with times in beats stay locked to the phase.
@@ -863,7 +873,7 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
 ## 10. Input (klight-input)
 
 - **Global** inputs, not tied to universes (intentional difference from QLC+).
-- Every MIDI device has its own thread, translates messages into
+- Every device (MIDI, OS2L) has its own thread, translates messages into
   `Command`s through the **mappings stored in the show**, and queues them.
 - An input mapped to a widget that is **not visible** (its page, or the page of
   any of its ancestors, is not the current one) is ignored. So the same
@@ -913,10 +923,10 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
   the state the core publishes trails behind its movement, and seeing there a
   value the control has sent is not a change made elsewhere.
 - **Time sources** (feeding the musical clock §8.4): tap tempo from any
-  mapped input, incoming MIDI clock, and Ableton Link, an input driver thread
-  of the engine process (`klight-link` wraps the official library). Other
-  sources (DJ software) will arrive as external processes through the API
-  (§17).
+  mapped input, incoming MIDI clock, Ableton Link, an input driver thread
+  of the engine process (`klight-link` wraps the official library), and the
+  beats of OS2L (§10.3). Other sources (track position, audio analysis) will
+  arrive as external processes through the API (§17).
 
 ### 10.1 Feedback and colors
 - The widget color is reproduced on the controller when supported.
@@ -956,6 +966,60 @@ core (labelled with client id + device id) and writes the received feedback
 to the device. All mapping logic stays in the core. If the connection drops,
 the client shows it locally ("disconnected" LED pattern).
 Note: Web MIDI is not available on Safari/iOS.
+
+### 10.3 OS2L (DJ software)
+Open Sound to Light (<https://os2l.org>) lets DJ software such as VirtualDJ
+drive the lights. kLight is the server side.
+- An **OS2L input** of the show (name and TCP port, 8010 when added by the UI)
+  listens for connections and advertises the DNS-SD service `_os2l._tcp`. If the
+  advertisement fails, the software can still be pointed at the address and port
+  by hand. Up to four clients. The protocol has no authentication: it is for a
+  trusted network.
+- The stream is a sequence of JSON objects with nothing between them; the
+  decoder splits it, ignores what it does not know and never panics. An object
+  over 4 KiB is discarded up to its end (a new message that starts inside it, or
+  64 KiB more, ends it too), so that its rest takes no other message with it.
+- **VirtualDJ does not send keys.** A button it was told nothing about sends
+  `on` when pressed and `off` when released; once told its light it is a
+  **switch**: a press sends the opposite of the last feedback and the release
+  nothing, or with `while_pressed` the opposite of the press. It applies the
+  feedback late, so a pad pressed fast may send the state its target already
+  has. A command (`os2l_cmd 1 on`, also with `while_pressed`) is sent at the
+  press only.
+- **`btn`** (`os2l_button "name"`) is a control named by its name and page, both
+  as received. **Every message of a switch is a press, whatever its state**: it
+  switches a Toggle, Palette or Blackout button (or the global blackout, an
+  animation's Start/Stop) and does the action of any other. So a VirtualDJ pad is
+  a toggle, and the same with `while_pressed` acts while held and never works
+  backwards. A switch is a button that was sent a light since the software
+  connected; of **any other button only `on` is a press**, so that one hit acts
+  once. On a *momentary* target (Flash and Palette flash buttons) the state
+  counts: `on` presses and `off` releases. What switches is switched by the
+  engine (`ToggleBlackout`, `ToggleFunction`, a widget press), so that two
+  messages close together never act on the same state. It does not drive levels:
+  mapped to the grand master it does nothing. When a button that is not a switch
+  yet is learned, the `off` that releases that press does nothing.
+- **`cmd`** (`os2l_cmd id value`) is a control named by its id; `param` 0..100 is
+  the value 0..1. It **sets** faders, knobs and speed dials at once, with **no
+  soft takeover** (it is often sent from a point of the track). On anything else
+  it presses when the value rises to 50 or more, or repeats itself, and each
+  press switches or does the action as a `btn` message does; a momentary target
+  is released by a value below 50 or, if none comes, by the next press.
+- Mappings, learn, pages and priority (operator) are those of every input.
+- **Feedback**: each mapped `btn` of a visible target that is neither momentary
+  nor on the beat is sent `{"evt":"feedback","name":…,"state":"on"|"off"}` (with
+  `page` when it has one) when its light changes, all of them when a client
+  connects, and again shortly after the client presses it. A paused function
+  counts as on, without blinking. A button with a momentary target among its
+  visible ones is **told nothing**, whatever else it drives, so that the software
+  keeps sending its release; so is a target that flashes on the beat (tap tempo,
+  speed dial), which would switch the pad under the operator.
+  A button that loses its light is told `off`; if that cannot be sent, or no
+  client is connected, it is told later. `cmd` has no feedback.
+- When a client disconnects, what it was holding on momentary targets is
+  **released**, so that a flash never stays lit; so is all that is held if the
+  OS2L thread restarts. Nothing is switched.
+- **`beat`** feeds the musical clock (§8.4); `strength` is ignored.
 
 ---
 
@@ -1000,7 +1064,7 @@ Main screens:
 4. **Simple Desk** — **selection**-based programmer: tap a group (or single
    fixtures), then an intention or a palette ("Red", "Drums", 60° fan). Save
    into a scene or update a palette.
-5. **Devices** — global inputs on the left (tempo source, MIDI,
+5. **Devices** — global inputs on the left (tempo source, MIDI/OS2L,
    profiles, mappings, MIDI learn) and outputs on the right (interface for
    each universe).
    - The **tempo source** menu (§8.4) opens the inputs, with the state of the
@@ -1132,7 +1196,7 @@ Every feature is complete only with its tests. Levels:
 3. **Golden tests**: example show + command sequence + virtual clock → DMX
    frames compared with the reference ones in `tests/golden/`.
 4. **Fuzzing** (`cargo-fuzz`) on the `.qxf` parser, show file, API messages,
-   incoming MIDI SysEx. No input must cause a panic.
+   the OS2L stream, incoming MIDI SysEx. No input must cause a panic.
 5. **Chaos tests** (`klight-sim`): fake drivers that disconnect, slow down
    or return random errors; clients that disconnect in the middle of a
    command; killing the engine and checking the restore by the supervisor.

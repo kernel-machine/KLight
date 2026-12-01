@@ -4,7 +4,7 @@
   import MappingList from '../components/devices/MappingList.svelte';
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
   import TempoSource from '../components/devices/TempoSource.svelte';
-  import { controllerRows } from '../lib/inputs';
+  import { controllerRows, newDevice, OS2L_PORT } from '../lib/inputs';
   import { useActivity } from '../lib/activity.svelte';
   import { describeInputMessage as describeMsg } from '../lib/show';
   import { learnMapping } from '../lib/learn';
@@ -71,6 +71,9 @@
 
   // Leaving the screen ends a pending learn.
   $effect(() => () => learnAbort?.abort());
+
+  let newOs2lName = $state('VirtualDJ');
+  let newOs2lPort = $state(OS2L_PORT);
 </script>
 
 <div class="devices">
@@ -79,7 +82,15 @@
     <TempoSource />
     {#each rows as row (row.name)}
       <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
-    {:else}<span class="muted">No MIDI devices.</span>{/each}
+    {:else}<span class="muted">No MIDI or OS2L devices.</span>{/each}
+    <details class="add">
+      <summary>Add VirtualDJ or other DJ software (OS2L)</summary>
+      <div class="row">
+        <input bind:value={newOs2lName} aria-label="OS2L input name" style="width:120px" />
+        <input type="number" bind:value={newOs2lPort} aria-label="OS2L port" style="width:90px" />
+        <button disabled={show.input_devices.some((d) => d.name === newOs2lName)} onclick={() => saveDevices([...show.input_devices, newDevice(newOs2lName, 'os2l', newOs2lPort)])}>Add</button>
+      </div>
+    </details>
     <h3>Map a control</h3>
     <div class="box">
       <div class="row">
@@ -108,4 +119,6 @@
   .devices { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; align-items: start; }
   @media (max-width: 900px) { .devices { grid-template-columns: 1fr; } }
   .box { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+  .add { margin: 4px 0 8px; }
+  .add summary { cursor: pointer; }
 </style>

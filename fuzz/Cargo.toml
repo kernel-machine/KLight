@@ -43,6 +43,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "os2l"
+path = "fuzz_targets/os2l.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "decode_head"
 path = "fuzz_targets/decode_head.rs"
 test = false

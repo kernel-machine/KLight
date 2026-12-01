@@ -116,7 +116,7 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   its name ("VC: …"); the ↺ badge releases it there too.
 - **Devices**: choose the tempo source (see *Tempo*), assign each universe its
   interface (recognised by USB serial number), configure MIDI controllers
-  and use *MIDI learn*.
+  and DJ software (see *VirtualDJ*) and use *MIDI learn*.
 
 Blackout and grand master are always at the top; the DMX monitor can be opened
 from any screen. The bottom bar shows output status, controllers, jitter, last
@@ -136,8 +136,10 @@ source at a time:
   follows its tempo and bar; it never changes the tempo of the others. The bar
   shows the number of peers. If kLight is the first to join, the session starts
   at the tempo kLight shows then.
+- **VirtualDJ (OS2L)**: the beats of the DJ software connected to an OS2L input
+  (see *VirtualDJ*): tempo and place in the bar.
 
-With MIDI clock or Link chosen, a **tap takes over**: kLight keeps your tempo
+With MIDI clock, Link or OS2L chosen, a **tap takes over**: kLight keeps your tempo
 until you press **Sync**, below *Tap* in the bar on the right (or a console
 button set to *Resume sync*, which blinks meanwhile, or a control mapped to
 *Resume sync* in *Devices*). Choosing a source in the menu does the same. There
@@ -150,6 +152,72 @@ crash, the supervisor restarts it with the source you had chosen).
 **Network.** Link uses UDP multicast (224.76.78.75, port 20808) on the local
 network: allow it in the firewall, and use a network that lets devices see each
 other (guest Wi-Fi often does not).
+
+## VirtualDJ (OS2L)
+
+VirtualDJ, and any software that speaks [OS2L](https://os2l.org), can give
+kLight the beat and drive the virtual console.
+
+**Connecting.**
+
+1. In *Devices*, open *Add VirtualDJ or other DJ software (OS2L)* and press
+   *Add* (port 8010). The input is saved in the show.
+2. In VirtualDJ, keep the setting `os2l` on *auto*: it finds kLight on the
+   network by itself (on Windows this uses Bonjour). If it does not, set
+   `os2lDirectIp` to the address of the kLight computer and the port, for example
+   `127.0.0.1:8010` on the same computer, and restart VirtualDJ.
+3. VirtualDJ may connect only when it first has something to send: if the card
+   of the input stays *not connected*, press a button with an `os2l_button`
+   action.
+
+**Tempo.** Choose *VirtualDJ (OS2L)* in *Tempo source*: kLight follows the tempo
+and the bar of the deck VirtualDJ sends. A single message delayed by the network
+moves nothing. When the music stops, the tempo keeps running at its last value.
+A tap takes over until *Sync*, as with the other sources.
+
+**Buttons.** Give a pad or a button of VirtualDJ the action
+`os2l_button "strobe"` (any name). Then map it like a controller key: *Map mode*
+in the Virtual Console, click the widget, press the button in VirtualDJ. Each
+press switches a *Toggle*, *Palette* or *Blackout* widget on or off, and does the
+action of the others (*Tap*, *Next step*, a cue list's GO…). VirtualDJ is told
+which of these buttons are on, so its pads follow the console, frame pages
+included; pads for the tempo (*Tap*, a speed dial) are not lit. The global actions (*Blackout*, *Tap tempo*, *Resume sync*) are learned
+in *Devices*.
+
+**Toggle or hold, chosen in VirtualDJ.** With a *Toggle* widget (or *Palette*,
+*Blackout*):
+
+- `os2l_button 'strobe'`: press to turn it on, press again to turn it off;
+- `os2l_button 'fog' while_pressed`: on while the pad is held, off at the
+  release.
+
+Don't use `while_pressed` with a widget that does something at each press (*Next
+step*, a cue list's GO…): VirtualDJ is told its light, so it would do it twice.
+
+**Flash.** A *Flash* (or *Palette flash*) widget is on while the pad is held:
+kLight tells VirtualDJ nothing about its button, which then reports the release.
+VirtualDJ remembers a button it was once told about and makes it an on/off
+switch: if you used the same name for another widget before, restart VirtualDJ
+or pick a new name.
+
+**Commands.** `os2l_cmd 1 50%` sends a value with a number. Map it to a fader,
+knob or the grand master: the value is set **at once**, with no soft takeover, so
+it works from a point of a track (POI) too. Chain actions with `&`:
+`os2l_button "drop" & os2l_cmd 1 100%`. A command also works on buttons:
+`os2l_cmd 1 on` switches a *Toggle* at each press. VirtualDJ sends nothing when a
+command pad is released, even with `while_pressed`, so on a *Flash* one press
+turns it on and the next one off: **for a real flash use `os2l_button`**. A
+button of VirtualDJ never moves the grand master.
+
+**Names** count exactly, capitals included. Mappings are kept by the name of the
+input (*VirtualDJ* unless you changed it).
+
+**If the software goes away**, the flashes it was holding are released; what is
+switched on stays on.
+
+**Network.** OS2L has no password: anyone on the network can press your buttons,
+so use a network you trust. Allow TCP port 8010 and mDNS (UDP 5353) in the
+firewall.
 
 ## Channel faders and fader banks
 

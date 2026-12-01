@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ControllerRow } from '../../lib/inputs';
+  import { newDevice, type ControllerRow } from '../../lib/inputs';
   import type { InputDeviceConfig, InputProfileInfo, LedBehavior } from '../../lib/protocol';
 
   let {
@@ -23,6 +23,10 @@
   const prof = $derived(cfg ? profiles.find((p) => p.id === cfg.device.profile) : undefined);
   const state = $derived(!row.detected?.connected ? 'not connected' : row.config ? 'connected' : 'not configured');
   const badge = $derived(state === 'connected' ? 'ok' : state === 'not connected' ? 'danger' : 'muted');
+  const NAMES: Record<string, string> = { midi: 'MIDI', os2l: 'OS2L' };
+  const port = $derived(cfg && cfg.device.kind.type !== 'midi' ? ` :${cfg.device.kind.port}` : '');
+  const kindLabel = $derived(`${NAMES[cfg?.device.kind.type ?? row.kind] ?? 'MIDI'}${port}`);
+  const os2l = $derived((cfg?.device.kind.type ?? row.kind) === 'os2l');
 
   /** Menu value of an LED behaviour: '' = profile default, 'off', or 'c<channel>'. */
   const lookKey = (b: LedBehavior | null | undefined) => (!b ? '' : b.type === 'off' ? 'off' : `c${b.channel}`);
@@ -31,15 +35,14 @@
   const patch = (change: Partial<InputDeviceConfig>) => {
     if (cfg) save(devices.map((x, j) => (j === cfg.index ? { ...x, ...change } : x)));
   };
-  const setUp = () =>
-    save([...devices, { name: row.name, kind: { type: 'midi' }, profile: null, feedback_active: null, feedback_inactive: null }]);
+  const setUp = () => save([...devices, newDevice(row.name, row.kind)]);
 </script>
 
 <div class="card">
   <div class="row">
     <i class="lamp" class:on={lit} aria-label="Activity"></i>
     <b class="grow">{row.name}</b>
-    <span class="muted">MIDI</span>
+    <span class="muted">{kindLabel}</span>
     <span class="badge {badge}">{state}</span>
     <span class="muted" title="Mappings that use this controller">{row.mappings} {row.mappings === 1 ? 'mapping' : 'mappings'}</span>
     {#if cfg}
@@ -49,7 +52,9 @@
   {#if last}
     <div class="muted" aria-label="Last message">Last: {last.text} — {last.mapped ? 'mapped' : 'not mapped'}</div>
   {/if}
-  {#if cfg}
+  {#if cfg && os2l}
+    <div class="muted">Mapped buttons light up in the DJ software, except those of flash widgets. If it does not find kLight by itself, give it this computer's address and the port above (VirtualDJ: setting os2lDirectIp).</div>
+  {:else if cfg}
     <div class="row">
       <select aria-label="Controller profile" value={cfg.device.profile ?? ''} onchange={(e) => patch({ profile: e.currentTarget.value || null, feedback_active: null, feedback_inactive: null })}>
         <option value="">— no LED feedback —</option>
@@ -76,7 +81,7 @@
   {:else}
     <div class="row">
       <button onclick={setUp}>Set up</button>
-      <span class="muted">Mappings work without it; LED feedback needs it.</span>
+      <span class="muted">{os2l ? 'kLight listens for the DJ software only once it is set up.' : 'Mappings work without it; LED feedback needs it.'}</span>
     </div>
   {/if}
 </div>

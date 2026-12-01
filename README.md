@@ -66,8 +66,10 @@ value, it's in the scene. Undo is always one click away.
   cue list players and frames. It's designed in *Design mode* and locked in
   *Show mode*.
 - **Simple Desk** for quick, selection-based control and palettes.
-- **Musical clock**: tap tempo, incoming MIDI clock or **Ableton Link**,
-  chasers and effects that follow the beat.
+- **Musical clock**: tap tempo, incoming MIDI clock, **Ableton Link** or the
+  beats of DJ software, chasers and effects that follow the beat.
+- **DJ software**: **VirtualDJ** (OS2L) gives the tempo and drives the virtual
+  console, with its pads lit by the console.
 - **Controllers**: MIDI with *learn*, soft takeover and LED color feedback
   (QLC+ controller profiles).
 - **Outputs**: Enttec DMX USB Pro and Enttec Open DMX, with hot-plug.

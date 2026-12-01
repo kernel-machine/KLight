@@ -1,12 +1,15 @@
-//! Global inputs (MIDI): mappings stored in the show, soft takeover,
-//! MIDI learn, controller profiles and colored feedback.
+//! Global inputs (MIDI, OS2L): mappings stored in the show, soft
+//! takeover, learn, controller profiles and feedback.
 
+mod dj;
 pub mod feedback;
 #[cfg(feature = "link")]
 mod link;
 pub mod manager;
 pub mod mapping;
 pub mod midi;
+pub mod os2l;
+mod os2l_server;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,7 +18,8 @@ use std::path::Path;
 pub const LINK_AVAILABLE: bool = cfg!(feature = "link");
 
 pub use feedback::{
-    Behavior, ControllerProfile, FeedbackTime, FeedbackTracker, Look, ProfileKind, WidgetState,
+    Behavior, ButtonFeedback, ButtonLight, ControllerProfile, FeedbackTime, FeedbackTracker, Look,
+    ProfileKind, WidgetState,
 };
 pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned, LinkStatus};
 pub use mapping::{InputEvent, Mapper, SoftTakeover, Waiting};

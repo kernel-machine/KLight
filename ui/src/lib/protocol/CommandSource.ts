@@ -4,4 +4,4 @@ import type { ClientId } from "./ClientId";
 /**
  * Where a command comes from. Determines its priority.
  */
-export type CommandSource = { "type": "local_ui" } | { "type": "remote", client: ClientId, } | { "type": "midi", device: string, } | { "type": "time_source", name: string, } | { "type": "automation", name: string, } | { "type": "internal" };
+export type CommandSource = { "type": "local_ui" } | { "type": "remote", client: ClientId, } | { "type": "midi", device: string, } | { "type": "os2l", device: string, } | { "type": "time_source", name: string, } | { "type": "automation", name: string, } | { "type": "internal" };
