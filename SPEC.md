@@ -978,7 +978,8 @@ drive the lights. kLight is the server side.
   is for a trusted network.
 - The stream is a sequence of JSON objects with nothing between them; the
   decoder splits it, ignores what it does not know and never panics. An object
-  over 4 KiB is discarded.
+  over 4 KiB is discarded up to its end (a new message that starts inside it, or
+  64 KiB more, ends it too), so that its rest takes no other message with it.
 - **VirtualDJ does not send keys.** A button it was told nothing about sends
   `on` when pressed and `off` when released; once told its light it is a
   **switch**: a press sends the opposite of the last feedback and the release

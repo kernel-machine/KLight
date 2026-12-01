@@ -12,6 +12,12 @@ use crate::mapping::InputEvent;
 /// A longer object is not an OS2L message: it is discarded, so that a stream
 /// gone wrong cannot grow without bound.
 pub const MAX_MESSAGE: usize = 4096;
+/// The rest of a longer object is skipped for at most this much: one that never
+/// ends must not take the stream with it.
+const MAX_SKIPPED: usize = 16 * MAX_MESSAGE;
+/// How a message starts. No string of a valid object holds it, so in a dropped
+/// one it shows that the object was cut short and a new message begins.
+const MESSAGE_START: &[u8] = br#"{"evt""#;
 
 /// A message from the DJ software.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +65,11 @@ pub struct Decoder {
     depth: usize,
     in_string: bool,
     escaped: bool,
+    /// The bytes skipped of an object that is too long; `None` while the object
+    /// is being kept.
+    skipped: Option<usize>,
+    /// How much of [`MESSAGE_START`] the last bytes are.
+    matched: usize,
 }
 
 impl Decoder {
@@ -68,6 +79,11 @@ impl Decoder {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<Message> {
         let mut out = Vec::new();
         for &byte in bytes {
+            self.matched = if MESSAGE_START.get(self.matched) == Some(&byte) {
+                self.matched + 1
+            } else {
+                usize::from(byte == b'{')
+            };
             if self.depth == 0 {
                 if byte == b'{' {
                     self.depth = 1;
@@ -75,7 +91,9 @@ impl Decoder {
                 }
                 continue;
             }
-            self.object.push(byte);
+            if self.skipped.is_none() {
+                self.object.push(byte);
+            }
             if self.escaped {
                 self.escaped = false;
             } else if self.in_string {
@@ -93,10 +111,24 @@ impl Decoder {
                 }
             }
             if self.depth == 0 {
-                out.extend(parse(&self.object));
+                if self.skipped.is_none() {
+                    out.extend(parse(&self.object));
+                }
                 self.reset();
+            } else if let Some(skipped) = self.skipped {
+                if self.matched == MESSAGE_START.len() {
+                    self.reset();
+                    self.object.extend_from_slice(MESSAGE_START);
+                    self.depth = 1;
+                } else if skipped >= MAX_SKIPPED {
+                    self.reset();
+                } else {
+                    self.skipped = Some(skipped + 1);
+                }
             } else if self.object.len() >= MAX_MESSAGE {
-                self.reset();
+                // Its strings and braces are still followed, to find its end.
+                self.object.clear();
+                self.skipped = Some(0);
             }
         }
         out
@@ -107,6 +139,7 @@ impl Decoder {
         self.depth = 0;
         self.in_string = false;
         self.escaped = false;
+        self.skipped = None;
     }
 }
 
@@ -264,6 +297,35 @@ mod tests {
         assert!(d.object.len() < MAX_MESSAGE);
         assert_eq!(
             d.push(br#"{"evt":"btn","name":"after","state":"on"}"#),
+            vec![button("after", true)]
+        );
+    }
+
+    /// What is left of a dropped object must not start another one, which
+    /// would take in the messages after it.
+    #[test]
+    fn the_rest_of_a_dropped_object_takes_nothing_with_it() {
+        let mut d = Decoder::default();
+        let mut long = br#"{"evt":"btn","name":""#.to_vec();
+        long.resize(MAX_MESSAGE + 10, b'x');
+        long.extend_from_slice(br#"{","state":"on"}"#);
+        assert!(d.push(&long).is_empty());
+        assert_eq!(
+            d.push(br#"{"evt":"btn","name":"strobe","state":"off"}"#),
+            vec![button("strobe", false)]
+        );
+    }
+
+    /// A dropped object that never ends is given up, also when the next
+    /// messages do not start the usual way.
+    #[test]
+    fn a_dropped_object_is_not_skipped_for_ever() {
+        let mut d = Decoder::default();
+        let mut junk = br#"{"x":{"#.to_vec();
+        junk.resize(MAX_MESSAGE + MAX_SKIPPED + 10, b'x');
+        assert!(d.push(&junk).is_empty());
+        assert_eq!(
+            d.push(br#"{"name":"after","evt":"btn"}"#),
             vec![button("after", true)]
         );
     }
