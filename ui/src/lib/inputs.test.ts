@@ -52,7 +52,7 @@ describe('controllerRows', () => {
     expect(r.mappings).toBe(1);
   });
 
-  it('takes the kind from the detected input, else from the config, else midi', () => {
+  it('takes the kind from the detected input, else midi', () => {
     expect(controllerRows([info('O', { kind: 'other' })], [], [])[0].kind).toBe('other');
     expect(controllerRows([], [dev('M')], [])[0].kind).toBe('midi');
     expect(controllerRows([], [], [map(1, 'X')])[0].kind).toBe('midi');
