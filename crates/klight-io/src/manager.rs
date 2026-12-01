@@ -35,7 +35,16 @@ impl DriverFactory for SystemFactory {
             OutputKind::Fake => self.fakes.create(a),
             OutputKind::ArtNet => {
                 let address = crate::artnet::ArtNetOutput::parse_address(a.address.as_deref())?;
-                let port_address = a.artnet_universe.ok_or(DriverError::NotFound(None))?;
+                let port_address = a
+                    .artnet_universe
+                    .filter(|u| klight_model::artnet::is_port_address(*u))
+                    .ok_or_else(|| {
+                        DriverError::Config(format!(
+                            "Art-Net universe {:?} is not in 0..={}",
+                            a.artnet_universe,
+                            crate::artnet::MAX_PORT_ADDRESS
+                        ))
+                    })?;
                 Ok(Box::new(crate::artnet::ArtNetOutput::new(
                     address,
                     port_address,
@@ -271,6 +280,9 @@ struct WorkerState {
     last_version: u64,
     last_send: Option<Instant>,
     ever_connected: bool,
+    /// The assignment cannot work (see [`DriverError::is_permanent`]): the
+    /// worker waits to be replaced instead of retrying.
+    given_up: bool,
     frame: [u8; 512],
 }
 
@@ -300,6 +312,7 @@ impl WorkerCtx {
             last_version: u64::MAX,
             last_send: None,
             ever_connected: false,
+            given_up: false,
             frame: [0; 512],
         };
         while !self.stop.load(Ordering::Relaxed) {
@@ -330,6 +343,10 @@ impl WorkerCtx {
     }
 
     fn step(&self, st: &mut WorkerState) {
+        if st.given_up {
+            self.sleep(Duration::from_millis(100));
+            return;
+        }
         if st.driver.is_none() {
             self.update(|s| s.driver.state = DriverState::Connecting);
             let opened = self.factory.create(&self.assignment).and_then(|mut d| {
@@ -351,6 +368,14 @@ impl WorkerCtx {
                         if reconnect {
                             s.reconnects += 1;
                         }
+                    });
+                }
+                Err(e) if e.is_permanent() => {
+                    tracing::error!(universe = self.universe.0, "output not started: {e}");
+                    st.given_up = true;
+                    self.update(|s| {
+                        s.driver.state = DriverState::Disconnected;
+                        s.last_error = Some(e.to_string());
                     });
                 }
                 Err(e) => {

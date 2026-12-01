@@ -53,9 +53,15 @@
     setOutput(u, { ...u.output, address: ip || null, artnet_universe });
   }
 
-  function setPortAddress(u: Universe, text: string) {
+  // Text the engine would refuse is not sent: the field goes back to the current universe.
+  function setPortAddress(u: Universe, input: HTMLInputElement) {
     if (!u.output) return;
-    setOutput(u, { ...u.output, artnet_universe: artnetUniverseFromText(text) });
+    const typed = artnetUniverseFromText(input.value);
+    if (!typed) {
+      input.value = String(u.output.artnet_universe ?? '');
+      return;
+    }
+    setOutput(u, { ...u.output, artnet_universe: typed.value });
   }
 
   function nodeLabel(n: ArtNetNodeInfo) {
@@ -113,7 +119,7 @@
       {#if u.output?.kind === 'ArtNet'}
         <label class="muted detail">
           Art-Net universe
-          <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} onchange={(e) => setPortAddress(u, e.currentTarget.value)} />
+          <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} min="0" max="32767" step="1" onchange={(e) => setPortAddress(u, e.currentTarget)} />
           {#if u.output.artnet_universe == null}<span>(default: {artnetDefaultUniverse(u.id)})</span>{/if}
         </label>
       {/if}

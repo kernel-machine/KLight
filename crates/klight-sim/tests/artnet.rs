@@ -7,11 +7,15 @@
 )]
 
 use std::net::UdpSocket;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use klight_engine_core::{Engine, EngineConfig, LoopHooks, MonotonicClock, TickLoop};
-use klight_io::{DeviceManager, ManagerConfig, SystemFactory};
+use klight_io::{
+    DeviceManager, DriverError, DriverFactory, DriverState, ManagerConfig, OutputDriver,
+    SystemFactory,
+};
 use klight_model::*;
 use klight_sim::scenario::*;
 
@@ -88,4 +92,53 @@ fn a_scene_is_sent_as_artdmx() {
 
     manager.shutdown();
     drop(tick);
+}
+
+/// Counts the drivers the manager asks for.
+struct CountingFactory {
+    inner: SystemFactory,
+    created: AtomicUsize,
+}
+
+impl DriverFactory for CountingFactory {
+    fn create(&self, a: &OutputAssignment) -> Result<Box<dyn OutputDriver>, DriverError> {
+        self.created.fetch_add(1, Ordering::SeqCst);
+        self.inner.create(a)
+    }
+}
+
+#[test]
+fn an_invalid_address_from_a_show_file_is_reported_not_retried() {
+    // A hand-edited show file: never checked by SetUniverseOutput.
+    let mut show = test_show();
+    show.universes[0].output = Some(OutputAssignment {
+        kind: OutputKind::ArtNet,
+        serial_number: None,
+        port_hint: None,
+        address: Some("node.local".into()),
+        artnet_universe: None,
+    });
+    let engine = Engine::new(show.clone(), EngineConfig::default());
+    let factory = Arc::new(CountingFactory {
+        inner: SystemFactory::default(),
+        created: AtomicUsize::new(0),
+    });
+    let mut manager = DeviceManager::new(
+        factory.clone(),
+        engine.shared(),
+        ManagerConfig {
+            backoff_initial: Duration::from_millis(1),
+            backoff_max: Duration::from_millis(2),
+            ..ManagerConfig::default()
+        },
+    );
+    manager.sync(&show);
+    std::thread::sleep(Duration::from_millis(300));
+
+    let status = manager.statuses().remove(0);
+    assert_eq!(factory.created.load(Ordering::SeqCst), 1, "not retried");
+    assert_eq!(status.driver.state, DriverState::Disconnected);
+    let error = status.last_error.unwrap();
+    assert!(error.contains("node.local"), "{error}");
+    manager.shutdown();
 }

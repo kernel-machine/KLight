@@ -2,10 +2,10 @@
 //! nodes on the network with `ArtPoll` / `ArtPollReply`.
 //!
 //! Limitation: `ArtDmx` leaves from an ephemeral source port, not from 6454
-//! as the specification suggests. The discovery scanner owns 6454 (it must
-//! receive the replies) and a second socket cannot share it without stealing
-//! unicast traffic from other programs. A node or firewall that filters on the
-//! source port will not see the frames.
+//! as the specification suggests. The discovery scanner owns 6454 while it
+//! runs (it must receive the replies) and a second socket cannot share it
+//! without stealing unicast traffic from other programs. A node or firewall
+//! that filters on the source port will not see the frames.
 
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
@@ -150,10 +150,35 @@ pub fn parse_poll_reply(packet: &[u8], from: Ipv4Addr) -> Option<ArtNetNode> {
     })
 }
 
+/// Name prefixes of virtual interfaces that never lead to a lighting rig:
+/// containers, virtual machines and VPNs.
+const VIRTUAL_INTERFACES: [&str; 13] = [
+    "docker",
+    "br-",
+    "veth",
+    "virbr",
+    "vmnet",
+    "vboxnet",
+    "lxc",
+    "lxd",
+    "tun",
+    "tap",
+    "wg",
+    "tailscale",
+    "zt",
+];
+
+/// Whether a broadcast should leave through this interface: not the
+/// loopback, not a point-to-point link, not a known virtual interface.
+pub fn broadcasts_on(name: &str, is_loopback: bool, is_p2p: bool) -> bool {
+    !is_loopback && !is_p2p && !VIRTUAL_INTERFACES.iter().any(|p| name.starts_with(p))
+}
+
 /// The destinations a datagram for `target` must go to. A broadcast leaves
 /// through one interface only (usually the one on the default route), so it
-/// is replaced by the directed broadcast of every IPv4 interface that is up.
-/// Anything else is sent as it is.
+/// is replaced by the directed broadcast of every IPv4 interface that is up
+/// and may reach a rig (see [`broadcasts_on`]). Anything else is sent as it
+/// is.
 pub fn destinations(target: SocketAddr) -> Vec<SocketAddr> {
     let SocketAddr::V4(t) = target else {
         return vec![target];
@@ -164,7 +189,7 @@ pub fn destinations(target: SocketAddr) -> Vec<SocketAddr> {
     let mut list: Vec<SocketAddr> = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
-        .filter(|i| !i.is_loopback())
+        .filter(|i| broadcasts_on(&i.name, i.is_loopback(), i.is_p2p()))
         .filter_map(|i| match i.addr {
             if_addrs::IfAddr::V4(v4) => v4.broadcast,
             if_addrs::IfAddr::V6(_) => None,
@@ -233,7 +258,7 @@ impl ArtNetOutput {
     pub fn parse_address(address: Option<&str>) -> Result<Option<SocketAddr>, DriverError> {
         klight_model::artnet::parse_address(address)
             .map(|a| a.map(SocketAddr::V4))
-            .map_err(DriverError::Io)
+            .map_err(DriverError::Config)
     }
 }
 
@@ -296,14 +321,22 @@ const POLL_EVERY: Duration = Duration::from_secs(3);
 /// A node that has not answered for this long is gone.
 const NODE_TTL: Duration = Duration::from_secs(10);
 
-#[derive(Default)]
 struct Seen {
     /// One entry per reply source: an Art-Net 4 node with more than 4 ports
     /// answers once per bind index from the same address.
     nodes: BTreeMap<(Ipv4Addr, u8), (ArtNetNode, Instant)>,
+    /// When the node list was last asked for.
+    asked: Instant,
 }
 
 impl Seen {
+    fn new() -> Self {
+        Self {
+            nodes: BTreeMap::new(),
+            asked: Instant::now(),
+        }
+    }
+
     fn record(&mut self, node: ArtNetNode, at: Instant) {
         self.nodes.insert((node.ip, node.bind_index), (node, at));
     }
@@ -342,8 +375,12 @@ fn lock(seen: &Mutex<Seen>) -> std::sync::MutexGuard<'_, Seen> {
     })
 }
 
-/// Looks for Art-Net nodes in the background, for the whole life of the
-/// engine. Dropping it stops the thread.
+/// A scanner nobody asks for nodes stops after this long, freeing the port.
+pub const SCAN_IDLE: Duration = Duration::from_secs(30);
+
+/// Looks for Art-Net nodes in the background while someone asks for them:
+/// after `idle` without a call to [`Self::nodes`] the thread ends and the
+/// port is released. Dropping it stops the thread too.
 pub struct NodeScanner {
     seen: Arc<Mutex<Seen>>,
     stop: Arc<AtomicBool>,
@@ -353,15 +390,15 @@ pub struct NodeScanner {
 impl NodeScanner {
     /// Listens on the Art-Net port and polls the network (broadcast on every
     /// interface) every few seconds. Replies go to port 6454, which the
-    /// scanner takes exclusively: sharing it would make the kernel hand it
-    /// datagrams meant for other Art-Net software on this machine. If another
-    /// program already holds the port the scanner falls back to an ephemeral
-    /// one (nodes that reply to the sender's port still answer) and the
-    /// conflict is logged.
-    pub fn start() -> std::io::Result<Self> {
+    /// scanner takes exclusively while it runs: sharing it would make the
+    /// kernel hand it datagrams meant for other Art-Net software on this
+    /// machine. If another program already holds the port the scanner falls
+    /// back to an ephemeral one (nodes that reply to the sender's port still
+    /// answer) and the conflict is logged.
+    pub fn start(idle: Duration) -> std::io::Result<Self> {
         let poll = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, PORT));
         let art_net = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT));
-        Self::start_on(art_net, poll).or_else(|e| {
+        Self::start_on(art_net, poll, idle).or_else(|e| {
             tracing::warn!(
                 "Art-Net port {PORT} is in use by another program ({e}): \
                  node discovery will only see nodes that reply to the sender's port"
@@ -369,22 +406,24 @@ impl NodeScanner {
             Self::start_on(
                 SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)),
                 poll,
+                idle,
             )
         })
     }
 
     /// Like [`Self::start`] with the address to bind and the one to poll
     /// (tests use the loopback and a free port). The port is not shared.
-    pub fn start_on(bind: SocketAddr, poll: SocketAddr) -> std::io::Result<Self> {
+    pub fn start_on(bind: SocketAddr, poll: SocketAddr, idle: Duration) -> std::io::Result<Self> {
         let socket = UdpSocket::bind(bind)?;
         socket.set_broadcast(true)?;
         socket.set_read_timeout(Some(Duration::from_millis(100)))?;
-        let seen = Arc::new(Mutex::new(Seen::default()));
+        let seen = Arc::new(Mutex::new(Seen::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let (t_seen, t_stop) = (seen.clone(), stop.clone());
+        // The thread owns the socket: the port is released when it ends.
         let handle = std::thread::Builder::new()
             .name("klight-artnet-scan".into())
-            .spawn(move || supervise(&socket, poll, &t_seen, &t_stop))?;
+            .spawn(move || supervise(&socket, poll, idle, &t_seen, &t_stop))?;
         Ok(Self {
             seen,
             stop,
@@ -392,9 +431,64 @@ impl NodeScanner {
         })
     }
 
-    /// The nodes that answered lately, ordered by address.
+    /// The nodes that answered lately, ordered by address. Keeps the scanner
+    /// running for another `idle`.
     pub fn nodes(&self) -> Vec<ArtNetNode> {
-        lock(&self.seen).current(Instant::now())
+        let now = Instant::now();
+        let mut seen = lock(&self.seen);
+        seen.asked = now;
+        seen.current(now)
+    }
+
+    /// Whether the scan goes on (it ends when idle or dropped).
+    pub fn is_running(&self) -> bool {
+        !self.stop.load(Ordering::SeqCst)
+    }
+}
+
+/// Node discovery on demand: the first request for the nodes starts a
+/// [`NodeScanner`], which stops [`SCAN_IDLE`] after the last one. So port 6454
+/// is held only while the Devices screen is open, not for the whole life of
+/// the engine.
+pub struct NodeDiscovery {
+    start: Box<dyn Fn() -> std::io::Result<NodeScanner> + Send + Sync>,
+    scanner: Mutex<Option<NodeScanner>>,
+}
+
+impl Default for NodeDiscovery {
+    fn default() -> Self {
+        Self::with(|| NodeScanner::start(SCAN_IDLE))
+    }
+}
+
+impl NodeDiscovery {
+    /// Uses `start` to create the scanner each time one is needed.
+    pub fn with(start: impl Fn() -> std::io::Result<NodeScanner> + Send + Sync + 'static) -> Self {
+        Self {
+            start: Box::new(start),
+            scanner: Mutex::new(None),
+        }
+    }
+
+    /// The nodes seen so far; starts the scan if it is not running (the
+    /// first answers arrive a moment later).
+    pub fn nodes(&self) -> Vec<ArtNetNode> {
+        let mut slot = self
+            .scanner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !slot.as_ref().is_some_and(NodeScanner::is_running) {
+            // Joins the ended thread first, so its port is free again.
+            *slot = None;
+            match (self.start)() {
+                Ok(s) => *slot = Some(s),
+                Err(e) => {
+                    tracing::warn!("cannot look for Art-Net nodes: {e}");
+                    return Vec::new();
+                }
+            }
+        }
+        slot.as_ref().map(NodeScanner::nodes).unwrap_or_default()
     }
 }
 
@@ -421,10 +515,16 @@ fn pause(d: Duration, stop: &AtomicBool) -> bool {
 
 /// Last line of defence: a panic in the scan restarts it instead of leaving
 /// discovery dead until the program is restarted.
-fn supervise(socket: &UdpSocket, poll: SocketAddr, seen: &Mutex<Seen>, stop: &AtomicBool) {
+fn supervise(
+    socket: &UdpSocket,
+    poll: SocketAddr,
+    idle: Duration,
+    seen: &Mutex<Seen>,
+    stop: &AtomicBool,
+) {
     while !stop.load(Ordering::Relaxed) {
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            scan_loop(socket, poll, seen, stop);
+            scan_loop(socket, poll, idle, seen, stop);
         }));
         if run.is_err() {
             tracing::error!("Art-Net scanner panicked: restarting");
@@ -438,12 +538,23 @@ fn supervise(socket: &UdpSocket, poll: SocketAddr, seen: &Mutex<Seen>, stop: &At
 /// How long the scanner waits after an error before trying again.
 const RETRY_AFTER: Duration = Duration::from_secs(1);
 
-fn scan_loop(socket: &UdpSocket, poll: SocketAddr, seen: &Mutex<Seen>, stop: &AtomicBool) {
+fn scan_loop(
+    socket: &UdpSocket,
+    poll: SocketAddr,
+    idle: Duration,
+    seen: &Mutex<Seen>,
+    stop: &AtomicBool,
+) {
     let poll_packet = encode_poll();
     let mut last_poll: Option<Instant> = None;
     let mut failing = false;
     let mut buf = [0u8; 1024];
     while !stop.load(Ordering::Relaxed) {
+        if lock(seen).asked.elapsed() >= idle {
+            tracing::debug!("nobody asks for Art-Net nodes: scanner stopped");
+            stop.store(true, Ordering::SeqCst);
+            return;
+        }
         if last_poll.is_none_or(|t| t.elapsed() >= POLL_EVERY) {
             if let Err(e) = send_all(socket, &poll_packet, &destinations(poll)) {
                 tracing::debug!("cannot poll Art-Net nodes: {e}");
@@ -583,7 +694,7 @@ mod tests {
 
     #[test]
     fn replies_of_one_node_are_merged() {
-        let mut seen = Seen::default();
+        let mut seen = Seen::new();
         let now = Instant::now();
         for (bind, universe) in [(1u8, 0x05u8), (2, 0x09), (3, 0x0A)] {
             let mut r = sample_reply([10, 0, 0, 7]);
@@ -604,7 +715,7 @@ mod tests {
 
     #[test]
     fn silent_nodes_expire() {
-        let mut seen = Seen::default();
+        let mut seen = Seen::new();
         let now = Instant::now();
         seen.record(
             parse_poll_reply(&sample_reply([10, 0, 0, 7]), Ipv4Addr::LOCALHOST).unwrap(),
@@ -615,7 +726,7 @@ mod tests {
 
     #[test]
     fn a_poisoned_node_list_is_still_usable() {
-        let seen = Arc::new(Mutex::new(Seen::default()));
+        let seen = Arc::new(Mutex::new(Seen::new()));
         let s = seen.clone();
         let _ = std::thread::spawn(move || {
             let _guard = s.lock().unwrap();
@@ -636,5 +747,26 @@ mod tests {
         let spread = destinations(all);
         assert!(!spread.is_empty());
         assert!(spread.iter().all(|d| d.port() == 6454));
+    }
+
+    #[test]
+    fn broadcasts_skip_virtual_interfaces() {
+        assert!(broadcasts_on("eth0", false, false));
+        assert!(broadcasts_on("enp3s0", false, false));
+        assert!(broadcasts_on("wlan0", false, false));
+        assert!(broadcasts_on("br0", false, false), "a bridge of the LAN");
+        assert!(!broadcasts_on("lo", true, false));
+        assert!(!broadcasts_on("ppp0", false, true));
+        for name in [
+            "docker0",
+            "br-1a2b3c",
+            "veth12ab",
+            "virbr0",
+            "tun0",
+            "wg0",
+            "tailscale0",
+        ] {
+            assert!(!broadcasts_on(name, false, false), "{name}");
+        }
     }
 }

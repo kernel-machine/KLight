@@ -16,6 +16,17 @@ pub enum DriverError {
     Timeout,
     #[error("driver not available on this build: {0}")]
     Unsupported(&'static str),
+    /// The assignment itself is wrong (e.g. an Art-Net address that is not
+    /// an IPv4 one, from a hand-edited show file).
+    #[error("invalid output settings: {0}")]
+    Config(String),
+}
+
+impl DriverError {
+    /// Retrying cannot help: only a new assignment can.
+    pub fn is_permanent(&self) -> bool {
+        matches!(self, Self::Config(_) | Self::Unsupported(_))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]

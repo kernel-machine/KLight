@@ -10,7 +10,7 @@ pub mod enttec;
 pub mod fake;
 pub mod manager;
 
-pub use artnet::{ArtNetNode, ArtNetOutput, NodeScanner};
+pub use artnet::{ArtNetNode, ArtNetOutput, NodeDiscovery, NodeScanner};
 pub use driver::{DriverError, DriverState, DriverStatus, FrameTiming, OutputDriver};
 pub use fake::{FakeOutput, Faults, RecordedFrame, Recorder};
 pub use manager::{

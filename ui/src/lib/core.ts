@@ -313,16 +313,20 @@ export const padFromFocus = (x: number, y: number, zoom: number): [number, numbe
 /** Where a zoom knob shows a zoom (0 the whole area, 1 the smallest focus); from the core. */
 export const knobFromZoom = (zoom: number): number => knob_from_zoom(zoom);
 
-/** Whether a frame on page `current` can go a page forward or back (not at the ends unless circular); from the core. */
 /** Art-Net universe a show universe goes to when none is chosen (engine rule). */
 export const artnetDefaultUniverse = (universe: number): number => artnet_default_universe(universe);
-/** A typed Art-Net universe as the engine takes it: null if not a number, else limited to 0..=32767. */
-export const artnetUniverseFromText = (text: string): number | null => artnet_universe_from_text(text) ?? null;
+/** A typed Art-Net universe as the engine takes it: `{ value }` (null for blank, the default), or null when refused (not a whole number in 0..=32767). */
+export const artnetUniverseFromText = (text: string): { value: number | null } | null => {
+  const n = artnet_universe_from_text(text);
+  if (n === -2) return null;
+  return { value: n < 0 ? null : n };
+};
 /** Universe to select when a node is picked: the only one it outputs, else the current one. */
 export const artnetUniverseForNode = (outputs: number[], current: number | null): number | null => {
   const n = artnet_universe_for_node(Uint16Array.from(outputs), current ?? -1);
   return n < 0 ? null : n;
 };
+/** Whether a frame on page `current` can go a page forward or back (not at the ends unless circular); from the core. */
 export const canStepPage = (pages: number, circular: boolean, current: number, forward: boolean): boolean => frame_can_step(pages, circular, current, forward);
 
 /** Whether two widgets can never be shown together (different pages of a frame holding both); from the core. */

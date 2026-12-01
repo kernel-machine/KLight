@@ -21,6 +21,21 @@ pub fn is_port_address(value: u16) -> bool {
     value <= MAX_PORT_ADDRESS
 }
 
+/// Parses a typed port-address: blank is `Ok(None)` (the universe's
+/// default), a whole number in `0..=MAX_PORT_ADDRESS` is taken as it is, and
+/// anything else is refused, never silently changed.
+pub fn parse_port_address(text: &str) -> Result<Option<u16>, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    t.parse::<u16>()
+        .ok()
+        .filter(|v| is_port_address(*v))
+        .map(Some)
+        .ok_or_else(|| format!("not an Art-Net universe (0..={MAX_PORT_ADDRESS}): {t}"))
+}
+
 /// Parses the address of an assignment: an IPv4 address, with a port after a
 /// colon if the node does not listen on the Art-Net one. Empty (or `None`)
 /// means broadcast and gives `Ok(None)`.
@@ -61,6 +76,16 @@ mod tests {
         assert!(is_port_address(0));
         assert!(is_port_address(MAX_PORT_ADDRESS));
         assert!(!is_port_address(MAX_PORT_ADDRESS + 1));
+    }
+
+    #[test]
+    fn typed_port_addresses_are_taken_or_refused() {
+        assert_eq!(parse_port_address(""), Ok(None));
+        assert_eq!(parse_port_address(" 7 "), Ok(Some(7)));
+        assert_eq!(parse_port_address("32767"), Ok(Some(MAX_PORT_ADDRESS)));
+        for bad in ["32768", "40000", "-5", "1.5", "abc"] {
+            assert!(parse_port_address(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

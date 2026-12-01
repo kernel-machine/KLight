@@ -579,13 +579,16 @@ pub fn artnet_default_universe(universe: u32) -> u16 {
     klight_model::artnet::default_port_address(universe)
 }
 
-/// A typed Art-Net universe as the engine accepts it: `None` for text that is
-/// not a number, otherwise the value limited to the 15-bit port-address range.
+/// A typed Art-Net universe as the engine accepts it: the value, `-1` for
+/// blank (the universe's default) or `-2` for text that is refused (not a
+/// whole number in the 15-bit port-address range).
 #[wasm_bindgen]
-pub fn artnet_universe_from_text(text: &str) -> Option<u16> {
-    let n: i64 = text.trim().parse().ok()?;
-    let max = i64::from(klight_model::artnet::MAX_PORT_ADDRESS);
-    u16::try_from(n.clamp(0, max)).ok()
+pub fn artnet_universe_from_text(text: &str) -> i32 {
+    match klight_model::artnet::parse_port_address(text) {
+        Ok(Some(v)) => i32::from(v),
+        Ok(None) => -1,
+        Err(_) => -2,
+    }
 }
 
 /// The Art-Net universe to select when a node is picked: the only one it
