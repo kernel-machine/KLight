@@ -33,7 +33,7 @@ The same pure functions are compiled to WebAssembly for the UI (see
 | `crates/klight-fixtures` | `.qxf` parser, fixture profiles, units ↔ DMX conversions |
 | `crates/klight-engine-core` | Tick loop, layers, HTP/LTP merge, fades, chasers, cue lists, effects, musical clock |
 | `crates/klight-io` | Output drivers (Enttec Pro, Open DMX, fake) and device manager |
-| `crates/klight-input` | MIDI/OSC, mappings, soft takeover, controller profiles, feedback, Ableton Link driver |
+| `crates/klight-input` | MIDI/OSC/OS2L, mappings, soft takeover, controller profiles, feedback, Ableton Link driver |
 | `crates/klight-link` | Ableton Link: safe wrapper of the official C++ library (`vendor/link`, a git submodule) |
 | `crates/klight-persist` | Show files, migrations, atomic writes, backups, autosave |
 | `crates/klight-api` | WebSocket protocol and server |
@@ -175,9 +175,27 @@ What they cover:
   time of every tick and any blocking inside it (a lock, a sleep, I/O). Wall
   time only says whether the machine is fit for the test. A self-check run
   injects faults first and must fail, so the soak can never go blind.
-- **Fuzzing**: the `.qxf` parser, show files, API messages, OSC and MIDI.
+- **Fuzzing**: the `.qxf` parser, show files, API messages, OSC, OS2L and MIDI.
 - **End-to-end tests** (Playwright): the main flows of the UI against a real
   engine.
+
+### OS2L, by hand
+
+The automated tests play the part of the DJ software over TCP. With VirtualDJ,
+after adding the OS2L input in *Devices* (see the user guide):
+
+1. The card of the input shows *connected* (check `dns-sd -B _os2l._tcp` if it
+   does not: the engine advertises the service; `os2lDirectIp` bypasses it).
+2. Choose *VirtualDJ (OS2L)* as tempo source and play a track: the BPM follows
+   the deck, also while pitching, and a beat chaser changes on the beat. Check
+   the bar after a hot cue jump.
+3. Learn `os2l_button` and `os2l_cmd` actions: each press of a pad switches a
+   *Toggle* widget and the pad lights with the console; a *Flash* widget on a
+   button name never used before is held while the pad is; a command pad
+   (`os2l_cmd 1 on`) switches a *Toggle* at each press; `os2l_cmd 1 50%` puts a
+   fader in the middle. `RUST_LOG=info,klight_input=debug` logs what VirtualDJ
+   sends and is told.
+4. Quit VirtualDJ while holding a flash: it is released.
 
 ### Ableton Link, by hand
 
