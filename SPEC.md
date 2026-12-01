@@ -48,8 +48,8 @@ Order of priorities when they conflict:
 2. **Single source of truth: the core.** The show (patch, functions, virtual
    console, input mappings) and its runtime state live in the core. Clients
    draw and send commands; they have no state of their own that affects the output.
-3. **Everything enters through a command queue.** UI, remote clients, MIDI,
-   OSC and keyboard produce typed `Command`s, validated before being applied.
+3. **Everything enters through a command queue.** UI, remote clients, MIDI
+   and keyboard produce typed `Command`s, validated before being applied.
    No component modifies the state directly.
 4. **The update loop is sacred.** Fixed rate, no allocation in the hot path,
    no blocking I/O, no contended locks.
@@ -76,7 +76,7 @@ Order of priorities when they conflict:
 │                                                      │
 │  API server ──► Command queue ──► Show state         │
 │  Input drivers ┘                   │   (immutable    │
-│  (MIDI, OSC)                       │    snapshots)   │
+│  (MIDI)                            │    snapshots)   │
 │                                    ▼                 │
 │                     44 Hz tick loop ──► Universe     │
 │                                    │      merge      │
@@ -110,7 +110,6 @@ Order of priorities when they conflict:
 | `.qxf` parsing | `quick-xml` | QLC+ fixture format |
 | Serial / FTDI | `serialport` (break supported); consider `libftdi1`/D2XX only if needed for Open DMX | Enttec |
 | MIDI | `midir` | Cross-platform |
-| OSC | `rosc` | |
 | Tests | `proptest`, `insta` (snapshots), `cargo-fuzz` | Property, golden, fuzzing |
 | UI | **Tauri 2** + **TypeScript** + **Svelte** | Same UI for desktop and remote |
 | Core logic in the UI | `klight-wasm` (`wasm-bindgen`) | The UI calls the engine's own pure functions; no duplicated logic |
@@ -132,7 +131,7 @@ klight/
 │   ├── klight-fixtures/      # .qxf parser, fixture library, physical units ↔ DMX conversions
 │   ├── klight-engine-core/   # tick loop, layers, merge, function execution. No I/O, injected clock.
 │   ├── klight-io/            # driver trait + Enttec Pro, Open DMX, fake driver
-│   ├── klight-input/         # MIDI, OSC, controller profiles, mappings, feedback
+│   ├── klight-input/         # MIDI, controller profiles, mappings, feedback
 │   ├── klight-link/          # Ableton Link: FFI to the official C++ library (vendor/)
 │   ├── klight-persist/       # show file, schema versions, migrations, atomic writes, autosave
 │   ├── klight-api/           # protocol (message types) + WebSocket server
@@ -551,7 +550,7 @@ only for a fan) and a **Reset**.
   stopped and when it starts again (a tweak survives re-triggering), until
   Reset or a show load. They are restored after a restart. They apply
   wherever the function plays (alone, as a chaser step or in a collection).
-- Each control is mappable to MIDI/OSC (`InputTarget::Animation { widget,
+- Each control is mappable to MIDI (`InputTarget::Animation { widget,
   control }`), the continuous ones with soft takeover like faders (§10.1);
   colors are not continuous: they are set from palette color presets.
 
@@ -700,13 +699,13 @@ structure are rejected. Switching to Design from remote clients requires a PIN.
 
 ### 7.7 Commands
 Exhaustive, serialisable `enum Command`, with a `CommandSource` (local UI,
-remote client with id, MIDI device X, OSC, time source, automation,
+remote client with id, MIDI device X, time source, automation,
 internal). Every command is validated before being applied; an invalid
 command produces a typed error, never a panic. Show editing commands support
 undo/redo.
 
 **Source priority**: every `CommandSource` has a priority. The operator (UI,
-controller, OSC) always takes precedence over automation: a manual action on
+controller) always takes precedence over automation: a manual action on
 a control overrides what automation is doing on that control until the
 operator releases it.
 
@@ -864,7 +863,7 @@ Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
 ## 10. Input (klight-input)
 
 - **Global** inputs, not tied to universes (intentional difference from QLC+).
-- Every device (MIDI, OSC) has its own thread, translates messages into
+- Every MIDI device has its own thread, translates messages into
   `Command`s through the **mappings stored in the show**, and queues them.
 - An input mapped to a widget that is **not visible** (its page, or the page of
   any of its ancestors, is not the current one) is ignored. So the same
@@ -1001,7 +1000,7 @@ Main screens:
 4. **Simple Desk** — **selection**-based programmer: tap a group (or single
    fixtures), then an intention or a palette ("Red", "Drums", 60° fan). Save
    into a scene or update a palette.
-5. **Devices** — global inputs on the left (tempo source, MIDI/OSC,
+5. **Devices** — global inputs on the left (tempo source, MIDI,
    profiles, mappings, MIDI learn) and outputs on the right (interface for
    each universe).
    - The **tempo source** menu (§8.4) opens the inputs, with the state of the
@@ -1010,8 +1009,8 @@ Main screens:
      only named by mappings, so an unplugged controller stays visible): name,
      kind, state (connected, not connected, not configured), feedback profile,
      LED looks (§10.1), number of mappings and an **activity lamp**.
-   - **Mappings are grouped per controller**, sorted by control (notes, CCs,
-     OSC; numerically), collapsible, with a **search box** that filters on the
+   - **Mappings are grouped per controller**, sorted by control (notes, CCs;
+     numerically), collapsible, with a **search box** that filters on the
      control, what it drives and the device. A control that drives several
      things at once is marked, listing what else it drives (the rule is the
      core's, §10).
@@ -1133,7 +1132,7 @@ Every feature is complete only with its tests. Levels:
 3. **Golden tests**: example show + command sequence + virtual clock → DMX
    frames compared with the reference ones in `tests/golden/`.
 4. **Fuzzing** (`cargo-fuzz`) on the `.qxf` parser, show file, API messages,
-   OSC, incoming MIDI SysEx. No input must cause a panic.
+   incoming MIDI SysEx. No input must cause a panic.
 5. **Chaos tests** (`klight-sim`): fake drivers that disconnect, slow down
    or return random errors; clients that disconnect in the middle of a
    command; killing the engine and checking the restore by the supervisor.
@@ -1184,7 +1183,7 @@ Proceed in order. Every milestone ends with green tests on all platforms.
   FX screen (scenes, chasers, cue lists), undo/redo, incoming MIDI clock.
 - **M5 — Virtual console and input**: widget tree and behaviours in the
   core, VC editor, Design/Show mode, MIDI with learn, mappings, soft
-  takeover, controller profiles and color feedback, OSC.
+  takeover, controller profiles and color feedback.
 - **M6 — Effects**: movement effects with distributed phase, fans, matrix
   effects, effects with times in beats, AnimationWidget, XYPad.
 - **M7 — Remote and hardening**: remote clients with authentication and

@@ -31,9 +31,6 @@ pub enum CommandSource {
     Midi {
         device: String,
     },
-    Osc {
-        device: String,
-    },
     /// External tempo source (MIDI clock, Ableton Link bridge, ...).
     TimeSource {
         name: String,
@@ -50,10 +47,9 @@ impl CommandSource {
     pub fn priority(&self) -> u8 {
         match self {
             CommandSource::Internal => 255,
-            CommandSource::LocalUi
-            | CommandSource::Remote { .. }
-            | CommandSource::Midi { .. }
-            | CommandSource::Osc { .. } => 200,
+            CommandSource::LocalUi | CommandSource::Remote { .. } | CommandSource::Midi { .. } => {
+                200
+            }
             CommandSource::TimeSource { .. } => 100,
             CommandSource::Automation { .. } => 10,
         }

@@ -6,7 +6,7 @@ import type { InputDeviceConfig, InputInfo, InputMapping, InputMessage, InputTar
 
 export type ControllerRow = {
   name: string;
-  kind: 'midi' | 'osc' | string;
+  kind: string;
   /** What the system sees now (`status.inputs`). */
   detected: InputInfo | null;
   /** What the show configures (`show.input_devices`). */
@@ -53,12 +53,11 @@ export function grownDevices(prev: Map<string, number>, inputs: InputInfo[]): st
   return inputs.filter((i) => i.events > (prev.get(i.name) ?? i.events)).map((i) => i.name);
 }
 
-const KIND_ORDER = { midi_note: 0, midi_cc: 1, osc: 2 } as const;
+const KIND_ORDER = { midi_note: 0, midi_cc: 1 } as const;
 
-/** Order of controls in a list: notes, then CCs, then OSC; MIDI by channel then number, OSC by path. */
+/** Order of controls in a list: notes, then CCs; by channel then number. */
 export function compareMessages(a: InputMessage, b: InputMessage): number {
   if (a.type !== b.type) return KIND_ORDER[a.type] - KIND_ORDER[b.type];
-  if (a.type === 'osc' && b.type === 'osc') return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
   if (a.type === 'midi_note' && b.type === 'midi_note') return a.channel - b.channel || a.note - b.note;
   if (a.type === 'midi_cc' && b.type === 'midi_cc') return a.channel - b.channel || a.controller - b.controller;
   return 0;

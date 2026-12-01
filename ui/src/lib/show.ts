@@ -190,8 +190,7 @@ export function functionsUnder(show: Show, category: FunctionCategory, folder: n
 /** Short label of a mapped input message, e.g. "CC 7 ch 1". */
 export function describeInputMessage(m: InputMessage): string {
   if (m.type === 'midi_note') return `Note ${m.note} ch ${m.channel + 1}`;
-  if (m.type === 'midi_cc') return `CC ${m.controller} ch ${m.channel + 1}`;
-  return `OSC ${m.path}`;
+  return `CC ${m.controller} ch ${m.channel + 1}`;
 }
 
 /** Widgets of the virtual console, frames' children included. */

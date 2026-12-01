@@ -203,7 +203,7 @@ impl EffectOverrides {
     }
 }
 
-/// A control of an animation widget a MIDI or OSC control can be mapped to
+/// A control of an animation widget a MIDI control can be mapped to
 /// (SPEC §7.6, *Animation widget*). Colors are set with palette buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]

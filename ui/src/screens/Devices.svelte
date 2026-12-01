@@ -71,9 +71,6 @@
 
   // Leaving the screen ends a pending learn.
   $effect(() => () => learnAbort?.abort());
-
-  let newOscName = $state('OSC');
-  let newOscPort = $state(9000);
 </script>
 
 <div class="devices">
@@ -82,15 +79,7 @@
     <TempoSource />
     {#each rows as row (row.name)}
       <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
-    {:else}<span class="muted">No MIDI/OSC devices.</span>{/each}
-    <details class="add">
-      <summary>Add an OSC listener</summary>
-      <div class="row">
-        <input bind:value={newOscName} aria-label="OSC listener name" style="width:120px" />
-        <input type="number" bind:value={newOscPort} aria-label="OSC port" style="width:90px" />
-        <button onclick={() => saveDevices([...show.input_devices, { name: newOscName, kind: { type: 'osc', port: newOscPort }, profile: null, feedback_active: null, feedback_inactive: null }])}>Add</button>
-      </div>
-    </details>
+    {:else}<span class="muted">No MIDI devices.</span>{/each}
     <h3>Map a control</h3>
     <div class="box">
       <div class="row">
@@ -119,6 +108,4 @@
   .devices { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; align-items: start; }
   @media (max-width: 900px) { .devices { grid-template-columns: 1fr; } }
   .box { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
-  .add { margin: 4px 0 8px; }
-  .add summary { cursor: pointer; }
 </style>

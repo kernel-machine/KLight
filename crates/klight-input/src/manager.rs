@@ -1,8 +1,7 @@
-//! Input manager: device threads (MIDI with hot-plug, OSC), mapping to
+//! Input manager: device threads (MIDI with hot-plug), mapping to
 //! commands, MIDI learn and controller feedback.
 
 use std::collections::BTreeMap;
-use std::net::UdpSocket;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
-use klight_model::input_map::{InputDeviceKind, InputMessage};
+use klight_model::input_map::InputMessage;
 use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show, WidgetId};
 
 use crate::feedback::{ControllerProfile, FeedbackTime, FeedbackTracker};
@@ -66,10 +65,6 @@ enum Raw {
         device: String,
         bytes: Vec<u8>,
         at_us: u64,
-    },
-    Osc {
-        device: String,
-        bytes: Vec<u8>,
     },
     Bridge {
         client: ClientId,
@@ -141,16 +136,6 @@ impl InputManager {
                         guarded("midi scanner", &stop, || {
                             midi_scan_loop(&*host, &tx, &shared, &stop)
                         });
-                    })?,
-            );
-        }
-        {
-            let (stop, shared, tx, host) = (stop.clone(), shared.clone(), tx.clone(), host.clone());
-            threads.push(
-                std::thread::Builder::new()
-                    .name("klight-osc".into())
-                    .spawn(move || {
-                        guarded("osc", &stop, || osc_supervisor(&*host, &tx, &shared, &stop));
                     })?,
             );
         }
@@ -363,12 +348,6 @@ fn mapper_loop<H: InputHost + ?Sized>(
                             src,
                             at_us,
                         )
-                    }
-                    Raw::Osc { device, bytes } => {
-                        let src = CommandSource::Osc {
-                            device: device.clone(),
-                        };
-                        (device, crate::osc::decode(&bytes), src, host.now_us())
                     }
                     Raw::Bridge {
                         client,
@@ -583,64 +562,6 @@ fn midi_scan_loop<H: InputHost + ?Sized>(
         let until = Instant::now() + Duration::from_secs(1);
         while Instant::now() < until && !stop.load(Ordering::Relaxed) {
             std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-}
-
-/// Keeps one listener thread per configured OSC device.
-fn osc_supervisor<H: InputHost + ?Sized>(
-    host: &H,
-    tx: &Sender<Raw>,
-    shared: &Shared,
-    stop: &AtomicBool,
-) {
-    let mut sockets: BTreeMap<String, (u16, UdpSocket)> = BTreeMap::new();
-    let mut buf = vec![0u8; 65_536];
-    let mut last_check = Instant::now() - Duration::from_secs(10);
-    while !stop.load(Ordering::Relaxed) {
-        if last_check.elapsed() >= Duration::from_secs(1) {
-            last_check = Instant::now();
-            let show = host.show();
-            let wanted: BTreeMap<String, u16> = show
-                .input_devices
-                .iter()
-                .filter_map(|d| match d.kind {
-                    InputDeviceKind::Osc { port } => Some((d.name.clone(), port)),
-                    InputDeviceKind::Midi => None,
-                })
-                .collect();
-            sockets.retain(|name, (port, _)| wanted.get(name) == Some(port));
-            for (name, port) in wanted {
-                if sockets.contains_key(&name) {
-                    continue;
-                }
-                match UdpSocket::bind(("0.0.0.0", port)).and_then(|s| {
-                    s.set_nonblocking(true)?;
-                    Ok(s)
-                }) {
-                    Ok(s) => {
-                        set_status(shared, &name, "osc", true);
-                        sockets.insert(name, (port, s));
-                    }
-                    Err(e) => {
-                        set_status(shared, &name, "osc", false);
-                        tracing::warn!(device = name, port, "cannot bind OSC port: {e}");
-                    }
-                }
-            }
-        }
-        let mut any = false;
-        for (name, (_, sock)) in &sockets {
-            while let Ok((n, _)) = sock.recv_from(&mut buf) {
-                any = true;
-                let _ = tx.try_send(Raw::Osc {
-                    device: name.clone(),
-                    bytes: buf.get(..n).map(<[u8]>::to_vec).unwrap_or_default(),
-                });
-            }
-        }
-        if !any {
-            std::thread::sleep(Duration::from_millis(2));
         }
     }
 }

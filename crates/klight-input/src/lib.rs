@@ -1,4 +1,4 @@
-//! Global inputs (MIDI, OSC): mappings stored in the show, soft takeover,
+//! Global inputs (MIDI): mappings stored in the show, soft takeover,
 //! MIDI learn, controller profiles and colored feedback.
 
 pub mod feedback;
@@ -7,7 +7,6 @@ mod link;
 pub mod manager;
 pub mod mapping;
 pub mod midi;
-pub mod osc;
 
 use std::collections::BTreeMap;
 use std::path::Path;

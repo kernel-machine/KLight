@@ -1,4 +1,4 @@
-//! Global input mappings (MIDI/OSC → actions), stored in the show.
+//! Global input mappings (MIDI → actions), stored in the show.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,9 +16,6 @@ pub enum InputMessage {
     MidiCc {
         channel: u8,
         controller: u8,
-    },
-    Osc {
-        path: String,
     },
 }
 
@@ -74,7 +71,7 @@ impl InputTarget {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct InputMapping {
     pub id: MappingId,
-    /// Device name (MIDI port name or OSC listener name). Devices are
+    /// Device name (MIDI port name). Devices are
     /// matched by name so they are recognised after hot-plug.
     pub device: String,
     pub message: InputMessage,
@@ -86,7 +83,6 @@ pub struct InputMapping {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputDeviceKind {
     Midi,
-    Osc { port: u16 },
 }
 
 /// What a controller LED does in one widget state, chosen by the user among

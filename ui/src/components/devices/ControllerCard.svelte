@@ -23,7 +23,6 @@
   const prof = $derived(cfg ? profiles.find((p) => p.id === cfg.device.profile) : undefined);
   const state = $derived(!row.detected?.connected ? 'not connected' : row.config ? 'connected' : 'not configured');
   const badge = $derived(state === 'connected' ? 'ok' : state === 'not connected' ? 'danger' : 'muted');
-  const kindLabel = $derived(cfg?.device.kind.type === 'osc' ? `OSC :${cfg.device.kind.port}` : row.kind === 'osc' ? 'OSC' : 'MIDI');
 
   /** Menu value of an LED behaviour: '' = profile default, 'off', or 'c<channel>'. */
   const lookKey = (b: LedBehavior | null | undefined) => (!b ? '' : b.type === 'off' ? 'off' : `c${b.channel}`);
@@ -33,14 +32,14 @@
     if (cfg) save(devices.map((x, j) => (j === cfg.index ? { ...x, ...change } : x)));
   };
   const setUp = () =>
-    save([...devices, { name: row.name, kind: row.kind === 'osc' ? { type: 'osc', port: 9000 } : { type: 'midi' }, profile: null, feedback_active: null, feedback_inactive: null }]);
+    save([...devices, { name: row.name, kind: { type: 'midi' }, profile: null, feedback_active: null, feedback_inactive: null }]);
 </script>
 
 <div class="card">
   <div class="row">
     <i class="lamp" class:on={lit} aria-label="Activity"></i>
     <b class="grow">{row.name}</b>
-    <span class="muted">{kindLabel}</span>
+    <span class="muted">MIDI</span>
     <span class="badge {badge}">{state}</span>
     <span class="muted" title="Mappings that use this controller">{row.mappings} {row.mappings === 1 ? 'mapping' : 'mappings'}</span>
     {#if cfg}

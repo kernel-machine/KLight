@@ -5,7 +5,7 @@ import type { MappingId } from "./MappingId";
 
 export type InputMapping = { id: MappingId, 
 /**
- * Device name (MIDI port name or OSC listener name). Devices are
+ * Device name (MIDI port name). Devices are
  * matched by name so they are recognised after hot-plug.
  */
 device: string, message: InputMessage, target: InputTarget, };

@@ -180,9 +180,6 @@ fn only_time_sources_report_the_time() {
         CommandSource::Midi {
             device: "pad".into(),
         },
-        CommandSource::Osc {
-            device: "desk".into(),
-        },
         CommandSource::Automation {
             name: "sync".into(),
         },

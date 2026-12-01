@@ -15,11 +15,6 @@ use crate::midi::MidiEvent;
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputEvent {
     Midi(MidiEvent),
-    /// OSC message with its first numeric argument (if any), normalised by the sender.
-    Osc {
-        path: String,
-        value: Option<f32>,
-    },
 }
 
 impl InputEvent {
@@ -55,13 +50,7 @@ impl InputEvent {
                 },
                 f32::from(*value) / 127.0,
             )),
-            InputEvent::Osc { path, value } => Some((
-                InputMessage::Osc { path: path.clone() },
-                value
-                    .filter(|v| v.is_finite())
-                    .map_or(1.0, |v| v.clamp(0.0, 1.0)),
-            )),
-            _ => None,
+            InputEvent::Midi(_) => None,
         }
     }
 }

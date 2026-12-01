@@ -37,12 +37,6 @@ test = false
 doc = false
 
 [[bin]]
-name = "osc"
-path = "fuzz_targets/osc.rs"
-test = false
-doc = false
-
-[[bin]]
 name = "midi"
 path = "fuzz_targets/midi.rs"
 test = false

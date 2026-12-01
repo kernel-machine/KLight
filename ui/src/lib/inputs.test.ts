@@ -53,9 +53,8 @@ describe('controllerRows', () => {
   });
 
   it('takes the kind from the detected input, else from the config, else midi', () => {
-    const osc = dev('O', { kind: { type: 'osc', port: 9000 } });
-    expect(controllerRows([], [osc], [])[0].kind).toBe('osc');
-    expect(controllerRows([info('O', { kind: 'osc' })], [], [])[0].kind).toBe('osc');
+    expect(controllerRows([info('O', { kind: 'other' })], [], [])[0].kind).toBe('other');
+    expect(controllerRows([], [dev('M')], [])[0].kind).toBe('midi');
     expect(controllerRows([], [], [map(1, 'X')])[0].kind).toBe('midi');
   });
 
@@ -82,12 +81,11 @@ describe('grownDevices', () => {
 
 const cc = (channel: number, controller: number): InputMessage => ({ type: 'midi_cc', channel, controller });
 const note = (channel: number, n: number): InputMessage => ({ type: 'midi_note', channel, note: n });
-const osc = (path: string): InputMessage => ({ type: 'osc', path });
 const sortMsgs = (ms: InputMessage[]) => [...ms].sort(compareMessages);
 
 describe('compareMessages', () => {
-  it('puts notes before CCs before OSC', () => {
-    expect(sortMsgs([osc('/a'), cc(0, 1), note(0, 60)])).toEqual([note(0, 60), cc(0, 1), osc('/a')]);
+  it('puts notes before CCs', () => {
+    expect(sortMsgs([cc(0, 1), note(0, 60)])).toEqual([note(0, 60), cc(0, 1)]);
   });
   it('compares numbers numerically', () => {
     expect(sortMsgs([cc(0, 10), cc(0, 2)])).toEqual([cc(0, 2), cc(0, 10)]);
@@ -95,9 +93,6 @@ describe('compareMessages', () => {
   });
   it('orders by channel first, then number', () => {
     expect(sortMsgs([cc(1, 1), cc(0, 9)])).toEqual([cc(0, 9), cc(1, 1)]);
-  });
-  it('orders OSC by path', () => {
-    expect(sortMsgs([osc('/b'), osc('/a')])).toEqual([osc('/a'), osc('/b')]);
   });
   it('keeps the original order of equal messages (stable)', () => {
     const a: InputMapping = { ...map(1, 'A'), message: cc(0, 5) };

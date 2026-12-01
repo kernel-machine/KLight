@@ -69,7 +69,7 @@ value, it's in the scene. Undo is always one click away.
 - **Musical clock**: tap tempo, incoming MIDI clock or **Ableton Link**,
   chasers and effects that follow the beat.
 - **Controllers**: MIDI with *learn*, soft takeover and LED color feedback
-  (QLC+ controller profiles), and OSC.
+  (QLC+ controller profiles).
 - **Outputs**: Enttec DMX USB Pro and Enttec Open DMX, with hot-plug.
 - **Remote**: open the interface from a tablet or a phone, with permissions
   (full, playback, read-only).
