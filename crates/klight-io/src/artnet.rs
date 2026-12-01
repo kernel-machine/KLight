@@ -146,7 +146,8 @@ pub fn parse_poll_reply(packet: &[u8], from: Ipv4Addr) -> Option<ArtNetNode> {
         output_universes,
         input_universes,
         style: *packet.get(200)?,
-        bind_index: packet.get(212).copied().unwrap_or(0),
+        // BindIndex is byte 211 (byte 212 is Status2).
+        bind_index: packet.get(211).copied().unwrap_or(0),
     })
 }
 
@@ -186,8 +187,11 @@ pub fn destinations(target: SocketAddr) -> Vec<SocketAddr> {
     if *t.ip() != Ipv4Addr::BROADCAST {
         return vec![target];
     }
-    let mut list: Vec<SocketAddr> = if_addrs::get_if_addrs()
-        .unwrap_or_default()
+    let interfaces = if_addrs::get_if_addrs().unwrap_or_else(|e| {
+        tracing::warn!("cannot list the network interfaces ({e}): broadcasting on the default one");
+        Vec::new()
+    });
+    let mut list: Vec<SocketAddr> = interfaces
         .into_iter()
         .filter(|i| broadcasts_on(&i.name, i.is_loopback(), i.is_p2p()))
         .filter_map(|i| match i.addr {
@@ -496,7 +500,9 @@ impl Drop for NodeScanner {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(h) = self.handle.take() {
-            let _ = h.join();
+            if h.join().is_err() {
+                tracing::error!("the Art-Net node scanner thread panicked");
+            }
         }
     }
 }
@@ -699,7 +705,8 @@ mod tests {
         for (bind, universe) in [(1u8, 0x05u8), (2, 0x09), (3, 0x0A)] {
             let mut r = sample_reply([10, 0, 0, 7]);
             r[190] = universe;
-            r[212] = bind;
+            r[211] = bind; // BindIndex
+            r[212] = 0x0E; // Status2, the same in every reply
             seen.record(parse_poll_reply(&r, Ipv4Addr::LOCALHOST).unwrap(), now);
         }
         seen.record(

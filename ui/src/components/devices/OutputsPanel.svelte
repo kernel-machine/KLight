@@ -56,7 +56,9 @@
   // Text the engine would refuse is not sent: the field goes back to the current universe.
   function setPortAddress(u: Universe, input: HTMLInputElement) {
     if (!u.output) return;
-    const typed = artnetUniverseFromText(input.value);
+    // A number field reports text it cannot parse as "", which would read as
+    // a blank field (back to the default): refuse it instead.
+    const typed = input.validity.badInput ? null : artnetUniverseFromText(input.value);
     if (!typed) {
       input.value = String(u.output.artnet_universe ?? '');
       return;

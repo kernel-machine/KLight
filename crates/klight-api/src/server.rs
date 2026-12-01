@@ -284,12 +284,16 @@ async fn ports(State(s): State<AppState>) -> impl IntoResponse {
 }
 
 async fn artnet_nodes(State(s): State<AppState>) -> impl IntoResponse {
-    let list: Vec<ArtNetNodeInfo> = s
-        .hooks
-        .artnet_nodes
-        .as_ref()
-        .map(|f| f())
-        .unwrap_or_default();
+    // Starting the scanner binds a socket and spawns a thread, behind a
+    // mutex: keep it off the async workers.
+    let f = s.hooks.artnet_nodes.clone();
+    let list: Vec<ArtNetNodeInfo> =
+        tokio::task::spawn_blocking(move || f.map(|f| f()).unwrap_or_default())
+            .await
+            .unwrap_or_else(|e| {
+                tracing::error!("Art-Net node list failed: {e}");
+                Vec::new()
+            });
     Json(list)
 }
 
