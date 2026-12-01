@@ -355,6 +355,7 @@ async fn keys_held_by_a_client_are_released_when_it_disconnects() {
         }),
         learn: None,
         ports: None,
+        artnet_nodes: None,
         input_profiles: None,
         takeovers: None,
     };
@@ -422,6 +423,7 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
         }),
         learn: None,
         ports: None,
+        artnet_nodes: None,
         input_profiles: None,
         takeovers: None,
     };
