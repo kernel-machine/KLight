@@ -19,12 +19,26 @@
     children: Snippet;
     footer?: Snippet;
   } = $props();
+
+  // An Escape a control inside already handled (e.g. closing its own popup)
+  // does not close the dialog too.
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape' && !e.defaultPrevented) onclose();
+  }
+
+  // A modal takes the focus when it opens, unless something inside already has
+  // it, and gives it back to where it was when it closes.
+  function takeFocus(node: HTMLElement) {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!node.contains(document.activeElement)) node.focus();
+    return { destroy: () => before?.isConnected && before.focus() };
+  }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
+<svelte:window {onkeydown} />
 
 <div class="backdrop" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-label={title} style:width={`min(${width}px, 94vw)`}>
+  <div class="dialog" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" use:takeFocus style:width={`min(${width}px, 94vw)`}>
     <header>
       <div class="grow">
         <div class="title">{title}</div>
@@ -39,6 +53,7 @@
 
 <style>
   .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 40; }
+  .dialog:focus { outline: none; }
   .dialog { max-height: 82vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6); }
   header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
   .grow { flex: 1; min-width: 0; }
