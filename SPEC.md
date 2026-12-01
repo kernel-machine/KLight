@@ -988,16 +988,18 @@ drive the lights. kLight is the server side.
   has. A command (`os2l_cmd 1 on`, also with `while_pressed`) is sent at the
   press only.
 - **`btn`** (`os2l_button "name"`) is a control named by its name and page, both
-  as received. **Every message is a press, whatever its state**: it switches a
-  Toggle, Palette or Blackout button (or the global blackout, an animation's
-  Start/Stop) and does the action of any other. So a VirtualDJ pad is a toggle,
-  and the same with `while_pressed` acts while held and never works backwards.
-  Only on a *momentary* target (Flash and Palette flash buttons) the state
+  as received. **Every message of a switch is a press, whatever its state**: it
+  switches a Toggle, Palette or Blackout button (or the global blackout, an
+  animation's Start/Stop) and does the action of any other. So a VirtualDJ pad is
+  a toggle, and the same with `while_pressed` acts while held and never works
+  backwards. A switch is a button that was sent a light since the software
+  connected; of **any other button only `on` is a press**, so that one hit acts
+  once. On a *momentary* target (Flash and Palette flash buttons) the state
   counts: `on` presses and `off` releases. What switches is switched by the
   engine (`ToggleBlackout`, `ToggleFunction`, a widget press), so that two
   messages close together never act on the same state. It does not drive levels:
-  mapped to the grand master it does nothing. The `off` that releases a press
-  just learned does nothing.
+  mapped to the grand master it does nothing. When a button that is not a switch
+  yet is learned, the `off` that releases that press does nothing.
 - **`cmd`** (`os2l_cmd id value`) is a control named by its id; `param` 0..100 is
   the value 0..1. It **sets** faders, knobs and speed dials at once, with **no
   soft takeover** (it is often sent from a point of the track). On anything else
@@ -1005,14 +1007,18 @@ drive the lights. kLight is the server side.
   press switches or does the action as a `btn` message does; a momentary target
   is released by a value below 50 or, if none comes, by the next press.
 - Mappings, learn, pages and priority (operator) are those of every input.
-- **Feedback**: each mapped `btn` of a visible target that is not momentary is
-  sent `{"evt":"feedback","name":…,"state":"on"|"off"}` (with `page` when it has
-  one) when its light changes, all of them when a client connects, and again
-  shortly after the client presses it. A paused function counts as on, without
-  blinking. A momentary target is **told nothing**, so that the software keeps
-  sending its release. `cmd` has no feedback.
+- **Feedback**: each mapped `btn` of a visible target that is neither momentary
+  nor on the beat is sent `{"evt":"feedback","name":…,"state":"on"|"off"}` (with
+  `page` when it has one) when its light changes, all of them when a client
+  connects, and again shortly after the client presses it. A paused function
+  counts as on, without blinking. A momentary target is **told nothing**, so that
+  the software keeps sending its release, and so is a target that flashes on the
+  beat (tap tempo, speed dial), which would switch the pad under the operator.
+  A button that loses its light is told `off`; if that cannot be sent, or no
+  client is connected, it is told later. `cmd` has no feedback.
 - When a client disconnects, what it was holding on momentary targets is
-  **released**, so that a flash never stays lit. Nothing is switched.
+  **released**, so that a flash never stays lit; so is all that is held if the
+  OS2L thread restarts. Nothing is switched.
 - **`beat`** feeds the musical clock (§8.4); `strength` is ignored.
 
 ---

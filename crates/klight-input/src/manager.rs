@@ -1,7 +1,7 @@
 //! Input manager: device threads (MIDI with hot-plug, OSC, OS2L), mapping to
 //! commands, learn and feedback.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::UdpSocket;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::{Receiver, Sender, TrySendError};
 use klight_model::input_map::{InputDeviceKind, InputMessage};
 use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show, WidgetId};
 
@@ -19,9 +19,8 @@ use crate::midi::{self, MidiEvent};
 use crate::os2l::{self, Message as Os2lMessage};
 use crate::os2l_server;
 
-/// How long a button event waits for room in the queue: one that is lost could
-/// leave a flash lit.
-const OS2L_QUEUE_WAIT: Duration = Duration::from_millis(200);
+/// How many OS2L events wait for a mapper that is behind, besides its queue.
+const OS2L_BACKLOG: usize = 4096;
 /// How long after a button of DJ software is learned its `off` is taken for
 /// the release of that press.
 const LEARNED_RELEASE: Duration = Duration::from_secs(3);
@@ -97,6 +96,12 @@ enum Raw {
     Os2lConnected {
         device: String,
     },
+    /// The last DJ software of a device went away.
+    Os2lEmpty {
+        device: String,
+    },
+    /// The OS2L thread (re)started: it has no connection, whatever it had.
+    Os2lStarted,
 }
 
 #[derive(Default)]
@@ -450,6 +455,21 @@ fn mapper_loop<H: InputHost + ?Sized>(
                         buttons.entry(device).or_default().resync();
                         continue;
                     }
+                    Raw::Os2lEmpty { device } => {
+                        mapper.forget_lights(&device);
+                        continue;
+                    }
+                    Raw::Os2lStarted => {
+                        for (device, commands) in mapper.all_dj_gone(&show) {
+                            for cmd in commands {
+                                let source = CommandSource::Os2l {
+                                    device: device.clone(),
+                                };
+                                host.submit(source, cmd);
+                            }
+                        }
+                        continue;
+                    }
                 };
                 for ev in events {
                     if let InputEvent::Midi(MidiEvent::Clock) = ev {
@@ -464,7 +484,10 @@ fn mapper_loop<H: InputHost + ?Sized>(
                     if let Some(message) = note_event(shared, &device, &ev) {
                         let reply = shared.learn.lock().ok().and_then(|mut l| l.take());
                         if let Some(reply) = reply {
-                            if matches!(ev, InputEvent::Os2lButton { on: true, .. }) {
+                            // A switch sends no release.
+                            if matches!(ev, InputEvent::Os2lButton { on: true, .. })
+                                && !mapper.is_switch(&device, &message)
+                            {
                                 learned = Some((device.clone(), message.clone(), Instant::now()));
                             }
                             reply(Learned {
@@ -474,8 +497,8 @@ fn mapper_loop<H: InputHost + ?Sized>(
                             continue;
                         }
                     }
-                    // Every message of such a button presses what it drives:
-                    // the release of the press that taught it must not.
+                    // The button may be told a light, and so be taken for a
+                    // switch, before it is let go: that release presses nothing.
                     if is_release_of(&ev, &device, &mut learned) {
                         continue;
                     }
@@ -512,17 +535,23 @@ fn mapper_loop<H: InputHost + ?Sized>(
                 .unwrap_or_default();
             for dev in &show.input_devices {
                 if matches!(dev.kind, InputDeviceKind::Os2l { .. }) {
-                    // DJ software has its own protocol, and no profile.
+                    // DJ software has its own protocol, and no profile. With
+                    // none connected, nothing counts as told.
+                    if !is_connected(shared, &dev.name) {
+                        continue;
+                    }
                     let tracker = buttons.entry(dev.name.clone()).or_default();
                     let time = FeedbackTime { blink_on, beat };
-                    for light in tracker.update(&show, &rt, &dev.name, time) {
+                    let mut lights = tracker.update(&show, &rt, &dev.name, time).into_iter();
+                    while let Some(light) = lights.next() {
                         tracing::debug!(device = dev.name, ?light, "OS2L feedback");
                         let bytes = os2l::feedback(&light.name, &light.page, light.on);
                         if to_os2l.try_send((dev.name.clone(), bytes)).is_err() {
-                            // Dropped: say everything again later.
-                            tracker.resync();
+                            // Dropped: this one and the rest are said later.
+                            tracker.lost(std::iter::once(light).chain(lights));
                             break;
                         }
+                        mapper.light_told(&dev.name, light.message());
                     }
                     continue;
                 }
@@ -748,6 +777,11 @@ fn os2l_loop<H: InputHost + ?Sized>(
 ) {
     let mut server = os2l_server::Server::advertised();
     let mut events = Vec::new();
+    let mut queue = Backlog::new(tx);
+    // After a panic the connections of the previous run are gone, and nothing
+    // said so: no input is connected, and nothing stays held.
+    disconnect_all(shared, "os2l");
+    queue.push(Raw::Os2lStarted);
     let mut last_check: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
         if last_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
@@ -767,7 +801,7 @@ fn os2l_loop<H: InputHost + ?Sized>(
             }
             // What closing did, before the removed inputs are dropped.
             for event in events.drain(..) {
-                os2l_event(host, tx, shared, event);
+                os2l_event(host, &mut queue, shared, event);
             }
             forget_removed(shared, "os2l", &wanted);
             // Every wanted input is listed, connected once a client is.
@@ -778,10 +812,11 @@ fn os2l_loop<H: InputHost + ?Sized>(
         while let Ok((device, bytes)) = feedback.try_recv() {
             server.send(&device, &bytes);
         }
+        queue.flush();
         server.poll(&mut events);
         let idle = events.is_empty();
         for event in events.drain(..) {
-            os2l_event(host, tx, shared, event);
+            os2l_event(host, &mut queue, shared, event);
         }
         if idle {
             std::thread::sleep(Duration::from_millis(2));
@@ -789,23 +824,62 @@ fn os2l_loop<H: InputHost + ?Sized>(
     }
 }
 
+/// The events of OS2L on their way to the mapper, in order. The thread that
+/// reads them carries the beats too, so it never waits for room in the queue:
+/// what finds it full stays here (one that is lost could leave a flash lit).
+struct Backlog<'a> {
+    tx: &'a Sender<Raw>,
+    waiting: VecDeque<Raw>,
+}
+
+impl<'a> Backlog<'a> {
+    fn new(tx: &'a Sender<Raw>) -> Self {
+        Self {
+            tx,
+            waiting: VecDeque::new(),
+        }
+    }
+
+    fn push(&mut self, raw: Raw) {
+        if self.waiting.len() >= OS2L_BACKLOG {
+            tracing::warn!("input queue full: OS2L event dropped");
+        } else {
+            self.waiting.push_back(raw);
+        }
+        self.flush();
+    }
+
+    /// Hands over what there is room for.
+    fn flush(&mut self) {
+        while let Some(raw) = self.waiting.pop_front() {
+            match self.tx.try_send(raw) {
+                Ok(()) => {}
+                Err(TrySendError::Full(raw)) => {
+                    self.waiting.push_front(raw);
+                    break;
+                }
+                // The mapper is gone: the engine is stopping.
+                Err(TrySendError::Disconnected(_)) => self.waiting.clear(),
+            }
+        }
+    }
+}
+
 fn os2l_event<H: InputHost + ?Sized>(
     host: &H,
-    tx: &Sender<Raw>,
+    queue: &mut Backlog,
     shared: &Shared,
     event: os2l_server::Event,
 ) {
-    let queue = |raw| {
-        if tx.send_timeout(raw, OS2L_QUEUE_WAIT).is_err() {
-            tracing::warn!("input queue full: OS2L event dropped");
-        }
-    };
     match event {
         os2l_server::Event::Connected { device } => {
             set_status(shared, &device, "os2l", true);
-            queue(Raw::Os2lConnected { device });
+            queue.push(Raw::Os2lConnected { device });
         }
-        os2l_server::Event::Empty { device } => set_status(shared, &device, "os2l", false),
+        os2l_server::Event::Empty { device } => {
+            set_status(shared, &device, "os2l", false);
+            queue.push(Raw::Os2lEmpty { device });
+        }
         os2l_server::Event::Received {
             device,
             message: Os2lMessage::Beat { bpm, pos, change },
@@ -825,13 +899,29 @@ fn os2l_event<H: InputHost + ?Sized>(
             // written: the log shows it.
             tracing::debug!(device, ?message, "OS2L received");
             if let Some(event) = message.into_event() {
-                queue(Raw::Os2l { device, event });
+                queue.push(Raw::Os2l { device, event });
             }
         }
-        os2l_server::Event::Released { device, control } => queue(Raw::Os2l {
+        os2l_server::Event::Released { device, control } => queue.push(Raw::Os2l {
             device,
             event: InputEvent::Gone(control),
         }),
+    }
+}
+
+fn is_connected(shared: &Shared, name: &str) -> bool {
+    shared
+        .statuses
+        .lock()
+        .is_ok_and(|s| s.get(name).is_some_and(|d| d.connected))
+}
+
+/// Marks the devices of a kind as not connected.
+fn disconnect_all(shared: &Shared, kind: &str) {
+    if let Ok(mut s) = shared.statuses.lock() {
+        s.values_mut()
+            .filter(|d| d.kind == kind)
+            .for_each(|d| d.connected = false);
     }
 }
 
@@ -856,6 +946,59 @@ fn forget_removed(shared: &Shared, kind: &str, wanted: &BTreeMap<String, u16>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct NoHost;
+
+    impl InputHost for NoHost {
+        fn show(&self) -> Arc<Show> {
+            Arc::new(Show::new("t"))
+        }
+        fn runtime(&self) -> Arc<RuntimeSnapshot> {
+            Arc::default()
+        }
+        fn submit(&self, _: CommandSource, _: Command) {}
+        fn now_us(&self) -> u64 {
+            0
+        }
+        fn beat(&self) -> f64 {
+            0.0
+        }
+        fn fader_levels(&self) -> Vec<(WidgetId, f32)> {
+            Vec::new()
+        }
+        fn send_bridge(&self, _: ClientId, _: &str, _: Vec<u8>) {}
+    }
+
+    /// The thread that reads OS2L carries the beats, timed as they are
+    /// handled: a mapper that is behind must not hold it up.
+    #[test]
+    fn a_full_mapper_queue_does_not_hold_up_the_beats() {
+        let shared = Shared::default();
+        let (tx, rx) = crossbeam_channel::bounded::<Raw>(1);
+        let mut queue = Backlog::new(&tx);
+        let started = Instant::now();
+        for id in 1..=3 {
+            let event = os2l_server::Event::Received {
+                device: "dj".into(),
+                message: Os2lMessage::Command { id, param: 50.0 },
+            };
+            os2l_event(&NoHost, &mut queue, &shared, event);
+        }
+        assert!(started.elapsed() < Duration::from_millis(100));
+        // Nothing is lost: all arrive, in order, as the mapper makes room.
+        let mut got = Vec::new();
+        while let Ok(raw) = rx.try_recv() {
+            if let Raw::Os2l {
+                event: InputEvent::Os2lCmd { id, .. },
+                ..
+            } = raw
+            {
+                got.push(id);
+            }
+            queue.flush();
+        }
+        assert_eq!(got, vec![1, 2, 3]);
+    }
 
     #[test]
     fn events_are_counted_per_device() {

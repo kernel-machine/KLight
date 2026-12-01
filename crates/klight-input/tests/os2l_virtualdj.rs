@@ -125,6 +125,7 @@ impl Dj {
         for _ in 0..8 {
             let time = FeedbackTime::default();
             for light in self.feedback.update(&self.show, &self.rt, DEVICE, time) {
+                self.mapper.light_told(DEVICE, light.message());
                 self.told = Some(light.on);
             }
         }
@@ -309,6 +310,25 @@ fn a_command_pad_on_a_flash_widget_turns_it_on_and_off() {
     }
 }
 
+/// A button VirtualDJ was told nothing about says `on` and then `off` at one
+/// hit: what it switches is switched once, whatever else it drives.
+#[test]
+fn a_pad_told_no_light_acts_once_a_hit() {
+    let flash_first = show(
+        ButtonAction::Flash,
+        &[
+            (dark(), InputTarget::Widget { id: W }),
+            (dark(), InputTarget::Blackout),
+        ],
+    );
+    let mut dj = Dj::connect(flash_first);
+    for n in 1..=3 {
+        dj.press_pad();
+        assert_eq!(dj.told, None);
+        assert_eq!(dj.rt.state.blackout, n % 2 == 1, "hit {n}");
+    }
+}
+
 /// Messages that arrive together are decided before the engine applied the
 /// first: each still switches.
 #[test]
@@ -345,6 +365,7 @@ fn messages_that_arrive_together_each_switch() {
         }),
     });
     let mut m = Mapper::new();
+    m.light_told(DEVICE, dark());
     for on in [true, false] {
         let event = InputEvent::Os2lButton {
             name: "blackout".into(),
@@ -364,9 +385,10 @@ fn messages_that_arrive_together_each_switch() {
 }
 
 #[test]
-fn one_shot_actions_act_on_every_message() {
+fn one_shot_actions_act_on_every_message_of_a_switch() {
     let show = show(ButtonAction::Toggle, &[(dark(), InputTarget::TapTempo)]);
     let mut m = Mapper::new();
+    m.light_told(DEVICE, dark());
     let rt = RuntimeSnapshot::default();
     for on in [true, false, false, true, true] {
         let event = InputEvent::Os2lButton {

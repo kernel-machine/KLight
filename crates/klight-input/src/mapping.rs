@@ -492,6 +492,29 @@ impl Mapper {
         self.dj.reset_device(device);
     }
 
+    /// A button of DJ software was told its light, which makes it a switch:
+    /// from now on each of its messages is a press.
+    pub fn light_told(&mut self, device: &str, button: InputMessage) {
+        self.dj.light_told(device, button);
+    }
+
+    /// Whether a button of DJ software was told a light.
+    pub fn is_switch(&self, device: &str, button: &InputMessage) -> bool {
+        self.dj.is_switch(device, button)
+    }
+
+    /// The last connection of a device of DJ software closed: its buttons are
+    /// not known to be switches any more.
+    pub fn forget_lights(&mut self, device: &str) {
+        self.dj.forget_lights(device);
+    }
+
+    /// All connections of DJ software were lost at once, with nothing said
+    /// about them: the releases of what was held, by device.
+    pub fn all_dj_gone(&mut self, show: &Show) -> Vec<(String, Vec<Command>)> {
+        self.dj.all_gone(show)
+    }
+
     pub fn translate(
         &mut self,
         show: &Show,

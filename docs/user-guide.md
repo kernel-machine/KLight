@@ -181,7 +181,7 @@ in the Virtual Console, click the widget, press the button in VirtualDJ. Each
 press switches a *Toggle*, *Palette* or *Blackout* widget on or off, and does the
 action of the others (*Tap*, *Next step*, a cue list's GO…). VirtualDJ is told
 which of these buttons are on, so its pads follow the console, frame pages
-included. The global actions (*Blackout*, *Tap tempo*, *Resume sync*) are learned
+included; pads for the tempo (*Tap*, a speed dial) are not lit. The global actions (*Blackout*, *Tap tempo*, *Resume sync*) are learned
 in *Devices*.
 
 **Toggle or hold, chosen in VirtualDJ.** With a *Toggle* widget (or *Palette*,
@@ -191,8 +191,8 @@ in *Devices*.
 - `os2l_button 'fog' while_pressed`: on while the pad is held, off at the
   release.
 
-Don't use `while_pressed` with a widget that does something at each press (*Tap*,
-*Next step*…): it would do it twice.
+Don't use `while_pressed` with a widget that does something at each press (*Next
+step*, a cue list's GO…): VirtualDJ is told its light, so it would do it twice.
 
 **Flash.** A *Flash* (or *Palette flash*) widget is on while the pad is held:
 kLight tells VirtualDJ nothing about its button, which then reports the release.

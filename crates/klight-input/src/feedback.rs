@@ -517,13 +517,7 @@ pub fn widget_state(
             .into();
     }
     // Tempo widgets blink on the beat, like their on-screen lamp.
-    if matches!(
-        &w.kind,
-        WidgetKind::SpeedDial
-            | WidgetKind::Button {
-                action: klight_model::vc::ButtonAction::TapTempo
-            }
-    ) {
+    if is_tempo_widget(&w.kind) {
         let t = &rt.state.tempo;
         return if klight_model::beat_flash(beat, t.bpm, t.beats_per_bar).on {
             WidgetState::Active
@@ -539,6 +533,29 @@ pub fn widget_state(
         &rt.state.tempo,
     )
     .into()
+}
+
+/// A speed dial or a tap button.
+fn is_tempo_widget(kind: &WidgetKind) -> bool {
+    matches!(
+        kind,
+        WidgetKind::SpeedDial
+            | WidgetKind::Button {
+                action: klight_model::vc::ButtonAction::TapTempo
+            }
+    )
+}
+
+/// Whether the light of a target flashes on the beat.
+fn follows_beat(show: &Show, target: &InputTarget) -> bool {
+    match target {
+        InputTarget::TapTempo => true,
+        InputTarget::Widget { id } => show
+            .virtual_console
+            .find(*id)
+            .is_some_and(|w| is_tempo_widget(&w.kind)),
+        _ => false,
+    }
 }
 
 impl From<WidgetLight> for WidgetState {
@@ -778,6 +795,16 @@ pub struct ButtonLight {
     pub on: bool,
 }
 
+impl ButtonLight {
+    /// The button the light is of.
+    pub fn message(&self) -> InputMessage {
+        InputMessage::Os2lButton {
+            name: self.name.clone(),
+            page: self.page.clone(),
+        }
+    }
+}
+
 /// Updates after which a button pressed or released is told its light again:
 /// by then the engine has applied what the button did.
 const REPEAT_AFTER: u8 = 3;
@@ -785,7 +812,8 @@ const REPEAT_AFTER: u8 = 3;
 /// Feedback for the buttons of DJ software (OS2L): which are on, as
 /// differences. Like controller feedback, only the mappings of visible widgets
 /// are shown, and a button used twice shows its first mapping. Buttons of
-/// widgets that act while held (flash) are told nothing (SPEC §10.3).
+/// widgets that act while held (flash), and of what follows the beat (tap
+/// tempo), are told nothing (SPEC §10.3).
 #[derive(Debug, Default)]
 pub struct ButtonFeedback {
     /// What each button was last told; `None`: to be told again.
@@ -796,9 +824,20 @@ pub struct ButtonFeedback {
 }
 
 impl ButtonFeedback {
-    /// The software (re)connected: everything is told again.
+    /// The software (re)connected: every light is told again, and so is the
+    /// `off` of a button that lost its light while it may have been lit. One
+    /// that was dark is left alone: telling it would make a switch of it in
+    /// software that restarted.
     pub fn resync(&mut self) {
+        self.last.retain(|_, told| *told != Some(false));
         self.last.values_mut().for_each(|v| *v = None);
+    }
+
+    /// These lights of the last update could not be sent: they are told again.
+    pub fn lost(&mut self, lights: impl IntoIterator<Item = ButtonLight>) {
+        for light in lights {
+            self.last.insert(light.message(), None);
+        }
     }
 
     /// The software pressed or released this button, and may have changed its
@@ -841,8 +880,10 @@ impl ButtonFeedback {
                 continue;
             }
             // A button told its light becomes a switch in the software, with
-            // no release: one that has to be held is told nothing.
-            if is_momentary(show, &m.target) {
+            // no release: one that has to be held is told nothing. Nor is one
+            // that would flash on the beat, flipping the switch under the
+            // operator.
+            if is_momentary(show, &m.target) || follows_beat(show, &m.target) {
                 continue;
             }
             let Some(light) = mapping_light(show, rt, &m.target, time) else {

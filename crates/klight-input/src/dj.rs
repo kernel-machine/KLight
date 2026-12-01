@@ -4,10 +4,11 @@
 //! once it is told its light: a press sends the opposite state and a release
 //! nothing, or with `while_pressed` the opposite of the press. It applies the
 //! light late, so a pad pressed fast may send the state it already has: what a
-//! button says is not to be trusted, only that it said something. A command is
-//! sent at the press only. So every message of a button is a press, except on
-//! what is held (flash); a command presses when its value rises or repeats; and
-//! neither has anything to catch.
+//! button says is not to be trusted, only that it said something. A button it was
+//! told nothing about sends `on` when pressed and `off` when released. A
+//! command is sent at the press only. So every message of a switch is a press,
+//! as is the `on` of any other button, except on what is held (flash); a command
+//! presses when its value rises or repeats; and neither has anything to catch.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,12 +53,46 @@ pub(crate) struct DjControls {
     held: BTreeMap<Control, BTreeSet<WidgetId>>,
     /// The last value of each command, to tell a press.
     values: BTreeMap<Control, f32>,
+    /// The buttons that were told a light: switches in the software.
+    switches: BTreeSet<Control>,
 }
 
 impl DjControls {
     pub(crate) fn reset_device(&mut self, device: &str) {
         self.held.retain(|(d, _), _| d != device);
         self.values.retain(|(d, _), _| d != device);
+    }
+
+    /// A button was told its light.
+    pub(crate) fn light_told(&mut self, device: &str, message: InputMessage) {
+        self.switches.insert((device.to_owned(), message));
+    }
+
+    pub(crate) fn is_switch(&self, device: &str, message: &InputMessage) -> bool {
+        self.switches
+            .contains(&(device.to_owned(), message.clone()))
+    }
+
+    /// No software is left on a device: the next one to come may have been
+    /// restarted, with no switches.
+    pub(crate) fn forget_lights(&mut self, device: &str) {
+        self.switches.retain(|(d, _)| d != device);
+    }
+
+    /// Every connection was lost without a word: lets go of all that is held,
+    /// device by device.
+    pub(crate) fn all_gone(&mut self, show: &Show) -> Vec<(String, Vec<Command>)> {
+        let held: Vec<Control> = self.held.keys().cloned().collect();
+        let released = held
+            .into_iter()
+            .map(|control| {
+                let commands = self.release(show, &control);
+                (control.0, commands)
+            })
+            .collect();
+        self.values.clear();
+        self.switches.clear();
+        released
     }
 
     /// The software of a control is gone: lets go of what the control holds.
@@ -95,10 +130,12 @@ impl DjControls {
         let control = (device.to_owned(), message.clone());
         let button = matches!(message, InputMessage::Os2lButton { .. });
         let on = value >= 0.5;
-        // Every message of a button comes from a press. A command is pressed
-        // when it rises to half or more, or says the same again: no release
-        // comes in between.
-        let pressed = button || {
+        // Every message of a switch comes from a press; another button says
+        // `off` when it is let go. A command is pressed when it rises to half
+        // or more, or says the same again: no release comes in between.
+        let pressed = if button {
+            on || self.switches.contains(&control)
+        } else {
             let last = self.values.insert(control.clone(), value);
             on && last.is_none_or(|last| last < 0.5 || last == value)
         };

@@ -10,7 +10,7 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -189,7 +189,10 @@ fn global_actions_take_buttons_and_commands() {
         translate(&mut m, &show, press("tap", true)),
         vec![Command::TapTempo]
     );
+    // A button told no light says `off` when it is let go.
+    assert_eq!(translate(&mut m, &show, press("tap", false)), vec![]);
     // A switch of the software says `off` at the next press.
+    m.light_told(DEVICE, button("tap"));
     assert_eq!(
         translate(&mut m, &show, press("tap", false)),
         vec![Command::TapTempo]
@@ -252,6 +255,21 @@ fn buttons_are_told_their_light_when_it_changes() {
         ButtonFeedback::default().update(&show, &on, "other", at),
         vec![]
     );
+    // A light that could not be sent is said again, also the `off` of a
+    // button that has no mapping any more.
+    let mappings = std::mem::take(&mut show.input_mappings);
+    let dropped = f.update(&show, &on, DEVICE, at);
+    assert_eq!(dropped, vec![light("strobe", false)]);
+    f.lost(dropped);
+    assert_eq!(
+        f.update(&show, &on, DEVICE, at),
+        vec![light("strobe", false)]
+    );
+    show.input_mappings = mappings;
+    assert_eq!(
+        f.update(&show, &on, DEVICE, at),
+        vec![light("strobe", true)]
+    );
     // The mapping goes: so does the light, once.
     show.input_mappings.clear();
     assert_eq!(
@@ -283,6 +301,8 @@ struct Host {
     runtime: Mutex<RuntimeSnapshot>,
     now: AtomicU64,
     sent: Mutex<Vec<(CommandSource, Command)>>,
+    /// Panics at the next beat, in the thread that reads OS2L.
+    panic_at_beat: AtomicBool,
 }
 
 impl InputHost for Host {
@@ -293,6 +313,11 @@ impl InputHost for Host {
         Arc::new(self.runtime.lock().unwrap().clone())
     }
     fn submit(&self, source: CommandSource, command: Command) {
+        if matches!(command, Command::Os2lBeat { .. })
+            && self.panic_at_beat.swap(false, Ordering::SeqCst)
+        {
+            panic!("a panic in the OS2L thread, on purpose");
+        }
         self.sent.lock().unwrap().push((source, command));
     }
     fn now_us(&self) -> u64 {
@@ -356,6 +381,7 @@ fn a_dj_software_connects_drives_the_console_and_leaves() {
         runtime: Mutex::new(RuntimeSnapshot::default()),
         now: AtomicU64::new(1_000),
         sent: Mutex::new(Vec::new()),
+        panic_at_beat: AtomicBool::new(false),
     });
     let manager = InputManager::start(host.clone(), Default::default()).unwrap();
     let status = || manager.statuses().into_iter().find(|d| d.name == DEVICE);
@@ -449,6 +475,7 @@ fn learn_hears_a_button_of_the_software() {
         runtime: Mutex::new(RuntimeSnapshot::default()),
         now: AtomicU64::new(1_000),
         sent: Mutex::new(Vec::new()),
+        panic_at_beat: AtomicBool::new(false),
     });
     let manager = InputManager::start(host.clone(), Default::default()).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -471,6 +498,9 @@ fn learn_hears_a_button_of_the_software() {
             page: "fx".into()
         }
     );
+    client
+        .set_read_timeout(Some(Duration::from_millis(20)))
+        .unwrap();
     // The learned press is released after the mapping exists: that release
     // presses nothing. The next message does.
     host.show.lock().unwrap().input_mappings = vec![InputMapping {
@@ -481,6 +511,11 @@ fn learn_hears_a_button_of_the_software() {
     }];
     let fog =
         |state: &str| format!(r#"{{"evt":"btn","name":"fog","page":"fx","state":"{state}"}}"#);
+    expect(
+        &mut client,
+        &mut String::new(),
+        r#"{"evt":"feedback","name":"fog","page":"fx","state":"off"}"#,
+    );
     client.write_all(fog("off").as_bytes()).unwrap();
     client.write_all(fog("off").as_bytes()).unwrap();
     wait_for("the next press", || {
@@ -503,4 +538,151 @@ fn learn_hears_a_button_of_the_software() {
     wait_for("the input to go", || (!listed()).then_some(()));
     std::thread::sleep(Duration::from_millis(200));
     assert!(!listed());
+}
+
+/// A console with one OS2L input, served by a running input manager.
+fn serve(mappings: &[(InputMessage, InputTarget)]) -> (Arc<Host>, InputManager, u16) {
+    // A port that is free now.
+    let port = TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut s = show(mappings);
+    s.input_devices = vec![InputDeviceConfig {
+        name: DEVICE.into(),
+        kind: InputDeviceKind::Os2l { port },
+        profile: None,
+        feedback_active: None,
+        feedback_inactive: None,
+    }];
+    let host = Arc::new(Host {
+        show: Mutex::new(s),
+        runtime: Mutex::new(RuntimeSnapshot::default()),
+        now: AtomicU64::new(1_000),
+        sent: Mutex::new(Vec::new()),
+        panic_at_beat: AtomicBool::new(false),
+    });
+    let manager = InputManager::start(host.clone(), Default::default()).unwrap();
+    (host, manager, port)
+}
+
+fn connect(port: u16) -> TcpStream {
+    let client = wait_for("a connection", || {
+        TcpStream::connect(("127.0.0.1", port)).ok()
+    });
+    client
+        .set_read_timeout(Some(Duration::from_millis(20)))
+        .unwrap();
+    client
+}
+
+fn say(client: &mut TcpStream, name: &str, state: &str) {
+    let message = format!(r#"{{"evt":"btn","name":"{name}","state":"{state}"}}"#);
+    client.write_all(message.as_bytes()).unwrap();
+}
+
+/// The commands submitted, once there is at least one (beats left out).
+fn commands(host: &Host) -> Vec<Command> {
+    let is_beat = |c: &Command| matches!(c, Command::Os2lBeat { .. });
+    wait_for("a command", || {
+        let sent = host.sent.lock().unwrap();
+        sent.iter().any(|(_, c)| !is_beat(c)).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let sent: Vec<_> = host.sent.lock().unwrap().drain(..).collect();
+    sent.into_iter()
+        .map(|(_, c)| c)
+        .filter(|c| !is_beat(c))
+        .collect()
+}
+
+/// A pad that is already a switch sends no release for the press that teaches
+/// it again: its next message is a press.
+#[test]
+fn learning_a_switch_again_does_not_eat_its_next_press() {
+    let (host, manager, port) = serve(&[(button("wash"), to(TOGGLE))]);
+    let mut client = connect(port);
+    let dark = r#"{"evt":"feedback","name":"wash","state":"off"}"#;
+    expect(&mut client, &mut String::new(), dark);
+    let (tx, rx) = std::sync::mpsc::channel();
+    manager.learn(Box::new(move |learned| {
+        let _ = tx.send(learned);
+    }));
+    say(&mut client, "wash", "on");
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    host.show.lock().unwrap().input_mappings[0].target = InputTarget::Blackout;
+    // The light is still off: a pad that applied its own switch says `off`.
+    say(&mut client, "wash", "off");
+    assert_eq!(commands(&host), vec![Command::ToggleBlackout]);
+    manager.stop();
+}
+
+/// The mapping goes while the software is away: its pad is darkened when it
+/// comes back.
+#[test]
+fn a_pad_unmapped_while_disconnected_is_darkened_on_return() {
+    let (host, manager, port) = serve(&[(button("wash"), to(TOGGLE))]);
+    *host.runtime.lock().unwrap() = running(TOGGLE.0);
+    let mut client = connect(port);
+    expect(
+        &mut client,
+        &mut String::new(),
+        r#"{"evt":"feedback","name":"wash","state":"on"}"#,
+    );
+    drop(client);
+    wait_for("disconnected", || {
+        manager.statuses().into_iter().find(|d| !d.connected)
+    });
+    host.show.lock().unwrap().input_mappings.clear();
+    std::thread::sleep(Duration::from_millis(100));
+    let mut client = connect(port);
+    expect(
+        &mut client,
+        &mut String::new(),
+        r#"{"evt":"feedback","name":"wash","state":"off"}"#,
+    );
+    manager.stop();
+}
+
+/// The OS2L thread restarts after a panic, with no client: what the old ones
+/// held is let go.
+#[test]
+fn a_held_flash_is_released_when_the_os2l_thread_restarts() {
+    let (host, manager, port) = serve(&[(button("strobe"), to(FLASH))]);
+    let mut client = connect(port);
+    say(&mut client, "strobe", "on");
+    assert_eq!(commands(&host), vec![Command::WidgetPress { id: FLASH }]);
+    host.panic_at_beat.store(true, Ordering::SeqCst);
+    client
+        .write_all(br#"{"evt":"beat","change":false,"pos":1,"bpm":120}"#)
+        .unwrap();
+    assert_eq!(commands(&host), vec![Command::WidgetRelease { id: FLASH }]);
+    manager.stop();
+}
+
+/// A tap target flashes on the beat: told to DJ software, the flashing would
+/// switch its pad under the operator.
+#[test]
+fn buttons_on_a_tempo_are_told_no_light() {
+    let mut show = show(&[
+        (button("tap"), InputTarget::TapTempo),
+        (button("dial"), to(FADER)),
+        (button("tapper"), to(TOGGLE)),
+    ]);
+    show.virtual_console.widgets[1].kind = WidgetKind::SpeedDial;
+    show.virtual_console.widgets[2].kind = WidgetKind::Button {
+        action: ButtonAction::TapTempo,
+    };
+    let mut rt = RuntimeSnapshot::default();
+    rt.state.tempo.bpm = 120.0;
+    rt.state.tempo.beats_per_bar = 4;
+    let mut f = ButtonFeedback::default();
+    for beat in [0.0, 0.5, 1.0, 1.5] {
+        let at = FeedbackTime {
+            blink_on: false,
+            beat,
+        };
+        assert_eq!(f.update(&show, &rt, DEVICE, at), vec![], "beat {beat}");
+    }
 }
