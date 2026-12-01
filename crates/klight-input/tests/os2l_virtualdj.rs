@@ -507,3 +507,25 @@ fn the_next_command_press_releases_a_flash_on_a_hidden_page() {
         ]
     );
 }
+
+/// A light would make a switch of a button that also flashes, whatever the
+/// order of its mappings: it is told none, and flashes while held.
+#[test]
+fn a_pad_that_also_flashes_is_told_no_light() {
+    let flash_second = show(
+        ButtonAction::Flash,
+        &[
+            (dark(), InputTarget::Blackout),
+            (dark(), InputTarget::Widget { id: W }),
+        ],
+    );
+    let mut dj = Dj::connect(flash_second);
+    for n in 1..=3 {
+        assert_eq!(dj.told, None);
+        dj.button(true);
+        assert!(dj.running(), "hit {n}");
+        dj.button(false);
+        assert!(!dj.running(), "hit {n}");
+        assert_eq!(dj.rt.state.blackout, n % 2 == 1, "hit {n}");
+    }
+}

@@ -1011,9 +1011,10 @@ drive the lights. kLight is the server side.
   nor on the beat is sent `{"evt":"feedback","name":…,"state":"on"|"off"}` (with
   `page` when it has one) when its light changes, all of them when a client
   connects, and again shortly after the client presses it. A paused function
-  counts as on, without blinking. A momentary target is **told nothing**, so that
-  the software keeps sending its release, and so is a target that flashes on the
-  beat (tap tempo, speed dial), which would switch the pad under the operator.
+  counts as on, without blinking. A button with a momentary target among its
+  visible ones is **told nothing**, whatever else it drives, so that the software
+  keeps sending its release; so is a target that flashes on the beat (tap tempo,
+  speed dial), which would switch the pad under the operator.
   A button that loses its light is told `off`; if that cannot be sent, or no
   client is connected, it is told later. `cmd` has no feedback.
 - When a client disconnects, what it was holding on momentary targets is

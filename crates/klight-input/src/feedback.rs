@@ -811,9 +811,9 @@ const REPEAT_AFTER: u8 = 3;
 
 /// Feedback for the buttons of DJ software (OS2L): which are on, as
 /// differences. Like controller feedback, only the mappings of visible widgets
-/// are shown, and a button used twice shows its first mapping. Buttons of
-/// widgets that act while held (flash), and of what follows the beat (tap
-/// tempo), are told nothing (SPEC §10.3).
+/// are shown, and a button used twice shows its first mapping. A button with a
+/// widget that acts while held (flash) among its targets, and one that shows
+/// what follows the beat (tap tempo), are told nothing (SPEC §10.3).
 #[derive(Debug, Default)]
 pub struct ButtonFeedback {
     /// What each button was last told; `None`: to be told again.
@@ -868,22 +868,31 @@ impl ButtonFeedback {
         let mut out = Vec::new();
         let mut first: BTreeSet<&InputMessage> = BTreeSet::new();
         let mut mapped: BTreeSet<&InputMessage> = BTreeSet::new();
-        let live = show
-            .input_mappings
-            .iter()
-            .filter(|m| m.device == device && target_is_live(&m.target, visible));
-        for m in live {
+        let live = || {
+            show.input_mappings
+                .iter()
+                .filter(|m| m.device == device && target_is_live(&m.target, visible))
+        };
+        // A button told its light becomes a switch in the software, with no
+        // release: one with anything to hold is told nothing, whatever else it
+        // drives.
+        let momentary: BTreeSet<&InputMessage> = live()
+            .filter(|m| is_momentary(show, &m.target))
+            .map(|m| &m.message)
+            .collect();
+        for m in live() {
             let InputMessage::Os2lButton { name, page } = &m.message else {
                 continue;
             };
-            if matches!(m.target, InputTarget::GrandMaster) || !first.insert(&m.message) {
+            if momentary.contains(&m.message)
+                || matches!(m.target, InputTarget::GrandMaster)
+                || !first.insert(&m.message)
+            {
                 continue;
             }
-            // A button told its light becomes a switch in the software, with
-            // no release: one that has to be held is told nothing. Nor is one
-            // that would flash on the beat, flipping the switch under the
-            // operator.
-            if is_momentary(show, &m.target) || follows_beat(show, &m.target) {
+            // Nor is a button that would flash on the beat, flipping the
+            // switch under the operator.
+            if follows_beat(show, &m.target) {
                 continue;
             }
             let Some(light) = mapping_light(show, rt, &m.target, time) else {
