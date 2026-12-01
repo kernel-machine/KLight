@@ -187,10 +187,25 @@ pub fn destinations(target: SocketAddr) -> Vec<SocketAddr> {
     if *t.ip() != Ipv4Addr::BROADCAST {
         return vec![target];
     }
-    let interfaces = if_addrs::get_if_addrs().unwrap_or_else(|e| {
-        tracing::warn!("cannot list the network interfaces ({e}): broadcasting on the default one");
-        Vec::new()
-    });
+    // Every universe and the scanner come here every few seconds: a failure
+    // is logged as a warning once, then at debug level until it goes away.
+    static LISTING_FAILED: AtomicBool = AtomicBool::new(false);
+    let interfaces = match if_addrs::get_if_addrs() {
+        Ok(list) => {
+            LISTING_FAILED.store(false, Ordering::Relaxed);
+            list
+        }
+        Err(e) => {
+            if LISTING_FAILED.swap(true, Ordering::Relaxed) {
+                tracing::debug!("cannot list the network interfaces ({e})");
+            } else {
+                tracing::warn!(
+                    "cannot list the network interfaces ({e}): broadcasting on the default one"
+                );
+            }
+            Vec::new()
+        }
+    };
     let mut list: Vec<SocketAddr> = interfaces
         .into_iter()
         .filter(|i| broadcasts_on(&i.name, i.is_loopback(), i.is_p2p()))
@@ -402,17 +417,21 @@ impl NodeScanner {
     pub fn start(idle: Duration) -> std::io::Result<Self> {
         let poll = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, PORT));
         let art_net = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT));
-        Self::start_on(art_net, poll, idle).or_else(|e| {
-            tracing::warn!(
-                "Art-Net port {PORT} is in use by another program ({e}): \
-                 node discovery will only see nodes that reply to the sender's port"
-            );
-            Self::start_on(
-                SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)),
-                poll,
-                idle,
-            )
-        })
+        match Self::start_on(art_net, poll, idle) {
+            Err(e) if port_taken(&e) => {
+                tracing::warn!(
+                    "cannot take Art-Net port {PORT} ({e}), probably held by another \
+                     program: node discovery will only see nodes that reply to the \
+                     sender's port"
+                );
+                Self::start_on(
+                    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)),
+                    poll,
+                    idle,
+                )
+            }
+            other => other,
+        }
     }
 
     /// Like [`Self::start`] with the address to bind and the one to poll
@@ -448,6 +467,16 @@ impl NodeScanner {
     pub fn is_running(&self) -> bool {
         !self.stop.load(Ordering::SeqCst)
     }
+}
+
+/// Whether binding failed because the port belongs to someone else (Windows
+/// reports an exclusively bound port as access denied). Any other error is
+/// not a reason to fall back to an ephemeral port.
+fn port_taken(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::AddrInUse | std::io::ErrorKind::PermissionDenied
+    )
 }
 
 /// Node discovery on demand: the first request for the nodes starts a
@@ -640,6 +669,15 @@ mod tests {
             Ok(Some("127.0.0.1:7000".parse().unwrap()))
         );
         assert!(ArtNetOutput::parse_address(Some("node.local")).is_err());
+    }
+
+    #[test]
+    fn only_a_taken_port_makes_the_scanner_fall_back() {
+        use std::io::{Error, ErrorKind};
+        assert!(port_taken(&Error::from(ErrorKind::AddrInUse)));
+        assert!(port_taken(&Error::from(ErrorKind::PermissionDenied)));
+        assert!(!port_taken(&Error::from(ErrorKind::OutOfMemory)));
+        assert!(!port_taken(&Error::from(ErrorKind::InvalidInput)));
     }
 
     /// Builds the reply of a node with one output (universe 5 of net 1,

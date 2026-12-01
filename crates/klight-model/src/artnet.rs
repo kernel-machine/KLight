@@ -38,15 +38,36 @@ pub fn parse_port_address(text: &str) -> Result<Option<u16>, String> {
 
 /// Parses the address of an assignment: an IPv4 address, with a port after a
 /// colon if the node does not listen on the Art-Net one. Empty (or `None`)
-/// means broadcast and gives `Ok(None)`.
+/// means broadcast and gives `Ok(None)`. Addresses nothing can be sent to
+/// (port 0, `0.0.0.0`, multicast) are refused.
 pub fn parse_address(address: Option<&str>) -> Result<Option<SocketAddrV4>, String> {
     let Some(a) = address.map(str::trim).filter(|a| !a.is_empty()) else {
         return Ok(None);
     };
-    a.parse::<SocketAddrV4>()
+    let parsed = a
+        .parse::<SocketAddrV4>()
         .or_else(|_| a.parse::<Ipv4Addr>().map(|ip| SocketAddrV4::new(ip, PORT)))
-        .map(Some)
-        .map_err(|_| format!("not an IPv4 address: {a}"))
+        .map_err(|_| format!("not an IPv4 address: {a}"))?;
+    if parsed.port() == 0 {
+        return Err(format!("port 0 cannot be sent to: {a}"));
+    }
+    if parsed.ip().is_unspecified() || parsed.ip().is_multicast() {
+        return Err(format!("not the address of a node: {a}"));
+    }
+    Ok(Some(parsed))
+}
+
+/// Checks the Art-Net fields of an output assignment: the address must parse
+/// (see [`parse_address`]) and a port-address must be in range. Refused,
+/// never clamped.
+pub fn check_assignment(address: Option<&str>, port_address: Option<u16>) -> Result<(), String> {
+    parse_address(address)?;
+    match port_address {
+        Some(n) if !is_port_address(n) => {
+            Err(format!("Art-Net universe {n} is above {MAX_PORT_ADDRESS}"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The port-address to pre-select when the user picks a node: a node that
@@ -105,6 +126,22 @@ mod tests {
         );
         assert!(parse_address(Some("node.local")).is_err());
         assert!(parse_address(Some("1.2.3.4:99999")).is_err());
+        assert!(parse_address(Some("1.2.3.4:0")).is_err());
+        assert!(parse_address(Some("0.0.0.0")).is_err());
+        assert!(parse_address(Some("239.255.0.1:6454")).is_err());
+        assert!(parse_address(Some("192.168.1.255")).is_ok());
+        assert!(parse_address(Some("255.255.255.255")).is_ok());
+    }
+
+    #[test]
+    fn assignment_check() {
+        assert_eq!(check_assignment(None, None), Ok(()));
+        assert_eq!(
+            check_assignment(Some("10.0.0.5"), Some(MAX_PORT_ADDRESS)),
+            Ok(())
+        );
+        assert!(check_assignment(Some("node.local"), None).is_err());
+        assert!(check_assignment(None, Some(MAX_PORT_ADDRESS + 1)).is_err());
     }
 
     #[test]
