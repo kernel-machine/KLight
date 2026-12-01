@@ -783,6 +783,7 @@ name = "klight-io"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
+ "if-addrs",
  "klight-engine-core",
  "klight-model",
  "proptest",

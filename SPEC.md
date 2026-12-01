@@ -29,8 +29,8 @@ Order of priorities when they conflict:
 
 ## 2. Non-goals (v1)
 
-- Network output (Art-Net, sACN): the architecture must allow for it, but v1
-  implements only the Enttec interfaces.
+- sACN output: the architecture must allow for it, but only the Enttec
+  interfaces and Art-Net (§9.4) are implemented.
 - Show/timeline with audio track, audio triggers.
 - 3D visualizer. The 2D stage visualizer (§7.8, §13) shows the output; it
   never feeds back into it.
@@ -844,7 +844,10 @@ trait OutputDriver: Send {
 
 - Every driver runs in **its own thread**, managed by a `DeviceManager`.
 - On error: `Degraded` state, report, **reconnection with exponential
-  backoff** (capped), no impact on the other universes.
+  backoff** (capped), no impact on the other universes. An assignment that
+  cannot work (invalid settings, e.g. from a hand-edited show file, or a
+  driver missing from the build) is reported and not retried until the
+  assignment changes.
 - **Hot-plug**: devices are identified by **USB serial number**, not by
   port. If the interface is plugged into another port, its universe returns
   to it automatically.
@@ -866,7 +869,30 @@ trait OutputDriver: Send {
 `FakeOutput` that records all frames with timestamps and can simulate errors
 (disconnection, latency, partial write). Used in all tests.
 
-Architecture ready for Art-Net/sACN (same trait), not implemented in v1.
+### 9.4 Art-Net
+- One `ArtNetOutput` per universe, on the same `OutputDriver` trait: `ArtDmx`
+  (opcode 0x5000, protocol 14) over UDP, port 6454, sequence numbers 1..=255.
+  The target is the IP of a node (`address`, optionally `ip:port`) or, with none,
+  the broadcast address. A broadcast goes to the directed broadcast of every
+  IPv4 interface that may reach a rig: not the loopback, point-to-point links
+  or virtual interfaces of containers, virtual machines and VPNs.
+- `ArtDmx` leaves from an ephemeral source port, so that it never competes
+  with the scanner or other Art-Net software for port 6454.
+- The 15-bit port-address of the frames is `artnet_universe`; when the show names
+  none it is the universe id minus one (universe 1 is Art-Net universe 0).
+  A typed value outside `0..=32767` is refused, never clamped.
+- No hardware buffer is assumed: frames are repeated at the DMX rate, so a lost
+  packet is corrected by the next one.
+- **Node discovery** runs on demand: the first request for the nodes starts a
+  `NodeScanner`, which stops 30 s after the last one, so port 6454 is held
+  only while the Devices screen is open. While it runs the scanner binds port
+  6454 exclusively (sharing it would take unicast traffic meant for other
+  Art-Net software on the machine; if the port is taken it falls back to an
+  ephemeral one) and broadcasts an `ArtPoll` every 3 s. `ArtPollReply`
+  packets are parsed by a pure function; a node that stays silent for 10 s
+  is forgotten. The Devices screen lists the nodes
+  (`GET /api/artnet/nodes`) and offers them as targets of an Art-Net output.
+- sACN is not implemented (same trait).
 
 ---
 

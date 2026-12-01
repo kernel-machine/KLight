@@ -188,6 +188,10 @@ fn run(args: Args) -> Result<(), String> {
         d.sync(&shared.show.load());
     }
 
+    // Art-Net nodes on the network, for the Devices screen: scanned only
+    // while the screen asks for them, so port 6454 is free otherwise.
+    let artnet_discovery = Arc::new(klight_io::NodeDiscovery::default());
+
     // Persistence.
     let autosave = Arc::new(
         Autosaver::spawn(shared.clone(), AutosaveConfig::new(args.show.clone()))
@@ -338,6 +342,7 @@ fn run(args: Args) -> Result<(), String> {
             })
         }),
         ports: None,
+        artnet_nodes: None,
         input_profiles: None,
         takeovers: Some({
             let inputs = inputs.clone();
@@ -384,6 +389,19 @@ fn run(args: Args) -> Result<(), String> {
                     port: p.port,
                     serial_number: p.serial_number,
                     product: p.product,
+                })
+                .collect()
+        })),
+        artnet_nodes: Some(Arc::new(move || {
+            artnet_discovery
+                .nodes()
+                .into_iter()
+                .map(|n| klight_api::ArtNetNodeInfo {
+                    ip: n.ip.to_string(),
+                    short_name: n.short_name,
+                    long_name: n.long_name,
+                    output_universes: n.output_universes,
+                    input_universes: n.input_universes,
                 })
                 .collect()
         })),

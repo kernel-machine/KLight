@@ -3,6 +3,7 @@
 //! Everything the engine runs is described by a [`show::Show`]; everything
 //! that changes it is a [`command::Command`].
 
+pub mod artnet;
 pub mod attributes;
 pub mod command;
 pub mod fixture_def;
