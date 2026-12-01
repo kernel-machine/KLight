@@ -23,7 +23,7 @@
   const prof = $derived(cfg ? profiles.find((p) => p.id === cfg.device.profile) : undefined);
   const state = $derived(!row.detected?.connected ? 'not connected' : row.config ? 'connected' : 'not configured');
   const badge = $derived(state === 'connected' ? 'ok' : state === 'not connected' ? 'danger' : 'muted');
-  const NAMES: Record<string, string> = { midi: 'MIDI', osc: 'OSC', os2l: 'OS2L' };
+  const NAMES: Record<string, string> = { midi: 'MIDI', os2l: 'OS2L' };
   const port = $derived(cfg && cfg.device.kind.type !== 'midi' ? ` :${cfg.device.kind.port}` : '');
   const kindLabel = $derived(`${NAMES[cfg?.device.kind.type ?? row.kind] ?? 'MIDI'}${port}`);
   const os2l = $derived((cfg?.device.kind.type ?? row.kind) === 'os2l');

@@ -1,6 +1,6 @@
 [package]
 name = "klight-input"
-description = "MIDI, OSC and OS2L input, mappings, soft takeover, controller profiles and feedback."
+description = "MIDI and OS2L input, mappings, soft takeover, controller profiles and feedback."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,7 +21,6 @@ serde.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 crossbeam-channel.workspace = true
-rosc.workspace = true
 serde_json.workspace = true
 mdns-sd.workspace = true
 socket2.workspace = true

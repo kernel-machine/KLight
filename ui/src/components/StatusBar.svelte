@@ -14,7 +14,7 @@
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
     return s < 60 ? `${s}s ago` : `${Math.round(s / 60)} min ago`;
   }
-  // MIDI/OSC activity lamp: lit for a moment whenever a controller sends a message.
+  // Input activity lamp: lit for a moment whenever a controller sends a message.
   const activity = useActivity(() => st?.inputs ?? []);
 
   const outClass = (state: string) => (state === 'ok' ? 'ok' : state === 'connecting' ? 'warn' : 'danger');
@@ -31,7 +31,7 @@
       <span class="badge warn">No outputs assigned</span>
     {/each}
     <span class="badge">{st.inputs.filter((i) => i.connected).length} controllers</span>
-    <span class="badge" title="Lights up when a controller sends MIDI/OSC messages" aria-label="Input activity">
+    <span class="badge" title="Lights up when a controller sends MIDI or OS2L messages" aria-label="Input activity">
       <i class="lamp" class:on={activity.any}></i> MIDI
     </span>
     <span class="badge {st.jitter.p99_us > 5000 ? 'warn' : ''}" title="min/avg/max {st.jitter.min_us}/{st.jitter.avg_us}/{st.jitter.max_us} µs">

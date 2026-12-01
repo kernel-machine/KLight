@@ -115,7 +115,7 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   update a palette. A DMX channel held by a channel fader of the console shows
   its name ("VC: …"); the ↺ badge releases it there too.
 - **Devices**: choose the tempo source (see *Tempo*), assign each universe its
-  interface (recognised by USB serial number), configure MIDI/OSC controllers
+  interface (recognised by USB serial number), configure MIDI controllers
   and DJ software (see *VirtualDJ*) and use *MIDI learn*.
 
 Blackout and grand master are always at the top; the DMX monitor can be opened

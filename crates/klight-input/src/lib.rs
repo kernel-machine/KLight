@@ -1,4 +1,4 @@
-//! Global inputs (MIDI, OSC, OS2L): mappings stored in the show, soft
+//! Global inputs (MIDI, OS2L): mappings stored in the show, soft
 //! takeover, learn, controller profiles and feedback.
 
 mod dj;
@@ -10,7 +10,6 @@ pub mod mapping;
 pub mod midi;
 pub mod os2l;
 mod os2l_server;
-pub mod osc;
 
 use std::collections::BTreeMap;
 use std::path::Path;

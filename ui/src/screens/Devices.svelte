@@ -72,8 +72,6 @@
   // Leaving the screen ends a pending learn.
   $effect(() => () => learnAbort?.abort());
 
-  let newOscName = $state('OSC');
-  let newOscPort = $state(9000);
   let newOs2lName = $state('VirtualDJ');
   let newOs2lPort = $state(OS2L_PORT);
 </script>
@@ -84,15 +82,7 @@
     <TempoSource />
     {#each rows as row (row.name)}
       <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
-    {:else}<span class="muted">No MIDI, OSC or OS2L devices.</span>{/each}
-    <details class="add">
-      <summary>Add an OSC listener</summary>
-      <div class="row">
-        <input bind:value={newOscName} aria-label="OSC listener name" style="width:120px" />
-        <input type="number" bind:value={newOscPort} aria-label="OSC port" style="width:90px" />
-        <button disabled={show.input_devices.some((d) => d.name === newOscName)} onclick={() => saveDevices([...show.input_devices, newDevice(newOscName, 'osc', newOscPort)])}>Add</button>
-      </div>
-    </details>
+    {:else}<span class="muted">No MIDI or OS2L devices.</span>{/each}
     <details class="add">
       <summary>Add VirtualDJ or other DJ software (OS2L)</summary>
       <div class="row">

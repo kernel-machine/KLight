@@ -1,8 +1,7 @@
-//! Input manager: device threads (MIDI with hot-plug, OSC, OS2L), mapping to
+//! Input manager: device threads (MIDI with hot-plug, OS2L), mapping to
 //! commands, learn and feedback.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::net::UdpSocket;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -74,10 +73,6 @@ enum Raw {
         device: String,
         bytes: Vec<u8>,
         at_us: u64,
-    },
-    Osc {
-        device: String,
-        bytes: Vec<u8>,
     },
     Bridge {
         client: ClientId,
@@ -167,16 +162,6 @@ impl InputManager {
                         guarded("midi scanner", &stop, || {
                             midi_scan_loop(&*host, &tx, &shared, &stop)
                         });
-                    })?,
-            );
-        }
-        {
-            let (stop, shared, tx, host) = (stop.clone(), shared.clone(), tx.clone(), host.clone());
-            threads.push(
-                std::thread::Builder::new()
-                    .name("klight-osc".into())
-                    .spawn(move || {
-                        guarded("osc", &stop, || osc_supervisor(&*host, &tx, &shared, &stop));
                     })?,
             );
         }
@@ -406,12 +391,6 @@ fn mapper_loop<H: InputHost + ?Sized>(
                             src,
                             at_us,
                         )
-                    }
-                    Raw::Osc { device, bytes } => {
-                        let src = CommandSource::Osc {
-                            device: device.clone(),
-                        };
-                        (device, crate::osc::decode(&bytes), src, host.now_us())
                     }
                     Raw::Bridge {
                         client,
@@ -709,64 +688,6 @@ fn midi_scan_loop<H: InputHost + ?Sized>(
     }
 }
 
-/// Keeps one listener thread per configured OSC device.
-fn osc_supervisor<H: InputHost + ?Sized>(
-    host: &H,
-    tx: &Sender<Raw>,
-    shared: &Shared,
-    stop: &AtomicBool,
-) {
-    let mut sockets: BTreeMap<String, (u16, UdpSocket)> = BTreeMap::new();
-    let mut buf = vec![0u8; 65_536];
-    let mut last_check = Instant::now() - Duration::from_secs(10);
-    while !stop.load(Ordering::Relaxed) {
-        if last_check.elapsed() >= Duration::from_secs(1) {
-            last_check = Instant::now();
-            let show = host.show();
-            let wanted: BTreeMap<String, u16> = show
-                .input_devices
-                .iter()
-                .filter_map(|d| match d.kind {
-                    InputDeviceKind::Osc { port } => Some((d.name.clone(), port)),
-                    InputDeviceKind::Midi | InputDeviceKind::Os2l { .. } => None,
-                })
-                .collect();
-            sockets.retain(|name, (port, _)| wanted.get(name) == Some(port));
-            for (name, port) in wanted {
-                if sockets.contains_key(&name) {
-                    continue;
-                }
-                match UdpSocket::bind(("0.0.0.0", port)).and_then(|s| {
-                    s.set_nonblocking(true)?;
-                    Ok(s)
-                }) {
-                    Ok(s) => {
-                        set_status(shared, &name, "osc", true);
-                        sockets.insert(name, (port, s));
-                    }
-                    Err(e) => {
-                        set_status(shared, &name, "osc", false);
-                        tracing::warn!(device = name, port, "cannot bind OSC port: {e}");
-                    }
-                }
-            }
-        }
-        let mut any = false;
-        for (name, (_, sock)) in &sockets {
-            while let Ok((n, _)) = sock.recv_from(&mut buf) {
-                any = true;
-                let _ = tx.try_send(Raw::Osc {
-                    device: name.clone(),
-                    bytes: buf.get(..n).map(<[u8]>::to_vec).unwrap_or_default(),
-                });
-            }
-        }
-        if !any {
-            std::thread::sleep(Duration::from_millis(2));
-        }
-    }
-}
-
 /// Serves the configured OS2L inputs: beats go straight to the engine, with the
 /// time they were read at, buttons and commands to the mapper.
 fn os2l_loop<H: InputHost + ?Sized>(
@@ -793,7 +714,7 @@ fn os2l_loop<H: InputHost + ?Sized>(
                 .iter()
                 .filter_map(|d| match d.kind {
                     InputDeviceKind::Os2l { port } => Some((d.name.clone(), port)),
-                    InputDeviceKind::Midi | InputDeviceKind::Osc { .. } => None,
+                    InputDeviceKind::Midi => None,
                 })
                 .collect();
             let failed = server.sync(&wanted, &mut events);
@@ -1001,13 +922,13 @@ mod tests {
         assert_eq!(got, vec![1, 2, 3]);
     }
 
-    /// An OSC listener and an OS2L input may be given the same name: each has
+    /// A MIDI port and an OS2L input may be given the same name: each has
     /// a status of its own.
     #[test]
     fn devices_of_two_kinds_may_share_a_name() {
         let shared = Shared::default();
         set_status(&shared, "dj", "os2l", true);
-        set_status(&shared, "dj", "osc", true);
+        set_status(&shared, "dj", "midi", true);
         assert!(is_connected(&shared, "dj"));
         list_status(&shared, "dj", "os2l");
         let listed: Vec<(String, bool)> = shared
@@ -1015,7 +936,7 @@ mod tests {
             .lock()
             .map(|s| s.values().map(|d| (d.kind.clone(), d.connected)).collect())
             .unwrap_or_default();
-        assert_eq!(listed, vec![("os2l".into(), true), ("osc".into(), true)]);
+        assert_eq!(listed, vec![("midi".into(), true), ("os2l".into(), true)]);
     }
 
     #[test]

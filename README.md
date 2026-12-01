@@ -71,7 +71,7 @@ value, it's in the scene. Undo is always one click away.
 - **DJ software**: **VirtualDJ** (OS2L) gives the tempo and drives the virtual
   console, with its pads lit by the console.
 - **Controllers**: MIDI with *learn*, soft takeover and LED color feedback
-  (QLC+ controller profiles), and OSC.
+  (QLC+ controller profiles).
 - **Outputs**: Enttec DMX USB Pro and Enttec Open DMX, with hot-plug.
 - **Remote**: open the interface from a tablet or a phone, with permissions
   (full, playback, read-only).

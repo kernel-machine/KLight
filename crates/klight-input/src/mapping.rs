@@ -16,11 +16,6 @@ use crate::midi::MidiEvent;
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputEvent {
     Midi(MidiEvent),
-    /// OSC message with its first numeric argument (if any), normalised by the sender.
-    Osc {
-        path: String,
-        value: Option<f32>,
-    },
     /// A button of DJ software pressed or released (OS2L).
     Os2lButton {
         name: String,
@@ -69,12 +64,6 @@ impl InputEvent {
                     controller: *controller,
                 },
                 f32::from(*value) / 127.0,
-            )),
-            InputEvent::Osc { path, value } => Some((
-                InputMessage::Osc { path: path.clone() },
-                value
-                    .filter(|v| v.is_finite())
-                    .map_or(1.0, |v| v.clamp(0.0, 1.0)),
             )),
             InputEvent::Os2lButton { name, page, on } => Some((
                 InputMessage::Os2lButton {

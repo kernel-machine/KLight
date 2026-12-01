@@ -33,7 +33,7 @@ The same pure functions are compiled to WebAssembly for the UI (see
 | `crates/klight-fixtures` | `.qxf` parser, fixture profiles, units ↔ DMX conversions |
 | `crates/klight-engine-core` | Tick loop, layers, HTP/LTP merge, fades, chasers, cue lists, effects, musical clock |
 | `crates/klight-io` | Output drivers (Enttec Pro, Open DMX, fake) and device manager |
-| `crates/klight-input` | MIDI/OSC/OS2L, mappings, soft takeover, controller profiles, feedback, Ableton Link driver |
+| `crates/klight-input` | MIDI/OS2L, mappings, soft takeover, controller profiles, feedback, Ableton Link driver |
 | `crates/klight-link` | Ableton Link: safe wrapper of the official C++ library (`vendor/link`, a git submodule) |
 | `crates/klight-persist` | Show files, migrations, atomic writes, backups, autosave |
 | `crates/klight-api` | WebSocket protocol and server |
@@ -155,7 +155,7 @@ cargo run -p klight-sim --release --bin klight-soak -- --minutes 30
 cargo run -p klight-sim --release --bin klight-soak -- --minutes 1 --inject-slow-tick-ms 1  # must fail
 cd ui && npm test && npm run check                       # Vitest + type check
 cd ui && npm run build && PW_CHANNEL=chrome npm run e2e  # Playwright (engine must be built)
-cd fuzz && cargo +nightly fuzz run qxf                   # also: show_file, api_message, osc, midi
+cd fuzz && cargo +nightly fuzz run qxf                   # also: show_file, api_message, midi
 cargo test -p klight-io --features hardware-tests        # with real Enttec interfaces
 cargo test -p klight-link -- --ignored                   # two Link peers (needs multicast)
 ```
@@ -175,7 +175,7 @@ What they cover:
   time of every tick and any blocking inside it (a lock, a sleep, I/O). Wall
   time only says whether the machine is fit for the test. A self-check run
   injects faults first and must fail, so the soak can never go blind.
-- **Fuzzing**: the `.qxf` parser, show files, API messages, OSC, OS2L and MIDI.
+- **Fuzzing**: the `.qxf` parser, show files, API messages, OS2L and MIDI.
 - **End-to-end tests** (Playwright): the main flows of the UI against a real
   engine.
 

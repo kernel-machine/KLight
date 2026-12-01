@@ -192,8 +192,7 @@ export function describeInputMessage(m: InputMessage): string {
   if (m.type === 'midi_note') return `Note ${m.note} ch ${m.channel + 1}`;
   if (m.type === 'midi_cc') return `CC ${m.controller} ch ${m.channel + 1}`;
   if (m.type === 'os2l_button') return `Button "${m.name}"${m.page ? ` (page "${m.page}")` : ''}`;
-  if (m.type === 'os2l_cmd') return `Command ${m.id}`;
-  return `OSC ${m.path}`;
+  return `Command ${m.id}`;
 }
 
 /** Widgets of the virtual console, frames' children included. */

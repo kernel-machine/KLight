@@ -31,9 +31,6 @@ pub enum CommandSource {
     Midi {
         device: String,
     },
-    Osc {
-        device: String,
-    },
     /// A button or a command of DJ software (OS2L): an operator.
     Os2l {
         device: String,
@@ -57,7 +54,6 @@ impl CommandSource {
             CommandSource::LocalUi
             | CommandSource::Remote { .. }
             | CommandSource::Midi { .. }
-            | CommandSource::Osc { .. }
             | CommandSource::Os2l { .. } => 200,
             CommandSource::TimeSource { .. } => 100,
             CommandSource::Automation { .. } => 10,

@@ -316,9 +316,7 @@ impl ControllerProfile {
                 channel,
                 controller,
             } => (*channel, *controller, false),
-            InputMessage::Osc { .. }
-            | InputMessage::Os2lButton { .. }
-            | InputMessage::Os2lCmd { .. } => return None,
+            InputMessage::Os2lButton { .. } | InputMessage::Os2lCmd { .. } => return None,
         };
         if let Some(bytes) = self.render_simple(message, state, blink_on) {
             return Some(bytes);
@@ -375,9 +373,7 @@ impl ControllerProfile {
                 channel,
                 controller,
             } => (*channel, *controller, false),
-            InputMessage::Osc { .. }
-            | InputMessage::Os2lButton { .. }
-            | InputMessage::Os2lCmd { .. } => return None,
+            InputMessage::Os2lButton { .. } | InputMessage::Os2lCmd { .. } => return None,
         };
         let led = self
             .simple_leds
@@ -412,9 +408,7 @@ impl ControllerProfile {
                 channel,
                 controller,
             } => (*channel, *controller, false),
-            InputMessage::Osc { .. }
-            | InputMessage::Os2lButton { .. }
-            | InputMessage::Os2lCmd { .. } => return None,
+            InputMessage::Os2lButton { .. } | InputMessage::Os2lCmd { .. } => return None,
         };
         let default_on = self
             .default_active
