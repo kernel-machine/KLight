@@ -38,6 +38,7 @@
         {#if st}
           <span class="badge {st.state === 'ok' ? 'ok' : 'danger'}">{st.state}</span>
           {#if !st.hardware_buffer}<span class="badge warn" title="If the engine stops, the output stops">no hardware buffer</span>{/if}
+        {:else if u.output}<span class="badge muted" title="The engine has not reported on this output yet">waiting</span>
         {:else}<span class="badge muted">no output</span>{/if}
       </div>
       <div class="pair">

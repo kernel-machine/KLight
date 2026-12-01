@@ -39,7 +39,7 @@
   });
 </script>
 
-<div class="card">
+<div class="card controller-card">
   <i class="lamp" class:on={lit} aria-label="Activity"></i>
   <div class="grow main">
     <div class="line"><b>{row.name}</b><span class="muted kind">{kindLabel}</span></div>
@@ -63,8 +63,9 @@
 {/if}
 
 <style>
-  .card { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
-  .card:last-of-type { border-bottom: none; }
+  .card { display: flex; align-items: center; gap: 12px; padding: 8px 12px; }
+  /* A line between cards; `~` still matches with a settings dialog open between them. */
+  :global(.controller-card ~ .controller-card) { border-top: 1px solid var(--border); }
   .main { min-width: 0; }
   .line { display: flex; align-items: baseline; gap: 8px; }
   .kind { font-size: 12px; }
