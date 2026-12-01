@@ -9,7 +9,7 @@
 )]
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -358,12 +358,6 @@ fn expect(client: &mut TcpStream, got: &mut String, text: &str) {
 
 #[test]
 fn a_dj_software_connects_drives_the_console_and_leaves() {
-    // A port that is free now.
-    let port = TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     let mut s = show(&[
         (button("strobe"), to(FLASH)),
         (button("wash"), to(TOGGLE)),
@@ -371,7 +365,7 @@ fn a_dj_software_connects_drives_the_console_and_leaves() {
     ]);
     s.input_devices = vec![InputDeviceConfig {
         name: DEVICE.into(),
-        kind: InputDeviceKind::Os2l { port },
+        kind: InputDeviceKind::Os2l { port: 0 },
         profile: None,
         feedback_active: None,
         feedback_inactive: None,
@@ -387,6 +381,7 @@ fn a_dj_software_connects_drives_the_console_and_leaves() {
     let status = || manager.statuses().into_iter().find(|d| d.name == DEVICE);
     wait_for("the server", || status().filter(|d| !d.connected));
 
+    let port = listening_port(&manager);
     let mut client = wait_for("a connection", || {
         TcpStream::connect(("127.0.0.1", port)).ok()
     });
@@ -457,15 +452,10 @@ fn a_dj_software_connects_drives_the_console_and_leaves() {
 
 #[test]
 fn learn_hears_a_button_of_the_software() {
-    let port = TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     let mut s = show(&[]);
     s.input_devices = vec![InputDeviceConfig {
         name: DEVICE.into(),
-        kind: InputDeviceKind::Os2l { port },
+        kind: InputDeviceKind::Os2l { port: 0 },
         profile: None,
         feedback_active: None,
         feedback_inactive: None,
@@ -482,6 +472,7 @@ fn learn_hears_a_button_of_the_software() {
     manager.learn(Box::new(move |learned| {
         let _ = tx.send(learned);
     }));
+    let port = listening_port(&manager);
     let mut client = wait_for("a connection", || {
         TcpStream::connect(("127.0.0.1", port)).ok()
     });
@@ -542,16 +533,10 @@ fn learn_hears_a_button_of_the_software() {
 
 /// A console with one OS2L input, served by a running input manager.
 fn serve(mappings: &[(InputMessage, InputTarget)]) -> (Arc<Host>, InputManager, u16) {
-    // A port that is free now.
-    let port = TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
     let mut s = show(mappings);
     s.input_devices = vec![InputDeviceConfig {
         name: DEVICE.into(),
-        kind: InputDeviceKind::Os2l { port },
+        kind: InputDeviceKind::Os2l { port: 0 },
         profile: None,
         feedback_active: None,
         feedback_inactive: None,
@@ -564,7 +549,15 @@ fn serve(mappings: &[(InputMessage, InputTarget)]) -> (Arc<Host>, InputManager, 
         panic_at_beat: AtomicBool::new(false),
     });
     let manager = InputManager::start(host.clone(), Default::default()).unwrap();
+    let port = listening_port(&manager);
     (host, manager, port)
+}
+
+/// The port the system gave the input. Tests run in parallel: a port picked
+/// free beforehand could be taken by another test before the server opens it,
+/// and two tests would then talk to the same server.
+fn listening_port(manager: &InputManager) -> u16 {
+    wait_for("the server to listen", || manager.os2l_port(DEVICE))
 }
 
 fn connect(port: u16) -> TcpStream {
@@ -685,4 +678,21 @@ fn buttons_on_a_tempo_are_told_no_light() {
         };
         assert_eq!(f.update(&show, &rt, DEVICE, at), vec![], "beat {beat}");
     }
+}
+
+/// An input configured with port 0 listens on a port the system chooses, and
+/// the manager tells which; an input that is removed has none.
+#[test]
+fn an_input_on_port_0_tells_the_port_it_was_given() {
+    let (host, manager, port) = serve(&[]);
+    assert_ne!(port, 0);
+    let _client = connect(port);
+    wait_for("connected", || {
+        manager.statuses().into_iter().find(|d| d.connected)
+    });
+    host.show.lock().unwrap().input_devices.clear();
+    wait_for("the port to be withdrawn", || {
+        manager.os2l_port(DEVICE).is_none().then_some(())
+    });
+    manager.stop();
 }

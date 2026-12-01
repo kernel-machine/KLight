@@ -300,8 +300,8 @@ impl Server {
         }
     }
 
-    /// The port an input listens on.
-    #[cfg(test)]
+    /// The port an input listens on, once open: the one the system chose when
+    /// it was configured as 0.
     pub(crate) fn port_of(&self, device: &str) -> Option<u16> {
         let listener = self.listeners.get(device)?;
         Some(listener.socket.local_addr().ok()?.port())
