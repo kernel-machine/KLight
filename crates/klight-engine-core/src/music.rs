@@ -2,10 +2,12 @@
 //!
 //! Beat positions are fixed point (32 fractional bits). The clock is
 //! anchored at `(anchor_us, anchor_beat)`; changing the BPM re-anchors at the
-//! current position, so the phase never jumps. If the active external
-//! source disappears, the clock freewheels at the last known BPM.
+//! current position, so the phase never jumps. Only the source the operator
+//! chose drives the clock, and a tap or a manual BPM suspends it until it is
+//! resumed. If the followed source disappears, the clock freewheels at the
+//! last known BPM.
 
-use klight_model::{TempoSource, TempoStatus};
+use klight_model::{SyncSource, TempoSource, TempoStatus};
 
 /// One beat in fixed point.
 pub const BEAT: u64 = 1 << 32;
@@ -17,6 +19,12 @@ const TAP_RESET_US: u64 = 2_000_000;
 /// External sources silent for longer than this are considered lost.
 const SOURCE_TIMEOUT_US: u64 = 1_000_000;
 const MIDI_PPQ: usize = 24;
+/// Pulses the tempo is fitted over: two beats. A longer window averages the
+/// jitter of the pulses (a USB host under load) away, a shorter one follows a
+/// change of tempo sooner.
+const MIDI_WINDOW: usize = 2 * MIDI_PPQ + 1;
+/// Link tempo changes smaller than this (0.01 BPM) are ignored.
+const LINK_BPM_STEP_MILLI: u32 = 10;
 
 #[derive(Debug, Clone)]
 pub struct MusicClock {
@@ -28,9 +36,19 @@ pub struct MusicClock {
     last_source_us: u64,
     taps: [u64; 8],
     tap_len: usize,
-    pulses: [u64; MIDI_PPQ + 1],
+    pulses: [u64; MIDI_WINDOW],
     pulse_len: usize,
+    /// The smoothed tempo of the MIDI clock, in millionths of a BPM; 0 until
+    /// the first fit.
+    smooth_ubpm: u64,
     beats_per_bar: u8,
+    selected: SyncSource,
+    /// The operator suspended the chosen source.
+    held: bool,
+    /// Beats (fixed point, signed) added evenly over `slew_us` from the
+    /// anchor, to correct a small phase error without a jump.
+    slew: i64,
+    slew_us: u64,
 }
 
 impl Default for MusicClock {
@@ -78,9 +96,48 @@ impl MusicClock {
             last_source_us: 0,
             taps: [0; 8],
             tap_len: 0,
-            pulses: [0; MIDI_PPQ + 1],
+            pulses: [0; MIDI_WINDOW],
             pulse_len: 0,
+            smooth_ubpm: 0,
             beats_per_bar: 4,
+            selected: SyncSource::Tap,
+            held: false,
+            slew: 0,
+            slew_us: 0,
+        }
+    }
+
+    pub fn selected(&self) -> SyncSource {
+        self.selected
+    }
+
+    /// Chooses the tempo source and gives it the clock. The tempo stays until
+    /// the new source reports one.
+    pub fn select(&mut self, now_us: u64, source: SyncSource) {
+        self.held = false;
+        if source == self.selected {
+            return;
+        }
+        self.selected = source;
+        self.pulse_len = 0;
+        self.smooth_ubpm = 0;
+        if matches!(self.source, TempoSource::MidiClock | TempoSource::Link) {
+            self.set_bpm(now_us, self.bpm_milli);
+            self.source = TempoSource::Internal;
+            self.freewheel = false;
+        }
+    }
+
+    /// Ends the operator's takeover: the chosen source drives the clock again.
+    pub fn resume(&mut self) {
+        self.held = false;
+    }
+
+    /// The operator takes the tempo over from an external source.
+    fn take_over(&mut self, now_us: u64) {
+        if self.selected != SyncSource::Tap {
+            self.held = true;
+            self.set_bpm(now_us, self.bpm_milli);
         }
     }
 
@@ -94,8 +151,18 @@ impl MusicClock {
         // beats = dt * bpm_milli / 60e9 ; fixed = beats << 32
         let num = (dt * u128::from(self.bpm_milli)) << 32;
         let delta = num / 60_000_000_000u128;
-        self.anchor_beat
-            .saturating_add(u64::try_from(delta).unwrap_or(u64::MAX))
+        let beat = self
+            .anchor_beat
+            .saturating_add(u64::try_from(delta).unwrap_or(u64::MAX));
+        if self.slew == 0 {
+            return beat;
+        }
+        let len = self.slew_us.max(1);
+        let done = dt.min(u128::from(len)) as i128;
+        let slewed = i128::from(self.slew) * done / i128::from(len);
+        // At most a quarter of a beat over a beat: slower than the tempo, so
+        // a negative correction never turns the clock back.
+        beat.saturating_add_signed(slewed as i64)
     }
 
     /// Microseconds corresponding to `beats` (fixed point) at the current tempo.
@@ -107,12 +174,20 @@ impl MusicClock {
     /// Sets the tempo without a phase jump.
     pub fn set_bpm(&mut self, now_us: u64, bpm_milli: u32) {
         let bpm_milli = bpm_milli.clamp(MIN_BPM_MILLI, MAX_BPM_MILLI);
-        self.anchor_beat = self.beat_at(now_us);
-        self.anchor_us = now_us.max(self.anchor_us);
+        let beat = self.beat_at(now_us);
+        self.anchor(now_us.max(self.anchor_us), beat);
         self.bpm_milli = bpm_milli;
     }
 
+    /// Puts the beat position `beat` at `at_us`, ending any phase correction.
+    fn anchor(&mut self, at_us: u64, beat: u64) {
+        self.anchor_us = at_us;
+        self.anchor_beat = beat;
+        self.slew = 0;
+    }
+
     pub fn set_manual_bpm(&mut self, now_us: u64, bpm: f64) {
+        self.take_over(now_us);
         self.set_bpm(now_us, bpm_to_milli(bpm));
         self.source = TempoSource::Internal;
         self.freewheel = false;
@@ -121,6 +196,12 @@ impl MusicClock {
     /// Registers a tap. From the second tap the tempo follows the average
     /// interval and the phase is aligned so that the tap falls on a beat.
     pub fn tap(&mut self, now_us: u64) {
+        if self.selected != SyncSource::Tap {
+            // One tap is enough to take over.
+            self.take_over(now_us);
+            self.source = TempoSource::Tap;
+            self.freewheel = false;
+        }
         let last = self
             .tap_len
             .checked_sub(1)
@@ -148,15 +229,18 @@ impl MusicClock {
             // Align phase: the tap is a beat.
             let b = self.beat_at(now_us);
             let rounded = (b + BEAT / 2) & !(BEAT - 1);
-            self.anchor_beat = rounded;
-            self.anchor_us = now_us;
+            self.anchor(now_us, rounded);
             self.source = TempoSource::Tap;
             self.freewheel = false;
         }
     }
 
-    /// MIDI clock pulse (24 per quarter note).
+    /// MIDI clock pulse (24 per quarter note). Ignored unless MIDI clock is
+    /// chosen; while suspended it is measured but does not drive the clock.
     pub fn clock_pulse(&mut self, at_us: u64) {
+        if self.selected != SyncSource::MidiClock {
+            return;
+        }
         let last = self
             .pulse_len
             .checked_sub(1)
@@ -164,6 +248,7 @@ impl MusicClock {
             .copied();
         if last.is_some_and(|l| at_us < l || at_us - l > SOURCE_TIMEOUT_US) {
             self.pulse_len = 0;
+            self.smooth_ubpm = 0;
         }
         if self.pulse_len == self.pulses.len() {
             self.pulses.rotate_left(1);
@@ -174,16 +259,19 @@ impl MusicClock {
             self.pulse_len += 1;
         }
         self.last_source_us = at_us;
-        if self.pulse_len >= MIDI_PPQ / 2 {
-            let first = self.pulses.first().copied().unwrap_or(at_us);
-            let n = (self.pulse_len - 1) as u64;
-            let span = at_us.saturating_sub(first);
-            if span > 0 {
-                // bpm = 60e6 * n / (span * 24)
-                let milli = (60_000_000_000u64 * n + span * 12) / (span * MIDI_PPQ as u64);
-                let milli = u32::try_from(milli).unwrap_or(MAX_BPM_MILLI);
-                // Ignore jitter below 0.1 BPM to keep the phase stable.
-                if milli.abs_diff(self.bpm_milli) >= 100 || self.source != TempoSource::MidiClock {
+        if !self.held && self.pulse_len >= MIDI_PPQ / 2 {
+            if let Some(fit) = self.fitted_ubpm() {
+                // The fit of one pulse still shakes with the jitter of the
+                // pulses: smooth it (1/8 a pulse, a quarter of a beat to
+                // follow most of a change) and ignore what is left below
+                // 0.05 BPM.
+                self.smooth_ubpm = if self.smooth_ubpm == 0 {
+                    fit
+                } else {
+                    (self.smooth_ubpm * 7 + fit) / 8
+                };
+                let milli = u32::try_from((self.smooth_ubpm + 500) / 1000).unwrap_or(MAX_BPM_MILLI);
+                if milli.abs_diff(self.bpm_milli) >= 50 || self.source != TempoSource::MidiClock {
                     self.set_bpm(at_us, milli);
                 }
             }
@@ -192,29 +280,94 @@ impl MusicClock {
         }
     }
 
-    /// External tempo report (e.g. an Ableton Link bridge process).
-    pub fn external(&mut self, now_us: u64, bpm: f64, beat: f64) {
-        self.bpm_milli = bpm_to_milli(bpm);
-        self.anchor_us = now_us;
-        self.anchor_beat = if beat.is_finite() && beat >= 0.0 {
-            (beat * BEAT as f64) as u64
-        } else {
-            self.beat_at(now_us)
-        };
-        self.source = TempoSource::External;
-        self.freewheel = false;
+    /// The tempo of the pulses in the window, from the straight line that
+    /// fits their times best (least squares): the jitter of one pulse moves
+    /// it far less than it moves the interval between the first and the last.
+    fn fitted_ubpm(&self) -> Option<u64> {
+        let times = self.pulses.get(..self.pulse_len)?;
+        let first = *times.first()?;
+        let n = i128::try_from(times.len()).ok()?;
+        // Pulse i sits at x = 2i - (n - 1), so the x sum to zero and the
+        // slope is 2 * sum(x * t) / sum(x * x), in microseconds a pulse.
+        let (mut sxt, mut sxx) = (0_i128, 0_i128);
+        for (i, t) in times.iter().enumerate() {
+            let x = 2 * i128::try_from(i).ok()? - (n - 1);
+            sxt += x * i128::from(t - first);
+            sxx += x * x;
+        }
+        if sxt <= 0 {
+            return None;
+        }
+        // bpm = 60e6 / (24 * period), period = 2 * sxt / sxx.
+        let ubpm = (1_250_000_000_000_i128 * sxx + sxt / 2) / sxt;
+        u64::try_from(ubpm).ok()
+    }
+
+    /// Ableton Link report: the session was at `beat`, at tempo `bpm`, at
+    /// time `at_us`. Ignored unless Link is chosen; while suspended it only
+    /// shows the session is still there.
+    ///
+    /// The tempo is followed without a phase jump. Only the place of the beat
+    /// within the bar is meaningful: an error up to a quarter of a beat is
+    /// corrected over the next beat, a larger one at once, and always
+    /// forwards, so the beat position never decreases.
+    pub fn link(&mut self, now_us: u64, bpm: f64, beat: f64, at_us: u64) {
+        if self.selected != SyncSource::Link || !beat.is_finite() {
+            return;
+        }
         self.last_source_us = now_us;
+        if self.held {
+            return;
+        }
+        // Locking, the first time or again: take even the smallest difference
+        // of tempo.
+        let first = self.source != TempoSource::Link || self.freewheel;
+        let milli = bpm_to_milli(bpm);
+        let milli = if first || milli.abs_diff(self.bpm_milli) >= LINK_BPM_STEP_MILLI {
+            milli
+        } else {
+            self.bpm_milli
+        };
+        self.set_bpm(now_us, milli);
+        self.source = TempoSource::Link;
+        self.freewheel = false;
+
+        // Where the session is now, within the bar.
+        let bar = u64::from(self.beats_per_bar.max(1)) * BEAT;
+        let reported = (beat.rem_euclid(f64::from(self.beats_per_bar.max(1))) * BEAT as f64) as u64;
+        let age = u128::from(now_us.saturating_sub(at_us.min(now_us)));
+        // The report's tempo, not the possibly kept one, moved its beat.
+        let moved = ((age * u128::from(bpm_to_milli(bpm))) << 32) / 60_000_000_000u128;
+        let target = ((u128::from(reported) + moved) % u128::from(bar)) as u64;
+
+        let local = self.anchor_beat % bar;
+        let ahead = (target + bar - local) % bar;
+        let behind = bar - ahead;
+        let quarter = BEAT / 4;
+        if ahead <= quarter {
+            self.start_slew(ahead as i64);
+        } else if behind <= quarter {
+            self.start_slew(-(behind as i64));
+        } else {
+            self.anchor_beat = self.anchor_beat.saturating_add(ahead);
+        }
+    }
+
+    fn start_slew(&mut self, beats: i64) {
+        self.slew = beats;
+        self.slew_us = self.beats_to_us(BEAT);
     }
 
     /// Detects lost sources. Returns true if the status changed.
     pub fn update(&mut self, now_us: u64) -> bool {
-        let external = matches!(self.source, TempoSource::MidiClock | TempoSource::External);
+        let external = matches!(self.source, TempoSource::MidiClock | TempoSource::Link);
         if external
             && !self.freewheel
             && now_us.saturating_sub(self.last_source_us) > SOURCE_TIMEOUT_US
         {
             self.freewheel = true;
             self.pulse_len = 0;
+            self.smooth_ubpm = 0;
             return true;
         }
         false
@@ -226,6 +379,8 @@ impl MusicClock {
             source: self.source,
             freewheel: self.freewheel,
             beats_per_bar: self.beats_per_bar,
+            sync: self.selected,
+            held: self.held,
         }
     }
 
@@ -233,11 +388,17 @@ impl MusicClock {
     pub fn restore(&mut self, now_us: u64, status: &TempoStatus) {
         self.set_bpm(now_us, bpm_to_milli(status.bpm));
         self.beats_per_bar = status.beats_per_bar.max(1);
-        self.source = status.source;
-        self.freewheel = matches!(
-            status.source,
-            TempoSource::MidiClock | TempoSource::External
-        );
+        self.selected = status.sync;
+        self.held = status.held && status.sync != SyncSource::Tap;
+        // A source that is not the chosen one cannot be driving the clock.
+        let external = matches!(status.source, TempoSource::MidiClock | TempoSource::Link);
+        self.source = if external && (self.held || self.selected.external() != Some(status.source))
+        {
+            TempoSource::Internal
+        } else {
+            status.source
+        };
+        self.freewheel = matches!(self.source, TempoSource::MidiClock | TempoSource::Link);
         self.last_source_us = now_us;
     }
 }
@@ -276,9 +437,62 @@ mod tests {
         assert_eq!(c.status().source, TempoSource::Tap);
     }
 
+    /// Pulses at `bpm` from `from_us`, each late or early by up to `jitter_us`
+    /// (a fixed pseudo-random sequence). Returns the BPM after each pulse.
+    fn jittery(
+        c: &mut MusicClock,
+        from_us: u64,
+        bpm: f64,
+        pulses: u64,
+        jitter_us: i64,
+    ) -> Vec<f64> {
+        let period = 60_000_000.0 / (bpm * 24.0);
+        let mut seed = 12345_u64;
+        (0..pulses)
+            .map(|i| {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                let r = ((seed >> 33) % (2 * jitter_us as u64 + 1)) as i64 - jitter_us;
+                let at = from_us as i64 + (i as f64 * period) as i64 + r;
+                c.clock_pulse(at.max(0) as u64);
+                c.bpm()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn midi_clock_jitter_barely_moves_the_tempo() {
+        let mut c = MusicClock::new(100.0);
+        c.select(0, SyncSource::MidiClock);
+        // 128 BPM with +-3 ms on every pulse (a USB host under load).
+        let bpm = jittery(&mut c, 1_000_000, 128.0, 24 * 16, 3000);
+        // Once settled (after 4 beats), the tempo stays within 0.15 BPM and
+        // moves in few steps (each of at least 0.05 BPM).
+        let settled = &bpm[24 * 4..];
+        for b in settled {
+            assert!((b - 128.0).abs() < 0.15, "{b}");
+        }
+        let steps = settled.windows(2).filter(|w| w[0] != w[1]).count();
+        assert!(steps < 24, "{steps} changes of tempo");
+    }
+
+    #[test]
+    fn midi_clock_follows_a_change_of_tempo_within_a_few_beats() {
+        let mut c = MusicClock::new(100.0);
+        c.select(0, SyncSource::MidiClock);
+        let bpm = jittery(&mut c, 1_000_000, 120.0, 24 * 8, 1000);
+        assert!((bpm[bpm.len() - 1] - 120.0).abs() < 0.2);
+        let start = 1_000_000 + 24 * 8 * 60_000_000 / (120 * 24);
+        let bpm = jittery(&mut c, start, 140.0, 24 * 8, 1000);
+        assert!((bpm[24 * 6] - 140.0).abs() < 0.5, "{}", bpm[24 * 6]);
+        assert!((bpm[bpm.len() - 1] - 140.0).abs() < 0.2);
+    }
+
     #[test]
     fn midi_clock_then_freewheel() {
         let mut c = MusicClock::new(100.0);
+        c.select(0, SyncSource::MidiClock);
         // 128 BPM: pulse every 60e6 / (128*24) us
         let period = 60_000_000.0 / (128.0 * 24.0);
         for i in 0..48 {

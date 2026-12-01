@@ -32,6 +32,8 @@ pub enum InputTarget {
     GrandMaster,
     Blackout,
     TapTempo,
+    /// Gives the tempo back to the suspended source.
+    ResumeSync,
     /// Page of a frame forward / back (a mapping to a frame that is not
     /// visible is ignored, like one to any widget).
     FramePageNext {
@@ -60,7 +62,10 @@ impl InputTarget {
             | InputTarget::FramePagePrevious { frame: id }
             | InputTarget::FaderRelease { fader: id }
             | InputTarget::Animation { widget: id, .. } => Some(*id),
-            InputTarget::GrandMaster | InputTarget::Blackout | InputTarget::TapTempo => None,
+            InputTarget::GrandMaster
+            | InputTarget::Blackout
+            | InputTarget::TapTempo
+            | InputTarget::ResumeSync => None,
         }
     }
 }

@@ -1,0 +1,4 @@
+[submodule "crates/klight-link/vendor/link"]
+	path = crates/klight-link/vendor/link
+	url = https://github.com/ableton/link
+	shallow = true

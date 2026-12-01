@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use klight_fixtures::qxi::InputProfileDef;
 use klight_model::input_map::{InputMessage, InputTarget, LedBehavior};
-use klight_model::vc::{step_page, widget_light, WidgetKind, WidgetLight};
+use klight_model::vc::{step_page, sync_light, widget_light, WidgetKind, WidgetLight};
 use klight_model::{AnimationControl, Rgb8, RuntimeSnapshot, Show};
 use serde::Deserialize;
 
@@ -523,10 +523,23 @@ pub fn widget_state(
             WidgetState::Inactive
         };
     }
-    match widget_light(w, rt.state.blackout, &rt.state.active, &rt.state.palettes) {
-        WidgetLight::Off => WidgetState::Inactive,
-        WidgetLight::On => WidgetState::Active,
-        WidgetLight::Paused => WidgetState::Armed,
+    widget_light(
+        w,
+        rt.state.blackout,
+        &rt.state.active,
+        &rt.state.palettes,
+        &rt.state.tempo,
+    )
+    .into()
+}
+
+impl From<WidgetLight> for WidgetState {
+    fn from(light: WidgetLight) -> Self {
+        match light {
+            WidgetLight::Off => WidgetState::Inactive,
+            WidgetLight::On => WidgetState::Active,
+            WidgetLight::Paused => WidgetState::Armed,
+        }
     }
 }
 
@@ -634,6 +647,10 @@ impl FeedbackTracker {
                     let lit = klight_model::beat_flash(time.beat, t.bpm, t.beats_per_bar).on;
                     (WidgetState::from(lit), Rgb8::new(255, 255, 255))
                 }
+                InputTarget::ResumeSync => (
+                    WidgetState::from(sync_light(&rt.state.tempo)),
+                    Rgb8::new(255, 255, 255),
+                ),
                 InputTarget::Blackout => (
                     WidgetState::from(rt.state.blackout),
                     Rgb8::new(255, 255, 255),

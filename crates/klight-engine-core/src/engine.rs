@@ -21,7 +21,7 @@ use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
     CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
     Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
-    Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
+    SyncSource, Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
 };
 use klight_model::{EffectOverride, EffectOverrides};
 
@@ -53,6 +53,9 @@ pub struct EngineConfig {
     /// Maximum commands applied per tick (the rest wait for the next tick).
     pub max_commands_per_tick: usize,
     pub undo_limit: usize,
+    /// The host runs an Ableton Link driver: without one Link cannot be the
+    /// tempo source.
+    pub link_available: bool,
 }
 
 impl Default for EngineConfig {
@@ -60,11 +63,15 @@ impl Default for EngineConfig {
         Self {
             max_commands_per_tick: 256,
             undo_limit: 100,
+            link_available: false,
         }
     }
 }
 
 type EditResult = Result<Vec<String>, CommandError>;
+
+/// Why Link is refused without a driver (see [`EngineConfig::link_available`]).
+const NO_LINK: &str = "this engine was built without Ableton Link";
 
 /// How long a preview lasts after the last time it was sent: an editor that
 /// goes away (closed page, lost connection) leaves nothing on the lights.
@@ -229,6 +236,23 @@ fn finite01(v: f32, what: &str) -> Result<f32, CommandError> {
         Err(CommandError::invalid(format!(
             "{what} must be between 0 and 1"
         )))
+    }
+}
+
+/// Refuses sources below the operator's priority.
+fn operator_only(source: &CommandSource) -> Result<(), CommandError> {
+    if source.priority() < CommandSource::LocalUi.priority() {
+        return Err(CommandError::NotPermitted);
+    }
+    Ok(())
+}
+
+/// Refuses time reports from anything but the inputs that measure the time:
+/// they drive the clock without the operator's take over.
+fn time_source_only(source: &CommandSource) -> Result<(), CommandError> {
+    match source {
+        CommandSource::TimeSource { .. } | CommandSource::Internal => Ok(()),
+        _ => Err(CommandError::NotPermitted),
     }
 }
 
@@ -952,10 +976,18 @@ impl Engine {
             env.command,
             Command::SetPreview { .. } | Command::ClearPreview
         );
+        // Time reports come many times a second and mostly change nothing a
+        // client sees: publish only when they do.
+        let tempo = matches!(
+            env.command,
+            Command::ClockPulse { .. } | Command::LinkTempo { .. }
+        )
+        .then(|| self.rt.music.status());
         let result = self.apply_inner(&env.source, env.command);
         // Whatever the command did to the raw channels, even if it failed.
         self.sync_faders();
-        if result.is_ok() && !preview {
+        let changed = tempo.is_none_or(|before| before != self.rt.music.status());
+        if result.is_ok() && !preview && changed {
             self.dirty = true;
         }
         CommandResult {
@@ -2163,7 +2195,8 @@ impl Engine {
                 }
                 ButtonAction::Blackout => self.rt.blackout = !self.rt.blackout,
                 ButtonAction::StopAll => self.stop_all(),
-                ButtonAction::TapTempo => self.rt.music.tap(self.now_us),
+                ButtonAction::TapTempo => self.tap_tempo(source)?,
+                ButtonAction::ResumeSync => self.resume_sync(source)?,
                 ButtonAction::ReleaseBank => {
                     let frame = show
                         .virtual_console
@@ -2274,16 +2307,43 @@ impl Engine {
                     self.set_playback_level(f, v)?;
                 }
             }
-            (WidgetKind::SpeedDial, Command::WidgetPress { .. }) => self.rt.music.tap(self.now_us),
+            (WidgetKind::SpeedDial, Command::WidgetPress { .. }) => self.tap_tempo(source)?,
             (WidgetKind::SpeedDial, Command::WidgetSetValue { value, .. }) => {
-                if !value.is_finite() || value <= 0.0 {
-                    return Err(CommandError::invalid("BPM must be positive"));
-                }
-                self.rt.music.set_manual_bpm(self.now_us, f64::from(value));
+                self.set_bpm_by_hand(source, f64::from(value))?;
             }
             _ => {}
         }
         Ok(Vec::new())
+    }
+
+    /// With an external tempo source chosen only the operator may touch the
+    /// tempo: it takes it over until they resume (SPEC §8.4).
+    fn may_set_tempo(&self, source: &CommandSource) -> Result<(), CommandError> {
+        match self.rt.music.selected() {
+            SyncSource::Tap => Ok(()),
+            _ => operator_only(source),
+        }
+    }
+
+    fn tap_tempo(&mut self, source: &CommandSource) -> Result<(), CommandError> {
+        self.may_set_tempo(source)?;
+        self.rt.music.tap(self.now_us);
+        Ok(())
+    }
+
+    fn set_bpm_by_hand(&mut self, source: &CommandSource, bpm: f64) -> Result<(), CommandError> {
+        if !bpm.is_finite() || bpm <= 0.0 {
+            return Err(CommandError::invalid("BPM must be positive"));
+        }
+        self.may_set_tempo(source)?;
+        self.rt.music.set_manual_bpm(self.now_us, bpm);
+        Ok(())
+    }
+
+    fn resume_sync(&mut self, source: &CommandSource) -> Result<(), CommandError> {
+        operator_only(source)?;
+        self.rt.music.resume();
+        Ok(())
     }
 
     /// Slider semantics: > 0 starts the function at that level, 0 stops it.
@@ -2545,19 +2605,29 @@ impl Engine {
             Command::ReleaseControl { control } => {
                 self.rt.holds.remove(&control);
             }
-            Command::TapTempo => self.rt.music.tap(self.now_us),
-            Command::SetBpm { bpm } => {
-                if !bpm.is_finite() || bpm <= 0.0 {
-                    return Err(CommandError::invalid("BPM must be positive"));
+            Command::TapTempo => self.tap_tempo(source)?,
+            Command::SetBpm { bpm } => self.set_bpm_by_hand(source, bpm)?,
+            Command::SetTempoSource { source: chosen } => {
+                operator_only(source)?;
+                if chosen == SyncSource::Link && !self.config.link_available {
+                    return Err(CommandError::invalid(NO_LINK));
                 }
-                self.rt.music.set_manual_bpm(self.now_us, bpm);
+                self.rt.music.select(self.now_us, chosen);
             }
-            Command::ClockPulse { at_us } => self.rt.music.clock_pulse(at_us.min(self.now_us)),
-            Command::ExternalTempo { bpm, beat, .. } => {
+            Command::ResumeSync => self.resume_sync(source)?,
+            Command::ClockPulse { at_us } => {
+                time_source_only(source)?;
+                self.rt.music.clock_pulse(at_us.min(self.now_us));
+            }
+            Command::LinkTempo { bpm, beat, at_us } => {
+                time_source_only(source)?;
                 if !bpm.is_finite() || bpm <= 0.0 {
                     return Err(CommandError::invalid("BPM must be positive"));
                 }
-                self.rt.music.external(self.now_us, bpm, beat);
+                if !beat.is_finite() {
+                    return Err(CommandError::invalid("the beat is not a number"));
+                }
+                self.rt.music.link(self.now_us, bpm, beat, at_us);
             }
             Command::FramePageNext { frame } => self.step_frame_page(frame, true)?,
             Command::FramePagePrevious { frame } => self.step_frame_page(frame, false)?,
@@ -2803,7 +2873,12 @@ impl Engine {
             1.0
         };
         self.rt.blackout = state.blackout;
-        self.rt.music.restore(self.now_us, &state.tempo);
+        let mut tempo = state.tempo.clone();
+        if tempo.sync == SyncSource::Link && !self.config.link_available {
+            tempo.reset_sync();
+            warnings.push(format!("tempo source back to Tap: {NO_LINK}"));
+        }
+        self.rt.music.restore(self.now_us, &tempo);
         self.rt.programmer_entries = state.programmer.clone();
         warnings.extend(self.rebuild_programmer());
         warnings.extend(self.restore_channels(state));

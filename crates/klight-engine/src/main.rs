@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use klight_api::{
-    ApiConfig, ApiHooks, ClientLink, InputInfo, JitterInfo, OutputInfo, ServerMessage, SystemStatus,
+    ApiConfig, ApiHooks, ClientLink, InputInfo, JitterInfo, LinkInfo, OutputInfo, ServerMessage,
+    SystemStatus,
 };
 use klight_engine_core::{Clock, Engine, EngineConfig, LoopHooks, MonotonicClock, TickLoop};
 use klight_io::{DeviceManager, ManagerConfig, SystemFactory};
@@ -143,11 +144,19 @@ fn run(args: Args) -> Result<(), String> {
     let show = initial_show(&args.show);
     let library = Arc::new(load_library(&args.fixture_dirs));
 
-    let mut engine = Engine::new(show, EngineConfig::default());
+    let config = EngineConfig {
+        link_available: klight_input::LINK_AVAILABLE,
+        ..EngineConfig::default()
+    };
+    let mut engine = Engine::new(show, config);
     if args.restore {
         let rp = klight_persist::runtime_path(&args.show);
         match klight_persist::load_runtime(&rp) {
-            Ok(state) => {
+            Ok(mut state) => {
+                // Opening the software starts on Tap (SPEC §8.4).
+                if !args.keep_tempo_source {
+                    state.tempo.reset_sync();
+                }
                 for w in engine.restore(clock.now_us(), &state) {
                     tracing::warn!("restore: {w}");
                 }
@@ -295,6 +304,10 @@ fn run(args: Args) -> Result<(), String> {
                 beat: shared.beat.load(Ordering::Relaxed) as f64
                     / klight_engine_core::music::BEAT as f64,
                 show_path: Some(show_path.clone()),
+                link: inputs.link_status().map(|l| LinkInfo {
+                    enabled: l.enabled,
+                    peers: l.peers,
+                }),
             }
         })
     };

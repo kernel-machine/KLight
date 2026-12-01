@@ -10,7 +10,7 @@ use crate::fixture_def::Rgb8;
 use crate::function::TimeValue;
 use crate::ids::{AreaId, FixtureId, FunctionId, GroupId, PaletteId, UniverseId, WidgetId};
 use crate::input_map::InputTarget;
-use crate::runtime::ActiveFunction;
+use crate::runtime::{ActiveFunction, SyncState, TempoStatus};
 
 /// Whether a widget is lit, on screen and on controller LEDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -22,6 +22,16 @@ pub enum WidgetLight {
     Paused,
 }
 
+/// Light of a resume sync button or key: lit while the chosen source drives
+/// the clock, blinking like a paused one while it is suspended.
+pub fn sync_light(tempo: &TempoStatus) -> WidgetLight {
+    match tempo.sync_state() {
+        SyncState::Following => WidgetLight::On,
+        SyncState::Suspended => WidgetLight::Paused,
+        SyncState::Off | SyncState::Waiting | SyncState::Lost => WidgetLight::Off,
+    }
+}
+
 /// Light of a widget. A blackout button follows the blackout, a pause button
 /// is lit while its function is paused, and restart, next and previous
 /// buttons are never lit. Other widgets are
@@ -29,12 +39,14 @@ pub enum WidgetLight {
 /// starts it ([`ButtonAction::Toggle`] or [`ButtonAction::Flash`]) is also lit
 /// while a running chaser or collection plays it. The function's own state wins
 /// over theirs, and a running one over a paused one. A palette button is lit
-/// while it is applied (listed in `palettes`).
+/// while it is applied (listed in `palettes`), and a resume sync button as
+/// [`sync_light`] says.
 pub fn widget_light(
     widget: &Widget,
     blackout: bool,
     active: &[ActiveFunction],
     palettes: &[WidgetId],
+    tempo: &TempoStatus,
 ) -> WidgetLight {
     let on = |lit: bool| {
         if lit {
@@ -47,6 +59,9 @@ pub fn widget_light(
         WidgetKind::Button {
             action: ButtonAction::Blackout,
         } => return on(blackout),
+        WidgetKind::Button {
+            action: ButtonAction::ResumeSync,
+        } => return sync_light(tempo),
         WidgetKind::Button { action } if action.is_palette() => {
             return on(palettes.contains(&widget.id));
         }
@@ -118,6 +133,8 @@ pub enum ButtonAction {
     Blackout,
     StopAll,
     TapTempo,
+    /// Gives the tempo back to the suspended source (SPEC §8.4).
+    ResumeSync,
     /// Back to the whole area of the widget, gliding in its glide time.
     ResetFocus,
     /// To the focus the widget keeps, gliding in its glide time.
@@ -707,6 +724,7 @@ impl VirtualConsole {
             InputTarget::GrandMaster => "Grand master".into(),
             InputTarget::Blackout => "Blackout".into(),
             InputTarget::TapTempo => "Tap tempo".into(),
+            InputTarget::ResumeSync => "Resume sync".into(),
             InputTarget::FramePageNext { frame } => {
                 format!(
                     "Next page of {}{}",
@@ -841,7 +859,7 @@ mod tests {
     }
 
     fn light(kind: WidgetKind, active: &[ActiveFunction]) -> WidgetLight {
-        widget_light(&widget(kind), false, active, &[])
+        widget_light(&widget(kind), false, active, &[], &TempoStatus::default())
     }
 
     #[test]
@@ -902,7 +920,10 @@ mod tests {
         }
         let mut zoom_knob = widget(WidgetKind::Knob);
         zoom_knob.props.area = Some(AreaId(1));
-        assert_eq!(widget_light(&zoom_knob, false, &own, &[]), WidgetLight::Off);
+        assert_eq!(
+            widget_light(&zoom_knob, false, &own, &[], &TempoStatus::default()),
+            WidgetLight::Off
+        );
     }
 
     #[test]
@@ -960,8 +981,14 @@ mod tests {
     fn blackout_buttons_follow_the_blackout_only() {
         let blackout = widget(button(ButtonAction::Blackout));
         let own = [running(SCENE, None, false)];
-        assert_eq!(widget_light(&blackout, false, &own, &[]), WidgetLight::Off);
-        assert_eq!(widget_light(&blackout, true, &[], &[]), WidgetLight::On);
+        assert_eq!(
+            widget_light(&blackout, false, &own, &[], &TempoStatus::default()),
+            WidgetLight::Off
+        );
+        assert_eq!(
+            widget_light(&blackout, true, &[], &[], &TempoStatus::default()),
+            WidgetLight::On
+        );
     }
 
     #[test]
@@ -969,17 +996,54 @@ mod tests {
         let own = [running(SCENE, None, false)];
         for action in [ButtonAction::Palette, ButtonAction::PaletteFlash] {
             let w = widget(button(action));
-            assert_eq!(widget_light(&w, true, &own, &[]), WidgetLight::Off);
-            assert_eq!(widget_light(&w, false, &[], &[w.id]), WidgetLight::On);
             assert_eq!(
-                widget_light(&w, false, &[], &[WidgetId(2)]),
+                widget_light(&w, true, &own, &[], &TempoStatus::default()),
+                WidgetLight::Off
+            );
+            assert_eq!(
+                widget_light(&w, false, &[], &[w.id], &TempoStatus::default()),
+                WidgetLight::On
+            );
+            assert_eq!(
+                widget_light(&w, false, &[], &[WidgetId(2)], &TempoStatus::default()),
                 WidgetLight::Off
             );
         }
         let toggle = widget(button(ButtonAction::Toggle));
         assert_eq!(
-            widget_light(&toggle, false, &[], &[toggle.id]),
+            widget_light(&toggle, false, &[], &[toggle.id], &TempoStatus::default()),
             WidgetLight::Off
+        );
+    }
+
+    #[test]
+    fn a_resume_sync_button_shows_what_the_chosen_source_does() {
+        let w = widget(button(ButtonAction::ResumeSync));
+        let light = |sync, held, source| {
+            let tempo = TempoStatus {
+                sync,
+                held,
+                source,
+                ..TempoStatus::default()
+            };
+            widget_light(&w, false, &[], &[], &tempo)
+        };
+        use crate::runtime::{SyncSource, TempoSource};
+        assert_eq!(
+            light(SyncSource::Tap, false, TempoSource::Tap),
+            WidgetLight::Off
+        );
+        assert_eq!(
+            light(SyncSource::Link, false, TempoSource::Internal),
+            WidgetLight::Off
+        );
+        assert_eq!(
+            light(SyncSource::Link, false, TempoSource::Link),
+            WidgetLight::On
+        );
+        assert_eq!(
+            light(SyncSource::Link, true, TempoSource::Tap),
+            WidgetLight::Paused
         );
     }
 }

@@ -8,6 +8,8 @@ use klight_api::{Permission, TokenGrant};
 pub const USAGE: &str = "usage: klight-engine [options]
   --show <file>         show file (default: show.klight.json)
   --restore             restore the runtime state saved next to the show
+  --keep-tempo-source   with --restore, keep the chosen tempo source instead of
+                        starting on Tap (used by the supervisor after a crash)
   --bind <addr:port>    API address (default: 0.0.0.0:9400)
   --ui <dir>            web UI directory served to remote clients
   --fixtures <dir>      .qxf directory (repeatable; default: fixtures)
@@ -21,6 +23,7 @@ pub const USAGE: &str = "usage: klight-engine [options]
 pub struct Args {
     pub show: PathBuf,
     pub restore: bool,
+    pub keep_tempo_source: bool,
     pub bind: SocketAddr,
     pub ui_dir: Option<PathBuf>,
     pub fixture_dirs: Vec<PathBuf>,
@@ -36,6 +39,7 @@ impl Args {
         let mut a = Args {
             show: PathBuf::from("show.klight.json"),
             restore: false,
+            keep_tempo_source: false,
             bind: SocketAddr::from(([0, 0, 0, 0], 9400)),
             ui_dir: None,
             fixture_dirs: Vec::new(),
@@ -50,6 +54,7 @@ impl Args {
             match flag.as_str() {
                 "--show" => a.show = PathBuf::from(value("--show")?),
                 "--restore" => a.restore = true,
+                "--keep-tempo-source" => a.keep_tempo_source = true,
                 "--exit-on-stdin-close" => a.exit_on_stdin_close = true,
                 "--bind" => {
                     a.bind = value("--bind")?
@@ -105,6 +110,7 @@ mod tests {
         .unwrap();
         assert_eq!(a.show, PathBuf::from("a.json"));
         assert!(a.restore);
+        assert!(!a.keep_tempo_source);
         assert_eq!(a.tokens[0].permission, Permission::PlaybackOnly);
         assert!(Args::parse(["--bogus"].into_iter().map(String::from)).is_err());
     }

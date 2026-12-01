@@ -202,7 +202,13 @@ fn pixel(e: &Engine) -> Option<usize> {
 
 fn light(e: &Engine, id: WidgetId) -> WidgetLight {
     let w = e.show().virtual_console.find(id).unwrap().clone();
-    widget_light(&w, false, &e.snapshot().state.active, &[])
+    widget_light(
+        &w,
+        false,
+        &e.snapshot().state.active,
+        &[],
+        &Default::default(),
+    )
 }
 
 // ---- Restart ----

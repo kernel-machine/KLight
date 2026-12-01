@@ -1,10 +1,13 @@
 <script lang="ts">
   import { app } from '../lib/app.svelte';
   import { useActivity } from '../lib/activity.svelte';
+  import { syncState } from '../lib/core';
+  import { tempoLabel } from '../lib/tempo';
 
   const st = $derived(app.s.status);
   const rt = $derived(app.s.runtime?.state);
   const conn = $derived(app.s.connection);
+  const tempo = $derived(rt ? tempoLabel(rt.tempo, syncState(rt.tempo), st?.link) : null);
 
   function ago(ms: number | null | undefined): string {
     if (!ms) return 'never';
@@ -37,11 +40,9 @@
     <span class="badge {st.autosave_error ? 'danger' : ''}" title={st.autosave_error ?? ''}>Saved {ago(st.last_autosave_ms)}</span>
     <span class="badge">{st.clients} clients</span>
   {/if}
-  {#if rt}
+  {#if rt && tempo}
     <span class="badge {rt.mode === 'Show' ? 'warn' : ''}">{rt.mode}</span>
-    <span class="badge {rt.tempo.freewheel ? 'warn' : ''}">
-      {rt.tempo.bpm.toFixed(1)} BPM · {rt.tempo.source}{rt.tempo.freewheel ? ' (source lost, freewheel)' : ''}
-    </span>
+    <span class="badge {tempo.warn ? 'warn' : ''}">{rt.tempo.bpm.toFixed(1)} BPM · {tempo.text}</span>
   {/if}
   {#if app.s.runtime?.warnings.length}
     <span class="badge warn" title={app.s.runtime.warnings.join('\n')}>{app.s.runtime.warnings.length} warnings</span>

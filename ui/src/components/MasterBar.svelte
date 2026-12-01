@@ -1,12 +1,14 @@
 <script lang="ts">
-  // Blackout and grand master: always reachable.
+  // Blackout, tempo and grand master: always reachable.
   import { app, client, notify, run } from '../lib/app.svelte';
   import { enterDesignMode } from '../lib/designMode';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
+  import { syncState } from '../lib/core';
 
   const rt = $derived(app.s.runtime?.state);
   const disabled = $derived(app.s.connection !== 'connected' || app.s.permission === 'read_only');
   const beat = createBeatLamp();
+  const sync = $derived(rt ? syncState(rt.tempo) : 'Off');
 
   async function toggleMode() {
     if (!rt) return;
@@ -37,6 +39,18 @@
     Tap
     <span class="bpm">{rt ? rt.tempo.bpm.toFixed(1) : '--'} BPM</span>
   </button>
+  <!-- There as long as an external source is chosen, so the bar stays still when a tap suspends it. -->
+  {#if sync !== 'Off'}
+    <button
+      class="sync"
+      class:suspended={sync === 'Suspended'}
+      disabled={disabled || sync !== 'Suspended'}
+      title={sync === 'Suspended' ? 'Follow the tempo source again' : 'The tempo source drives the clock'}
+      onclick={() => run({ type: 'resume_sync' })}
+    >
+      Sync
+    </button>
+  {/if}
   <button {disabled} onclick={() => run({ type: 'stop_all' })}>Stop all</button>
   <label class="gm">
     <span class="val">{Math.round((rt?.grand_master ?? 1) * 100)}%</span>
@@ -69,6 +83,7 @@
   .tap.beat { background: color-mix(in srgb, var(--accent) 60%, var(--panel-2)); border-color: var(--accent); }
   .tap.beat.down { background: var(--accent); color: #000; }
   .tap.beat .bpm { color: inherit; }
+  .master .sync.suspended { background: var(--warn); border-color: var(--warn); color: #000; font-weight: 800; }
   .bpm { font-size: 11px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
   .gm { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 160px; border-top: 1px solid var(--border); padding-top: 8px; }
   .gm input { flex: 1; width: 56px; min-height: 120px; --cap-h: 28px; }

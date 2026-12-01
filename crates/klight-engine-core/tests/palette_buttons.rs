@@ -144,7 +144,13 @@ fn pixel(e: &Engine) -> (u8, u8, u8) {
 fn light(e: &Engine, id: WidgetId) -> WidgetLight {
     let w = e.show().virtual_console.find(id).unwrap().clone();
     let state = e.snapshot().state;
-    widget_light(&w, false, &state.active, &state.palettes)
+    widget_light(
+        &w,
+        false,
+        &state.active,
+        &state.palettes,
+        &Default::default(),
+    )
 }
 
 fn word(e: &Engine, address: usize) -> u16 {

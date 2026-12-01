@@ -2,4 +2,4 @@
 import type { AnimationControl } from "./AnimationControl";
 import type { WidgetId } from "./WidgetId";
 
-export type InputTarget = { "type": "widget", id: WidgetId, } | { "type": "grand_master" } | { "type": "blackout" } | { "type": "tap_tempo" } | { "type": "frame_page_next", frame: WidgetId, } | { "type": "frame_page_previous", frame: WidgetId, } | { "type": "fader_release", fader: WidgetId, } | { "type": "animation", widget: WidgetId, control: AnimationControl, };
+export type InputTarget = { "type": "widget", id: WidgetId, } | { "type": "grand_master" } | { "type": "blackout" } | { "type": "tap_tempo" } | { "type": "resume_sync" } | { "type": "frame_page_next", frame: WidgetId, } | { "type": "frame_page_previous", frame: WidgetId, } | { "type": "fader_release", fader: WidgetId, } | { "type": "animation", widget: WidgetId, control: AnimationControl, };

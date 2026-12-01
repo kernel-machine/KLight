@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
   AreaCalibration,
   AreaEdge,
@@ -17,6 +17,8 @@ import type {
   CoveredValue,
   LightLook,
   ActiveFunction,
+  SyncState,
+  TempoStatus,
   AnimationControl,
   Command,
   EffectOverrides,
@@ -419,10 +421,13 @@ export function beatLamp(beat: number, bpm: number, beatsPerBar: number): { on: 
  * Whether a widget is lit (the engine's own rule, also used for controller
  * LEDs): its function runs, or a step of a running chaser plays it.
  */
-export function widgetLight(widget: Widget, blackout: boolean, active: ActiveFunction[], palettes: number[]): 'off' | 'on' | 'paused' {
-  const code = widget_light_code(JSON.stringify(widget), blackout, JSON.stringify(active), JSON.stringify(palettes));
+export function widgetLight(widget: Widget, blackout: boolean, active: ActiveFunction[], palettes: number[], tempo: TempoStatus): 'off' | 'on' | 'paused' {
+  const code = widget_light_code(JSON.stringify(widget), blackout, JSON.stringify(active), JSON.stringify(palettes), JSON.stringify(tempo));
   return code === 1 ? 'on' : code === 2 ? 'paused' : 'off';
 }
+
+/** What the chosen tempo source is doing (the engine's own rule). */
+export const syncState = (tempo: TempoStatus): SyncState => JSON.parse(sync_state(JSON.stringify(tempo))) as SyncState;
 
 /** Whether a widget can be bound to a function (the engine's own rule). */
 export const widgetUsesFunction = (kind: WidgetKind, area: number | null): boolean => widget_uses_function(JSON.stringify(kind), area);

@@ -16,7 +16,48 @@ pub enum TempoSource {
     Internal,
     Tap,
     MidiClock,
-    External,
+    /// An Ableton Link session.
+    #[serde(alias = "External")]
+    Link,
+}
+
+/// The tempo source the operator chose (SPEC §8.4). Only it drives the clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum SyncSource {
+    /// Taps and BPM set by hand.
+    #[default]
+    Tap,
+    MidiClock,
+    Link,
+}
+
+impl SyncSource {
+    /// What drives the clock while this source is followed; `None` for Tap,
+    /// which has no reports to follow.
+    pub fn external(self) -> Option<TempoSource> {
+        match self {
+            SyncSource::Tap => None,
+            SyncSource::MidiClock => Some(TempoSource::MidiClock),
+            SyncSource::Link => Some(TempoSource::Link),
+        }
+    }
+}
+
+/// What the chosen source is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum SyncState {
+    /// Tap is chosen.
+    #[default]
+    Off,
+    /// No report of the source has driven the clock yet.
+    Waiting,
+    Following,
+    /// The source went silent: running at the last known BPM.
+    Lost,
+    /// The operator took the tempo over until they resume.
+    Suspended,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -27,6 +68,39 @@ pub struct TempoStatus {
     /// The active source was lost: running at the last known BPM.
     pub freewheel: bool,
     pub beats_per_bar: u8,
+    /// The source the operator chose.
+    #[serde(default)]
+    pub sync: SyncSource,
+    /// A tap or a BPM set by hand suspended the chosen source.
+    #[serde(default)]
+    pub held: bool,
+}
+
+impl TempoStatus {
+    pub fn sync_state(&self) -> SyncState {
+        let Some(external) = self.sync.external() else {
+            return SyncState::Off;
+        };
+        if self.held {
+            SyncState::Suspended
+        } else if self.source != external {
+            SyncState::Waiting
+        } else if self.freewheel {
+            SyncState::Lost
+        } else {
+            SyncState::Following
+        }
+    }
+
+    /// Back to Tap at the same tempo: how the software starts.
+    pub fn reset_sync(&mut self) {
+        self.sync = SyncSource::Tap;
+        self.held = false;
+        if matches!(self.source, TempoSource::MidiClock | TempoSource::Link) {
+            self.source = TempoSource::Internal;
+        }
+        self.freewheel = false;
+    }
 }
 
 /// Longest a tempo lamp stays lit on each beat.
@@ -236,6 +310,8 @@ impl Default for RuntimeState {
                 source: TempoSource::Internal,
                 freewheel: false,
                 beats_per_bar: 4,
+                sync: SyncSource::Tap,
+                held: false,
             },
             channels: Vec::new(),
             area_focus: Vec::new(),

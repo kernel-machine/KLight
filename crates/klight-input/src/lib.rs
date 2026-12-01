@@ -2,6 +2,8 @@
 //! MIDI learn, controller profiles and colored feedback.
 
 pub mod feedback;
+#[cfg(feature = "link")]
+mod link;
 pub mod manager;
 pub mod mapping;
 pub mod midi;
@@ -10,10 +12,13 @@ pub mod osc;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Whether this build has the Ableton Link driver.
+pub const LINK_AVAILABLE: bool = cfg!(feature = "link");
+
 pub use feedback::{
     Behavior, ControllerProfile, FeedbackTime, FeedbackTracker, Look, ProfileKind, WidgetState,
 };
-pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned};
+pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned, LinkStatus};
 pub use mapping::{InputEvent, Mapper, SoftTakeover, Waiting};
 
 /// Loads every QLC+ input profile (`*.qxi`) of a directory, keyed by file

@@ -1,0 +1,30 @@
+{
+  "schema_version": 6,
+  "name": "Example v6",
+  "universes": [{ "id": 1, "name": "Main", "output": null }],
+  "definitions": [],
+  "fixtures": [],
+  "groups": [],
+  "palettes": [],
+  "functions": [],
+  "virtual_console": {
+    "widgets": [
+      {
+        "id": 1,
+        "kind": { "type": "button", "action": "ResumeSync" },
+        "props": { "x": 10, "y": 10, "width": 100, "height": 70, "label": "Sync", "color": null },
+        "function": null
+      }
+    ]
+  },
+  "input_devices": [],
+  "input_mappings": [
+    {
+      "id": 1,
+      "device": "pad",
+      "message": { "type": "midi_note", "channel": 0, "note": 5 },
+      "target": { "type": "resume_sync" }
+    }
+  ],
+  "settings": { "tick_hz": 44, "design_pin": null, "output_refresh_ms": 1000 }
+}

@@ -831,7 +831,7 @@ test('the function is offered only to the widgets that use one', async ({ page }
   await dialog.getByRole('button', { name: 'Assign' }).click();
   await expect(field).toHaveAccessibleName('Function: Step A');
   const action = page.getByRole('combobox', { name: 'Action', exact: true });
-  for (const other of ['Blackout', 'StopAll', 'TapTempo']) {
+  for (const other of ['Blackout', 'StopAll', 'TapTempo', 'ResumeSync']) {
     await action.selectOption(other);
     await expect(field).toHaveCount(0);
   }
@@ -2675,4 +2675,37 @@ test('design editing: multi-select, move together, align left', async ({ page })
   expect(moved[0]!.props.y - 20).toBe(moved[1]!.props.y - 120);
   await page.getByRole('button', { name: 'Align left' }).click();
   await expect.poll(async () => new Set((await consoleOf(page)).map((w) => w.props.x)).size).toBe(1);
+});
+
+test('tempo source: chosen in Devices, a tap suspends it and Sync resumes it', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
+  const footer = page.locator('footer');
+  const source = page.getByRole('combobox', { name: 'Tempo source' });
+  const master = page.getByRole('complementary', { name: 'Master controls' });
+  const sync = master.getByRole('button', { name: 'Sync' });
+  await expect(source).toHaveValue('Tap');
+  await expect(sync).toHaveCount(0);
+
+  await source.selectOption('MidiClock');
+  await expect(footer).toContainText('waiting for MIDI clock');
+  await expect(sync).toBeDisabled();
+  await master.getByRole('button', { name: /^Tap/ }).click();
+  await expect(footer).toContainText('MIDI clock suspended');
+  // Resumed from any screen.
+  await page.getByRole('button', { name: 'Virtual Console', exact: true }).click();
+  await sync.click();
+  await expect(sync).toBeDisabled();
+  await expect(footer).toContainText('waiting for MIDI clock');
+
+  // Link is built into this engine; other peers may or may not be around.
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
+  await source.selectOption('Link');
+  await expect.poll(async () => (await runtime(page)).state.tempo.sync).toBe('Link');
+  await expect(footer).toContainText('Link');
+
+  await source.selectOption('Tap');
+  await expect.poll(async () => (await runtime(page)).state.tempo.sync).toBe('Tap');
+  await expect(sync).toHaveCount(0);
 });

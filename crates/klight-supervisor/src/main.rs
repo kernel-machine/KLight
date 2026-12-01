@@ -72,6 +72,7 @@ fn now_ms(origin: Instant) -> u64 {
 fn spawn(
     cfg: &Config,
     restore: bool,
+    after_crash: bool,
     last_beat: &Arc<AtomicU64>,
     origin: Instant,
 ) -> std::io::Result<Child> {
@@ -80,6 +81,10 @@ fn spawn(
     cmd.arg("--exit-on-stdin-close");
     if restore && !cfg.engine_args.iter().any(|a| a == "--restore") {
         cmd.arg("--restore");
+    }
+    if after_crash {
+        // Back to the show as it was, the chosen tempo source included.
+        cmd.arg("--keep-tempo-source");
     }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -116,10 +121,12 @@ fn main() {
     let last_beat = Arc::new(AtomicU64::new(0));
     let mut restore = cfg.engine_args.iter().any(|a| a == "--restore");
     let mut backoff = Duration::from_millis(200);
+    // An engine has run and died: the next one continues where it was.
+    let mut after_crash = false;
 
     loop {
         let started = Instant::now();
-        let mut child = match spawn(&cfg, restore, &last_beat, origin) {
+        let mut child = match spawn(&cfg, restore, after_crash, &last_beat, origin) {
             Ok(c) => c,
             Err(e) => {
                 log(&format!(
@@ -173,5 +180,6 @@ fn main() {
             backoff = (backoff * 2).min(Duration::from_secs(5));
         }
         restore = true;
+        after_crash = true;
     }
 }

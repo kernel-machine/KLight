@@ -11,6 +11,11 @@ license.workspace = true
 name = "klight-engine"
 path = "src/main.rs"
 
+[features]
+default = ["link"]
+# Ableton Link as a tempo source: builds C++ from the git submodules.
+link = ["klight-input/link"]
+
 [dependencies]
 klight-model.workspace = true
 klight-fixtures.workspace = true

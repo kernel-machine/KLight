@@ -526,7 +526,10 @@ impl Mapper {
             live_seen = true;
             let k = (device.to_owned(), key.clone());
             let is_button_like = matches!(key, InputMessage::MidiNote { .. })
-                || matches!(&m.target, InputTarget::TapTempo | InputTarget::Blackout);
+                || matches!(
+                    &m.target,
+                    InputTarget::TapTempo | InputTarget::Blackout | InputTarget::ResumeSync
+                );
             match &m.target {
                 InputTarget::FaderRelease { fader } => {
                     let holds_channels = show
@@ -540,6 +543,11 @@ impl Mapper {
                 InputTarget::TapTempo => {
                     if edge(&mut self.pressed).0 {
                         out.push(Command::TapTempo);
+                    }
+                }
+                InputTarget::ResumeSync => {
+                    if edge(&mut self.pressed).0 {
+                        out.push(Command::ResumeSync);
                     }
                 }
                 InputTarget::Blackout => {
@@ -782,5 +790,39 @@ mod tests {
         let mut st = SoftTakeover::default();
         assert_eq!(st.feed(0.5, 0.5), Some(0.5));
         assert_eq!(st.waiting(0.51), None);
+    }
+
+    #[test]
+    fn a_mapped_resume_sync_key_resumes_once_per_press() {
+        use klight_model::input_map::InputMapping;
+        use klight_model::MappingId;
+        let message = InputMessage::MidiNote {
+            channel: 0,
+            note: 5,
+        };
+        let mut show = Show::new("t");
+        show.input_mappings = vec![InputMapping {
+            id: MappingId(1),
+            device: "pad".into(),
+            message,
+            target: InputTarget::ResumeSync,
+        }];
+        let rt = RuntimeSnapshot::default();
+        let mut mapper = Mapper::new();
+        let mut send = |velocity| {
+            mapper.translate(
+                &show,
+                &rt,
+                "pad",
+                &InputEvent::Midi(MidiEvent::NoteOn {
+                    channel: 0,
+                    note: 5,
+                    velocity,
+                }),
+            )
+        };
+        assert_eq!(send(127), vec![Command::ResumeSync]);
+        assert_eq!(send(127), vec![]);
+        assert_eq!(send(0), vec![]);
     }
 }
