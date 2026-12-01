@@ -1272,6 +1272,18 @@ impl Engine {
                 Ok(Vec::new())
             }),
             Command::SetUniverseOutput { id, output } => self.edit(|s| {
+                if let Some(o) = output.as_ref().filter(|o| o.kind == klight_model::patch::OutputKind::ArtNet) {
+                    klight_model::artnet::parse_address(o.address.as_deref())
+                        .map_err(CommandError::invalid)?;
+                    if let Some(n) = o.artnet_universe {
+                        if !klight_model::artnet::is_port_address(n) {
+                            return Err(CommandError::invalid(format!(
+                                "Art-Net universe {n} is above {}",
+                                klight_model::artnet::MAX_PORT_ADDRESS
+                            )));
+                        }
+                    }
+                }
                 let u = s
                     .universes
                     .iter_mut()

@@ -1,5 +1,11 @@
 //! Art-Net output (SPEC §9.4): `ArtDmx` frames over UDP, and discovery of the
 //! nodes on the network with `ArtPoll` / `ArtPollReply`.
+//!
+//! Limitation: `ArtDmx` leaves from an ephemeral source port, not from 6454
+//! as the specification suggests. The discovery scanner owns 6454 (it must
+//! receive the replies) and a second socket cannot share it without stealing
+//! unicast traffic from other programs. A node or firewall that filters on the
+//! source port will not see the frames.
 
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
@@ -12,8 +18,7 @@ use serde::Serialize;
 
 use crate::driver::{DriverError, DriverState, DriverStatus, OutputDriver};
 
-/// UDP port of Art-Net, for both directions.
-pub const PORT: u16 = 6454;
+pub use klight_model::artnet::{default_port_address, MAX_PORT_ADDRESS, PORT};
 const ID: [u8; 8] = *b"Art-Net\0";
 const OP_POLL: u16 = 0x2000;
 const OP_POLL_REPLY: u16 = 0x2100;
@@ -26,16 +31,6 @@ pub const DMX_PACKET_LEN: usize = 18 + 512;
 pub const POLL_PACKET_LEN: usize = 14;
 /// Shortest `ArtPollReply` that holds everything this module reads.
 const REPLY_MIN_LEN: usize = 201;
-/// Highest 15-bit port-address.
-pub const MAX_PORT_ADDRESS: u16 = 0x7FFF;
-
-/// Port-address used when the show names none: the universe id minus one, so
-/// that universe 1 is Art-Net universe 0.
-pub fn default_port_address(universe: u32) -> u16 {
-    u16::try_from(universe.saturating_sub(1))
-        .unwrap_or(MAX_PORT_ADDRESS)
-        .min(MAX_PORT_ADDRESS)
-}
 
 /// Encodes a full universe as `ArtDmx`. `sequence` 0 means "not numbered";
 /// [`next_sequence`] never yields it.
@@ -93,6 +88,10 @@ pub struct ArtNetNode {
     pub input_universes: Vec<u16>,
     /// Style code of the node (0 is a node, 1 a controller, ...).
     pub style: u8,
+    /// Art-Net 4 nodes with more than 4 ports send one reply per group of 4,
+    /// told apart by this index (0 and 1 are both the first group).
+    #[serde(skip)]
+    pub bind_index: u8,
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -147,16 +146,68 @@ pub fn parse_poll_reply(packet: &[u8], from: Ipv4Addr) -> Option<ArtNetNode> {
         output_universes,
         input_universes,
         style: *packet.get(200)?,
+        bind_index: packet.get(212).copied().unwrap_or(0),
     })
+}
+
+/// The destinations a datagram for `target` must go to. A broadcast leaves
+/// through one interface only (usually the one on the default route), so it
+/// is replaced by the directed broadcast of every IPv4 interface that is up.
+/// Anything else is sent as it is.
+pub fn destinations(target: SocketAddr) -> Vec<SocketAddr> {
+    let SocketAddr::V4(t) = target else {
+        return vec![target];
+    };
+    if *t.ip() != Ipv4Addr::BROADCAST {
+        return vec![target];
+    }
+    let mut list: Vec<SocketAddr> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.is_loopback())
+        .filter_map(|i| match i.addr {
+            if_addrs::IfAddr::V4(v4) => v4.broadcast,
+            if_addrs::IfAddr::V6(_) => None,
+        })
+        .map(|ip| SocketAddr::V4(SocketAddrV4::new(ip, t.port())))
+        .collect();
+    list.sort();
+    list.dedup();
+    if list.is_empty() {
+        list.push(target);
+    }
+    list
+}
+
+/// Sends to every destination. Succeeds if at least one took the datagram
+/// (an interface can be down while the others work); otherwise returns the
+/// last error.
+fn send_all(socket: &UdpSocket, data: &[u8], to: &[SocketAddr]) -> std::io::Result<usize> {
+    let mut result = Err(std::io::Error::from(std::io::ErrorKind::AddrNotAvailable));
+    for t in to {
+        match socket.send_to(data, t) {
+            Ok(n) => result = Ok(n),
+            Err(e) if result.is_err() => result = Err(e),
+            Err(_) => {}
+        }
+    }
+    result
 }
 
 fn io_err(e: impl std::fmt::Display) -> DriverError {
     DriverError::Io(e.to_string())
 }
 
+/// How long the interface list used for a broadcast is trusted.
+const DESTINATIONS_TTL: Duration = Duration::from_secs(5);
+
 /// One Art-Net universe sent to a node, or broadcast.
 pub struct ArtNetOutput {
     target: SocketAddr,
+    /// Where frames really go (see [`destinations`]), refreshed from time to
+    /// time because interfaces come and go.
+    to: Vec<SocketAddr>,
+    to_at: Option<Instant>,
     port_address: u16,
     socket: Option<UdpSocket>,
     sequence: u8,
@@ -169,6 +220,8 @@ impl ArtNetOutput {
     pub fn new(address: Option<SocketAddr>, port_address: u16) -> Self {
         Self {
             target: address.unwrap_or(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, PORT))),
+            to: Vec::new(),
+            to_at: None,
             port_address: port_address.min(MAX_PORT_ADDRESS),
             socket: None,
             sequence: 0,
@@ -176,17 +229,11 @@ impl ArtNetOutput {
         }
     }
 
-    /// Parses the address of an assignment: an IPv4 address, with a port
-    /// after a colon if the node does not listen on the Art-Net one. Empty
-    /// means broadcast.
+    /// See [`klight_model::artnet::parse_address`].
     pub fn parse_address(address: Option<&str>) -> Result<Option<SocketAddr>, DriverError> {
-        let Some(a) = address.map(str::trim).filter(|a| !a.is_empty()) else {
-            return Ok(None);
-        };
-        a.parse::<SocketAddrV4>()
-            .or_else(|_| a.parse::<Ipv4Addr>().map(|ip| SocketAddrV4::new(ip, PORT)))
-            .map(|s| Some(SocketAddr::V4(s)))
-            .map_err(|_| DriverError::Io(format!("not an IPv4 address: {a}")))
+        klight_model::artnet::parse_address(address)
+            .map(|a| a.map(SocketAddr::V4))
+            .map_err(DriverError::Io)
     }
 }
 
@@ -199,14 +246,20 @@ impl OutputDriver for ArtNetOutput {
             .map_err(io_err)?;
         self.socket = Some(socket);
         self.sequence = 0;
+        self.to = destinations(self.target);
+        self.to_at = Some(Instant::now());
         Ok(())
     }
 
     fn send_frame(&mut self, universe: &[u8; 512]) -> Result<(), DriverError> {
         let socket = self.socket.as_ref().ok_or(DriverError::NotOpen)?;
+        if self.to_at.is_none_or(|t| t.elapsed() >= DESTINATIONS_TTL) {
+            self.to = destinations(self.target);
+            self.to_at = Some(Instant::now());
+        }
         self.sequence = next_sequence(self.sequence);
         encode_dmx(self.sequence, self.port_address, universe, &mut self.packet);
-        let sent = socket.send_to(&self.packet, self.target).map_err(io_err)?;
+        let sent = send_all(socket, &self.packet, &self.to).map_err(io_err)?;
         if sent == DMX_PACKET_LEN {
             Ok(())
         } else {
@@ -245,7 +298,48 @@ const NODE_TTL: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct Seen {
-    nodes: BTreeMap<Ipv4Addr, (ArtNetNode, Instant)>,
+    /// One entry per reply source: an Art-Net 4 node with more than 4 ports
+    /// answers once per bind index from the same address.
+    nodes: BTreeMap<(Ipv4Addr, u8), (ArtNetNode, Instant)>,
+}
+
+impl Seen {
+    fn record(&mut self, node: ArtNetNode, at: Instant) {
+        self.nodes.insert((node.ip, node.bind_index), (node, at));
+    }
+
+    /// The nodes that answered lately, ordered by address; replies of the
+    /// same node are merged into one entry with all its universes.
+    fn current(&mut self, now: Instant) -> Vec<ArtNetNode> {
+        self.nodes
+            .retain(|_, (_, at)| now.duration_since(*at) < NODE_TTL);
+        let mut merged: Vec<ArtNetNode> = Vec::new();
+        for (node, _) in self.nodes.values() {
+            match merged.last_mut() {
+                Some(m) if m.ip == node.ip => {
+                    m.output_universes.extend_from_slice(&node.output_universes);
+                    m.input_universes.extend_from_slice(&node.input_universes);
+                }
+                _ => merged.push(node.clone()),
+            }
+        }
+        for m in &mut merged {
+            m.output_universes.sort_unstable();
+            m.output_universes.dedup();
+            m.input_universes.sort_unstable();
+            m.input_universes.dedup();
+        }
+        merged
+    }
+}
+
+/// Takes the lock even if a thread panicked while holding it: the data is
+/// a plain map, still usable.
+fn lock(seen: &Mutex<Seen>) -> std::sync::MutexGuard<'_, Seen> {
+    seen.lock().unwrap_or_else(|poisoned| {
+        tracing::warn!("Art-Net node list was poisoned by a panic: recovered");
+        poisoned.into_inner()
+    })
 }
 
 /// Looks for Art-Net nodes in the background, for the whole life of the
@@ -257,38 +351,40 @@ pub struct NodeScanner {
 }
 
 impl NodeScanner {
-    /// Listens on the Art-Net port and polls the network (broadcast) every
-    /// few seconds. If the port cannot be bound (another program holds it
-    /// exclusively) the scanner finds nothing and the error is returned.
+    /// Listens on the Art-Net port and polls the network (broadcast on every
+    /// interface) every few seconds. Replies go to port 6454, which the
+    /// scanner takes exclusively: sharing it would make the kernel hand it
+    /// datagrams meant for other Art-Net software on this machine. If another
+    /// program already holds the port the scanner falls back to an ephemeral
+    /// one (nodes that reply to the sender's port still answer) and the
+    /// conflict is logged.
     pub fn start() -> std::io::Result<Self> {
-        Self::start_on(
-            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT)),
-            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, PORT)),
-        )
+        let poll = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::BROADCAST, PORT));
+        let art_net = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT));
+        Self::start_on(art_net, poll).or_else(|e| {
+            tracing::warn!(
+                "Art-Net port {PORT} is in use by another program ({e}): \
+                 node discovery will only see nodes that reply to the sender's port"
+            );
+            Self::start_on(
+                SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0)),
+                poll,
+            )
+        })
     }
 
     /// Like [`Self::start`] with the address to bind and the one to poll
-    /// (tests use the loopback and a free port).
+    /// (tests use the loopback and a free port). The port is not shared.
     pub fn start_on(bind: SocketAddr, poll: SocketAddr) -> std::io::Result<Self> {
-        let socket = socket2::Socket::new(
-            socket2::Domain::IPV4,
-            socket2::Type::DGRAM,
-            Some(socket2::Protocol::UDP),
-        )?;
-        // Other Art-Net software on this machine listens on the same port.
-        socket.set_reuse_address(true)?;
-        #[cfg(all(unix, not(any(target_os = "solaris", target_os = "illumos"))))]
-        socket.set_reuse_port(true)?;
+        let socket = UdpSocket::bind(bind)?;
         socket.set_broadcast(true)?;
-        socket.bind(&bind.into())?;
-        let socket: UdpSocket = socket.into();
         socket.set_read_timeout(Some(Duration::from_millis(100)))?;
         let seen = Arc::new(Mutex::new(Seen::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let (t_seen, t_stop) = (seen.clone(), stop.clone());
         let handle = std::thread::Builder::new()
             .name("klight-artnet-scan".into())
-            .spawn(move || scan_loop(&socket, poll, &t_seen, &t_stop))?;
+            .spawn(move || supervise(&socket, poll, &t_seen, &t_stop))?;
         Ok(Self {
             seen,
             stop,
@@ -298,11 +394,7 @@ impl NodeScanner {
 
     /// The nodes that answered lately, ordered by address.
     pub fn nodes(&self) -> Vec<ArtNetNode> {
-        let Ok(mut seen) = self.seen.lock() else {
-            return Vec::new();
-        };
-        seen.nodes.retain(|_, (_, at)| at.elapsed() < NODE_TTL);
-        seen.nodes.values().map(|(n, _)| n.clone()).collect()
+        lock(&self.seen).current(Instant::now())
     }
 }
 
@@ -315,22 +407,55 @@ impl Drop for NodeScanner {
     }
 }
 
+/// Waits `d`, or until `stop` is set. Returns whether to go on.
+fn pause(d: Duration, stop: &AtomicBool) -> bool {
+    let end = Instant::now() + d;
+    while Instant::now() < end {
+        if stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    !stop.load(Ordering::Relaxed)
+}
+
+/// Last line of defence: a panic in the scan restarts it instead of leaving
+/// discovery dead until the program is restarted.
+fn supervise(socket: &UdpSocket, poll: SocketAddr, seen: &Mutex<Seen>, stop: &AtomicBool) {
+    while !stop.load(Ordering::Relaxed) {
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scan_loop(socket, poll, seen, stop);
+        }));
+        if run.is_err() {
+            tracing::error!("Art-Net scanner panicked: restarting");
+            if !pause(RETRY_AFTER, stop) {
+                return;
+            }
+        }
+    }
+}
+
+/// How long the scanner waits after an error before trying again.
+const RETRY_AFTER: Duration = Duration::from_secs(1);
+
 fn scan_loop(socket: &UdpSocket, poll: SocketAddr, seen: &Mutex<Seen>, stop: &AtomicBool) {
     let poll_packet = encode_poll();
     let mut last_poll: Option<Instant> = None;
+    let mut failing = false;
     let mut buf = [0u8; 1024];
     while !stop.load(Ordering::Relaxed) {
         if last_poll.is_none_or(|t| t.elapsed() >= POLL_EVERY) {
-            if let Err(e) = socket.send_to(&poll_packet, poll) {
+            if let Err(e) = send_all(socket, &poll_packet, &destinations(poll)) {
                 tracing::debug!("cannot poll Art-Net nodes: {e}");
             }
             last_poll = Some(Instant::now());
         }
         match socket.recv_from(&mut buf) {
             Ok((n, SocketAddr::V4(from))) => {
+                failing = false;
                 let node = buf.get(..n).and_then(|p| parse_poll_reply(p, *from.ip()));
-                if let (Some(node), Ok(mut seen)) = (node, seen.lock()) {
-                    seen.nodes.insert(node.ip, (node, Instant::now()));
+                if let Some(node) = node {
+                    lock(seen).record(node, Instant::now());
                 }
             }
             Ok(_) => {}
@@ -339,9 +464,17 @@ fn scan_loop(socket: &UdpSocket, poll: SocketAddr, seen: &Mutex<Seen>, stop: &At
                     e.kind(),
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                 ) => {}
+            // An ICMP "port unreachable" for an earlier poll shows up as a
+            // reset on some systems: not a reason to stop.
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => {}
             Err(e) => {
-                tracing::warn!("Art-Net scanner stopped: {e}");
-                return;
+                if !failing {
+                    tracing::warn!("Art-Net scanner: {e}, retrying");
+                }
+                failing = true;
+                if !pause(RETRY_AFTER, stop) {
+                    return;
+                }
             }
         }
     }
@@ -375,14 +508,6 @@ mod tests {
         assert_eq!(next_sequence(0), 1);
         assert_eq!(next_sequence(254), 255);
         assert_eq!(next_sequence(255), 1);
-    }
-
-    #[test]
-    fn default_port_address_follows_the_universe() {
-        assert_eq!(default_port_address(1), 0);
-        assert_eq!(default_port_address(3), 2);
-        assert_eq!(default_port_address(0), 0);
-        assert_eq!(default_port_address(u32::MAX), MAX_PORT_ADDRESS);
     }
 
     #[test]
@@ -454,5 +579,62 @@ mod tests {
         let p = encode_poll();
         assert_eq!(&p[..8], b"Art-Net\0");
         assert_eq!(&p[8..10], &[0x00, 0x20]);
+    }
+
+    #[test]
+    fn replies_of_one_node_are_merged() {
+        let mut seen = Seen::default();
+        let now = Instant::now();
+        for (bind, universe) in [(1u8, 0x05u8), (2, 0x09), (3, 0x0A)] {
+            let mut r = sample_reply([10, 0, 0, 7]);
+            r[190] = universe;
+            r[212] = bind;
+            seen.record(parse_poll_reply(&r, Ipv4Addr::LOCALHOST).unwrap(), now);
+        }
+        seen.record(
+            parse_poll_reply(&sample_reply([10, 0, 0, 8]), Ipv4Addr::LOCALHOST).unwrap(),
+            now,
+        );
+        let nodes = seen.current(now);
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0].ip, Ipv4Addr::new(10, 0, 0, 7));
+        assert_eq!(nodes[0].output_universes, vec![0x0125, 0x0129, 0x012A]);
+        assert_eq!(nodes[1].ip, Ipv4Addr::new(10, 0, 0, 8));
+    }
+
+    #[test]
+    fn silent_nodes_expire() {
+        let mut seen = Seen::default();
+        let now = Instant::now();
+        seen.record(
+            parse_poll_reply(&sample_reply([10, 0, 0, 7]), Ipv4Addr::LOCALHOST).unwrap(),
+            now,
+        );
+        assert!(seen.current(now + NODE_TTL).is_empty());
+    }
+
+    #[test]
+    fn a_poisoned_node_list_is_still_usable() {
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let s = seen.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = s.lock().unwrap();
+            panic!("poison");
+        })
+        .join();
+        assert!(seen.is_poisoned());
+        let node = parse_poll_reply(&sample_reply([10, 0, 0, 7]), Ipv4Addr::LOCALHOST).unwrap();
+        lock(&seen).record(node, Instant::now());
+        assert_eq!(lock(&seen).current(Instant::now()).len(), 1);
+    }
+
+    #[test]
+    fn only_a_broadcast_is_spread_over_the_interfaces() {
+        let unicast: SocketAddr = "192.168.1.20:6454".parse().unwrap();
+        assert_eq!(destinations(unicast), vec![unicast]);
+        let all: SocketAddr = "255.255.255.255:6454".parse().unwrap();
+        let spread = destinations(all);
+        assert!(!spread.is_empty());
+        assert!(spread.iter().all(|d| d.port() == 6454));
     }
 }

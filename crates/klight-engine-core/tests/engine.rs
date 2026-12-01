@@ -1690,6 +1690,52 @@ fn rename_universe() {
     ));
 }
 
+fn artnet_output(address: Option<&str>, universe: Option<u16>) -> Option<OutputAssignment> {
+    Some(OutputAssignment {
+        kind: OutputKind::ArtNet,
+        serial_number: None,
+        port_hint: None,
+        address: address.map(str::to_owned),
+        artnet_universe: universe,
+    })
+}
+
+#[test]
+fn artnet_output_is_validated() {
+    let mut e = engine(test_show());
+    for (address, universe) in [
+        (Some("node.local"), None),
+        (Some("1.2.3.4:99999"), None),
+        (None, Some(0x8000)),
+    ] {
+        assert!(matches!(
+            err(
+                &mut e,
+                0,
+                Command::SetUniverseOutput {
+                    id: U1,
+                    output: artnet_output(address, universe)
+                }
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+    }
+    for (address, universe) in [
+        (None, None),
+        (Some("192.168.1.20"), Some(0x7FFF)),
+        (Some("127.0.0.1:7000"), Some(0)),
+    ] {
+        ok(
+            &mut e,
+            0,
+            Command::SetUniverseOutput {
+                id: U1,
+                output: artnet_output(address, universe),
+            },
+        );
+    }
+}
+
 fn pan16(e: &klight_engine_core::Engine, address: usize) -> u16 {
     u16::from_be_bytes([dmx(e, address), dmx(e, address + 1)])
 }

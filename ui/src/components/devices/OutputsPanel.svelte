@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app, run } from '../../lib/app.svelte';
+  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText } from '../../lib/core';
   import type { ArtNetNodeInfo, OutputAssignment, OutputKind, SerialPortInfo, Universe } from '../../lib/protocol';
 
   const show = $derived(app.s.show!);
@@ -48,16 +49,13 @@
 
   function setNode(u: Universe, ip: string) {
     if (!u.output) return;
-    // A node that outputs a single universe says which one the frames must go to.
-    const only = nodes.find((n) => n.ip === ip)?.output_universes;
-    const artnet_universe = only?.length === 1 ? only[0] : u.output.artnet_universe;
+    const artnet_universe = artnetUniverseForNode(nodes.find((n) => n.ip === ip)?.output_universes ?? [], u.output.artnet_universe);
     setOutput(u, { ...u.output, address: ip || null, artnet_universe });
   }
 
   function setPortAddress(u: Universe, text: string) {
     if (!u.output) return;
-    const n = Number.parseInt(text, 10);
-    setOutput(u, { ...u.output, artnet_universe: Number.isFinite(n) ? Math.min(Math.max(n, 0), 32767) : null });
+    setOutput(u, { ...u.output, artnet_universe: artnetUniverseFromText(text) });
   }
 
   function nodeLabel(n: ArtNetNodeInfo) {
@@ -115,8 +113,8 @@
       {#if u.output?.kind === 'ArtNet'}
         <label class="muted detail">
           Art-Net universe
-          <input type="number" min="0" max="32767" aria-label="Art-Net universe of universe {u.id}" placeholder={String(u.id - 1)} value={u.output.artnet_universe ?? ''} onchange={(e) => setPortAddress(u, e.currentTarget.value)} />
-          {#if u.output.artnet_universe == null}<span>(default: {u.id - 1})</span>{/if}
+          <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} onchange={(e) => setPortAddress(u, e.currentTarget.value)} />
+          {#if u.output.artnet_universe == null}<span>(default: {artnetDefaultUniverse(u.id)})</span>{/if}
         </label>
       {/if}
       {#if st}

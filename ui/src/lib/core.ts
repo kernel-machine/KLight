@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node } from './wasm/klight_wasm.js';
 import type {
   AreaCalibration,
   AreaEdge,
@@ -314,6 +314,15 @@ export const padFromFocus = (x: number, y: number, zoom: number): [number, numbe
 export const knobFromZoom = (zoom: number): number => knob_from_zoom(zoom);
 
 /** Whether a frame on page `current` can go a page forward or back (not at the ends unless circular); from the core. */
+/** Art-Net universe a show universe goes to when none is chosen (engine rule). */
+export const artnetDefaultUniverse = (universe: number): number => artnet_default_universe(universe);
+/** A typed Art-Net universe as the engine takes it: null if not a number, else limited to 0..=32767. */
+export const artnetUniverseFromText = (text: string): number | null => artnet_universe_from_text(text) ?? null;
+/** Universe to select when a node is picked: the only one it outputs, else the current one. */
+export const artnetUniverseForNode = (outputs: number[], current: number | null): number | null => {
+  const n = artnet_universe_for_node(Uint16Array.from(outputs), current ?? -1);
+  return n < 0 ? null : n;
+};
 export const canStepPage = (pages: number, circular: boolean, current: number, forward: boolean): boolean => frame_can_step(pages, circular, current, forward);
 
 /** Whether two widgets can never be shown together (different pages of a frame holding both); from the core. */

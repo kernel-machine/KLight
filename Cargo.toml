@@ -53,6 +53,8 @@ midir = "0.10"
 # OS2L: DNS-SD advertisement and TCP keepalive.
 mdns-sd = "0.22"
 socket2 = { version = "0.6", features = ["all"] }
+# Network interfaces, for the directed broadcast of each one (MIT OR BSD-3-Clause; already pulled in by mdns-sd).
+if-addrs = "0.15"
 toml = "0.9"
 ts-rs = "11"
 proptest = "1"
