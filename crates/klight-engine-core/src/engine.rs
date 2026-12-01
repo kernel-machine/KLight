@@ -1176,6 +1176,15 @@ impl Engine {
                             w.id.0, w.props.speed
                         )
                     }));
+                    // A key the browser keeps would block every later edit of
+                    // the mappings (`SetInputMappings` refuses the whole list).
+                    s.input_mappings.retain(|m| match m.message.refusal() {
+                        Some(why) => {
+                            warnings.push(format!("input mapping {} dropped: {why}", m.id.0));
+                            false
+                        }
+                        None => true,
+                    });
                     let patched: Vec<FixtureId> = s.fixtures.iter().map(|f| f.id).collect();
                     warnings.extend(s.stage.sanitize(|f| patched.contains(&f)));
                     Ok(warnings)

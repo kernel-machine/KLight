@@ -314,3 +314,72 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
     waiting.store(false, Ordering::SeqCst);
     assert!(status_with(&mut ws, 0).await.is_empty());
 }
+
+/// A client that holds a key and drops off the network never lets it go:
+/// the server releases what it held when the connection ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keys_held_by_a_client_are_released_when_it_disconnects() {
+    use std::sync::Mutex;
+    let engine = Engine::new(Show::new("api"), EngineConfig::default());
+    let shared = engine.shared();
+    let (ctx, crx) = crossbeam_channel::bounded(64);
+    let (rtx, rrx) = crossbeam_channel::bounded(64);
+    let _tick = TickLoop::spawn(
+        engine,
+        Arc::new(MonotonicClock::new()),
+        crx,
+        rtx,
+        Default::default(),
+    )
+    .unwrap();
+    let config = ApiConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        static_dir: None,
+        tokens: vec![],
+        local_permission: Permission::Full,
+        library: Arc::new(vec![]),
+    };
+    type Seen = Vec<(String, [bool; 3], bool)>;
+    let seen: Arc<Mutex<Seen>> = Arc::default();
+    let hooks = ApiHooks {
+        status: Arc::new(SystemStatus::default),
+        midi_in: None,
+        key_in: Some({
+            let seen = seen.clone();
+            Arc::new(move |_, code: &str, mods, down| {
+                seen.lock().unwrap().push((code.to_owned(), mods, down));
+            })
+        }),
+        learn: None,
+        ports: None,
+        input_profiles: None,
+        takeovers: None,
+    };
+    let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    ws.send(Message::Text(r#"{"type":"hello","name":"test"}"#.into()))
+        .await
+        .unwrap();
+    for text in [
+        r#"{"type":"key_in","code":"KeyG","ctrl":false,"shift":true,"alt":false,"down":true}"#,
+        r#"{"type":"key_in","code":"KeyH","ctrl":false,"shift":false,"alt":false,"down":true}"#,
+        r#"{"type":"key_in","code":"KeyH","ctrl":false,"shift":false,"alt":false,"down":false}"#,
+    ] {
+        ws.send(Message::Text(text.into())).await.unwrap();
+    }
+    drop(ws);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while seen.lock().unwrap().len() < 4 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the held key was not released");
+    // Only KeyG was still held: it goes up with the modifiers it went down with.
+    assert_eq!(
+        seen.lock().unwrap().last(),
+        Some(&("KeyG".to_owned(), [false, true, false], false))
+    );
+    server.shutdown().await;
+}

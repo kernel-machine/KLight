@@ -3,6 +3,7 @@
 // release semantics as any other control. What the UI decides is local to the
 // keyboard: whether the key is one the operator is typing, and which events
 // to swallow.
+import { isModifierKey } from './core';
 import type { InputMapping, InputMessage } from './protocol';
 
 /** The device name of every keyboard binding (`KEYBOARD_DEVICE` of the core). */
@@ -12,14 +13,12 @@ export type KeyMessage = Extract<InputMessage, { type: 'key' }>;
 
 type KeyLike = Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>;
 
-const MODIFIER_KEYS = /^(Shift|Control|Alt|Meta|OS|AltGraph)(Left|Right)?$/;
-
 /**
  * The binding a key event stands for; null for a modifier on its own and for
  * anything with the Meta (Windows/Command) key, which the system keeps.
  */
 export function keyMessage(e: KeyLike): KeyMessage | null {
-  if (e.metaKey || !e.code || e.code === 'Unidentified' || MODIFIER_KEYS.test(e.code)) return null;
+  if (e.metaKey || !e.code || e.code === 'Unidentified' || isModifierKey(e.code)) return null;
   return { type: 'key', code: e.code, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey };
 }
 

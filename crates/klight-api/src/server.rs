@@ -443,6 +443,9 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
     } else {
         CommandSource::Remote { client: id }
     };
+    // Keys this client holds, with the modifiers they went down with: let go
+    // when it leaves, since it can no longer say so itself.
+    let mut held_keys: BTreeMap<String, [bool; 3]> = BTreeMap::new();
     while let Some(Ok(msg)) = stream.next().await {
         let text = match msg {
             Message::Text(t) => t,
@@ -523,6 +526,11 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 if permission == Permission::ReadOnly {
                     continue;
                 }
+                if down {
+                    held_keys.insert(code.clone(), [ctrl, shift, alt]);
+                } else {
+                    held_keys.remove(&code);
+                }
                 if let Some(f) = &s.hooks.key_in {
                     f(id, &code, [ctrl, shift, alt], down);
                 }
@@ -542,6 +550,11 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 }
             }
             Ok(ClientMessage::Ping) => s.hub.send(&handle, ServerMessage::Pong { seq: 0 }),
+        }
+    }
+    if let Some(f) = &s.hooks.key_in {
+        for (code, mods) in &held_keys {
+            f(id, code, *mods, false);
         }
     }
     unregister(&s, id);

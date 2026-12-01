@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types } from './wasm/klight_wasm.js';
 import type {
   InputMessage,
   AreaCalibration,
@@ -321,6 +321,8 @@ export const canStepPage = (pages: number, circular: boolean, current: number, f
 export const widgetsNeverShownTogether = (console: VirtualConsole, a: number, b: number): boolean => widgets_never_shown_together(JSON.stringify(console), a, b);
 
 /** Why an input message cannot be mapped (a key the browser or system keeps), if it cannot; from the core. */
+/** Whether a key code is a modifier on its own, which is never a binding (the core's rule). */
+export const isModifierKey = (code: string): boolean => is_modifier_key(code);
 export const inputMessageRefusal = (m: InputMessage): string | null => input_message_refusal(JSON.stringify(m)) ?? null;
 
 /** Brightness (0..1) of a color as a matrix on the dimmer reads it: its brightest component; from the core. */

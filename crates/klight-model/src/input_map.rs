@@ -47,6 +47,14 @@ pub enum InputMessage {
 /// events under it, and mappings of keys carry it.
 pub const KEYBOARD_DEVICE: &str = "keyboard";
 
+/// Whether a key code is a modifier on its own (Shift, Control, Alt, Meta...):
+/// it is never a binding, only part of one.
+pub fn is_modifier_key(code: &str) -> bool {
+    ["Shift", "Control", "Alt", "Meta", "OS", "AltGraph"]
+        .iter()
+        .any(|m| code.starts_with(m))
+}
+
 impl InputMessage {
     /// Why this message cannot be a mapping, if it cannot. Only keys can be
     /// refused: the keys the browser or the system keeps for itself, and
@@ -63,9 +71,7 @@ impl InputMessage {
         if !known {
             return Some(format!("{code:?} is not a key"));
         }
-        let modifier = ["Shift", "Control", "Alt", "Meta", "OS", "AltGraph"]
-            .iter()
-            .any(|m| code.starts_with(m));
+        let modifier = is_modifier_key(code);
         let letter_or_digit = (code.starts_with("Key") && code.len() == 4)
             || (code.starts_with("Digit") && code.len() == 6);
         let reserved = modifier

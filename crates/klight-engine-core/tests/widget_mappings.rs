@@ -208,3 +208,33 @@ fn a_key_the_browser_keeps_cannot_be_mapped() {
     );
     assert_eq!(e.show().input_mappings.len(), 1);
 }
+
+/// A file with a key the browser keeps (Tab) must not block every later edit
+/// of the mappings: the key is dropped on loading, with a warning.
+#[test]
+fn a_loaded_show_loses_the_keys_that_cannot_be_mapped() {
+    let mut show = test_show();
+    show.input_mappings = vec![key_mapping("Tab", false), key_mapping("KeyG", false)];
+    let mut e = engine(Show::new("empty"));
+    let out = ok(
+        &mut e,
+        1,
+        Command::LoadShow {
+            show: Box::new(show),
+        },
+    );
+    assert!(
+        out.warnings.iter().any(|w| w.contains("Tab")),
+        "{:?}",
+        out.warnings
+    );
+    assert_eq!(e.show().input_mappings, vec![key_mapping("KeyG", false)]);
+    // The list can be edited again, the good key kept.
+    ok(
+        &mut e,
+        2,
+        Command::SetInputMappings {
+            mappings: vec![key_mapping("KeyG", false)],
+        },
+    );
+}

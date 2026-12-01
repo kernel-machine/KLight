@@ -614,6 +614,13 @@ pub fn widgets_never_shown_together(console: &str, a: u32, b: u32) -> bool {
         .is_ok_and(|c| c.never_shown_together(WidgetId(a), WidgetId(b)))
 }
 
+/// Whether a key code is a modifier on its own, which is never a binding; the
+/// rule is the core's.
+#[wasm_bindgen]
+pub fn is_modifier_key(code: &str) -> bool {
+    klight_model::input_map::is_modifier_key(code)
+}
+
 /// Why the JSON `InputMessage` cannot be mapped (a key the browser or the
 /// system keeps for itself), if it cannot; the rule is the core's.
 #[wasm_bindgen]

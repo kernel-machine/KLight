@@ -9,7 +9,8 @@
   import { controllerRows } from '../lib/inputs';
   import { useActivity } from '../lib/activity.svelte';
   import { describeInputMessage as describeMsg, describeInputTarget } from '../lib/show';
-  import { learnMapping } from '../lib/learn';
+  import { learnKey, learnMapping } from '../lib/learn';
+  import { KEYBOARD_DEVICE } from '../lib/keyboard';
   import type { InputDeviceConfig, InputMapping, InputProfileInfo, InputTarget } from '../lib/protocol';
 
   const show = $derived(app.s.show!);
@@ -27,6 +28,8 @@
     loadProfiles();
   });
   const rows = $derived(controllerRows(status?.inputs ?? [], show.input_devices, show.input_mappings));
+  // The keyboard of the browser is no controller: it has its mappings, but no card or setup.
+  const cards = $derived(rows.filter((r) => r.name !== KEYBOARD_DEVICE));
   const activity = useActivity(() => status?.inputs ?? []);
 
   function lastOf(row: (typeof rows)[number]) {
@@ -51,22 +54,24 @@
   let learningFor = $state<string | null>(null);
   /** What the banner names while a learn is running. */
   let learningLabel = $state('');
+  let learningHow = $state<'midi' | 'key'>('midi');
   let learnAbort: AbortController | null = null;
 
-  async function learn(key: string, target: InputTarget, label: string, replace?: number) {
+  async function learn(key: string, target: InputTarget, label: string, replace?: number, how: 'midi' | 'key' = 'midi') {
     if (learningFor !== null) return;
     learningFor = key;
     learningLabel = label;
+    learningHow = how;
     learnAbort = new AbortController();
     try {
-      await learnMapping(target, { signal: learnAbort.signal, replace });
+      await (how === 'key' ? learnKey : learnMapping)(target, { signal: learnAbort.signal, replace });
     } finally {
       learningFor = null;
       learnAbort = null;
     }
   }
   const relearn = (m: InputMapping) =>
-    learn(`mapping:${m.id}`, m.target, `a new control for ${describeInputTarget(show, m.target)} (now ${m.device} · ${describeMsg(m.message)})`, m.id);
+    learn(`mapping:${m.id}`, m.target, `a new control for ${describeInputTarget(show, m.target)} (now ${m.device} · ${describeMsg(m.message)})`, m.id, m.device === KEYBOARD_DEVICE ? 'key' : 'midi');
   function learnGlobal(key: string) {
     const g = GLOBALS.find((x) => x.target.type === key);
     if (g) learn(key, g.target, g.label);
@@ -88,7 +93,7 @@
 {#if learningFor !== null}
   <div class="banner" role="status">
     <i class="pulse"></i>
-    <span class="grow">Learning <b>{learningLabel}</b> — move a control on a controller</span>
+    <span class="grow">Learning <b>{learningLabel}</b> — {learningHow === 'key' ? 'press a key' : 'move a control on a controller'}</span>
     <button onclick={() => learnAbort?.abort()}>Cancel</button>
   </div>
 {/if}
@@ -103,7 +108,7 @@
     <TempoSource />
     <h3>Controllers</h3>
     <div class="list">
-      {#each rows as row (row.name)}
+      {#each cards as row (row.name)}
         <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
       {:else}<span class="muted empty">No MIDI or OS2L devices.</span>{/each}
     </div>

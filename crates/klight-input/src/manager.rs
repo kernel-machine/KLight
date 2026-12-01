@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use klight_model::input_map::KEYBOARD_DEVICE;
 use klight_model::input_map::{InputDeviceKind, InputMessage};
-use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show, WidgetId};
+use klight_model::{
+    ClientId, Command, CommandSource, OperatingMode, RuntimeSnapshot, Show, WidgetId,
+};
 
 use crate::feedback::{ButtonFeedback, ControllerProfile, FeedbackTime, FeedbackTracker};
 use crate::mapping::{InputEvent, Mapper, Waiting};
@@ -521,8 +523,21 @@ fn mapper_loop<H: InputHost + ?Sized>(
                         );
                         continue;
                     }
+                    // Keys act in Show mode only (SPEC §10.4); a release still
+                    // goes through, for a key pressed before the mode changed.
+                    if matches!(ev, InputEvent::Key { down: true, .. })
+                        && rt.state.mode != OperatingMode::Show
+                    {
+                        continue;
+                    }
                     if let Some(message) = note_event(shared, &device, &ev) {
-                        let reply = shared.learn.lock().ok().and_then(|mut l| l.take());
+                        // Keys are learned in the browser (`learnKey`): they
+                        // never answer a pending MIDI learn.
+                        let reply = if matches!(ev, InputEvent::Key { .. }) {
+                            None
+                        } else {
+                            shared.learn.lock().ok().and_then(|mut l| l.take())
+                        };
                         if let Some(reply) = reply {
                             // A switch sends no release.
                             if matches!(ev, InputEvent::Os2lButton { on: true, .. })
