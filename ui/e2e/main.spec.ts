@@ -2716,9 +2716,11 @@ test('OS2L: DJ software connects, gives the tempo, is learned and lit', async ({
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
   await page.getByRole('button', { name: 'Devices', exact: true }).click();
-  await page.getByText('Add VirtualDJ or other DJ software (OS2L)').click();
-  await page.getByLabel('OS2L port').fill(String(port));
-  await page.locator('details.add', { hasText: 'OS2L' }).getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: '+ Add input' }).click();
+  const addDialog = page.getByRole('dialog', { name: 'Add DJ software (OS2L)' });
+  await addDialog.getByLabel('OS2L port').fill(String(port));
+  await addDialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(addDialog).toHaveCount(0);
   const card = page.locator('.card', { hasText: 'VirtualDJ' });
   await expect(card).toContainText(`OS2L :${port}`);
   await expect(card).toContainText('not connected');
@@ -2759,9 +2761,10 @@ test('OS2L: DJ software connects, gives the tempo, is learned and lit', async ({
   await expect(page.locator('footer')).toContainText('128.0 BPM · OS2L');
 
   // A button is learned and drives its target; the software is told it is on.
-  const globals = page.locator('.devices .box');
-  await globals.getByRole('button', { name: 'Blackout', exact: true }).click();
-  await expect(globals).toContainText('Waiting for Blackout');
+  const banner = page.locator('.banner');
+  await page.getByRole('button', { name: 'Learn ▾' }).click();
+  await page.getByRole('menuitem', { name: 'Blackout', exact: true }).click();
+  await expect(banner).toContainText('Learning Blackout');
   press();
   await expect(page.getByText('Mapped Button "dark" on VirtualDJ')).toBeVisible();
   await expect.poll(told).toBe('off');
@@ -2776,5 +2779,9 @@ test('OS2L: DJ software connects, gives the tempo, is learned and lit', async ({
   dj!.destroy();
   await expect(card).toContainText('not connected');
   await source.selectOption('Tap');
-  await card.getByTitle(/Remove this controller's settings/).click();
+  await expect(banner).toHaveCount(0);
+  await card.getByRole('button', { name: 'Settings of VirtualDJ' }).click();
+  await page.getByRole('dialog', { name: 'VirtualDJ' }).getByRole('button', { name: 'Remove settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'VirtualDJ' })).toHaveCount(0);
+  await expect(card).toContainText('Set up');
 });

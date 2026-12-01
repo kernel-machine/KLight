@@ -1064,25 +1064,34 @@ Main screens:
 4. **Simple Desk** — **selection**-based programmer: tap a group (or single
    fixtures), then an intention or a palette ("Red", "Drums", 60° fan). Save
    into a scene or update a palette.
-5. **Devices** — global inputs on the left (tempo source, MIDI/OS2L,
-   profiles, mappings, MIDI learn) and outputs on the right (interface for
-   each universe).
+5. **Devices** — global inputs on the left (tempo source, controllers,
+   mappings, MIDI learn) and outputs on the right (interface for each
+   universe). The main view holds only what is used while playing; settings
+   that are touched once live in dialogs.
+   - The header of the inputs has **Add input** (DJ software over OS2L, in a
+     dialog) and **Learn**, a menu of the global targets (grand master,
+     blackout, tap tempo, resume sync) and the way to the widgets. While a
+     learn runs a **banner** at the top names what is being learned and has
+     Cancel; one learn at a time.
    - The **tempo source** menu (§8.4) opens the inputs, with the state of the
      chosen source.
-   - One **card per controller**, detected and/or configured (and also one
+   - **One line per controller**, detected and/or configured (and also one
      only named by mappings, so an unplugged controller stays visible): name,
-     kind, state (connected, not connected, not configured), feedback profile,
-     LED looks (§10.1), number of mappings and an **activity lamp**.
+     kind, state (connected, not connected, not configured), number of
+     mappings, the last message and an **activity lamp**. A configured
+     controller has a settings button opening a dialog with the feedback
+     profile, the LED looks (§10.1) and the removal of its settings (its
+     mappings stay); one not configured has **Set up**.
    - **Mappings are grouped per controller**, sorted by control (notes, CCs;
      numerically), collapsible, with a **search box** that filters on the
      control, what it drives and the device. A control that drives several
      things at once is marked, listing what else it drives (the rule is the
      core's, §10).
-   - **Learn** for the global targets (grand master, blackout, tap tempo,
-     resume sync) and
-     **re-learn** per row (the mapping keeps its target). Widgets are mapped
+   - **Re-learn** per row (the mapping keeps its target). Widgets are mapped
      from the Virtual Console (**Map mode**, §7.6).
    - The row of the control just moved lights up (§10, last message).
+   - Outputs are **one card per universe**: status, interface, serial number
+     and the frame and error counts.
 
 6. **Stage** — a floating, movable panel opened from any screen (like the
    DMX monitor), also available full-window for a second screen. A top view

@@ -29,10 +29,10 @@
       </select>
     </label>
     <span class="badge {label.warn ? 'warn' : ''}">{tempo.bpm.toFixed(1)} BPM · {label.text}</span>
-    {#if unheard}<span class="muted">Add the DJ software below to receive its beats.</span>{/if}
+    {#if unheard}<span class="muted">Use Add input to add the DJ software and receive its beats.</span>{/if}
   </div>
 {/if}
 
 <style>
-  .tempo { margin-bottom: 8px; }
+  .tempo { margin-bottom: 4px; padding: 8px 12px; background: var(--panel-2); border-radius: 6px; }
 </style>
