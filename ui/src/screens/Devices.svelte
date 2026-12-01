@@ -4,7 +4,7 @@
   import MappingList from '../components/devices/MappingList.svelte';
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
   import TempoSource from '../components/devices/TempoSource.svelte';
-  import { controllerRows } from '../lib/inputs';
+  import { controllerRows, newDevice, OS2L_PORT } from '../lib/inputs';
   import { useActivity } from '../lib/activity.svelte';
   import { describeInputMessage as describeMsg } from '../lib/show';
   import { learnMapping } from '../lib/learn';
@@ -74,6 +74,8 @@
 
   let newOscName = $state('OSC');
   let newOscPort = $state(9000);
+  let newOs2lName = $state('VirtualDJ');
+  let newOs2lPort = $state(OS2L_PORT);
 </script>
 
 <div class="devices">
@@ -82,13 +84,21 @@
     <TempoSource />
     {#each rows as row (row.name)}
       <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
-    {:else}<span class="muted">No MIDI/OSC devices.</span>{/each}
+    {:else}<span class="muted">No MIDI, OSC or OS2L devices.</span>{/each}
     <details class="add">
       <summary>Add an OSC listener</summary>
       <div class="row">
         <input bind:value={newOscName} aria-label="OSC listener name" style="width:120px" />
         <input type="number" bind:value={newOscPort} aria-label="OSC port" style="width:90px" />
-        <button onclick={() => saveDevices([...show.input_devices, { name: newOscName, kind: { type: 'osc', port: newOscPort }, profile: null, feedback_active: null, feedback_inactive: null }])}>Add</button>
+        <button disabled={show.input_devices.some((d) => d.name === newOscName)} onclick={() => saveDevices([...show.input_devices, newDevice(newOscName, 'osc', newOscPort)])}>Add</button>
+      </div>
+    </details>
+    <details class="add">
+      <summary>Add VirtualDJ or other DJ software (OS2L)</summary>
+      <div class="row">
+        <input bind:value={newOs2lName} aria-label="OS2L input name" style="width:120px" />
+        <input type="number" bind:value={newOs2lPort} aria-label="OS2L port" style="width:90px" />
+        <button disabled={show.input_devices.some((d) => d.name === newOs2lName)} onclick={() => saveDevices([...show.input_devices, newDevice(newOs2lName, 'os2l', newOs2lPort)])}>Add</button>
       </div>
     </details>
     <h3>Map a control</h3>

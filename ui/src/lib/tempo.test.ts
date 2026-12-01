@@ -25,6 +25,12 @@ describe('tempo label', () => {
     expect(label({ sync: 'MidiClock', source: 'MidiClock', freewheel: true }).text).toBe('MIDI clock (source lost, freewheel)');
   });
 
+  it('names the beats of DJ software', () => {
+    expect(label({ sync: 'Os2l' })).toEqual({ text: 'waiting for OS2L', warn: false });
+    expect(label({ sync: 'Os2l', source: 'Os2l' })).toEqual({ text: 'OS2L', warn: false });
+    expect(label({ sync: 'Os2l', source: 'Os2l', freewheel: true })).toEqual({ text: 'OS2L (source lost, freewheel)', warn: true });
+  });
+
   it('warns while the operator holds the tempo', () => {
     expect(label({ sync: 'Link', source: 'Tap', held: true }, { enabled: true, peers: 3 })).toEqual({ text: 'Tap (Link suspended)', warn: true });
   });

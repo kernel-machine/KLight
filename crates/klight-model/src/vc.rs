@@ -162,6 +162,11 @@ pub enum ButtonAction {
 }
 
 impl ButtonAction {
+    /// Whether the button acts while held: its release ends what it does.
+    pub fn is_momentary(self) -> bool {
+        matches!(self, ButtonAction::Flash | ButtonAction::PaletteFlash)
+    }
+
     /// Whether the button applies a palette.
     pub fn is_palette(self) -> bool {
         matches!(self, ButtonAction::Palette | ButtonAction::PaletteFlash)

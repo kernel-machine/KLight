@@ -23,8 +23,8 @@ const MIDI_PPQ: usize = 24;
 /// jitter of the pulses (a USB host under load) away, a shorter one follows a
 /// change of tempo sooner.
 const MIDI_WINDOW: usize = 2 * MIDI_PPQ + 1;
-/// Link tempo changes smaller than this (0.01 BPM) are ignored.
-const LINK_BPM_STEP_MILLI: u32 = 10;
+/// Link and OS2L tempo changes smaller than this (0.01 BPM) are ignored.
+const REPORT_BPM_STEP_MILLI: u32 = 10;
 
 #[derive(Debug, Clone)]
 pub struct MusicClock {
@@ -49,6 +49,9 @@ pub struct MusicClock {
     /// anchor, to correct a small phase error without a jump.
     slew: i64,
     slew_us: u64,
+    /// How far ahead, within the bar, the last OS2L beat put the clock when
+    /// that was too far to follow at once: a second beat has to agree.
+    suspect: Option<u64>,
 }
 
 impl Default for MusicClock {
@@ -104,6 +107,7 @@ impl MusicClock {
             held: false,
             slew: 0,
             slew_us: 0,
+            suspect: None,
         }
     }
 
@@ -121,7 +125,8 @@ impl MusicClock {
         self.selected = source;
         self.pulse_len = 0;
         self.smooth_ubpm = 0;
-        if matches!(self.source, TempoSource::MidiClock | TempoSource::Link) {
+        self.suspect = None;
+        if self.source.is_external() {
             self.set_bpm(now_us, self.bpm_milli);
             self.source = TempoSource::Internal;
             self.freewheel = false;
@@ -323,26 +328,13 @@ impl MusicClock {
         // of tempo.
         let first = self.source != TempoSource::Link || self.freewheel;
         let milli = bpm_to_milli(bpm);
-        let milli = if first || milli.abs_diff(self.bpm_milli) >= LINK_BPM_STEP_MILLI {
-            milli
-        } else {
-            self.bpm_milli
-        };
-        self.set_bpm(now_us, milli);
+        self.follow_tempo(now_us, milli, first);
         self.source = TempoSource::Link;
         self.freewheel = false;
 
-        // Where the session is now, within the bar.
-        let bar = u64::from(self.beats_per_bar.max(1)) * BEAT;
         let reported = (beat.rem_euclid(f64::from(self.beats_per_bar.max(1))) * BEAT as f64) as u64;
-        let age = u128::from(now_us.saturating_sub(at_us.min(now_us)));
-        // The report's tempo, not the possibly kept one, moved its beat.
-        let moved = ((age * u128::from(bpm_to_milli(bpm))) << 32) / 60_000_000_000u128;
-        let target = ((u128::from(reported) + moved) % u128::from(bar)) as u64;
-
-        let local = self.anchor_beat % bar;
-        let ahead = (target + bar - local) % bar;
-        let behind = bar - ahead;
+        let ahead = self.ahead_in_bar(now_us, reported, bpm, at_us);
+        let behind = self.bar() - ahead;
         let quarter = BEAT / 4;
         if ahead <= quarter {
             self.start_slew(ahead as i64);
@@ -353,6 +345,86 @@ impl MusicClock {
         }
     }
 
+    /// OS2L beat: beat number `pos` of the song fell at `at_us`, at tempo
+    /// `bpm`; `change` says the tempo or the phase changed since the last one.
+    /// Ignored unless OS2L is chosen; while suspended it only shows the
+    /// software is still there.
+    ///
+    /// The tempo is followed without a phase jump. A phase error up to a
+    /// quarter of a beat is corrected by half over the next beat, so that the
+    /// jitter of the network barely moves the phase. A larger one is aligned
+    /// at once, always forwards, when locking, when the beat changed or when
+    /// two beats in a row agree on it: one that arrives late moves nothing.
+    pub fn os2l_beat(&mut self, now_us: u64, bpm: f64, pos: i64, change: bool, at_us: u64) {
+        if self.selected != SyncSource::Os2l || !bpm.is_finite() {
+            return;
+        }
+        self.last_source_us = now_us;
+        if self.held {
+            return;
+        }
+        let first = self.source != TempoSource::Os2l || self.freewheel;
+        self.follow_tempo(now_us, bpm_to_milli(bpm), first);
+        self.source = TempoSource::Os2l;
+        self.freewheel = false;
+
+        let per_bar = i64::from(self.beats_per_bar.max(1));
+        let reported = pos.rem_euclid(per_bar).unsigned_abs() * BEAT;
+        let ahead = self.ahead_in_bar(now_us, reported, bpm, at_us);
+        let bar = self.bar();
+        let behind = bar - ahead;
+        let quarter = BEAT / 4;
+        // The first lock takes the whole error.
+        let share = if first { 1 } else { 2 };
+        if ahead <= quarter {
+            self.suspect = None;
+            self.start_slew(ahead as i64 / share);
+        } else if behind <= quarter {
+            self.suspect = None;
+            self.start_slew(-(behind as i64 / share));
+        } else {
+            let agreed = self.suspect.is_some_and(|last| {
+                let apart = (ahead + bar - last) % bar;
+                apart.min(bar - apart) <= quarter
+            });
+            if first || change || agreed {
+                self.suspect = None;
+                self.anchor_beat = self.anchor_beat.saturating_add(ahead);
+            } else {
+                self.suspect = Some(ahead);
+            }
+        }
+    }
+
+    /// Takes the tempo of a report; unless locking, only a difference worth
+    /// following.
+    fn follow_tempo(&mut self, now_us: u64, milli: u32, locking: bool) {
+        let milli = if locking || milli.abs_diff(self.bpm_milli) >= REPORT_BPM_STEP_MILLI {
+            milli
+        } else {
+            self.bpm_milli
+        };
+        self.set_bpm(now_us, milli);
+    }
+
+    /// A bar in fixed point.
+    fn bar(&self) -> u64 {
+        u64::from(self.beats_per_bar.max(1)) * BEAT
+    }
+
+    /// How far ahead of the clock, within the bar, a source is now: it was at
+    /// `place` of the bar (fixed point) at `at_us`, at tempo `bpm`. Call it
+    /// right after the clock was anchored at `now_us`.
+    fn ahead_in_bar(&self, now_us: u64, place: u64, bpm: f64, at_us: u64) -> u64 {
+        let bar = self.bar();
+        let age = u128::from(now_us.saturating_sub(at_us.min(now_us)));
+        // The report's tempo, not the possibly kept one, moved its beat.
+        let moved = ((age * u128::from(bpm_to_milli(bpm))) << 32) / 60_000_000_000u128;
+        let target = ((u128::from(place) + moved) % u128::from(bar)) as u64;
+        let local = self.anchor_beat % bar;
+        (target + bar - local) % bar
+    }
+
     fn start_slew(&mut self, beats: i64) {
         self.slew = beats;
         self.slew_us = self.beats_to_us(BEAT);
@@ -360,14 +432,20 @@ impl MusicClock {
 
     /// Detects lost sources. Returns true if the status changed.
     pub fn update(&mut self, now_us: u64) -> bool {
-        let external = matches!(self.source, TempoSource::MidiClock | TempoSource::Link);
-        if external
+        // OS2L reports once a beat: at slow tempos a second is not enough.
+        let timeout = if self.source == TempoSource::Os2l {
+            SOURCE_TIMEOUT_US.max(self.beats_to_us(BEAT * 5 / 2))
+        } else {
+            SOURCE_TIMEOUT_US
+        };
+        if self.source.is_external()
             && !self.freewheel
-            && now_us.saturating_sub(self.last_source_us) > SOURCE_TIMEOUT_US
+            && now_us.saturating_sub(self.last_source_us) > timeout
         {
             self.freewheel = true;
             self.pulse_len = 0;
             self.smooth_ubpm = 0;
+            self.suspect = None;
             return true;
         }
         false
@@ -391,14 +469,15 @@ impl MusicClock {
         self.selected = status.sync;
         self.held = status.held && status.sync != SyncSource::Tap;
         // A source that is not the chosen one cannot be driving the clock.
-        let external = matches!(status.source, TempoSource::MidiClock | TempoSource::Link);
+        let external = status.source.is_external();
         self.source = if external && (self.held || self.selected.external() != Some(status.source))
         {
             TempoSource::Internal
         } else {
             status.source
         };
-        self.freewheel = matches!(self.source, TempoSource::MidiClock | TempoSource::Link);
+        self.freewheel = self.source.is_external();
+        self.suspect = None;
         self.last_source_us = now_us;
     }
 }

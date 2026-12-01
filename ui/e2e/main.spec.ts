@@ -1,3 +1,4 @@
+import { connect } from 'node:net';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 async function runtime(page: Page) {
@@ -2708,4 +2709,72 @@ test('tempo source: chosen in Devices, a tap suspends it and Sync resumes it', a
   await source.selectOption('Tap');
   await expect.poll(async () => (await runtime(page)).state.tempo.sync).toBe('Tap');
   await expect(sync).toHaveCount(0);
+});
+
+test('OS2L: DJ software connects, gives the tempo, is learned and lit', async ({ page }) => {
+  const port = 18011;
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
+  await page.getByText('Add VirtualDJ or other DJ software (OS2L)').click();
+  await page.getByLabel('OS2L port').fill(String(port));
+  await page.locator('details.add', { hasText: 'OS2L' }).getByRole('button', { name: 'Add' }).click();
+  const card = page.locator('.card', { hasText: 'VirtualDJ' });
+  await expect(card).toContainText(`OS2L :${port}`);
+  await expect(card).toContainText('not connected');
+
+  // Plays the part of VirtualDJ.
+  let heard = '';
+  const open = () =>
+    new Promise<ReturnType<typeof connect>>((resolve, reject) => {
+      const socket = connect({ port, host: '127.0.0.1' });
+      socket.once('connect', () => resolve(socket));
+      socket.once('error', reject);
+    });
+  let dj: ReturnType<typeof connect> | undefined;
+  await expect(async () => {
+    dj = await open();
+  }).toPass();
+  dj!.on('data', (d) => (heard += d.toString()));
+  const send = (message: object) => dj!.write(JSON.stringify(message));
+  const button = (state: 'on' | 'off') => send({ evt: 'btn', name: 'dark', state });
+  /** The last light the software was told for the pad. */
+  const told = () => [...heard.matchAll(/"name":"dark","state":"(on|off)"/g)].pop()?.[1];
+  // As VirtualDJ does: told nothing, the pad sends the press and the release;
+  // once told its light it is a switch, sending the opposite at each press.
+  const press = () => {
+    const light = told();
+    if (light === undefined) {
+      button('on');
+      button('off');
+    } else button(light === 'on' ? 'off' : 'on');
+  };
+  await expect(card.getByText('connected', { exact: true })).toBeVisible();
+
+  // Beats give the tempo once OS2L is the chosen source.
+  const source = page.getByRole('combobox', { name: 'Tempo source' });
+  await source.selectOption('Os2l');
+  let pos = 0;
+  const beats = setInterval(() => send({ evt: 'beat', change: false, pos: pos++, bpm: 128 }), 469);
+  await expect(page.locator('footer')).toContainText('128.0 BPM · OS2L');
+
+  // A button is learned and drives its target; the software is told it is on.
+  const globals = page.locator('.devices .box');
+  await globals.getByRole('button', { name: 'Blackout', exact: true }).click();
+  await expect(globals).toContainText('Waiting for Blackout');
+  press();
+  await expect(page.getByText('Mapped Button "dark" on VirtualDJ')).toBeVisible();
+  await expect.poll(told).toBe('off');
+  for (const on of [true, false, true, false]) {
+    press();
+    await expect.poll(async () => (await runtime(page)).state.blackout).toBe(on);
+    await expect.poll(told).toBe(on ? 'on' : 'off');
+  }
+
+  clearInterval(beats);
+  await expect(page.locator('footer')).toContainText('source lost');
+  dj!.destroy();
+  await expect(card).toContainText('not connected');
+  await source.selectOption('Tap');
+  await card.getByTitle(/Remove this controller's settings/).click();
 });

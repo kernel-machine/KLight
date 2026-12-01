@@ -19,6 +19,18 @@ pub enum TempoSource {
     /// An Ableton Link session.
     #[serde(alias = "External")]
     Link,
+    /// The beats of DJ software, through OS2L.
+    Os2l,
+}
+
+impl TempoSource {
+    /// Whether the tempo comes from reports that can stop arriving.
+    pub fn is_external(self) -> bool {
+        matches!(
+            self,
+            TempoSource::MidiClock | TempoSource::Link | TempoSource::Os2l
+        )
+    }
 }
 
 /// The tempo source the operator chose (SPEC §8.4). Only it drives the clock.
@@ -30,6 +42,7 @@ pub enum SyncSource {
     Tap,
     MidiClock,
     Link,
+    Os2l,
 }
 
 impl SyncSource {
@@ -40,6 +53,7 @@ impl SyncSource {
             SyncSource::Tap => None,
             SyncSource::MidiClock => Some(TempoSource::MidiClock),
             SyncSource::Link => Some(TempoSource::Link),
+            SyncSource::Os2l => Some(TempoSource::Os2l),
         }
     }
 }
@@ -96,7 +110,7 @@ impl TempoStatus {
     pub fn reset_sync(&mut self) {
         self.sync = SyncSource::Tap;
         self.held = false;
-        if matches!(self.source, TempoSource::MidiClock | TempoSource::Link) {
+        if self.source.is_external() {
             self.source = TempoSource::Internal;
         }
         self.freewheel = false;

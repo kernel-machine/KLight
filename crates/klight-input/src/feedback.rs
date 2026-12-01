@@ -1,5 +1,6 @@
 //! Controller feedback: widget state and color rendered as exact bytes for
 //! a controller profile, sent as differences with a per-device rate limit.
+//! DJ software (OS2L) is only told which of its buttons are on.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,6 +10,7 @@ use klight_model::vc::{step_page, sync_light, widget_light, WidgetKind, WidgetLi
 use klight_model::{AnimationControl, Rgb8, RuntimeSnapshot, Show};
 use serde::Deserialize;
 
+use crate::dj::is_momentary;
 use crate::mapping::{target_is_live, VisibleSet};
 use crate::midi::{control_change, note_on};
 
@@ -314,7 +316,9 @@ impl ControllerProfile {
                 channel,
                 controller,
             } => (*channel, *controller, false),
-            InputMessage::Osc { .. } => return None,
+            InputMessage::Osc { .. }
+            | InputMessage::Os2lButton { .. }
+            | InputMessage::Os2lCmd { .. } => return None,
         };
         if let Some(bytes) = self.render_simple(message, state, blink_on) {
             return Some(bytes);
@@ -371,7 +375,9 @@ impl ControllerProfile {
                 channel,
                 controller,
             } => (*channel, *controller, false),
-            InputMessage::Osc { .. } => return None,
+            InputMessage::Osc { .. }
+            | InputMessage::Os2lButton { .. }
+            | InputMessage::Os2lCmd { .. } => return None,
         };
         let led = self
             .simple_leds
@@ -406,7 +412,9 @@ impl ControllerProfile {
                 channel,
                 controller,
             } => (*channel, *controller, false),
-            InputMessage::Osc { .. } => return None,
+            InputMessage::Osc { .. }
+            | InputMessage::Os2lButton { .. }
+            | InputMessage::Os2lCmd { .. } => return None,
         };
         let default_on = self
             .default_active
@@ -509,13 +517,7 @@ pub fn widget_state(
             .into();
     }
     // Tempo widgets blink on the beat, like their on-screen lamp.
-    if matches!(
-        &w.kind,
-        WidgetKind::SpeedDial
-            | WidgetKind::Button {
-                action: klight_model::vc::ButtonAction::TapTempo
-            }
-    ) {
+    if is_tempo_widget(&w.kind) {
         let t = &rt.state.tempo;
         return if klight_model::beat_flash(beat, t.bpm, t.beats_per_bar).on {
             WidgetState::Active
@@ -531,6 +533,29 @@ pub fn widget_state(
         &rt.state.tempo,
     )
     .into()
+}
+
+/// A speed dial or a tap button.
+fn is_tempo_widget(kind: &WidgetKind) -> bool {
+    matches!(
+        kind,
+        WidgetKind::SpeedDial
+            | WidgetKind::Button {
+                action: klight_model::vc::ButtonAction::TapTempo
+            }
+    )
+}
+
+/// Whether the light of a target flashes on the beat.
+fn follows_beat(show: &Show, target: &InputTarget) -> bool {
+    match target {
+        InputTarget::TapTempo => true,
+        InputTarget::Widget { id } => show
+            .virtual_console
+            .find(*id)
+            .is_some_and(|w| is_tempo_widget(&w.kind)),
+        _ => false,
+    }
 }
 
 impl From<WidgetLight> for WidgetState {
@@ -604,75 +629,13 @@ impl FeedbackTracker {
             if matches!(m.target, InputTarget::GrandMaster) || !rendered.insert(&m.message) {
                 continue;
             }
-            // A channel fader that is not taken is off, not dim, and so is the
-            // key of its release button: there is nothing to release.
-            let taken = |id| rt.state.faders.iter().any(|f| f.widget == id && f.taken);
-            let dark = match m.target {
-                InputTarget::Widget { id } => {
-                    let fader = show.virtual_console.find(id);
-                    fader.is_some_and(|w| w.is_channel_fader()) && !taken(id)
-                }
-                InputTarget::FaderRelease { fader } => !taken(fader),
-                _ => false,
+            let Some(light) = mapping_light(show, rt, &m.target, time) else {
+                continue;
             };
-            let (state, color) = match m.target {
-                InputTarget::FramePageNext { frame } | InputTarget::FramePagePrevious { frame } => {
-                    let forward = matches!(m.target, InputTarget::FramePageNext { .. });
-                    let can_move = show
-                        .virtual_console
-                        .find(frame)
-                        .and_then(|w| w.kind.page_layout())
-                        .is_some_and(|l| {
-                            let current = rt
-                                .state
-                                .frame_pages
-                                .iter()
-                                .find(|p| p.frame == frame)
-                                .map_or(0, |p| p.page);
-                            step_page(current, l, forward).is_some()
-                        });
-                    (WidgetState::from(can_move), Rgb8::new(255, 255, 255))
-                }
-                InputTarget::Widget { id } | InputTarget::FaderRelease { fader: id } => (
-                    widget_state(show, rt, id, time.beat),
-                    show.virtual_console
-                        .find(id)
-                        .and_then(|w| w.props.color)
-                        .unwrap_or(Rgb8::new(255, 255, 255)),
-                ),
-                // Global controls mapped straight to a button: same LEDs as
-                // their widgets (tap blinks on the beat, blackout when on).
-                InputTarget::TapTempo => {
-                    let t = &rt.state.tempo;
-                    let lit = klight_model::beat_flash(time.beat, t.bpm, t.beats_per_bar).on;
-                    (WidgetState::from(lit), Rgb8::new(255, 255, 255))
-                }
-                InputTarget::ResumeSync => (
-                    WidgetState::from(sync_light(&rt.state.tempo)),
-                    Rgb8::new(255, 255, 255),
-                ),
-                InputTarget::Blackout => (
-                    WidgetState::from(rt.state.blackout),
-                    Rgb8::new(255, 255, 255),
-                ),
-                // Start/Stop is lit while the effect runs; the other controls
-                // of an animation widget have no light.
-                InputTarget::Animation { widget, control } => {
-                    if control != AnimationControl::StartStop {
-                        continue;
-                    }
-                    let f = show
-                        .virtual_console
-                        .find(widget)
-                        .and_then(|w| w.bound_function());
-                    let running = f.is_some_and(|f| rt.state.active.iter().any(|a| a.id == f));
-                    (WidgetState::from(running), Rgb8::new(255, 255, 255))
-                }
-                InputTarget::GrandMaster => continue,
-            };
-            let bytes = if dark {
+            let bytes = if light.dark {
                 profile.render_dark(&m.message)
             } else {
+                let (state, color) = (light.state, light.color);
                 profile.render_with(&m.message, state, color, time.blink_on, &look)
             };
             let Some(bytes) = bytes else {
@@ -736,6 +699,232 @@ impl FeedbackTracker {
                 out.push(bytes);
             }
         }
+        out
+    }
+}
+
+/// What the control of a mapping shows.
+struct Light {
+    state: WidgetState,
+    color: Rgb8,
+    /// Fully off, not dim: a channel fader that is not taken.
+    dark: bool,
+}
+
+/// The light of the control mapped to `target`; `None` if it has none.
+fn mapping_light(
+    show: &Show,
+    rt: &RuntimeSnapshot,
+    target: &InputTarget,
+    time: FeedbackTime,
+) -> Option<Light> {
+    // A channel fader that is not taken is off, not dim, and so is the
+    // key of its release button: there is nothing to release.
+    let taken = |id| rt.state.faders.iter().any(|f| f.widget == id && f.taken);
+    let dark = match *target {
+        InputTarget::Widget { id } => {
+            let fader = show.virtual_console.find(id);
+            fader.is_some_and(|w| w.is_channel_fader()) && !taken(id)
+        }
+        InputTarget::FaderRelease { fader } => !taken(fader),
+        _ => false,
+    };
+    let (state, color) = match *target {
+        InputTarget::FramePageNext { frame } | InputTarget::FramePagePrevious { frame } => {
+            let forward = matches!(target, InputTarget::FramePageNext { .. });
+            let can_move = show
+                .virtual_console
+                .find(frame)
+                .and_then(|w| w.kind.page_layout())
+                .is_some_and(|l| {
+                    let current = rt
+                        .state
+                        .frame_pages
+                        .iter()
+                        .find(|p| p.frame == frame)
+                        .map_or(0, |p| p.page);
+                    step_page(current, l, forward).is_some()
+                });
+            (WidgetState::from(can_move), Rgb8::new(255, 255, 255))
+        }
+        InputTarget::Widget { id } | InputTarget::FaderRelease { fader: id } => (
+            widget_state(show, rt, id, time.beat),
+            show.virtual_console
+                .find(id)
+                .and_then(|w| w.props.color)
+                .unwrap_or(Rgb8::new(255, 255, 255)),
+        ),
+        // Global controls mapped straight to a button: same LEDs as
+        // their widgets (tap blinks on the beat, blackout when on).
+        InputTarget::TapTempo => {
+            let t = &rt.state.tempo;
+            let lit = klight_model::beat_flash(time.beat, t.bpm, t.beats_per_bar).on;
+            (WidgetState::from(lit), Rgb8::new(255, 255, 255))
+        }
+        InputTarget::ResumeSync => (
+            WidgetState::from(sync_light(&rt.state.tempo)),
+            Rgb8::new(255, 255, 255),
+        ),
+        InputTarget::Blackout => (
+            WidgetState::from(rt.state.blackout),
+            Rgb8::new(255, 255, 255),
+        ),
+        // Start/Stop is lit while the effect runs; the other controls
+        // of an animation widget have no light.
+        InputTarget::Animation { widget, control } => {
+            if control != AnimationControl::StartStop {
+                return None;
+            }
+            let f = show
+                .virtual_console
+                .find(widget)
+                .and_then(|w| w.bound_function());
+            let running = f.is_some_and(|f| rt.state.active.iter().any(|a| a.id == f));
+            (WidgetState::from(running), Rgb8::new(255, 255, 255))
+        }
+        InputTarget::GrandMaster => return None,
+    };
+    Some(Light { state, color, dark })
+}
+
+/// What to tell DJ software about one of its buttons.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ButtonLight {
+    pub name: String,
+    pub page: String,
+    pub on: bool,
+}
+
+impl ButtonLight {
+    /// The button the light is of.
+    pub fn message(&self) -> InputMessage {
+        InputMessage::Os2lButton {
+            name: self.name.clone(),
+            page: self.page.clone(),
+        }
+    }
+}
+
+/// Updates after which a button pressed or released is told its light again:
+/// by then the engine has applied what the button did.
+const REPEAT_AFTER: u8 = 3;
+
+/// Feedback for the buttons of DJ software (OS2L): which are on, as
+/// differences. Like controller feedback, only the mappings of visible widgets
+/// are shown, and a button used twice shows its first mapping. A button with a
+/// widget that acts while held (flash) among its targets, and one that shows
+/// what follows the beat (tap tempo), are told nothing (SPEC §10.3).
+#[derive(Debug, Default)]
+pub struct ButtonFeedback {
+    /// What each button was last told; `None`: to be told again.
+    last: BTreeMap<InputMessage, Option<bool>>,
+    /// Buttons to tell again, after this many updates.
+    repeat: BTreeMap<InputMessage, u8>,
+    visible: VisibleSet,
+}
+
+impl ButtonFeedback {
+    /// The software (re)connected: every light is told again, and so is the
+    /// `off` of a button that lost its light while it may have been lit. One
+    /// that was dark is left alone: telling it would make a switch of it in
+    /// software that restarted.
+    pub fn resync(&mut self) {
+        self.last.retain(|_, told| *told != Some(false));
+        self.last.values_mut().for_each(|v| *v = None);
+    }
+
+    /// These lights of the last update could not be sent: they are told again.
+    pub fn lost(&mut self, lights: impl IntoIterator<Item = ButtonLight>) {
+        for light in lights {
+            self.last.insert(light.message(), None);
+        }
+    }
+
+    /// The software pressed or released this button, and may have changed its
+    /// light doing so.
+    pub fn touched(&mut self, message: InputMessage) {
+        self.repeat.insert(message, REPEAT_AFTER);
+    }
+
+    pub fn update(
+        &mut self,
+        show: &Show,
+        rt: &RuntimeSnapshot,
+        device: &str,
+        time: FeedbackTime,
+    ) -> Vec<ButtonLight> {
+        let last = &mut self.last;
+        self.repeat.retain(|message, left| {
+            *left = left.saturating_sub(1);
+            if *left > 0 {
+                return true;
+            }
+            if let Some(told) = last.get_mut(message) {
+                *told = None;
+            }
+            false
+        });
+        let visible = self.visible.refresh(show, rt);
+        let mut out = Vec::new();
+        let mut first: BTreeSet<&InputMessage> = BTreeSet::new();
+        let mut mapped: BTreeSet<&InputMessage> = BTreeSet::new();
+        let live = || {
+            show.input_mappings
+                .iter()
+                .filter(|m| m.device == device && target_is_live(&m.target, visible))
+        };
+        // A button told its light becomes a switch in the software, with no
+        // release: one with anything to hold is told nothing, whatever else it
+        // drives.
+        let momentary: BTreeSet<&InputMessage> = live()
+            .filter(|m| is_momentary(show, &m.target))
+            .map(|m| &m.message)
+            .collect();
+        for m in live() {
+            let InputMessage::Os2lButton { name, page } = &m.message else {
+                continue;
+            };
+            if momentary.contains(&m.message)
+                || matches!(m.target, InputTarget::GrandMaster)
+                || !first.insert(&m.message)
+            {
+                continue;
+            }
+            // Nor is a button that would flash on the beat, flipping the
+            // switch under the operator.
+            if follows_beat(show, &m.target) {
+                continue;
+            }
+            let Some(light) = mapping_light(show, rt, &m.target, time) else {
+                continue;
+            };
+            mapped.insert(&m.message);
+            // No blinking: it would flip the switch under the operator.
+            let on = !light.dark && light.state != WidgetState::Inactive;
+            if self.last.insert(m.message.clone(), Some(on)) != Some(Some(on)) {
+                out.push(ButtonLight {
+                    name: name.clone(),
+                    page: page.clone(),
+                    on,
+                });
+            }
+        }
+        // Buttons that lost their mapping, or whose page is hidden, go off.
+        self.last.retain(|message, told| {
+            if mapped.contains(message) {
+                return true;
+            }
+            if let InputMessage::Os2lButton { name, page } = message {
+                if *told != Some(false) {
+                    out.push(ButtonLight {
+                        name: name.clone(),
+                        page: page.clone(),
+                        on: false,
+                    });
+                }
+            }
+            false
+        });
         out
     }
 }
