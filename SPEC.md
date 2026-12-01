@@ -797,6 +797,11 @@ value to what the layers below give (a 16-bit channel as one value).
   one are ignored. The choice is runtime state, not part of the show: opening
   the software starts on Tap; a restart by the supervisor after a crash keeps
   the choice.
+- **MIDI clock is filtered.** The tempo is fitted over the last two beats of
+  pulses (least squares), smoothed, and changes smaller than 0.05 BPM are
+  ignored, so the jitter of the pulses (a few ms on a loaded USB host) does not
+  make the tempo or the phase wander; a real change of tempo is followed within
+  a few beats.
 - **The operator wins.** With an external source chosen, a tap or a BPM set by
   hand takes the clock over and **suspends** the source, with no timeout, until
   the operator **resumes** it (the Sync button, a virtual console button or a
