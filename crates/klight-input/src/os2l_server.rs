@@ -23,6 +23,11 @@ const READS_PER_ROUND: usize = 16;
 /// vanished (cable, Wi-Fi) does not keep a button held.
 const KEEPALIVE_AFTER: Duration = Duration::from_secs(5);
 const KEEPALIVE_EVERY: Duration = Duration::from_secs(1);
+/// No probe is sent while feedback is unacknowledged: after this long without
+/// an answer such a connection is given up too. Linux and Android only;
+/// elsewhere the system's own retransmission limit applies.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const GIVE_UP_AFTER: Duration = Duration::from_secs(15);
 
 /// What happened on the server.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,7 +67,10 @@ impl Client {
         let keepalive = socket2::TcpKeepalive::new()
             .with_time(KEEPALIVE_AFTER)
             .with_interval(KEEPALIVE_EVERY);
-        socket2::SockRef::from(&stream).set_tcp_keepalive(&keepalive)?;
+        let options = socket2::SockRef::from(&stream);
+        options.set_tcp_keepalive(&keepalive)?;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        options.set_tcp_user_timeout(Some(GIVE_UP_AFTER))?;
         Ok(Self {
             stream,
             peer,
@@ -485,6 +493,29 @@ mod tests {
         // Whoever shows the input as connected must learn that it is not.
         assert_eq!(out, vec![released("a"), empty()]);
         assert_eq!(server.port_of("dj"), None);
+    }
+
+    /// Keepalive probes wait while sent data is unacknowledged: without a
+    /// limit of its own, a computer that vanished then keeps a flash lit for
+    /// many minutes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_client_that_acknowledges_nothing_is_given_up_soon() {
+        let (mut server, port) = open();
+        let Some(_client) = connect(port) else {
+            unreachable!("cannot connect to the server");
+        };
+        assert_eq!(events(&mut server, 1), vec![connected()]);
+        let limit = server
+            .listeners
+            .get("dj")
+            .and_then(|l| l.clients.first())
+            .and_then(|c| socket2::SockRef::from(&c.stream).tcp_user_timeout().ok())
+            .flatten();
+        assert!(
+            limit.is_some_and(|t| t <= Duration::from_secs(30)),
+            "{limit:?}"
+        );
     }
 
     #[test]
