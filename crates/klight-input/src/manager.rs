@@ -115,6 +115,8 @@ struct Shared {
     bridges: Mutex<BTreeMap<String, ClientId>>,
     /// Faders and knobs whose physical control has not caught up yet.
     waiting: Mutex<Vec<Waiting>>,
+    /// The port each open OS2L input listens on.
+    os2l_ports: Mutex<BTreeMap<String, u16>>,
     #[cfg(feature = "link")]
     link: crate::link::LinkShared,
 }
@@ -234,6 +236,16 @@ impl InputManager {
             .lock()
             .map(|w| w.clone())
             .unwrap_or_default()
+    }
+
+    /// The port an OS2L input listens on, once it is open. An input configured
+    /// with port 0 gets one chosen by the system, and this is how to find it.
+    pub fn os2l_port(&self, name: &str) -> Option<u16> {
+        self.shared
+            .os2l_ports
+            .lock()
+            .ok()
+            .and_then(|p| p.get(name).copied())
     }
 
     pub fn statuses(&self) -> Vec<InputDeviceStatus> {
@@ -703,6 +715,7 @@ fn os2l_loop<H: InputHost + ?Sized>(
     // After a panic the connections of the previous run are gone, and nothing
     // said so: no input is connected, and nothing stays held.
     disconnect_all(shared, "os2l");
+    set_os2l_ports(shared, BTreeMap::new());
     queue.push(Raw::Os2lStarted);
     let mut last_check: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
@@ -721,6 +734,13 @@ fn os2l_loop<H: InputHost + ?Sized>(
             for (name, e) in &failed {
                 tracing::warn!(device = name, "cannot listen for OS2L: {e}");
             }
+            set_os2l_ports(
+                shared,
+                wanted
+                    .keys()
+                    .filter_map(|name| Some((name.clone(), server.port_of(name)?)))
+                    .collect(),
+            );
             // What closing did, before the removed inputs are dropped.
             for event in events.drain(..) {
                 os2l_event(host, &mut queue, shared, event);
@@ -846,6 +866,12 @@ fn disconnect_all(shared: &Shared, kind: &str) {
         s.values_mut()
             .filter(|d| d.kind == kind)
             .for_each(|d| d.connected = false);
+    }
+}
+
+fn set_os2l_ports(shared: &Shared, ports: BTreeMap<String, u16>) {
+    if let Ok(mut p) = shared.os2l_ports.lock() {
+        *p = ports;
     }
 }
 
