@@ -55,12 +55,8 @@ impl DriverFactory for SystemFactory {
             }
             #[cfg(feature = "serial")]
             OutputKind::EnttecProMk2 => {
-                let output = a.device_port.unwrap_or(1);
-                if !matches!(output, 1 | 2) {
-                    return Err(DriverError::Config(format!(
-                        "Enttec Pro Mk2 output {output} is not 1 or 2"
-                    )));
-                }
+                a.check().map_err(DriverError::Config)?;
+                let output = a.mk2_output();
                 let port = crate::discovery::resolve_port(a)?;
                 Ok(Box::new(crate::enttec::EnttecProMk2::new(
                     self.mk2.clone(),

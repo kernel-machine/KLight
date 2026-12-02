@@ -1,5 +1,7 @@
 //! Enttec DMX USB Pro and Open DMX drivers.
 
+use crate::driver::DriverError;
+
 /// Label of the "Output Only Send DMX Packet" request.
 pub const LABEL_SEND_DMX: u8 = 6;
 const START: u8 = 0x7E;
@@ -21,16 +23,17 @@ pub const MK2_API_KEY: [u8; 4] = [0xAD, 0x88, 0xD0, 0xC8];
 pub const MK2_PORTS_ENABLED: [u8; 2] = [1, 1];
 
 /// Encodes a message with a small payload: `0x7E, label, len LSB, len MSB,
-/// data, 0xE7`. Used for the Mk2 setup, never in the steady state.
-pub fn encode_message(label: u8, data: &[u8]) -> Vec<u8> {
-    // The payloads are a few bytes; the length always fits.
-    let len = u16::try_from(data.len()).unwrap_or(u16::MAX);
+/// data, 0xE7`. Used for the Mk2 setup, never in the steady state. Data that
+/// does not fit the 16-bit length is refused, not truncated.
+pub fn encode_message(label: u8, data: &[u8]) -> Result<Vec<u8>, DriverError> {
+    let len = u16::try_from(data.len())
+        .map_err(|_| DriverError::Config(format!("message of {} bytes is too long", data.len())))?;
     let [lsb, msb] = len.to_le_bytes();
     let mut out = Vec::with_capacity(data.len() + 5);
     out.extend_from_slice(&[START, label, lsb, msb]);
     out.extend_from_slice(data);
     out.push(END);
-    out
+    Ok(out)
 }
 
 /// Encodes a full universe as an Enttec Pro packet:
@@ -153,6 +156,8 @@ mod serial {
                 .links
                 .lock()
                 .map_err(|_| DriverError::Io("Mk2 hub lock poisoned".into()))?;
+            // Forget the links no driver holds any more.
+            links.retain(|_, l| l.strong_count() > 0);
             if let Some(link) = links.get(key).and_then(Weak::upgrade) {
                 if !link.broken.load(Ordering::Relaxed) {
                     return Ok(link);
@@ -165,8 +170,8 @@ mod serial {
             // Enable API2, then the two outputs. The device needs a moment
             // after each request (200 ms, as other implementations wait).
             for msg in [
-                encode_message(LABEL_SET_API_KEY, &MK2_API_KEY),
-                encode_message(LABEL_PORT_ASSIGNMENT, &MK2_PORTS_ENABLED),
+                encode_message(LABEL_SET_API_KEY, &MK2_API_KEY)?,
+                encode_message(LABEL_PORT_ASSIGNMENT, &MK2_PORTS_ENABLED)?,
             ] {
                 port.write_all(&msg).map_err(io_err)?;
                 port.flush().map_err(io_err)?;
@@ -219,6 +224,13 @@ mod serial {
 
         fn send_frame(&mut self, universe: &[u8; 512]) -> Result<(), DriverError> {
             let link = self.link.as_ref().ok_or(DriverError::NotOpen)?;
+            if link.broken.load(Ordering::Relaxed) {
+                // Let go of the connection: a serial port opens only once,
+                // so the hub can reopen it only when every driver of the
+                // device has dropped the old handle.
+                self.link = None;
+                return Err(DriverError::Io("Mk2 connection lost".into()));
+            }
             let label = if self.output == 2 {
                 LABEL_SEND_DMX_PORT2
             } else {
@@ -235,6 +247,8 @@ mod serial {
                 .map_err(io_err);
             if written.is_err() {
                 link.broken.store(true, Ordering::Relaxed);
+                drop(port);
+                self.link = None;
             }
             written
         }
@@ -245,10 +259,10 @@ mod serial {
 
         fn status(&self) -> DriverStatus {
             DriverStatus {
-                state: if self.link.is_some() {
-                    DriverState::Ok
-                } else {
-                    DriverState::Disconnected
+                state: match &self.link {
+                    Some(l) if l.broken.load(Ordering::Relaxed) => DriverState::Degraded,
+                    Some(_) => DriverState::Ok,
+                    None => DriverState::Disconnected,
                 },
                 port: Some(self.port_name.clone()),
                 serial_number: self.serial_number.clone(),
@@ -385,12 +399,21 @@ mod tests {
     #[test]
     fn mk2_setup_messages() {
         assert_eq!(
-            encode_message(LABEL_SET_API_KEY, &MK2_API_KEY),
+            encode_message(LABEL_SET_API_KEY, &MK2_API_KEY).unwrap(),
             [0x7E, 13, 4, 0, 0xAD, 0x88, 0xD0, 0xC8, 0xE7]
         );
         assert_eq!(
-            encode_message(LABEL_PORT_ASSIGNMENT, &MK2_PORTS_ENABLED),
+            encode_message(LABEL_PORT_ASSIGNMENT, &MK2_PORTS_ENABLED).unwrap(),
             [0x7E, 0xCB, 2, 0, 1, 1, 0xE7]
         );
+    }
+
+    #[test]
+    fn oversized_message_is_refused() {
+        let data = vec![0u8; usize::from(u16::MAX) + 1];
+        assert!(matches!(
+            encode_message(LABEL_SET_API_KEY, &data),
+            Err(DriverError::Config(_))
+        ));
     }
 }

@@ -43,6 +43,39 @@ pub struct OutputAssignment {
     pub device_port: Option<u8>,
 }
 
+impl OutputAssignment {
+    /// The Mk2 output this assignment drives (1 or 2; `None` is 1).
+    pub fn mk2_output(&self) -> u8 {
+        self.device_port.unwrap_or(1)
+    }
+
+    /// Whether `other` drives the same physical Mk2 output: same device (by
+    /// serial number, else by port hint) and same output number. Two
+    /// universes on one output would alternate their frames on the wire.
+    pub fn same_mk2_output(&self, other: &Self) -> bool {
+        self.kind == OutputKind::EnttecProMk2
+            && other.kind == OutputKind::EnttecProMk2
+            && self.serial_number == other.serial_number
+            && self.port_hint == other.port_hint
+            && self.mk2_output() == other.mk2_output()
+    }
+
+    /// Checks the fields of the assignment the driver could never use.
+    /// Refused, never clamped.
+    pub fn check(&self) -> Result<(), String> {
+        match self.kind {
+            OutputKind::ArtNet => {
+                crate::artnet::check_assignment(self.address.as_deref(), self.artnet_universe)
+            }
+            OutputKind::EnttecProMk2 if !matches!(self.mk2_output(), 1 | 2) => Err(format!(
+                "Enttec Pro Mk2 output {} is not 1 or 2",
+                self.mk2_output()
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Universe {

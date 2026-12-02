@@ -1786,6 +1786,82 @@ fn artnet_output_of_a_new_universe_is_validated() {
     );
 }
 
+fn mk2_output(serial: &str, device_port: Option<u8>) -> Option<OutputAssignment> {
+    Some(OutputAssignment {
+        kind: OutputKind::EnttecProMk2,
+        serial_number: Some(serial.to_owned()),
+        port_hint: None,
+        address: None,
+        artnet_universe: None,
+        device_port,
+    })
+}
+
+#[test]
+fn mk2_output_is_validated_and_never_shared() {
+    let mut e = engine(test_show());
+    let universe = |id: u32, output| Universe {
+        id: UniverseId(id),
+        name: format!("U{id}"),
+        output,
+    };
+    // Output 3 does not exist.
+    assert!(matches!(
+        err(
+            &mut e,
+            0,
+            Command::SetUniverseOutput {
+                id: U1,
+                output: mk2_output("A", Some(3))
+            }
+        ),
+        CommandError::InvalidValue { .. }
+    ));
+    ok(
+        &mut e,
+        0,
+        Command::SetUniverseOutput {
+            id: U1,
+            output: mk2_output("A", None),
+        },
+    );
+    // Output 1 of the same device (None is 1) is taken.
+    assert!(matches!(
+        err(
+            &mut e,
+            0,
+            Command::AddUniverse {
+                universe: universe(90, mk2_output("A", Some(1)))
+            }
+        ),
+        CommandError::InvalidValue { .. }
+    ));
+    // The other output, and the same output of another device, are free.
+    ok(
+        &mut e,
+        0,
+        Command::AddUniverse {
+            universe: universe(91, mk2_output("A", Some(2))),
+        },
+    );
+    ok(
+        &mut e,
+        0,
+        Command::AddUniverse {
+            universe: universe(92, mk2_output("B", Some(1))),
+        },
+    );
+    // Setting a universe's own output again is not a conflict.
+    ok(
+        &mut e,
+        0,
+        Command::SetUniverseOutput {
+            id: U1,
+            output: mk2_output("A", Some(1)),
+        },
+    );
+}
+
 fn pan16(e: &klight_engine_core::Engine, address: usize) -> u16 {
     u16::from_be_bytes([dmx(e, address), dmx(e, address + 1)])
 }
