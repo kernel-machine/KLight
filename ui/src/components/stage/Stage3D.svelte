@@ -22,6 +22,13 @@
 
   let { onfallback }: { onfallback?: () => void } = $props();
 
+  // The name of what is selected, so the user always knows which fixture a tool acts on.
+  const selectedLabel = $derived.by(() => {
+    const names = (app.s.show?.fixtures ?? []).filter((f) => selected.has(f.id)).map((f) => f.name);
+    if (names.length === 0) return '';
+    return names.length === 1 ? (names[0] ?? '') : `${names.length} fixtures selected`;
+  });
+
   type Three = typeof THREE_NS;
   type Preset = 'foh' | 'top' | 'side';
 
@@ -646,6 +653,7 @@
     {:else if heads.length === 0}
       <p class="empty">No fixture is placed on the stage yet.</p>
     {/if}
+    <div class="selection" aria-live="polite">{#if selectedLabel}<span title={selectedLabel}>{selectedLabel}</span>{/if}</div>
   </div>
   {#if quality !== 'off' && !failure}
     <StageTools {selected} {editable} bind:snap {plan} />
@@ -665,5 +673,7 @@
   .canvas { flex: 1; min-height: 0; position: relative; }
   .notice, .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; margin: 0; color: var(--muted); }
   .empty { pointer-events: none; }
+  .selection { position: absolute; left: 8px; top: 8px; max-width: calc(100% - 16px); pointer-events: none; }
+  .selection span { display: block; padding: 2px 8px; border-radius: 4px; background: var(--panel, rgba(0, 0, 0, 0.6)); border: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button.active { outline: 2px solid var(--accent, currentColor); }
 </style>
