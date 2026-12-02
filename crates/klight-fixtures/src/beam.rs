@@ -138,28 +138,26 @@ pub fn solve_pan_tilt(
     if !finite {
         return None;
     }
+    // The same pose the beam is computed from: mount, yaw, pitch and roll.
+    let pose = fixture_pose(p, None);
     let world = [
-        target[0] - p.x_m,
-        target[1] - p.y_m,
-        target[2] - p.height_m.max(0.0),
+        target[0] - pose.position[0],
+        target[1] - pose.position[1],
+        target[2] - pose.position[2],
     ];
     let len = (world[0] * world[0] + world[1] * world[1] + world[2] * world[2]).sqrt();
     if len < 1e-4 {
         return None;
     }
-    // Into the frame of the level fixture: the inverse (transpose) of the pose.
-    let m = angles_to_matrix(p.rotation_deg, p.pitch_deg, p.roll_deg);
+    // Into the frame of the head: the inverse (transpose) of the pose.
+    let m = pose.rotation;
     let col = |c: usize| {
         let at = |r: usize| m.get(r).and_then(|row| row.get(c)).copied().unwrap_or(0.0);
         (at(0) * world[0] + at(1) * world[1] + at(2) * world[2]) / len
     };
     let (lx, ly, lz) = (col(0), col(1), col(2));
-    let up = match p.mount {
-        Mount::Hung => -1.0,
-        Mount::Standing => 1.0,
-    };
     let level = lx.hypot(ly);
-    let tilt = level.atan2(up * lz).to_degrees();
+    let tilt = level.atan2(lz).to_degrees();
     // Straight along the pan axis: any pan will do, keep the one it has.
     let pan = if level < 1e-5 {
         previous.0
