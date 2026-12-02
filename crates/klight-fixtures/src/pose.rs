@@ -37,8 +37,8 @@ pub struct Pose {
     pub body_m: [f32; 3],
 }
 
-/// Distance between the cells of a multi-head fixture on the plan, in metres.
-const CELL_SPACING_M: f32 = 0.3;
+/// Distance between the cells of a multi-head fixture, in metres.
+pub const CELL_SPACING_M: f32 = 0.3;
 
 impl Pose {
     /// The forward axis of the head seen from above, `[x, y]`: where tilt
@@ -53,12 +53,20 @@ impl Pose {
     /// above, `[x, y]` in metres: the cells are spread along the width of
     /// the body (its right-hand axis).
     pub fn cell_offset_on_plan(&self, head: u16, heads: u16) -> [f32; 2] {
+        let [x, y, _] = self.cell_offset(head, heads);
+        [x, y]
+    }
+
+    /// Where cell `head` of `heads` is from the mounting point, in space
+    /// (`[x, y, z]` metres, stage axes): spread along the width of the body,
+    /// centred on the mounting point. Zero for a single head.
+    pub fn cell_offset(&self, head: u16, heads: u16) -> [f32; 3] {
         if heads <= 1 {
-            return [0.0, 0.0];
+            return [0.0; 3];
         }
         let off = (f32::from(head) - f32::from(heads - 1) / 2.0) * CELL_SPACING_M;
-        let [r0, r1, _] = &self.rotation;
-        [r0[0] * off, r1[0] * off]
+        let [r0, r1, r2] = &self.rotation;
+        [r0[0] * off, r1[0] * off, r2[0] * off]
     }
 }
 
@@ -115,7 +123,7 @@ pub const HEAD_LENS_M: f32 = 0.1875;
 pub const MODEL_HEIGHT_M: f32 = 0.45;
 
 /// How much the model of a moving head is scaled for a body `height_m` high
-/// (0 when the definition does not say): `0.6..=2.5` times the standard one.
+/// (1 when the definition does not say): `0.6..=2.5` times the standard one.
 pub fn model_scale(height_m: f32) -> f32 {
     if height_m.is_finite() && height_m > 0.0 {
         (height_m / MODEL_HEIGHT_M).clamp(0.6, 2.5)

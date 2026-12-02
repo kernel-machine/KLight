@@ -599,6 +599,8 @@
     dirty = true;
   });
   onDestroy(() => {
+    // A drop still waiting for the engine: nothing is left to settle.
+    clearTimeout(settleTimer);
     stop?.();
     decoder?.free();
     decoder = null;

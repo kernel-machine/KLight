@@ -799,10 +799,12 @@ A plan of the venue seen from above, used only to draw the output (§13
   read-only. On a touch screen there is no gizmo: the numeric inspector of
   the Stage panel edits height, yaw, pitch and roll of the selection.
 
-- **3D pointing.** A pure core function `solve_pan_tilt(placement, ranges,
-  target, previous)` is the inverse of the beam computation: the pan and tilt
-  (degrees from the center, in the frame of the show) that make a head point
-  at a point in space. A direction has two writings (`(pan, tilt)` and
+- **3D pointing.** A pure core function `solve_pan_tilt(placement, pivot,
+  ranges, target, previous)` is the inverse of the beam computation: the pan
+  and tilt (degrees from the center, in the frame of the show) that make a
+  head point at a point in space. It aims from `pivot`, where the beam turns
+  (the tilt axis of the head's cell): the beam drawn from the lens lies on a
+  line through it, so it goes through the target. A direction has two writings (`(pan, tilt)` and
   `(pan ± 180°, -tilt)`, more with a wide pan): it gives the one inside the
   travel of both channels and closest to the angles the head has now, and
   nothing when there is none or the head cannot move. The decoder exposes it

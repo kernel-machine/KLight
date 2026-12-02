@@ -231,9 +231,13 @@ describe('the frame budget', () => {
 describe('pointing', () => {
   it('aims a hung head at a point on the floor, with angles from the core', () => {
     const { d } = lit();
-    // The head is at (3, 2), 5 m up: a point 5 m towards the audience is 45° of tilt.
+    // The head is at (3, 2), 5 m up, and turns about its tilt axis just below: a point
+    // 5 m towards the audience is a little more than 45° of tilt, measured from that axis.
+    const m = d.heads()[0]!.model;
+    const tilt = (Math.atan2(5, 5 - m.pivot_m * m.scale) * 180) / Math.PI;
     const a = d.aim(0, [3, 7, 0]);
-    expect(a && near(a[0], 0) && near(a[1], 45)).toBe(true);
+    expect(a && near(a[0], 0) && near(a[1], tilt)).toBe(true);
+    expect(tilt).toBeGreaterThan(46);
     // Straight below is the center.
     const below = d.aim(0, [3, 2, 0]);
     expect(below && near(below[1], 0)).toBe(true);
@@ -247,7 +251,7 @@ describe('pointing', () => {
     expect(p.commands).toHaveLength(1);
     const c = p.commands[0];
     expect(c?.type === 'programmer_set' && c.target).toEqual({ type: 'fixture', id: 1 });
-    expect(c?.type === 'programmer_set' && c.value.type === 'position' && near(c.value.tilt, 45)).toBe(true);
+    expect(c?.type === 'programmer_set' && c.value.type === 'position' && c.value.tilt > 45 && c.value.tilt < 48).toBe(true);
     // Nothing selected: nothing sent.
     expect(pointCommands(heads, new Set(), d, [3, 7, 0]).commands).toHaveLength(0);
   });

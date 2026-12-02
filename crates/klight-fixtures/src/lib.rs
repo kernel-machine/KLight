@@ -24,12 +24,12 @@ pub use convert::{
 pub use decode::{decode_head, HeadLook};
 pub use pose::{
     angles_to_matrix, fixture_pose, head_frames, layout_line, lens_offset, matrix_to_angles,
-    model_scale, Mat3, Pose, HEAD_LENS_M, HEAD_PIVOT_M, MODEL_HEIGHT_M,
+    model_scale, Mat3, Pose, CELL_SPACING_M, HEAD_LENS_M, HEAD_PIVOT_M, MODEL_HEIGHT_M,
 };
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};
-pub use stage::{StageDecoder, StageHead, CELL_SPACING_M};
+pub use stage::{StageDecoder, StageHead};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum QxfError {

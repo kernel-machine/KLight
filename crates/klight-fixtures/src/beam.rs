@@ -110,8 +110,14 @@ const RANGE_SLACK_DEG: f32 = 0.5;
 /// a wide pan has more; the one inside the ranges and closest to `previous`
 /// is chosen, so the head turns the shortest way. `None` when the target is
 /// at the head itself, a value is not finite, or no writing fits the ranges.
+///
+/// `pivot` is where the beam turns, from the mounting point (stage axes,
+/// metres): the tilt axis of a moving head, shifted by its cell. The beam
+/// drawn from the lens lies on a line through it, so aiming from there hits
+/// the target exactly; `[0.0; 3]` aims from the mounting point.
 pub fn solve_pan_tilt(
     placement: &StagePlacement,
+    pivot: [f32; 3],
     pan_range_deg: f32,
     tilt_range_deg: f32,
     target: [f32; 3],
@@ -132,6 +138,9 @@ pub fn solve_pan_tilt(
         target[0],
         target[1],
         target[2],
+        pivot[0],
+        pivot[1],
+        pivot[2],
     ]
     .iter()
     .all(|v| v.is_finite());
@@ -140,11 +149,10 @@ pub fn solve_pan_tilt(
     }
     // The same pose the beam is computed from: mount, yaw, pitch and roll.
     let pose = fixture_pose(p, None);
-    let world = [
-        target[0] - pose.position[0],
-        target[1] - pose.position[1],
-        target[2] - pose.position[2],
-    ];
+    let [tx, ty, tz] = target;
+    let [px, py, pz] = pose.position;
+    let [vx, vy, vz] = pivot;
+    let world = [tx - px - vx, ty - py - vy, tz - pz - vz];
     let len = (world[0] * world[0] + world[1] * world[1] + world[2] * world[2]).sqrt();
     if len < 1e-4 {
         return None;
@@ -573,7 +581,9 @@ mod tests {
                 for t in targets {
                     // A hung head cannot point far above its own height, nor a
                     // standing one far below: those targets have no solution.
-                    if let Some((pan, tilt)) = solve_pan_tilt(&p, 540.0, 270.0, t, (0.0, 0.0)) {
+                    if let Some((pan, tilt)) =
+                        solve_pan_tilt(&p, [0.0; 3], 540.0, 270.0, t, (0.0, 0.0))
+                    {
                         assert!(aims_at(&p, pan, tilt, t), "{mount:?} {rotation} {t:?}");
                         solved += 1;
                     }
@@ -586,7 +596,8 @@ mod tests {
     #[test]
     fn straight_below_a_hung_head_is_the_center() {
         let p = placed(0.0, Mount::Hung);
-        let (pan, tilt) = solve_pan_tilt(&p, 540.0, 270.0, [2.0, 3.0, 0.0], (30.0, 0.0)).unwrap();
+        let (pan, tilt) =
+            solve_pan_tilt(&p, [0.0; 3], 540.0, 270.0, [2.0, 3.0, 0.0], (30.0, 0.0)).unwrap();
         assert!(near(tilt, 0.0), "{tilt}");
         // Any pan points straight down: the one it already has is kept.
         assert!(near(pan, 30.0), "{pan}");
@@ -596,7 +607,8 @@ mod tests {
     fn a_target_ahead_of_a_hung_head_leans_towards_it() {
         // 5 m up, 5 m towards the audience: 45°, pan 0 (the heading of tilt).
         let p = placed(0.0, Mount::Hung);
-        let (pan, tilt) = solve_pan_tilt(&p, 540.0, 270.0, [2.0, 8.0, 0.0], (0.0, 0.0)).unwrap();
+        let (pan, tilt) =
+            solve_pan_tilt(&p, [0.0; 3], 540.0, 270.0, [2.0, 8.0, 0.0], (0.0, 0.0)).unwrap();
         assert!(near(pan, 0.0) && near(tilt, 45.0), "{pan} {tilt}");
     }
 
@@ -605,7 +617,7 @@ mod tests {
         let p = placed(0.0, Mount::Hung);
         let t = [2.0, 8.0, 0.0];
         // Coming from the back side of the range it flips instead of spinning.
-        let (pan, tilt) = solve_pan_tilt(&p, 540.0, 270.0, t, (180.0, -45.0)).unwrap();
+        let (pan, tilt) = solve_pan_tilt(&p, [0.0; 3], 540.0, 270.0, t, (180.0, -45.0)).unwrap();
         assert!(near(pan, 180.0) && near(tilt, -45.0), "{pan} {tilt}");
         assert!(aims_at(&p, pan, tilt, t));
     }
@@ -616,25 +628,52 @@ mod tests {
         // Behind the head (towards the stage back), pan ±90° only: the flipped
         // writing with a negative tilt is the only one inside the ranges.
         let t = [2.0, -2.0, 0.0];
-        let (pan, tilt) = solve_pan_tilt(&p, 180.0, 270.0, t, (0.0, 0.0)).unwrap();
+        let (pan, tilt) = solve_pan_tilt(&p, [0.0; 3], 180.0, 270.0, t, (0.0, 0.0)).unwrap();
         assert!(pan.abs() <= 90.5 && tilt.abs() <= 135.5, "{pan} {tilt}");
         assert!(aims_at(&p, pan, tilt, t));
         // Not enough tilt for either writing.
-        assert!(solve_pan_tilt(&p, 180.0, 60.0, t, (0.0, 0.0)).is_none());
+        assert!(solve_pan_tilt(&p, [0.0; 3], 180.0, 60.0, t, (0.0, 0.0)).is_none());
     }
 
     #[test]
     fn a_head_with_no_pan_is_only_aimed_in_its_own_plane() {
         let p = placed(0.0, Mount::Hung);
         let ahead = [2.0, 8.0, 0.0];
-        assert!(solve_pan_tilt(&p, 0.0, 270.0, ahead, (0.0, 0.0)).is_some());
-        assert!(solve_pan_tilt(&p, 0.0, 270.0, [8.0, 3.0, 0.0], (0.0, 0.0)).is_none());
+        assert!(solve_pan_tilt(&p, [0.0; 3], 0.0, 270.0, ahead, (0.0, 0.0)).is_some());
+        assert!(solve_pan_tilt(&p, [0.0; 3], 0.0, 270.0, [8.0, 3.0, 0.0], (0.0, 0.0)).is_none());
     }
 
     #[test]
     fn nothing_is_solved_for_a_target_at_the_head_or_a_bad_number() {
         let p = placed(0.0, Mount::Hung);
-        assert!(solve_pan_tilt(&p, 540.0, 270.0, [2.0, 3.0, 5.0], (0.0, 0.0)).is_none());
-        assert!(solve_pan_tilt(&p, 540.0, 270.0, [f32::NAN, 0.0, 0.0], (0.0, 0.0)).is_none());
+        assert!(solve_pan_tilt(&p, [0.0; 3], 540.0, 270.0, [2.0, 3.0, 5.0], (0.0, 0.0)).is_none());
+        assert!(
+            solve_pan_tilt(&p, [0.0; 3], 540.0, 270.0, [f32::NAN, 0.0, 0.0], (0.0, 0.0)).is_none()
+        );
+    }
+
+    #[test]
+    fn the_beam_drawn_from_the_lens_of_a_cell_hits_the_target() {
+        use crate::pose::{fixture_pose, head_frames, lens_offset, HEAD_PIVOT_M};
+        // A turned, tilted head, the second cell of a fixture, a bigger model:
+        // its beam turns about the tilt axis, not about the mounting point.
+        let mut p = placed(35.0, Mount::Hung);
+        p.pitch_deg = 20.0;
+        let pose = fixture_pose(&p, None);
+        let scale = 1.4;
+        let r = pose.rotation;
+        let cell = [r[0][0] * 0.15, r[1][0] * 0.15, r[2][0] * 0.15];
+        let pivot = [0, 1, 2].map(|k| cell[k] + r[k][2] * HEAD_PIVOT_M * scale);
+        for t in [[2.0, 8.0, 0.0], [5.0, 1.0, 0.0], [0.5, 4.0, 1.5]] {
+            let (pan, tilt) = solve_pan_tilt(&p, pivot, 540.0, 270.0, t, (0.0, 0.0)).unwrap();
+            let (yoke, head) = head_frames(&pose, pan, tilt);
+            let lens = lens_offset(&yoke, &head, scale);
+            let origin = [0, 1, 2].map(|k| pose.position[k] + cell[k] + lens[k]);
+            let dir = [head[0][2], head[1][2], head[2][2]];
+            let w = [0, 1, 2].map(|k| t[k] - origin[k]);
+            let n = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
+            let dot = (w[0] * dir[0] + w[1] * dir[1] + w[2] * dir[2]) / n;
+            assert!(dot > 0.99999, "{t:?}: {dot}");
+        }
     }
 }
