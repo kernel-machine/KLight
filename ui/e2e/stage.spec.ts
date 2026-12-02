@@ -155,7 +155,25 @@ test('a fixture dragged with the 3D gizmo stays where it is dropped', async ({ p
     ws.close();
   });
   expect((await at('data-gizmo'))[0]).toBeCloseTo(held, 0);
+  // From the drop on, the gizmo never goes back to where they were (no flicker).
+  const watch = page.evaluate(
+    ({ from }) =>
+      new Promise<boolean>((done) => {
+        const el = document.querySelector('.stage3d .canvas') as HTMLElement;
+        const x = (name: string) => Number((el.getAttribute(name) ?? '').split(',')[0]);
+        let back = false;
+        const end = performance.now() + 1500;
+        const tick = () => {
+          if (Math.abs(x('data-gizmo') - from) < 8) back = true;
+          if (performance.now() < end) requestAnimationFrame(tick);
+          else done(back);
+        };
+        requestAnimationFrame(tick);
+      }),
+    { from: gx },
+  );
   await page.mouse.up();
+  expect(await watch).toBe(false);
   // The gizmo follows the fixture to where it was dropped, not back to where it started.
   await expect.poll(async () => Math.abs((await at('data-gizmo'))[0] - (await at('data-first-head'))[0])).toBeLessThan(15);
   // The engine confirms the new place and the head stays there.

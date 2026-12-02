@@ -58,6 +58,23 @@
   // rebuild the bodies or move the gizmo under the hand; it is applied when the drag ends.
   let dragging = false;
   let rebuildAfterDrag = false;
+  // The edit sent on a drop, until the show shows it: other shows that arrive meanwhile are
+  // older, and drawing them would put the bodies and the gizmo back where they were.
+  let awaiting: StagePlacement[] | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  const confirmed = () => {
+    const a = awaiting;
+    if (!a) return true;
+    const now = a.map((p) => app.s.show?.stage.fixtures.find((q) => q.fixture === p.fixture) ?? p);
+    return !changed(a, now);
+  };
+  /** The edit is in the show (or refused): draw the show and put the gizmo on it. */
+  function settle() {
+    awaiting = null;
+    clearTimeout(settleTimer);
+    rebuild?.();
+    attachGizmo?.();
+  }
 
   // ---- the show: a new decoder and scene when it really changes ----
   $effect(() => {
@@ -77,6 +94,8 @@
     // The rebuild reads the selection to paint it: not a dependency of this effect.
     untrack(() => {
       if (dragging) rebuildAfterDrag = true;
+      else if (awaiting && !confirmed()) rebuildAfterDrag = true;
+      else if (awaiting) settle();
       else rebuild?.();
     });
   });
@@ -258,7 +277,7 @@
 
     const selectedPlacements = (): StagePlacement[] => (app.s.show?.stage.fixtures ?? []).filter((p) => selected.has(p.fixture));
     attachGizmo = () => {
-      if (dragging) return;
+      if (dragging || (awaiting && !confirmed())) return;
       gizmo.setMode(mode);
       gizmo.setTranslationSnap(snap > 0 ? snap : null);
       gizmo.setRotationSnap(T.MathUtils.degToRad(15));
@@ -348,12 +367,19 @@
       // The ghost stays until the engine confirms (the show changes), so
       // nothing jumps back, and the beams stay hidden until then. An edit that
       // changes nothing, or that the engine refuses, restores the bodies.
+      // The gizmo stays where it was dropped too: it moves again only when the
+      // engine confirms (the effect that follows the placements), or back if it refuses.
       if (changed(d.start, edited)) {
+        awaiting = edited;
         void run({ type: 'place_fixtures', placements: edited }).then((ok) => {
-          if (!ok) rebuild?.();
+          if (!ok) settle();
+          // Accepted: the show follows. If it never shows the edit as sent, draw it anyway.
+          else settleTimer = setTimeout(() => awaiting && settle(), 2000);
         });
-      } else rebuild?.();
-      attachGizmo?.();
+      } else {
+        rebuild?.();
+        attachGizmo?.();
+      }
     });
     gizmo.addEventListener('objectChange', preview);
     gizmo.addEventListener('change', () => (dirty = true));
