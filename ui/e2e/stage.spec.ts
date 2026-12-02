@@ -83,3 +83,27 @@ test('fixtures are placed with the tools, placed in one undo step', async ({ pag
   await expect(lights).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^Place all/ })).toBeVisible();
 });
+
+test('the 3D view draws the placed fixtures and can be turned off', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  // The scene is drawn by three.js on a canvas; the host reports what it drew.
+  const canvas = page.getByLabel('Stage seen in 3D');
+  await expect(canvas).toBeVisible();
+  const host = page.locator('.stage3d .canvas');
+  await expect(host).toHaveAttribute('data-heads', /^[1-9]/);
+  // A budget with a wide margin: the CI draws with a software rasteriser.
+  await expect.poll(async () => Number(await host.getAttribute('data-frame-ms')), { timeout: 10_000 }).toBeLessThan(60);
+
+  // The switch turns the view off and releases the canvas.
+  await page.getByLabel('3D view quality').selectOption('off');
+  await expect(canvas).toHaveCount(0);
+  await expect(page.getByText('The 3D view is off on this device.')).toBeVisible();
+  await page.getByLabel('3D view quality').selectOption('high');
+  await expect(page.getByLabel('Stage seen in 3D')).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -14,4 +14,10 @@ default). Their license texts are in the submodules (`LICENSE.md`,
 `GNU-GPL-v2.0.md`; Asio's `COPYING`). A distribution of the sources must
 include the submodules.
 
+## npm
+
+The UI depends on [three.js](https://threejs.org) (MIT) for the 3D stage view;
+it is loaded only when that view is opened. MIT is compatible with
+GPL-3.0-or-later.
+
 Ableton and Link are trademarks of Ableton AG.

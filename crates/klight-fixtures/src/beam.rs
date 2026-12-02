@@ -79,10 +79,22 @@ fn wrap360(a: f32) -> f32 {
 /// leans it towards the heading `rotation + pan` (the other way when
 /// negative); past 90° a hung head points above the horizontal.
 pub fn beam_in_space(placement: &StagePlacement, look: &HeadLook) -> Option<Beam> {
-    if !look.shutter_open || look.intensity <= 0.0 {
+    if look.pan_deg.is_none() && look.tilt_deg.is_none() {
         return None;
     }
-    if look.pan_deg.is_none() && look.tilt_deg.is_none() {
+    lit_beam(placement, look)
+}
+
+/// The beam of any lit head, a fixed one (a par, a bar) included: it points
+/// along its mount axis, as a moving head does at the center of its range.
+/// A view that draws the light in space (the 3D view) uses this one; the
+/// plan keeps [`beam_in_space`], which draws a fixed head by its glyph alone.
+pub fn beam_of_lit_head(placement: &StagePlacement, look: &HeadLook) -> Option<Beam> {
+    lit_beam(placement, look)
+}
+
+fn lit_beam(placement: &StagePlacement, look: &HeadLook) -> Option<Beam> {
+    if !look.shutter_open || look.intensity <= 0.0 {
         return None;
     }
     let pan = look.pan_deg.unwrap_or(0.0);
@@ -362,6 +374,23 @@ mod tests {
             let [x, y, z] = b.direction;
             assert!(near(x * x + y * y + z * z, 1.0), "{b:?}");
         }
+    }
+
+    #[test]
+    fn a_fixed_head_has_a_beam_in_space_along_its_mount_axis_but_none_on_the_plan() {
+        let fixed = HeadLook::default();
+        let lit = HeadLook {
+            intensity: 1.0,
+            shutter_open: true,
+            ..fixed
+        };
+        let p = placed(0.0, Mount::Hung);
+        assert!(beam_in_space(&p, &lit).is_none());
+        let b = beam_of_lit_head(&p, &lit).unwrap();
+        assert!(near(b.direction[2], -1.0), "{b:?}");
+        let mut dark = lit;
+        dark.intensity = 0.0;
+        assert!(beam_of_lit_head(&p, &dark).is_none());
     }
 
     #[test]

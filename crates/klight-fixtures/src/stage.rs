@@ -13,7 +13,7 @@ use klight_model::{
     FixtureDefinition, FixtureId, FixtureKind, Mount, Orientation, Show, UniverseId,
 };
 
-use crate::beam::{beam_in_space, Beam};
+use crate::beam::{beam_in_space, beam_of_lit_head, Beam};
 use crate::convert::Converter;
 use crate::decode::{decode_head, HeadLook};
 use crate::pose::{fixture_pose, Pose};
@@ -23,7 +23,7 @@ const FRAME: usize = 512;
 
 /// Names of the floats of one head in [`StageDecoder::write_looks`], in order.
 /// The TS reader (`ui/src/lib/stage.ts`) is tested against this list.
-pub const LOOK_FIELDS: [&str; 17] = [
+pub const LOOK_FIELDS: [&str; 24] = [
     "r",
     "g",
     "b",
@@ -41,6 +41,13 @@ pub const LOOK_FIELDS: [&str; 17] = [
     "pool_dy",
     "pool_along",
     "pool_across",
+    "origin_x",
+    "origin_y",
+    "origin_z",
+    "dir_x",
+    "dir_y",
+    "dir_z",
+    "cone_half",
 ];
 /// `flags`: the shutter is open.
 pub const FLAG_SHUTTER_OPEN: u32 = 1;
@@ -50,6 +57,9 @@ pub const FLAG_HAS_COLOR: u32 = 2;
 pub const FLAG_HAS_BEAM: u32 = 4;
 /// `flags`: the beam lights the floor and the `pool_*` fields are valid.
 pub const FLAG_HAS_POOL: u32 = 8;
+/// `flags`: the beam in space (`origin_*`, `dir_*`, `cone_half`) is valid: any
+/// lit head has one, a fixed head included (the plan's `beam_*` have none).
+pub const FLAG_HAS_SPACE_BEAM: u32 = 16;
 
 /// What does not change for a head while the show does not change.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +100,7 @@ pub struct StageDecoder {
     frames: Vec<Vec<u8>>,
     looks: Vec<HeadLook>,
     beams: Vec<Option<Beam>>,
+    space_beams: Vec<Option<Beam>>,
 }
 
 impl StageDecoder {
@@ -104,6 +115,7 @@ impl StageDecoder {
             frames: Vec::new(),
             looks: Vec::new(),
             beams: Vec::new(),
+            space_beams: Vec::new(),
         };
         let mut shared: Vec<(
             klight_model::DefinitionKey,
@@ -174,6 +186,7 @@ impl StageDecoder {
         }
         d.looks = vec![HeadLook::default(); d.heads.len()];
         d.beams = vec![None; d.heads.len()];
+        d.space_beams = vec![None; d.heads.len()];
         d.decode();
         d
     }
@@ -217,11 +230,18 @@ impl StageDecoder {
             let head = self.heads.get(i).map_or(0, |h| h.head);
             let look = decode_head(&conv, head, bytes);
             let beam = self.placements.get(i).and_then(|p| beam_in_space(p, &look));
+            let space = self
+                .placements
+                .get(i)
+                .and_then(|p| beam_of_lit_head(p, &look));
             if let Some(slot) = self.looks.get_mut(i) {
                 *slot = look;
             }
             if let Some(slot) = self.beams.get_mut(i) {
                 *slot = beam;
+            }
+            if let Some(slot) = self.space_beams.get_mut(i) {
+                *slot = space;
             }
         }
     }
@@ -239,7 +259,7 @@ impl StageDecoder {
     /// (`pan`, `tilt`, `beam`) or 0 (`strobe_hz`).
     pub fn write_looks(&self, out: &mut Vec<f32>) {
         out.clear();
-        for (look, beam) in self.looks.iter().zip(&self.beams) {
+        for ((look, beam), space) in self.looks.iter().zip(&self.beams).zip(&self.space_beams) {
             let c = look.color;
             let mut flags = 0;
             if look.shutter_open {
@@ -264,6 +284,13 @@ impl StageDecoder {
                 let [x, y] = p.offset_m;
                 (x, y, p.along_m, p.across_m)
             });
+            // The 3D view takes the beam as it is in space.
+            if space.is_some() {
+                flags |= FLAG_HAS_SPACE_BEAM;
+            }
+            let ([ox, oy, oz], [dx, dy, dz], cone) = space.map_or(([0.0; 3], [0.0; 3], 0.0), |b| {
+                (b.origin, b.direction, b.half_angle_deg)
+            });
             out.extend_from_slice(&[
                 c.map_or(1.0, |c| c.r),
                 c.map_or(1.0, |c| c.g),
@@ -282,6 +309,13 @@ impl StageDecoder {
                 pool_dy,
                 along,
                 across,
+                ox,
+                oy,
+                oz,
+                dx,
+                dy,
+                dz,
+                cone,
             ]);
         }
     }

@@ -7,13 +7,14 @@
   import StagePanel from './stage/StagePanel.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
-  type View = 'dmx' | 'stage';
+  type View = 'dmx' | 'stage' | 'stage3d';
   const saved = pref<View>('monitor.view', 'dmx');
-  let view = $state<View>(saved === 'stage' ? 'stage' : 'dmx');
+  let view = $state<View>(saved === 'stage' || saved === 'stage3d' ? saved : 'dmx');
   $effect(() => setPref('monitor.view', view));
   const views: Array<{ id: View; label: string }> = [
     { id: 'dmx', label: 'DMX monitor' },
     { id: 'stage', label: '2D view' },
+    { id: 'stage3d', label: '3D view' },
   ];
 </script>
 
@@ -27,6 +28,13 @@
   {/snippet}
   {#if view === 'dmx'}
     <DmxMonitor />
+  {:else if view === 'stage3d'}
+    <!-- three.js is fetched only when this view opens -->
+    {#await import('./stage/Stage3D.svelte') then m}
+      <m.default onfallback={() => (view = 'stage')} />
+    {:catch}
+      <p class="muted">The 3D view could not be loaded.</p>
+    {/await}
   {:else}
     <StagePanel />
   {/if}
