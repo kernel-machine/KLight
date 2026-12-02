@@ -65,6 +65,12 @@
       <label>Rotation
         <input type="number" step="15" value={first.rotation_deg} aria-label="Rotation in degrees" onchange={(e) => show && send(editCommand(show, selected, { rotation_deg: num(e) }))} />
       </label>
+      <label>Pitch
+        <input type="number" step="15" value={first.pitch_deg} aria-label="Pitch in degrees" onchange={(e) => show && send(editCommand(show, selected, { pitch_deg: num(e) }))} />
+      </label>
+      <label>Roll
+        <input type="number" step="15" value={first.roll_deg} aria-label="Roll in degrees" onchange={(e) => show && send(editCommand(show, selected, { roll_deg: num(e) }))} />
+      </label>
       <label>Mount
         <select value={first.mount} aria-label="Mount" onchange={(e) => show && send(editCommand(show, selected, { mount: (e.currentTarget as HTMLSelectElement).value as 'Hung' | 'Standing' }))}>
           <option value="Hung">Hung</option>

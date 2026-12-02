@@ -27,8 +27,8 @@ export function moveCommand(show: Show, ids: ReadonlySet<number>, dx: number, dy
   return moved.length ? command(moved) : null;
 }
 
-/** Changes the fields of the placements of `ids` (height, rotation, mount). */
-export function editCommand(show: Show, ids: ReadonlySet<number>, change: Partial<Pick<StagePlacement, 'height_m' | 'rotation_deg' | 'mount'>>): PlaceFixtures | null {
+/** Changes the fields of the placements of `ids` (height, yaw, pitch, roll, mount). */
+export function editCommand(show: Show, ids: ReadonlySet<number>, change: Partial<Pick<StagePlacement, 'height_m' | 'rotation_deg' | 'pitch_deg' | 'roll_deg' | 'mount'>>): PlaceFixtures | null {
   const edited = show.stage.fixtures.filter((p) => ids.has(p.fixture)).map((p) => ({ ...p, ...change }));
   return edited.length ? command(edited) : null;
 }
@@ -46,6 +46,8 @@ export const newPlacement = (fixture: number, x_m: number, y_m: number): StagePl
   y_m: round2(y_m),
   height_m: 5,
   rotation_deg: 0,
+  pitch_deg: 0,
+  roll_deg: 0,
   mount: 'Hung',
 });
 

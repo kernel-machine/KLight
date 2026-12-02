@@ -31,7 +31,7 @@ const show: Show = {
       kind: 'Other',
       channels: [ch('Pan', 'Pan'), ch('Color Wheel', 'ColorWheel', wheel), ch('Color Wheel Fine', 'ColorWheel', wheel, 'Fine'), ch('Dimmer', 'Dimmer', [cap(0, 255, 'Intensity')])],
       modes: [{ name: 'm', channels: [0, 1, 2, 3], heads: [], physical: null }],
-      physical: { pan_max_deg: 540, tilt_max_deg: 0, zoom_min_deg: 0, zoom_max_deg: 0 },
+      physical: { pan_max_deg: 540, tilt_max_deg: 0, zoom_min_deg: 0, zoom_max_deg: 0, width_mm: 0, height_mm: 0, depth_mm: 0 },
     },
   ],
   fixtures: [

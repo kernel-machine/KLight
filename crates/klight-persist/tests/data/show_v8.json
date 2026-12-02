@@ -1,0 +1,36 @@
+{
+  "schema_version": 8,
+  "name": "Example v8",
+  "universes": [{ "id": 1, "name": "Main", "output": null }],
+  "definitions": [],
+  "fixtures": [],
+  "groups": [],
+  "palettes": [],
+  "functions": [],
+  "virtual_console": {
+    "widgets": [
+      {
+        "id": 1,
+        "kind": { "type": "button", "action": "Blackout" },
+        "props": { "x": 10, "y": 10, "width": 100, "height": 70, "label": "Blackout", "color": null },
+        "function": null
+      }
+    ]
+  },
+  "input_devices": [{ "name": "VirtualDJ", "kind": { "type": "os2l", "port": 8010 } }],
+  "input_mappings": [
+    {
+      "id": 1,
+      "device": "VirtualDJ",
+      "message": { "type": "os2l_button", "name": "blackout", "page": "" },
+      "target": { "type": "widget", "id": 1 }
+    },
+    {
+      "id": 2,
+      "device": "VirtualDJ",
+      "message": { "type": "os2l_cmd", "id": 1 },
+      "target": { "type": "grand_master" }
+    }
+  ],
+  "settings": { "tick_hz": 44, "design_pin": null, "output_refresh_ms": 1000 }
+}

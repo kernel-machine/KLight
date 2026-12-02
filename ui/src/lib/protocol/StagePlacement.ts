@@ -14,4 +14,15 @@ height_m: number,
  * The direction a positive tilt leans the beam to at pan 0, on the plan,
  * in degrees clockwise from "towards the audience" (down on the plan).
  */
-rotation_deg: number, mount: Mount, };
+rotation_deg: number, mount: Mount, 
+/**
+ * Tilt of the fixture about its right-hand axis, in degrees, applied
+ * after `rotation_deg` and relative to `mount` (a head hung on the side
+ * of a truss is `Hung` with 90°). Euler order: yaw (`rotation_deg`),
+ * then pitch, then roll, each about the axis the previous one left.
+ */
+pitch_deg: number, 
+/**
+ * Turn of the fixture about its forward axis, in degrees, after the pitch.
+ */
+roll_deg: number, };

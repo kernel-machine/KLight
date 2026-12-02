@@ -20,6 +20,8 @@ fn at(fixture: FixtureId, x_m: f32) -> StagePlacement {
         height_m: 5.0,
         rotation_deg: 0.0,
         mount: Mount::Hung,
+        pitch_deg: 0.0,
+        roll_deg: 0.0,
     }
 }
 

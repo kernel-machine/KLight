@@ -471,9 +471,28 @@ fn the_stage_layout_survives_a_save_and_a_load() {
         height_m: 4.0,
         rotation_deg: 90.0,
         mount: Mount::Standing,
+        pitch_deg: 30.0,
+        roll_deg: -15.0,
     });
     let bytes = serde_json::to_vec(&show).unwrap();
     assert_eq!(parse_show_bytes(&bytes).unwrap().stage, show.stage);
+}
+
+#[test]
+fn a_v7_placement_gets_pitch_and_roll_zero_in_the_migration() {
+    let v7 = serde_json::json!({
+        "schema_version": 7,
+        "stage": { "width_m": 12.0, "depth_m": 8.0, "fixtures": [
+            { "fixture": 1, "x_m": 1.0, "y_m": 2.0, "height_m": 5.0,
+              "rotation_deg": 90.0, "mount": "Standing" }
+        ]}
+    });
+    let v = klight_persist::migrate::migrate_to_current(v7).unwrap();
+    let p = &v["stage"]["fixtures"][0];
+    assert_eq!(p["pitch_deg"], 0.0);
+    assert_eq!(p["roll_deg"], 0.0);
+    assert_eq!(p["rotation_deg"], 90.0);
+    assert_eq!(p["mount"], "Standing");
 }
 
 #[test]

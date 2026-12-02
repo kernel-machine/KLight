@@ -14,6 +14,7 @@
 use klight_model::{Mount, StagePlacement};
 
 use crate::decode::HeadLook;
+use crate::pose::{angles_to_matrix, apply};
 
 /// Full beam angle of a head with no zoom channel.
 pub const DEFAULT_BEAM_DEG: f32 = 25.0;
@@ -87,9 +88,18 @@ pub fn beam_in_space(placement: &StagePlacement, look: &HeadLook) -> Option<Beam
     let pan = look.pan_deg.unwrap_or(0.0);
     let tilt = look.tilt_deg.unwrap_or(0.0);
     let p = placement;
-    if ![pan, tilt, p.rotation_deg, p.x_m, p.y_m, p.height_m]
-        .iter()
-        .all(|v| v.is_finite())
+    if ![
+        pan,
+        tilt,
+        p.rotation_deg,
+        p.pitch_deg,
+        p.roll_deg,
+        p.x_m,
+        p.y_m,
+        p.height_m,
+    ]
+    .iter()
+    .all(|v| v.is_finite())
     {
         return None;
     }
@@ -97,8 +107,15 @@ pub fn beam_in_space(placement: &StagePlacement, look: &HeadLook) -> Option<Beam
         Mount::Hung => -1.0,
         Mount::Standing => 1.0,
     };
-    let heading = (p.rotation_deg + pan).to_radians();
+    // The direction for a level fixture turned by `pan` (the yaw is added
+    // below), then the whole pose: yaw, pitch and roll.
+    let (pan_sin, pan_cos) = pan.to_radians().sin_cos();
     let (level, vertical) = tilt.to_radians().sin_cos();
+    let level_dir = [-pan_sin * level, pan_cos * level, up * vertical];
+    let direction = apply(
+        &angles_to_matrix(p.rotation_deg, p.pitch_deg, p.roll_deg),
+        level_dir,
+    );
     let half = look
         .beam_deg
         .filter(|b| b.is_finite())
@@ -106,7 +123,7 @@ pub fn beam_in_space(placement: &StagePlacement, look: &HeadLook) -> Option<Beam
         / 2.0;
     Some(Beam {
         origin: [p.x_m, p.y_m, p.height_m.max(0.0)],
-        direction: [-heading.sin() * level, heading.cos() * level, up * vertical],
+        direction,
         half_angle_deg: half.clamp(1.0, 80.0),
     })
 }
@@ -160,6 +177,8 @@ mod tests {
             height_m: 5.0,
             rotation_deg,
             mount,
+            pitch_deg: 0.0,
+            roll_deg: 0.0,
         }
     }
 
@@ -316,6 +335,33 @@ mod tests {
         assert!(beam_in_space(&p, &closed).is_none());
         assert!(beam_in_space(&p, &HeadLook::default()).is_none());
         assert!(beam_in_space(&p, &look(f32::NAN, 0.0)).is_none());
+    }
+
+    #[test]
+    fn a_head_hung_on_its_side_points_along_the_floor_at_the_center() {
+        let mut p = placed(0.0, Mount::Hung);
+        p.pitch_deg = 90.0;
+        let b = beam_in_space(&p, &look(0.0, 0.0)).unwrap();
+        let [x, y, z] = b.direction;
+        assert!(near(x, 0.0) && near(y.abs(), 1.0) && near(z, 0.0), "{b:?}");
+        // Whatever the pose, the center of the range lies on the mount axis
+        // and the direction stays a unit vector.
+        for (yaw, pitch, roll) in [(20.0, 35.0, -50.0), (-90.0, 90.0, 10.0)] {
+            p.rotation_deg = yaw;
+            p.pitch_deg = pitch;
+            p.roll_deg = roll;
+            let axis = apply(&angles_to_matrix(yaw, pitch, roll), [0.0, 0.0, -1.0]);
+            let b = beam_in_space(&p, &look(0.0, 0.0)).unwrap();
+            assert!(
+                near(b.direction[0], axis[0])
+                    && near(b.direction[1], axis[1])
+                    && near(b.direction[2], axis[2]),
+                "{b:?}"
+            );
+            let b = beam_in_space(&p, &look(33.0, 47.0)).unwrap();
+            let [x, y, z] = b.direction;
+            assert!(near(x * x + y * y + z * z, 1.0), "{b:?}");
+        }
     }
 
     #[test]

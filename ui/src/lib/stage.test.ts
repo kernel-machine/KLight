@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { StageDecoder } from './core';
+import { layoutLine, poseAngles, poseMatrix, StageDecoder } from './core';
 import { beamEnd, fitPlan, hitHead, LOOK_FIELDS, readLook, strobeOn, toCanvas, toPlan } from './stage';
 import type { Show } from './protocol';
 
@@ -46,7 +46,7 @@ function show(placed: boolean): Show {
     stage: {
       width_m: 12,
       depth_m: 8,
-      fixtures: placed ? [{ fixture: 1, x_m: 3, y_m: 2, height_m: 5, rotation_deg: 0, mount: 'Hung' }] : [],
+      fixtures: placed ? [{ fixture: 1, x_m: 3, y_m: 2, height_m: 5, rotation_deg: 0, mount: 'Hung', pitch_deg: 0, roll_deg: 0 }] : [],
     },
     settings: { tick_hz: 44, design_pin: null, output_refresh_ms: 1000 },
   };
@@ -150,5 +150,17 @@ describe('strobe', () => {
   it('is always on without a rate', () => {
     expect(strobeOn(0, 123)).toBe(true);
     expect(strobeOn(NaN, 123)).toBe(true);
+  });
+});
+
+describe('the pose functions of the core', () => {
+  it('gives back the angles of a matrix, closest to the previous ones', () => {
+    const m = poseMatrix(30, 20, -10);
+    const a = poseAngles(m, [0, 0, 0]);
+    [30, 20, -10].forEach((v, i) => expect(a[i]).toBeCloseTo(v, 2));
+  });
+
+  it('spreads points along a line', () => {
+    expect(layoutLine(3, [0, 2, 6], [4, 2, 6])).toEqual([[0, 2, 6], [2, 2, 6], [4, 2, 6]]);
   });
 });

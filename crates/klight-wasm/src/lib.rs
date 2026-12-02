@@ -600,6 +600,55 @@ pub fn artnet_universe_for_node(node_outputs: &[u16], current: i32) -> i32 {
     klight_model::artnet::universe_for_node(node_outputs, current).map_or(-1, i32::from)
 }
 
+/// The 3×3 rotation matrix (9 floats, by rows) of a yaw, pitch and roll in
+/// degrees (SPEC §7.8). The only place the Euler angles are turned into a pose.
+#[wasm_bindgen]
+pub fn pose_matrix(yaw_deg: f32, pitch_deg: f32, roll_deg: f32) -> Vec<f32> {
+    klight_fixtures::angles_to_matrix(yaw_deg, pitch_deg, roll_deg)
+        .iter()
+        .flatten()
+        .copied()
+        .collect()
+}
+
+/// `[yaw, pitch, roll]` in degrees of a rotation matrix (9 floats, by rows),
+/// the writing closest to `previous` (three angles). Empty when the input
+/// does not have the right size.
+#[wasm_bindgen]
+pub fn pose_angles(matrix: &[f32], previous: &[f32]) -> Vec<f32> {
+    let m: Vec<f32> = matrix.to_vec();
+    let (Some(r0), Some(r1), Some(r2), Some(prev)) =
+        (m.get(0..3), m.get(3..6), m.get(6..9), previous.get(0..3))
+    else {
+        return Vec::new();
+    };
+    let row = |r: &[f32]| [r.first().copied(), r.get(1).copied(), r.get(2).copied()];
+    let rows = [row(r0), row(r1), row(r2)].map(|r| r.map(|v| v.unwrap_or(0.0)));
+    let p = [
+        prev.first().copied().unwrap_or(0.0),
+        prev.get(1).copied().unwrap_or(0.0),
+        prev.get(2).copied().unwrap_or(0.0),
+    ];
+    klight_fixtures::matrix_to_angles(&rows, p).to_vec()
+}
+
+/// `count` points `[x, y, z, …]` evenly spaced from `start` to `end`
+/// (3 floats each, both included): heads spread along a truss.
+#[wasm_bindgen]
+pub fn layout_line(count: u32, start: &[f32], end: &[f32]) -> Vec<f32> {
+    let point = |v: &[f32]| {
+        [
+            v.first().copied().unwrap_or(0.0),
+            v.get(1).copied().unwrap_or(0.0),
+            v.get(2).copied().unwrap_or(0.0),
+        ]
+    };
+    klight_fixtures::layout_line(count.min(10_000) as usize, point(start), point(end))
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 /// Brightness (0..=1) of a linear RGB color, as a matrix that drives the
 /// dimmer reads it: its brightest component.
 #[wasm_bindgen]
@@ -932,6 +981,13 @@ impl StageView {
                     "height_m": h.height_m,
                     "rotation_deg": h.rotation_deg,
                     "mount": h.mount,
+                    "pitch_deg": h.pitch_deg,
+                    "roll_deg": h.roll_deg,
+                    "pose": {
+                        "position": h.pose.position,
+                        "rotation": h.pose.rotation,
+                        "body_m": h.pose.body_m,
+                    },
                 })
             })
             .collect();
