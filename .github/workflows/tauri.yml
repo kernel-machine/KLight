@@ -37,7 +37,7 @@ jobs:
             bundles: deb
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive # Ableton Link and Asio
       - name: Linux system dependencies
@@ -58,7 +58,7 @@ jobs:
       # the key when a version below changes.
       - name: Cache the CLI tools
         id: cli
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/bin/wasm-bindgen*
@@ -69,7 +69,7 @@ jobs:
         run: |
           cargo install wasm-bindgen-cli --version 0.2.130 --locked
           cargo install tauri-cli --version "^2" --locked
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -82,7 +82,7 @@ jobs:
         shell: bash
         run: cargo tauri build --bundles ${{ matrix.bundles }}
         working-directory: src-tauri
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: klight-desktop-${{ runner.os }}
           path: |
