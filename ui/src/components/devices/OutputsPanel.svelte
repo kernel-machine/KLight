@@ -5,6 +5,11 @@
 
   const show = $derived(app.s.show!);
   const status = $derived(app.s.status);
+  const canEdit = $derived(
+    app.s.connection === 'connected' &&
+    app.s.permission === 'full' &&
+    app.s.runtime?.state.mode === 'Design',
+  );
   let ports = $state<SerialPortInfo[]>([]);
 
   async function refreshPorts() {
@@ -89,7 +94,7 @@
         {:else}<span class="badge muted">no output</span>{/if}
       </div>
       <div class="pair">
-        <select aria-label="Interface of universe {u.id}" value={u.output?.kind ?? ''} onchange={(e) => assign(u, e.currentTarget.value as OutputKind | '', u.output?.serial_number ?? ports[0]?.serial_number ?? '')}>
+        <select aria-label="Interface of universe {u.id}" value={u.output?.kind ?? ''} disabled={!canEdit} onchange={(e) => assign(u, e.currentTarget.value as OutputKind | '', u.output?.serial_number ?? ports[0]?.serial_number ?? '')}>
           <option value="">— none —</option>
           <option value="EnttecPro">Enttec DMX USB Pro</option>
           <option value="OpenDmx">Enttec Open DMX</option>
@@ -97,7 +102,7 @@
           <option value="Fake">Simulated</option>
         </select>
         {#if u.output?.kind === 'ArtNet'}
-          <select aria-label="Art-Net node of universe {u.id}" value={u.output.address ?? ''} onchange={(e) => setNode(u, e.currentTarget.value)}>
+          <select aria-label="Art-Net node of universe {u.id}" value={u.output.address ?? ''} disabled={!canEdit} onchange={(e) => setNode(u, e.currentTarget.value)}>
             <option value="">Broadcast (every node)</option>
             {#each nodes as n (n.ip)}
               <option value={n.ip}>{nodeLabel(n)}</option>
@@ -107,7 +112,7 @@
             {/if}
           </select>
         {:else}
-          <select aria-label="Serial number of universe {u.id}" value={u.output?.serial_number ?? ''} disabled={!u.output} onchange={(e) => u.output && assign(u, u.output.kind, e.currentTarget.value)}>
+          <select aria-label="Serial number of universe {u.id}" value={u.output?.serial_number ?? ''} disabled={!canEdit || !u.output} onchange={(e) => u.output && assign(u, u.output.kind, e.currentTarget.value)}>
             <option value="">—</option>
             {#each ports.filter((p) => p.serial_number) as p (p.port)}
               <option value={p.serial_number}>{p.serial_number} ({p.product ?? p.port}){p.is_ftdi ? '' : ' · not FTDI'}</option>
@@ -121,7 +126,7 @@
       {#if u.output?.kind === 'ArtNet'}
         <label class="muted detail">
           Art-Net universe
-          <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} min="0" max="32767" step="1" onchange={(e) => setPortAddress(u, e.currentTarget)} />
+          <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} min="0" max="32767" step="1" disabled={!canEdit} onchange={(e) => setPortAddress(u, e.currentTarget)} />
           {#if u.output.artnet_universe == null}<span>(default: {artnetDefaultUniverse(u.id)})</span>{/if}
         </label>
       {/if}

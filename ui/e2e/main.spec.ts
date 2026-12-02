@@ -1056,6 +1056,32 @@ test('the master bar stays still when the mode or the blackout changes', async (
   expect(dialogs).toEqual([]);
 });
 
+test('output settings are disabled in Show mode', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Devices', exact: true }).click();
+
+  const interfaceSelect = page.getByLabel('Interface of universe 1');
+  await expect(interfaceSelect).toBeEnabled();
+  await interfaceSelect.selectOption('ArtNet');
+  const nodeSelect = page.getByLabel('Art-Net node of universe 1');
+  const universeInput = page.getByLabel('Art-Net universe of universe 1');
+  await expect(nodeSelect).toBeEnabled();
+  await expect(universeInput).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Design mode' }).click();
+  await expect(page.getByRole('button', { name: 'SHOW mode' })).toBeVisible();
+  await expect(interfaceSelect).toBeDisabled();
+  await expect(nodeSelect).toBeDisabled();
+  await expect(universeInput).toBeDisabled();
+
+  await page.getByRole('button', { name: 'SHOW mode' }).click();
+  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await expect(interfaceSelect).toBeEnabled();
+  await expect(nodeSelect).toBeEnabled();
+  await expect(universeInput).toBeEnabled();
+});
+
 test('a scene has its lights, and values for all of them or for some', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
