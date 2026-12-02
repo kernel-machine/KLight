@@ -91,6 +91,9 @@
     void mode;
     void snap;
     void editable;
+    // The gizmo sits on the placements of the selection: follow them. Read here, not only
+    // inside attachGizmo, which returns early during a drag and would then track nothing.
+    void app.s.show?.stage.fixtures;
     paintSelection?.();
     attachGizmo?.();
   });

@@ -156,6 +156,8 @@ test('a fixture dragged with the 3D gizmo stays where it is dropped', async ({ p
   });
   expect((await at('data-gizmo'))[0]).toBeCloseTo(held, 0);
   await page.mouse.up();
+  // The gizmo follows the fixture to where it was dropped, not back to where it started.
+  await expect.poll(async () => Math.abs((await at('data-gizmo'))[0] - (await at('data-first-head'))[0])).toBeLessThan(15);
   // The engine confirms the new place and the head stays there.
   await expect.poll(async () => (await at('data-first-head'))[0]).toBeGreaterThan(start + 30);
   const [dropped] = await at('data-first-head');
