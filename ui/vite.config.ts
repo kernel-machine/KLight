@@ -11,6 +11,8 @@ export default defineConfig({
       '/api': 'http://127.0.0.1:9400',
     },
   },
-  build: { outDir: 'dist', emptyOutDir: true },
+  // three.js (~740 kB) is already split into its own chunk, loaded only when the 3D view opens;
+  // the limit is raised just above it so that any other chunk growing past 800 kB still warns.
+  build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 800 },
   test: { include: ['src/**/*.test.ts'], environment: 'node', setupFiles: ['src/test-setup.ts'] },
 });
