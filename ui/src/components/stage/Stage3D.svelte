@@ -343,6 +343,7 @@
     });
     gizmo.addEventListener('objectChange', preview);
     gizmo.addEventListener('change', () => (dirty = true));
+    gizmo.addEventListener('axis-changed', () => (dirty = true));
 
     // ---- selecting: a click on a body (raycast on the instances) ----
     const ray = new T.Raycaster();
@@ -442,6 +443,17 @@
         colors.needsUpdate = true;
       }
       renderer.render(three, camera);
+      // Where the gizmo is on the screen (for the end-to-end test that drags it).
+      const screen = (x: number, y: number, z: number) => {
+        const q = new T.Vector3(x, y, z).project(camera);
+        const r = canvas.getBoundingClientRect();
+        return `${r.left + ((q.x + 1) / 2) * r.width},${r.top + ((1 - q.y) / 2) * r.height}`;
+      };
+      host.dataset.firstHead = scene.count ? screen(scene.positions[0] ?? 0, (scene.positions[1] ?? 0) - 0.15, scene.positions[2] ?? 0) : '';
+      if (helper.visible) {
+        host.dataset.gizmo = screen(pivot.position.x, pivot.position.y, pivot.position.z);
+      } else delete host.dataset.gizmo;
+      host.dataset.gizmoAxis = gizmo.axis ?? '';
       spent += performance.now() - t0;
       frames++;
       if (now - statsAt > 1000) {

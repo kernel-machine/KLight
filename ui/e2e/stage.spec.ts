@@ -107,3 +107,44 @@ test('the 3D view draws the placed fixtures and can be turned off', async ({ pag
   await expect(page.getByLabel('Stage seen in 3D')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('a fixture dragged with the 3D gizmo stays where it is dropped', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const mode = page.getByRole('button', { name: /^(SHOW|Design) mode$/ });
+  if (/SHOW/.test((await mode.textContent()) ?? '')) await mode.click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  const host = page.locator('.stage3d .canvas');
+  await expect(host).toHaveAttribute('data-heads', /^[1-9]/);
+  const at = async (name: string) => ((await host.getAttribute(name)) ?? '').split(',').map(Number) as [number, number];
+
+  // Select the first head by clicking its body: the gizmo appears on it.
+  await expect(host).toHaveAttribute('data-first-head', /,/);
+  const [hx, hy] = await at('data-first-head');
+  await page.mouse.click(hx, hy);
+  await expect(host).toHaveAttribute('data-gizmo', /,/);
+  await page.waitForTimeout(800);
+
+  // Hover along the x arrow (to the right of the gizmo's center) until the gizmo picks it, then drag and drop.
+  const [gx, gy] = await at('data-gizmo');
+  const [start] = await at('data-first-head');
+  let grip = 0;
+  for (let dx = 15; dx < 160 && !grip; dx += 6) {
+    await page.mouse.move(gx + dx, gy);
+    await page.waitForTimeout(60);
+    if ((await host.getAttribute('data-gizmo-axis')) === 'X') grip = dx;
+  }
+  expect(grip).toBeGreaterThan(0);
+  await page.mouse.down();
+  await page.mouse.move(gx + grip + 80, gy, { steps: 8 });
+  await page.mouse.up();
+  // The engine confirms the new place and the head stays there.
+  await expect.poll(async () => (await at('data-first-head'))[0]).toBeGreaterThan(start + 30);
+  const [dropped] = await at('data-first-head');
+  await page.waitForTimeout(1500);
+  expect((await at('data-first-head'))[0]).toBeCloseTo(dropped, 0);
+  // One undo step takes it back.
+  await page.getByRole('button', { name: /Undo/ }).click();
+  await expect.poll(async () => (await at('data-first-head'))[0]).toBeCloseTo(start, 0);
+});
