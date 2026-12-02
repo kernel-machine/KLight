@@ -48,7 +48,7 @@ export function buildScene(heads: readonly StageHeadInfo[]): SceneDescription {
     const sz = size(bd, DEFAULT_BODY_M[2]);
     const [px, py, pz] = toView([h.pose.position[0] ?? 0, h.pose.position[1] ?? 0, h.pose.position[2] ?? 0]);
     // Cells of a multi-head fixture: the core says where each one sits.
-    const [ox, oy, oz] = toView([h.cell_offset_m[0] ?? 0, h.cell_offset_m[1] ?? 0, h.cell_offset_m[2] ?? 0]);
+    const [ox, oy, oz] = toView([h.cell_offset_space_m[0] ?? 0, h.cell_offset_space_m[1] ?? 0, h.cell_offset_space_m[2] ?? 0]);
     positions.set([px, py, pz], i * 3);
     // The body hangs from the mounting point along the beam axis (column 1 of the view rotation).
     const half = sy / 2;

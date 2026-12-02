@@ -66,7 +66,7 @@ export interface StageHeadInfo {
   pitch_deg: number;
   roll_deg: number;
   /** Where this head sits from the mounting point of its fixture, in stage axes (cells of a multi-head fixture). */
-  cell_offset_m: number[];
+  cell_offset_space_m: number[];
   /** Mounting point, turn of the body (3×3 by rows) and its size, from the core. */
   pose: { position: number[]; rotation: number[][]; body_m: number[] };
   /** Forward axis seen from above `[x, y]` (where tilt leans the beam at pan 0); shorter as it turns vertical. */
