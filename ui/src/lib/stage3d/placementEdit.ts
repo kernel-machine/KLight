@@ -30,15 +30,17 @@ export function mul9(a: Matrix9, b: Matrix9): number[] {
 /**
  * The placements moved by `delta` (metres, stage axes). `snap` is a grid step
  * in metres for the position (0: none); the height is never below the floor.
- * The delta is snapped as a whole, so the group keeps its shape.
+ * The delta is snapped as a whole (per axis that moved), so the group keeps its shape.
  */
 export function translateEdit(start: readonly StagePlacement[], delta: readonly [number, number, number], snap = 0): StagePlacement[] {
   const [dx, dy, dz] = delta;
   const ref = start[0];
   // Snap the delta so that the first fixture lands on the grid.
-  const sx = ref && snap > 0 ? round(ref.x_m + dx, snap) - ref.x_m : dx;
-  const sy = ref && snap > 0 ? round(ref.y_m + dy, snap) - ref.y_m : dy;
-  const sz = ref && snap > 0 ? round(ref.height_m + dz, snap) - ref.height_m : dz;
+  // An axis that did not move is left alone, so a drag along x never nudges y or z.
+  const along = (from: number, d: number) => (ref && snap > 0 && Math.abs(d) > 1e-6 ? round(from + d, snap) - from : d);
+  const sx = along(ref?.x_m ?? 0, dx);
+  const sy = along(ref?.y_m ?? 0, dy);
+  const sz = along(ref?.height_m ?? 0, dz);
   return start.map((p) => ({ ...p, x_m: round2(p.x_m + sx), y_m: round2(p.y_m + sy), height_m: Math.max(0, round2(p.height_m + sz)) }));
 }
 

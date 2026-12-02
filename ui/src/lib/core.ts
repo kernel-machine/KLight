@@ -65,6 +65,8 @@ export interface StageHeadInfo {
   mount: 'Hung' | 'Standing';
   pitch_deg: number;
   roll_deg: number;
+  /** Where this head sits from the mounting point of its fixture, in stage axes (cells of a multi-head fixture). */
+  cell_offset_m: number[];
   /** Mounting point, turn of the body (3×3 by rows) and its size, from the core. */
   pose: { position: number[]; rotation: number[][]; body_m: number[] };
 }

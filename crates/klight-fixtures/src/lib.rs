@@ -26,7 +26,7 @@ pub use pose::{angles_to_matrix, fixture_pose, layout_line, matrix_to_angles, Ma
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};
-pub use stage::{StageDecoder, StageHead};
+pub use stage::{StageDecoder, StageHead, CELL_SPACING_M};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum QxfError {

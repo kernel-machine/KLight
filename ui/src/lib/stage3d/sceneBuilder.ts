@@ -11,9 +11,6 @@ import type { StageHeadInfo } from '../core';
 
 /** Body size when the definition does not give one (metres): width, height along the beam, depth. */
 export const DEFAULT_BODY_M: readonly [number, number, number] = [0.3, 0.35, 0.3];
-/** Distance between the cells of a fixture with several heads, as in the 2D view. */
-export const CELL_SPACING_M = 0.3;
-
 export const toView = (v: readonly [number, number, number]): [number, number, number] => [v[0], v[2], v[1]];
 
 export interface SceneDescription {
@@ -22,8 +19,6 @@ export interface SceneDescription {
   fixtures: number[];
   /** 16 floats per head, column-major: the body as a unit box scaled to its size. */
   bodyMatrices: Float32Array;
-  /** 3 floats per head: where the heads of a fixture are shifted from its mounting point, in view axes. */
-  cellOffsets: Float32Array;
   /** 3 floats per head: the mounting point, in view axes. */
   positions: Float32Array;
 }
@@ -41,7 +36,6 @@ function viewColumns(r: number[][]): number[] {
 export function buildScene(heads: readonly StageHeadInfo[]): SceneDescription {
   const n = heads.length;
   const bodyMatrices = new Float32Array(n * 16);
-  const cellOffsets = new Float32Array(n * 3);
   const positions = new Float32Array(n * 3);
   heads.forEach((h, i) => {
     const rot = viewColumns(h.pose.rotation);
@@ -53,12 +47,8 @@ export function buildScene(heads: readonly StageHeadInfo[]): SceneDescription {
     const sy = size(bh, DEFAULT_BODY_M[1]);
     const sz = size(bd, DEFAULT_BODY_M[2]);
     const [px, py, pz] = toView([h.pose.position[0] ?? 0, h.pose.position[1] ?? 0, h.pose.position[2] ?? 0]);
-    // Cells of a multi-head fixture are spread along the width of the head.
-    const shift = (h.head - (h.heads - 1) / 2) * (h.heads > 1 ? CELL_SPACING_M : 0);
-    const ox = (rot[0] ?? 0) * shift;
-    const oy = (rot[1] ?? 0) * shift;
-    const oz = (rot[2] ?? 0) * shift;
-    cellOffsets.set([ox, oy, oz], i * 3);
+    // Cells of a multi-head fixture: the core says where each one sits.
+    const [ox, oy, oz] = toView([h.cell_offset_m[0] ?? 0, h.cell_offset_m[1] ?? 0, h.cell_offset_m[2] ?? 0]);
     positions.set([px, py, pz], i * 3);
     // The body hangs from the mounting point along the beam axis (column 1 of the view rotation).
     const half = sy / 2;
@@ -76,5 +66,5 @@ export function buildScene(heads: readonly StageHeadInfo[]): SceneDescription {
       i * 16,
     );
   });
-  return { count: n, fixtures: heads.map((h) => h.fixture), bodyMatrices, cellOffsets, positions };
+  return { count: n, fixtures: heads.map((h) => h.fixture), bodyMatrices, positions };
 }

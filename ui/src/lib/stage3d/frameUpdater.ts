@@ -4,12 +4,11 @@
 // The beam itself (origin, direction, half angle, colour, intensity) is the
 // core's; only the length drawn and the strobe shape are choices of the view.
 
-import { LOOK_FIELDS, strobeOn } from '../stage';
+import { FLAG_HAS_SPACE_BEAM, LOOK_FIELDS, strobeOn } from '../stage';
 import type { SceneDescription } from './sceneBuilder';
 
 const N = LOOK_FIELDS.length;
 const F = Object.fromEntries(LOOK_FIELDS.map((k, i) => [k, i])) as Record<(typeof LOOK_FIELDS)[number], number>;
-const FLAG_HAS_SPACE_BEAM = 16;
 
 /** A beam that lights no floor is drawn this long, and none is drawn longer (metres). */
 export const BEAM_LENGTH_M = 14;
@@ -52,9 +51,10 @@ export function updateBeams(
     const dirX = dx;
     const dirY = dzStage;
     const dirZ = dyStage;
-    const ox = (looks[o + F.origin_x] ?? 0) + (scene.cellOffsets[c] ?? 0);
-    const oy = (looks[o + F.origin_z] ?? 0) + (scene.cellOffsets[c + 1] ?? 0);
-    const oz = (looks[o + F.origin_y] ?? 0) + (scene.cellOffsets[c + 2] ?? 0);
+    // The origin already includes the cell of a multi-head fixture (core).
+    const ox = looks[o + F.origin_x] ?? 0;
+    const oy = looks[o + F.origin_z] ?? 0;
+    const oz = looks[o + F.origin_y] ?? 0;
     // Length: down to the floor when the beam reaches it, otherwise the default.
     let length = BEAM_LENGTH_M;
     if (dirY < -1e-3) length = Math.min(length, Math.max(0, oy) / -dirY);

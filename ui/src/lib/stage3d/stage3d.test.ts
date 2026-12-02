@@ -100,6 +100,12 @@ describe('placementEdit', () => {
     expect(low?.height_m).toBe(0);
   });
 
+  it('moves along one axis only: the others are not snapped', () => {
+    const off = [{ ...start[0]!, x_m: 3.27, y_m: 2.3, height_m: 5.2 }];
+    const [p] = translateEdit(off, [1, 0, 0], 0.5);
+    expect(p).toMatchObject({ x_m: 4.5, y_m: 2.3, height_m: 5.2 });
+  });
+
   it('keeps the shape of a group when it is snapped', () => {
     const two = [...start, { ...start[0]!, fixture: 2, x_m: 4.2 }];
     const [a, b] = translateEdit(two, [0.3, 0, 0], 0.5);

@@ -5,7 +5,7 @@
   // sending PlaceFixtures, and never touches the output. Every number (pose,
   // beam, colour, angles) comes from the core; three.js only draws them.
   // This component is loaded on demand, with three.js, when the view opens.
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import type * as THREE_NS from 'three';
   import { app, client, run } from '../../lib/app.svelte';
   import { StageDecoder, type StageHeadInfo } from '../../lib/core';
@@ -65,7 +65,8 @@
     scene = buildScene(list);
     const next = d.universes();
     if (next.length !== universes.length || next.some((u, i) => u !== universes[i])) universes = next;
-    rebuild?.();
+    // The rebuild reads the selection to paint it: not a dependency of this effect.
+    untrack(() => rebuild?.());
   });
   // Frames only while the view is open and on, at the rate of its quality.
   $effect(() => {
@@ -94,7 +95,7 @@
   let setPreset: ((p: Preset) => void) | undefined;
   let stop: (() => void) | undefined;
 
-  async function start(host: HTMLDivElement) {
+  async function start(host: HTMLDivElement, cancelled: () => boolean) {
     let T: Three;
     let OrbitControls: typeof import('three/examples/jsm/controls/OrbitControls.js').OrbitControls;
     let TransformControls: typeof import('three/examples/jsm/controls/TransformControls.js').TransformControls;
@@ -103,9 +104,11 @@
       ({ OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js'));
       ({ TransformControls } = await import('three/examples/jsm/controls/TransformControls.js'));
     } catch {
-      failure = 'The 3D view could not be loaded.';
+      if (!cancelled()) failure = 'The 3D view could not be loaded.';
       return;
     }
+    // Closed or switched while three.js was loading: build nothing.
+    if (cancelled()) return;
     let renderer: THREE_NS.WebGLRenderer;
     try {
       renderer = new T.WebGLRenderer({ antialias: quality === 'high', powerPreference: 'high-performance' });
@@ -138,13 +141,15 @@
     // The floor: the plan, with a 1 m grid; the audience is towards +z (stage y).
     const floor = new T.Group();
     three.add(floor);
+    const floorMat = new T.MeshBasicMaterial({ color: 0x14161c });
+    const gridMat = new T.LineBasicMaterial({ color: 0x2a2e38 });
     buildFloor = () => {
       for (const c of [...floor.children]) {
         floor.remove(c);
         (c as THREE_NS.Mesh).geometry?.dispose();
       }
       const { w, d } = plan;
-      const plane = new T.Mesh(new T.PlaneGeometry(w, d), new T.MeshBasicMaterial({ color: 0x14161c }));
+      const plane = new T.Mesh(new T.PlaneGeometry(w, d), floorMat);
       plane.rotation.x = -Math.PI / 2;
       plane.position.set(w / 2, 0, d / 2);
       floor.add(plane);
@@ -153,7 +158,7 @@
       for (let z = 0; z <= d + 1e-6; z += 1) pts.push(0, 0.002, z, w, 0.002, z);
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
-      floor.add(new T.LineSegments(g, new T.LineBasicMaterial({ color: 0x2a2e38 })));
+      floor.add(new T.LineSegments(g, gridMat));
       dirty = true;
     };
     buildFloor();
@@ -190,6 +195,7 @@
     const PICKED = new T.Color(0xf5a524);
 
     rebuild = () => {
+      hidden.clear();
       for (const m of [bodies, beams]) {
         if (m) {
           three.remove(m);
@@ -307,7 +313,6 @@
       }
       const d = drag;
       drag = null;
-      hidden.clear();
       if (!d) return;
       let edited: StagePlacement[];
       if (mode === 'translate') {
@@ -322,9 +327,13 @@
         edited = rotateEdit(d.start, delta, 15);
       }
       // The ghost stays until the engine confirms (the show changes), so
-      // nothing jumps back; an edit that changes nothing restores the bodies.
-      if (changed(d.start, edited)) void run({ type: 'place_fixtures', placements: edited });
-      else rebuild?.();
+      // nothing jumps back, and the beams stay hidden until then. An edit that
+      // changes nothing, or that the engine refuses, restores the bodies.
+      if (changed(d.start, edited)) {
+        void run({ type: 'place_fixtures', placements: edited }).then((ok) => {
+          if (!ok) rebuild?.();
+        });
+      } else rebuild?.();
       attachGizmo?.();
     });
     gizmo.addEventListener('objectChange', preview);
@@ -443,6 +452,9 @@
       coneGeo.dispose();
       bodyMat.dispose();
       beamMat.dispose();
+      for (const c of [...floor.children]) (c as THREE_NS.Mesh).geometry?.dispose();
+      floorMat.dispose();
+      gridMat.dispose();
       renderer.dispose();
       canvas.remove();
       rebuild = paintSelection = attachGizmo = buildFloor = setPreset = undefined;
@@ -453,8 +465,10 @@
   $effect(() => {
     const host = box;
     if (!host || quality === 'off' || failure) return undefined;
-    void start(host);
+    let off = false;
+    void start(host, () => off);
     return () => {
+      off = true;
       stop?.();
       stop = undefined;
       ready = false;
@@ -473,7 +487,7 @@
 <div class="stage3d">
   <div class="bar">
     <label>3D
-      <select bind:value={quality} aria-label="3D view quality">
+      <select bind:value={quality} onchange={() => (failure = null)} aria-label="3D view quality">
         <option value="off">Off</option>
         <option value="low">Low (15 fps)</option>
         <option value="high">High (30 fps)</option>

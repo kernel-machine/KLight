@@ -80,6 +80,30 @@ pub struct StageHead {
     pub roll_deg: f32,
     /// Where the head is and how it is turned (SPEC §7.8).
     pub pose: Pose,
+    /// Where this head sits from the mounting point of its fixture, in stage
+    /// axes: the cells of a multi-head fixture are spread along its width,
+    /// centred on the mounting point. Zero for a single head.
+    pub cell_offset_m: [f32; 3],
+}
+
+/// Distance between the cells of a fixture with several heads (metres).
+pub const CELL_SPACING_M: f32 = 0.3;
+
+/// The shift of head `head` of `heads` along the width of the fixture.
+fn cell_offset(pose: &Pose, head: u16, heads: u16) -> [f32; 3] {
+    if heads < 2 {
+        return [0.0; 3];
+    }
+    let shift = (f32::from(head) - (f32::from(heads) - 1.0) / 2.0) * CELL_SPACING_M;
+    // Column 0 of the rotation: the width axis of the head in the stage.
+    let col = |r: usize| {
+        pose.rotation
+            .get(r)
+            .and_then(|row| row.first())
+            .copied()
+            .unwrap_or(0.0)
+    };
+    [col(0) * shift, col(1) * shift, col(2) * shift]
 }
 
 struct Entry {
@@ -156,6 +180,7 @@ impl StageDecoder {
                 }
             };
             let heads = profile.head_count().max(1);
+            let pose = fixture_pose(p, Some(&profile.physical));
             for head in 0..heads {
                 d.heads.push(StageHead {
                     fixture: f.id,
@@ -171,7 +196,8 @@ impl StageDecoder {
                     mount: p.mount,
                     pitch_deg: p.pitch_deg,
                     roll_deg: p.roll_deg,
-                    pose: fixture_pose(p, Some(&profile.physical)),
+                    pose,
+                    cell_offset_m: cell_offset(&pose, head, heads),
                 });
                 d.entries.push(Entry {
                     def: def.clone(),
@@ -259,7 +285,14 @@ impl StageDecoder {
     /// (`pan`, `tilt`, `beam`) or 0 (`strobe_hz`).
     pub fn write_looks(&self, out: &mut Vec<f32>) {
         out.clear();
-        for ((look, beam), space) in self.looks.iter().zip(&self.beams).zip(&self.space_beams) {
+        for (i, ((look, beam), space)) in self
+            .looks
+            .iter()
+            .zip(&self.beams)
+            .zip(&self.space_beams)
+            .enumerate()
+        {
+            let cell = self.heads.get(i).map_or([0.0; 3], |h| h.cell_offset_m);
             let c = look.color;
             let mut flags = 0;
             if look.shutter_open {
@@ -288,8 +321,11 @@ impl StageDecoder {
             if space.is_some() {
                 flags |= FLAG_HAS_SPACE_BEAM;
             }
+            // The beam leaves from the cell, not from the mounting point.
             let ([ox, oy, oz], [dx, dy, dz], cone) = space.map_or(([0.0; 3], [0.0; 3], 0.0), |b| {
-                (b.origin, b.direction, b.half_angle_deg)
+                let [cx, cy, cz] = cell;
+                let [x, y, z] = b.origin;
+                ([x + cx, y + cy, z + cz], b.direction, b.half_angle_deg)
             });
             out.extend_from_slice(&[
                 c.map_or(1.0, |c| c.r),
@@ -318,5 +354,43 @@ impl StageDecoder {
                 cone,
             ]);
         }
+    }
+}
+
+#[cfg(test)]
+mod cell_tests {
+    use super::*;
+    use crate::Mat3;
+
+    fn pose(rotation: Mat3) -> Pose {
+        Pose {
+            position: [1.0, 2.0, 3.0],
+            rotation,
+            body_m: [0.0; 3],
+        }
+    }
+
+    #[test]
+    fn a_single_head_has_no_offset() {
+        let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        assert_eq!(cell_offset(&pose(id), 0, 1), [0.0; 3]);
+    }
+
+    #[test]
+    fn cells_are_spread_along_the_width_and_centred() {
+        let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let first = cell_offset(&pose(id), 0, 4);
+        let last = cell_offset(&pose(id), 3, 4);
+        assert!((first[0] + 1.5 * CELL_SPACING_M).abs() < 1e-6);
+        assert!((last[0] - 1.5 * CELL_SPACING_M).abs() < 1e-6);
+        assert_eq!([first[1], first[2]], [0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_spread_follows_the_turn_of_the_fixture() {
+        // A quarter turn about the vertical: the width axis points along +y.
+        let quarter = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+        let o = cell_offset(&pose(quarter), 1, 2);
+        assert!(o[0].abs() < 1e-6 && (o[1] - 0.5 * CELL_SPACING_M).abs() < 1e-6);
     }
 }

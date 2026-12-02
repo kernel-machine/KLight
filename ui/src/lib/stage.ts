@@ -11,6 +11,8 @@ export const FLAG_SHUTTER_OPEN = 1;
 export const FLAG_HAS_COLOR = 2;
 export const FLAG_HAS_BEAM = 4;
 export const FLAG_HAS_POOL = 8;
+/** The beam in space (`origin_*`, `dir_*`, `cone_half`) is valid; mirrors `FLAG_HAS_SPACE_BEAM` in the core. */
+export const FLAG_HAS_SPACE_BEAM = 16;
 
 export interface BeamLook {
   /** Where the light leaves the head, and where it points (a unit vector), in metres. */
