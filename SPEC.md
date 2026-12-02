@@ -887,6 +887,10 @@ trait OutputDriver: Send {
 - Dedicated high-priority thread; timing measured and exposed.
 - If the engine stops, the output stops: show it in the UI
   ("no hardware buffer" badge).
+- Refresh rate: `refresh_hz` in the assignment, 1..=43 frames per second (a frame
+  takes ~23 ms, so 43 Hz is the fastest). Left out, it is the fastest. A value
+  outside the range is refused, never clamped. A lower rate spends less CPU and
+  leaves the break and MAB timing less exposed to the scheduler.
 
 ### 9.3 Fake driver
 `FakeOutput` that records all frames with timestamps and can simulate errors

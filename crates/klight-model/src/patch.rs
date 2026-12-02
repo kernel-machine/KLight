@@ -34,6 +34,10 @@ pub struct OutputAssignment {
     /// sent to. `None` uses the id of the universe minus one.
     #[serde(default)]
     pub artnet_universe: Option<u16>,
+    /// Open DMX: frames per second the computer sends. `None` is the
+    /// fastest the format allows.
+    #[serde(default)]
+    pub refresh_hz: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

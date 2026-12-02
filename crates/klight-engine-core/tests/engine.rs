@@ -1697,6 +1697,7 @@ fn artnet_output(address: Option<&str>, universe: Option<u16>) -> Option<OutputA
         port_hint: None,
         address: address.map(str::to_owned),
         artnet_universe: universe,
+        refresh_hz: None,
     })
 }
 

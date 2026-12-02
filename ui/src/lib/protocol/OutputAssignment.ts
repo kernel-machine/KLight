@@ -18,4 +18,9 @@ address: string | null,
  * Art-Net: 15-bit port-address (net, sub-net, universe) the frames are
  * sent to. `None` uses the id of the universe minus one.
  */
-artnet_universe: number | null, };
+artnet_universe: number | null, 
+/**
+ * Open DMX: frames per second the computer sends. `None` is the
+ * fastest the format allows.
+ */
+refresh_hz: number | null, };

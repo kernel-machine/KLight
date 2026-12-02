@@ -53,12 +53,24 @@ impl DriverFactory for SystemFactory {
             #[cfg(feature = "serial")]
             OutputKind::EnttecPro | OutputKind::OpenDmx => {
                 let port = crate::discovery::resolve_port(a)?;
+                let period_us =
+                    crate::enttec::open_dmx_period_us(a.refresh_hz).ok_or_else(|| {
+                        DriverError::Config(format!(
+                            "Open DMX refresh rate {:?} Hz is not in 1..={}",
+                            a.refresh_hz,
+                            crate::enttec::OPEN_DMX_MAX_HZ
+                        ))
+                    })?;
                 Ok(match a.kind {
                     OutputKind::EnttecPro => Box::new(crate::enttec::EnttecPro::new(
                         &port,
                         a.serial_number.clone(),
                     )),
-                    _ => Box::new(crate::enttec::OpenDmx::new(&port, a.serial_number.clone())),
+                    _ => Box::new(crate::enttec::OpenDmx::new(
+                        &port,
+                        a.serial_number.clone(),
+                        period_us,
+                    )),
                 })
             }
             #[cfg(not(feature = "serial"))]

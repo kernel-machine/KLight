@@ -21,6 +21,23 @@ pub fn encode_pro_packet(universe: &[u8; 512], out: &mut [u8; PRO_PACKET_LEN]) {
     }
 }
 
+/// Shortest period of an Open DMX frame: 513 slots at 44 us + break/MAB
+/// is ~22.8 ms.
+pub const OPEN_DMX_MIN_PERIOD_US: u64 = 23_000;
+/// Highest `refresh_hz` an Open DMX output accepts (1_000_000 / 23_000).
+pub const OPEN_DMX_MAX_HZ: u16 = 43;
+
+/// Period between Open DMX frames for a requested rate. `None` is the
+/// fastest the format allows; a rate outside `1..=OPEN_DMX_MAX_HZ` is refused,
+/// never clamped.
+pub fn open_dmx_period_us(refresh_hz: Option<u16>) -> Option<u64> {
+    match refresh_hz {
+        None => Some(OPEN_DMX_MIN_PERIOD_US),
+        Some(hz) if (1..=OPEN_DMX_MAX_HZ).contains(&hz) => Some(1_000_000 / u64::from(hz)),
+        Some(_) => None,
+    }
+}
+
 #[cfg(feature = "serial")]
 pub use serial::{EnttecPro, OpenDmx};
 
@@ -102,16 +119,18 @@ mod serial {
         port: Option<Box<dyn SerialPort>>,
         frame: [u8; 513],
         timing: FrameTiming,
+        period_us: u64,
     }
 
     impl OpenDmx {
-        pub fn new(port_name: &str, serial_number: Option<String>) -> Self {
+        pub fn new(port_name: &str, serial_number: Option<String>, period_us: u64) -> Self {
             Self {
                 port_name: port_name.to_owned(),
                 serial_number,
                 port: None,
                 frame: [0; 513],
                 timing: FrameTiming::default(),
+                period_us,
             }
         }
     }
@@ -183,8 +202,7 @@ mod serial {
         }
 
         fn min_frame_period_us(&self) -> u64 {
-            // 513 slots at 44 us + break/MAB: ~22.8 ms per frame.
-            23_000
+            self.period_us
         }
     }
 }
@@ -205,5 +223,20 @@ mod tests {
         assert_eq!(p[516], 0x55);
         assert_eq!(p[517], 0xE7);
         assert_eq!(p.len(), 518);
+    }
+
+    #[test]
+    fn open_dmx_period_follows_the_rate() {
+        assert_eq!(open_dmx_period_us(None), Some(23_000));
+        assert_eq!(open_dmx_period_us(Some(43)), Some(23_255));
+        assert_eq!(open_dmx_period_us(Some(30)), Some(33_333));
+        assert_eq!(open_dmx_period_us(Some(1)), Some(1_000_000));
+    }
+
+    #[test]
+    fn open_dmx_rate_out_of_range_is_refused() {
+        assert_eq!(open_dmx_period_us(Some(0)), None);
+        assert_eq!(open_dmx_period_us(Some(44)), None);
+        assert_eq!(open_dmx_period_us(Some(u16::MAX)), None);
     }
 }

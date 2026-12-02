@@ -35,7 +35,7 @@
     return () => clearInterval(t);
   });
 
-  const BLANK: OutputAssignment = { kind: 'Fake', serial_number: null, port_hint: null, address: null, artnet_universe: null };
+  const BLANK: OutputAssignment = { kind: 'Fake', serial_number: null, port_hint: null, address: null, artnet_universe: null, refresh_hz: null };
 
   function setOutput(u: Universe, output: OutputAssignment | null) {
     run({ type: 'set_universe_output', id: u.id, output });
@@ -44,7 +44,8 @@
   function assign(u: Universe, kind: OutputKind | '', serial: string) {
     if (kind === '') return setOutput(u, null);
     if (kind === 'ArtNet') return setOutput(u, { ...BLANK, kind, address: u.output?.address ?? null, artnet_universe: u.output?.artnet_universe ?? null });
-    setOutput(u, { ...BLANK, kind, serial_number: serial || null });
+    // The rate belongs to the interface: switching serial number keeps it.
+    setOutput(u, { ...BLANK, kind, serial_number: serial || null, refresh_hz: kind === 'OpenDmx' ? (u.output?.refresh_hz ?? null) : null });
   }
 
   function setNode(u: Universe, ip: string) {
@@ -64,6 +65,17 @@
       return;
     }
     setOutput(u, { ...u.output, artnet_universe: typed.value });
+  }
+
+  // Empty goes back to the fastest rate; a rate the interface cannot do is refused by the engine and shown below.
+  function setRefresh(u: Universe, input: HTMLInputElement) {
+    if (!u.output) return;
+    const hz = input.validity.badInput || input.value.trim() === '' ? null : Math.trunc(Number(input.value));
+    if (input.validity.badInput) {
+      input.value = String(u.output.refresh_hz ?? '');
+      return;
+    }
+    setOutput(u, { ...u.output, refresh_hz: hz });
   }
 
   function nodeLabel(n: ArtNetNodeInfo) {
@@ -123,6 +135,14 @@
           Art-Net universe
           <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} min="0" max="32767" step="1" onchange={(e) => setPortAddress(u, e.currentTarget)} />
           {#if u.output.artnet_universe == null}<span>(default: {artnetDefaultUniverse(u.id)})</span>{/if}
+        </label>
+      {/if}
+      {#if u.output?.kind === 'OpenDmx'}
+        <label class="muted detail">
+          Refresh rate
+          <input type="number" aria-label="Refresh rate of universe {u.id}" placeholder="max" value={u.output.refresh_hz ?? ''} min="1" step="1" onchange={(e) => setRefresh(u, e.currentTarget)} />
+          Hz
+          {#if u.output.refresh_hz == null}<span>(default: the fastest, about 43 Hz)</span>{/if}
         </label>
       {/if}
       {#if st}

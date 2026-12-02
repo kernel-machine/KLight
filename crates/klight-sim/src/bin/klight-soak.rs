@@ -118,6 +118,7 @@ fn main() {
         port_hint: None,
         address: None,
         artnet_universe: None,
+        refresh_hz: None,
     });
     show.functions.push(scene(
         1,

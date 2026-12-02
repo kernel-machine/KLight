@@ -51,6 +51,7 @@ fn a_scene_is_sent_as_artdmx() {
         address: Some(addr.to_string()),
         // Left out: universe 1 is Art-Net universe 0.
         artnet_universe: None,
+        refresh_hz: None,
     });
     show.functions
         .push(scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0));
@@ -117,6 +118,7 @@ fn an_invalid_address_from_a_show_file_is_reported_not_retried() {
         port_hint: None,
         address: Some("node.local".into()),
         artnet_universe: None,
+        refresh_hz: None,
     });
     let engine = Engine::new(show.clone(), EngineConfig::default());
     let factory = Arc::new(CountingFactory {
