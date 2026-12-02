@@ -257,7 +257,12 @@ fn time_source_only(source: &CommandSource) -> Result<(), CommandError> {
 }
 
 impl Engine {
-    pub fn new(show: Show, config: EngineConfig) -> Self {
+    pub fn new(mut show: Show, config: EngineConfig) -> Self {
+        // The show read at boot does not come through `LoadShow`: it gets the
+        // same check, or one bad key would lock the mappings.
+        for w in show.drop_refused_mappings() {
+            tracing::warn!("{w}");
+        }
         let show = Arc::new(show);
         let shared = Arc::new(EngineShared::new(show.clone()));
         let mut e = Self {
@@ -1176,6 +1181,7 @@ impl Engine {
                             w.id.0, w.props.speed
                         )
                     }));
+                    warnings.extend(s.drop_refused_mappings());
                     let patched: Vec<FixtureId> = s.fixtures.iter().map(|f| f.id).collect();
                     warnings.extend(s.stage.sanitize(|f| patched.contains(&f)));
                     Ok(warnings)
@@ -1766,6 +1772,9 @@ impl Engine {
                 Ok(Vec::new())
             }),
             Command::SetInputMappings { mappings } => self.edit(|s| {
+                if let Some(why) = mappings.iter().find_map(|m| m.message.refusal()) {
+                    return Err(CommandError::invalid(why));
+                }
                 s.input_mappings = mappings;
                 Ok(Vec::new())
             }),

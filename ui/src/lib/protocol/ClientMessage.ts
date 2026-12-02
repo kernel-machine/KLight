@@ -2,4 +2,8 @@
 import type { Command } from "./Command";
 import type { UniverseId } from "./UniverseId";
 
-export type ClientMessage = { "type": "hello", name: string, token: string | null, } | { "type": "command", id: number, command: Command, } | { "type": "request_snapshot" } | { "type": "subscribe_dmx", universes: Array<UniverseId>, } | { "type": "midi_in", device: string, bytes: Array<number>, } | { "type": "midi_learn" } | { "type": "ping" };
+export type ClientMessage = { "type": "hello", name: string, token: string | null, } | { "type": "command", id: number, command: Command, } | { "type": "request_snapshot" } | { "type": "subscribe_dmx", universes: Array<UniverseId>, } | { "type": "midi_in", device: string, bytes: Array<number>, } | { "type": "key_in", 
+/**
+ * The physical key (`KeyboardEvent.code`).
+ */
+code: string, ctrl: boolean, shift: boolean, alt: boolean, down: boolean, } | { "type": "midi_learn" } | { "type": "ping" };

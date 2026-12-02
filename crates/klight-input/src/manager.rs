@@ -9,8 +9,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, TrySendError};
+use klight_model::input_map::KEYBOARD_DEVICE;
 use klight_model::input_map::{InputDeviceKind, InputMessage};
-use klight_model::{ClientId, Command, CommandSource, RuntimeSnapshot, Show, WidgetId};
+use klight_model::{
+    ClientId, Command, CommandSource, OperatingMode, RuntimeSnapshot, Show, WidgetId,
+};
 
 use crate::feedback::{ButtonFeedback, ControllerProfile, FeedbackTime, FeedbackTracker};
 use crate::mapping::{InputEvent, Mapper, Waiting};
@@ -59,6 +62,31 @@ pub struct LinkStatus {
     pub peers: u32,
 }
 
+/// How long a key release waits for room in a full mapper queue.
+const KEY_RELEASE_WAIT: Duration = Duration::from_millis(250);
+
+/// Hands a key to the mapper. A press may be dropped when the queue is full
+/// (the key is pressed again); a release may not, or what it pressed stays
+/// pressed: it waits a little for room. Neither is dropped without a word.
+fn send_key(tx: &Sender<Raw>, raw: Raw) {
+    let down = matches!(raw, Raw::Key { down: true, .. });
+    let sent = if down {
+        match tx.try_send(raw) {
+            Ok(()) | Err(TrySendError::Disconnected(_)) => true,
+            Err(TrySendError::Full(_)) => false,
+        }
+    } else {
+        match tx.send_timeout(raw, KEY_RELEASE_WAIT) {
+            Ok(()) | Err(crossbeam_channel::SendTimeoutError::Disconnected(_)) => true,
+            Err(crossbeam_channel::SendTimeoutError::Timeout(_)) => false,
+        }
+    };
+    if !sent {
+        let what = if down { "press" } else { "release" };
+        tracing::warn!("input queue full: key {what} dropped");
+    }
+}
+
 /// Result of MIDI learn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Learned {
@@ -78,6 +106,15 @@ enum Raw {
         client: ClientId,
         device: String,
         bytes: Vec<u8>,
+    },
+    /// A key of a client's keyboard.
+    Key {
+        client: ClientId,
+        code: String,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+        down: bool,
     },
     Connected {
         device: String,
@@ -214,6 +251,23 @@ impl InputManager {
             device: device.to_owned(),
             bytes: bytes.to_vec(),
         });
+    }
+
+    /// A key pressed or released on the keyboard of a remote client. Held
+    /// keys repeat on their own: the mapper acts on the first press only.
+    pub fn key_input(&self, client: ClientId, code: &str, mods: [bool; 3], down: bool) {
+        let [ctrl, shift, alt] = mods;
+        send_key(
+            &self.tx,
+            Raw::Key {
+                client,
+                code: code.to_owned(),
+                ctrl,
+                shift,
+                alt,
+                down,
+            },
+        );
     }
 
     /// Controller profiles available to devices, by id (sorted by name).
@@ -423,6 +477,30 @@ fn mapper_loop<H: InputHost + ?Sized>(
                             host.now_us(),
                         )
                     }
+                    Raw::Key {
+                        client,
+                        code,
+                        ctrl,
+                        shift,
+                        alt,
+                        down,
+                    } => {
+                        let event = InputEvent::Key {
+                            code,
+                            ctrl,
+                            shift,
+                            alt,
+                            down,
+                        };
+                        // Any client's keyboard is one device: a key held on
+                        // two of them is one key held.
+                        (
+                            KEYBOARD_DEVICE.to_owned(),
+                            vec![event],
+                            CommandSource::Remote { client },
+                            host.now_us(),
+                        )
+                    }
                     Raw::Connected { device } => {
                         mapper.reset_device(&device);
                         if let Some(f) = feedback.get_mut(&device) {
@@ -473,8 +551,21 @@ fn mapper_loop<H: InputHost + ?Sized>(
                         );
                         continue;
                     }
+                    // Keys act in Show mode only (SPEC §10.4); a release still
+                    // goes through, for a key pressed before the mode changed.
+                    if matches!(ev, InputEvent::Key { down: true, .. })
+                        && rt.state.mode != OperatingMode::Show
+                    {
+                        continue;
+                    }
                     if let Some(message) = note_event(shared, &device, &ev) {
-                        let reply = shared.learn.lock().ok().and_then(|mut l| l.take());
+                        // Keys are learned in the browser (`learnKey`): they
+                        // never answer a pending MIDI learn.
+                        let reply = if matches!(ev, InputEvent::Key { .. }) {
+                            None
+                        } else {
+                            shared.learn.lock().ok().and_then(|mut l| l.take())
+                        };
                         if let Some(reply) = reply {
                             // A switch sends no release.
                             if matches!(ev, InputEvent::Os2lButton { on: true, .. })
@@ -915,6 +1006,38 @@ mod tests {
             Vec::new()
         }
         fn send_bridge(&self, _: ClientId, _: &str, _: Vec<u8>) {}
+    }
+
+    fn key(down: bool) -> Raw {
+        Raw::Key {
+            client: ClientId(1),
+            code: "KeyG".into(),
+            ctrl: false,
+            shift: false,
+            alt: false,
+            down,
+        }
+    }
+
+    /// A key release lost in a full queue would leave a Flash button pressed:
+    /// it waits for the mapper to make room.
+    #[test]
+    fn a_key_release_waits_for_room_in_a_full_queue() {
+        let (tx, rx) = crossbeam_channel::bounded::<Raw>(1);
+        tx.try_send(key(true)).unwrap();
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            let first = rx.recv().unwrap();
+            let second = rx.recv_timeout(Duration::from_secs(1)).ok();
+            (first, second)
+        });
+        send_key(&tx, key(false));
+        let (first, second) = reader.join().unwrap();
+        assert!(matches!(first, Raw::Key { down: true, .. }));
+        assert!(
+            matches!(second, Some(Raw::Key { down: false, .. })),
+            "the release was dropped"
+        );
     }
 
     /// The thread that reads OS2L carries the beats, timed as they are

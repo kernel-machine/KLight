@@ -172,3 +172,87 @@ fn the_faders_of_a_new_bank_start_without_mappings() {
     );
     assert_eq!(targets(&e), vec![InputTarget::GrandMaster]);
 }
+
+fn key_mapping(code: &str, ctrl: bool) -> InputMapping {
+    InputMapping {
+        id: MappingId(1),
+        device: "keyboard".into(),
+        message: InputMessage::Key {
+            code: code.into(),
+            ctrl,
+            shift: false,
+            alt: false,
+        },
+        target: on(1),
+    }
+}
+
+#[test]
+fn a_key_the_browser_keeps_cannot_be_mapped() {
+    let mut e = engine(test_show());
+    set(&mut e, vec![fader(1)]);
+    err(
+        &mut e,
+        2,
+        Command::SetInputMappings {
+            mappings: vec![key_mapping("KeyW", true)],
+        },
+    );
+    assert!(e.show().input_mappings.is_empty());
+    ok(
+        &mut e,
+        3,
+        Command::SetInputMappings {
+            mappings: vec![key_mapping("KeyW", false)],
+        },
+    );
+    assert_eq!(e.show().input_mappings.len(), 1);
+}
+
+/// A file with a key the browser keeps (Tab) must not block every later edit
+/// of the mappings: the key is dropped on loading, with a warning.
+#[test]
+fn a_loaded_show_loses_the_keys_that_cannot_be_mapped() {
+    let mut show = test_show();
+    show.input_mappings = vec![key_mapping("Tab", false), key_mapping("KeyG", false)];
+    let mut e = engine(Show::new("empty"));
+    let out = ok(
+        &mut e,
+        1,
+        Command::LoadShow {
+            show: Box::new(show),
+        },
+    );
+    assert!(
+        out.warnings.iter().any(|w| w.contains("Tab")),
+        "{:?}",
+        out.warnings
+    );
+    assert_eq!(e.show().input_mappings, vec![key_mapping("KeyG", false)]);
+    // The list can be edited again, the good key kept.
+    ok(
+        &mut e,
+        2,
+        Command::SetInputMappings {
+            mappings: vec![key_mapping("KeyG", false)],
+        },
+    );
+}
+
+/// The show the engine starts with (read from disk at boot, not through
+/// `LoadShow`) must not keep a key the browser keeps either: otherwise every
+/// later edit of the mappings is refused.
+#[test]
+fn the_show_the_engine_starts_with_loses_the_keys_that_cannot_be_mapped() {
+    let mut show = test_show();
+    show.input_mappings = vec![key_mapping("Tab", false), key_mapping("KeyG", false)];
+    let mut e = engine(show);
+    assert_eq!(e.show().input_mappings, vec![key_mapping("KeyG", false)]);
+    ok(
+        &mut e,
+        1,
+        Command::SetInputMappings {
+            mappings: vec![key_mapping("KeyG", false)],
+        },
+    );
+}

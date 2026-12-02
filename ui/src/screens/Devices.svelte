@@ -7,9 +7,10 @@
   import OutputsPanel from '../components/devices/OutputsPanel.svelte';
   import TempoSource from '../components/devices/TempoSource.svelte';
   import { controllerRows } from '../lib/inputs';
+  import { keyboardDevice } from '../lib/core';
   import { useActivity } from '../lib/activity.svelte';
   import { describeInputMessage as describeMsg, describeInputTarget } from '../lib/show';
-  import { learnMapping } from '../lib/learn';
+  import { learnKey, learnMapping } from '../lib/learn';
   import type { InputDeviceConfig, InputMapping, InputProfileInfo, InputTarget } from '../lib/protocol';
 
   const show = $derived(app.s.show!);
@@ -27,6 +28,8 @@
     loadProfiles();
   });
   const rows = $derived(controllerRows(status?.inputs ?? [], show.input_devices, show.input_mappings));
+  // The keyboard of the browser is no controller: it has its mappings, but no card or setup.
+  const cards = $derived(rows.filter((r) => r.name !== keyboardDevice()));
   const activity = useActivity(() => status?.inputs ?? []);
 
   function lastOf(row: (typeof rows)[number]) {
@@ -41,8 +44,9 @@
   }
 
   // ---- MIDI learn: one at a time, for a global target or to re-learn a row.
-  const GLOBALS: Array<{ target: InputTarget; label: string }> = [
-    { target: { type: 'grand_master' }, label: 'Grand master' },
+  /** `level`: a fader, which a key cannot move (SPEC §10.4 binds keys to buttons). */
+  const GLOBALS: Array<{ target: InputTarget; label: string; level?: boolean }> = [
+    { target: { type: 'grand_master' }, label: 'Grand master', level: true },
     { target: { type: 'blackout' }, label: 'Blackout' },
     { target: { type: 'tap_tempo' }, label: 'Tap tempo' },
     { target: { type: 'resume_sync' }, label: 'Resume sync' },
@@ -51,25 +55,27 @@
   let learningFor = $state<string | null>(null);
   /** What the banner names while a learn is running. */
   let learningLabel = $state('');
+  let learningHow = $state<'midi' | 'key'>('midi');
   let learnAbort: AbortController | null = null;
 
-  async function learn(key: string, target: InputTarget, label: string, replace?: number) {
+  async function learn(key: string, target: InputTarget, label: string, replace?: number, how: 'midi' | 'key' = 'midi') {
     if (learningFor !== null) return;
     learningFor = key;
     learningLabel = label;
+    learningHow = how;
     learnAbort = new AbortController();
     try {
-      await learnMapping(target, { signal: learnAbort.signal, replace });
+      await (how === 'key' ? learnKey : learnMapping)(target, { signal: learnAbort.signal, replace });
     } finally {
       learningFor = null;
       learnAbort = null;
     }
   }
   const relearn = (m: InputMapping) =>
-    learn(`mapping:${m.id}`, m.target, `a new control for ${describeInputTarget(show, m.target)} (now ${m.device} · ${describeMsg(m.message)})`, m.id);
-  function learnGlobal(key: string) {
+    learn(`mapping:${m.id}`, m.target, `a new control for ${describeInputTarget(show, m.target)} (now ${m.device} · ${describeMsg(m.message)})`, m.id, m.device === keyboardDevice() ? 'key' : 'midi');
+  function learnGlobal(key: string, how: 'midi' | 'key' = 'midi') {
     const g = GLOBALS.find((x) => x.target.type === key);
-    if (g) learn(key, g.target, g.label);
+    if (g) learn(key, g.target, g.label, undefined, how);
   }
 
   /** Opens the console with Map mode on, if it can be (Design mode, full permission). */
@@ -88,7 +94,7 @@
 {#if learningFor !== null}
   <div class="banner" role="status">
     <i class="pulse"></i>
-    <span class="grow">Learning <b>{learningLabel}</b> — move a control on a controller</span>
+    <span class="grow">Learning <b>{learningLabel}</b> — {learningHow === 'key' ? 'press a key' : 'move a control on a controller'}</span>
     <button onclick={() => learnAbort?.abort()}>Cancel</button>
   </div>
 {/if}
@@ -98,12 +104,19 @@
     <div class="head">
       <h2 class="grow">Inputs</h2>
       <button onclick={() => (addOpen = true)}>+ Add input</button>
-      <LearnMenu targets={GLOBALS.map((g) => ({ key: g.target.type, label: g.label }))} busy={learningFor !== null} onlearn={learnGlobal} onconsole={openConsole} />
+      <LearnMenu
+        targets={GLOBALS.map((g) => ({ key: g.target.type, label: g.label }))}
+        keyTargets={GLOBALS.filter((g) => !g.level).map((g) => ({ key: g.target.type, label: g.label }))}
+        busy={learningFor !== null}
+        onlearn={(k) => learnGlobal(k)}
+        onlearnkey={(k) => learnGlobal(k, 'key')}
+        onconsole={openConsole}
+      />
     </div>
     <TempoSource />
     <h3>Controllers</h3>
     <div class="list">
-      {#each rows as row (row.name)}
+      {#each cards as row (row.name)}
         <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
       {:else}<span class="muted empty">No MIDI or OS2L devices.</span>{/each}
     </div>

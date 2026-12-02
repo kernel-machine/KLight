@@ -192,7 +192,15 @@ export function describeInputMessage(m: InputMessage): string {
   if (m.type === 'midi_note') return `Note ${m.note} ch ${m.channel + 1}`;
   if (m.type === 'midi_cc') return `CC ${m.controller} ch ${m.channel + 1}`;
   if (m.type === 'os2l_button') return `Button "${m.name}"${m.page ? ` (page "${m.page}")` : ''}`;
+  if (m.type === 'key') return describeKey(m);
   return `Command ${m.id}`;
+}
+
+/** A key with its modifiers, e.g. "Ctrl+Shift+A" (`code` is the physical key). */
+export function describeKey(m: Extract<InputMessage, { type: 'key' }>): string {
+  const name = m.code.replace(/^Key/, '').replace(/^Digit/, '');
+  const arrows: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+  return [m.ctrl && 'Ctrl', m.alt && 'Alt', m.shift && 'Shift', arrows[m.code] ?? name].filter(Boolean).join('+');
 }
 
 /** Widgets of the virtual console, frames' children included. */

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, notify, run } from '../lib/app.svelte';
-  import { learnMapping } from '../lib/learn';
+  import { learnKey, learnMapping } from '../lib/learn';
   import { mappingsOfWidget } from '../lib/inputs';
   import { editQueue } from '../lib/queue';
   import { animationControls, widgetUsesFunction } from '../lib/core';
@@ -270,14 +270,14 @@
   let learnAbort: AbortController | null = null;
 
   let learnRun: Promise<unknown> | null = null;
-  async function learnMidi(w: Widget, kind: LearnKind = 'widget') {
+  async function learnMidi(w: Widget, kind: LearnKind = 'widget', how: 'midi' | 'key' = 'midi') {
     if (learningFor !== null) return;
-    learningFor = `${w.id}:${kind}`;
+    learningFor = `${w.id}:${kind}:${how}`;
     app.learningWidget = w.id;
     learnAbort = new AbortController();
     const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : isControl(kind) ? { type: 'animation', widget: w.id, control: kind } : { type: kind, frame: w.id };
     try {
-      await (learnRun = learnMapping(target, { signal: learnAbort.signal }));
+      await (learnRun = (how === 'key' ? learnKey : learnMapping)(target, { signal: learnAbort.signal }));
     } finally {
       learningFor = null;
       app.learningWidget = null;
@@ -530,27 +530,35 @@
         {#if !['label', 'clock'].includes(w.kind.type)}
           {@const isFrame = w.kind.type === 'frame' || w.kind.type === 'solo_frame'}
           <div class="midi col">
-            <b>MIDI</b>
+            <b>MIDI and keys</b>
             {#each mappingsOf(w.id) as m (m.id)}
               <div class="row"><span class="grow">{MAPPING_PREFIX[m.target.type] ?? ''}{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}>×</button></div>
             {:else}
               <span class="muted">Not mapped</span>
             {/each}
             {#if learningFor?.startsWith(`${w.id}:`)}
-              <div class="row"><span class="grow muted">Waiting for the controller…</span><button onclick={() => learnAbort?.abort()}>Cancel</button></div>
+              <div class="row"><span class="grow muted">{learningFor.endsWith(':key') ? 'Press a key…' : 'Waiting for the controller…'}</span><button onclick={() => learnAbort?.abort()}>Cancel</button></div>
             {:else if isFrame}
               <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_next')}>Learn next page</button>
               <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_previous')}>Learn previous page</button>
+              <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_next', 'key')}>Key: next page</button>
+              <button disabled={learningFor !== null} onclick={() => learnMidi(w, 'frame_page_previous', 'key')}>Key: previous page</button>
             {:else}
               {#if w.kind.type === 'animation'}
                 {#each w.function === null ? [] : animationControls(show, w.function) as c (c.control)}
                   <button disabled={learningFor !== null} onclick={() => learnMidi(w, c.control)}>Learn {c.label.toLowerCase()}</button>
+                  <!-- A key is a button: it can start, stop or reset, not move a fader. -->
+                  {#if !c.level}
+                    <button title="Binds a key of the keyboard, used in Show mode" disabled={learningFor !== null} onclick={() => learnMidi(w, c.control, 'key')}>Key: {c.label.toLowerCase()}</button>
+                  {/if}
                 {/each}
               {:else}
               <button disabled={learningFor !== null} onclick={() => learnMidi(w)}>MIDI learn</button>
+              <button title="Binds a key of the keyboard, used in Show mode" disabled={learningFor !== null} onclick={() => learnMidi(w, 'widget', 'key')}>Learn key</button>
               {/if}
               {#if w.kind.type === 'slider' && w.kind.mode === 'Channel'}
                 <button title="Maps a key to the Release button under the fader" disabled={learningFor !== null} onclick={() => learnMidi(w, 'fader_release')}>Learn release</button>
+                <button title="Binds a key to the Release button under the fader" disabled={learningFor !== null} onclick={() => learnMidi(w, 'fader_release', 'key')}>Key: release</button>
               {/if}
             {/if}
           </div>

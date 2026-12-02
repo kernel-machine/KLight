@@ -641,6 +641,40 @@ pub fn widgets_never_shown_together(console: &str, a: u32, b: u32) -> bool {
         .is_ok_and(|c| c.never_shown_together(WidgetId(a), WidgetId(b)))
 }
 
+/// Whether a key code is a modifier on its own, which is never a binding; the
+/// rule is the core's.
+#[wasm_bindgen]
+pub fn is_modifier_key(code: &str) -> bool {
+    klight_model::input_map::is_modifier_key(code)
+}
+
+/// Why the JSON `InputMessage` cannot be mapped (a key the browser or the
+/// system keeps for itself), if it cannot; the rule is the core's.
+#[wasm_bindgen]
+pub fn input_message_refusal(message: &str) -> Option<String> {
+    serde_json::from_str::<klight_model::input_map::InputMessage>(message)
+        .map_or_else(|e| Some(e.to_string()), |m| m.refusal())
+}
+
+/// The device name of every keyboard binding; the core's.
+#[wasm_bindgen]
+pub fn keyboard_device() -> String {
+    klight_model::input_map::KEYBOARD_DEVICE.to_owned()
+}
+
+/// Whether the JSON `InputMessage` (a key) is bound by one of the JSON
+/// `InputMapping[]`, matched as the core matches it; false if either does not
+/// parse.
+#[wasm_bindgen]
+pub fn key_is_bound(mappings: &str, message: &str) -> bool {
+    let Ok(mappings) = serde_json::from_str::<Vec<klight_model::input_map::InputMapping>>(mappings)
+    else {
+        return false;
+    };
+    serde_json::from_str::<klight_model::input_map::InputMessage>(message)
+        .is_ok_and(|m| klight_model::input_map::key_is_bound(&mappings, &m))
+}
+
 /// `[left, right, bottom, top]`: the degrees at which a head calibrated as the
 /// JSON `AreaCalibration` points at each edge of its area.
 #[wasm_bindgen]

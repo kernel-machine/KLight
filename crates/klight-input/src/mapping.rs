@@ -27,6 +27,14 @@ pub enum InputEvent {
         id: u32,
         value: f32,
     },
+    /// A key of a client's keyboard pressed or released (SPEC §10.4).
+    Key {
+        code: String,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+        down: bool,
+    },
     /// The software of a control went away while it may have been holding
     /// something: whatever the control holds is let go, and nothing else.
     Gone(InputMessage),
@@ -71,6 +79,21 @@ impl InputEvent {
                     page: page.clone(),
                 },
                 if *on { 1.0 } else { 0.0 },
+            )),
+            InputEvent::Key {
+                code,
+                ctrl,
+                shift,
+                alt,
+                down,
+            } => Some((
+                InputMessage::Key {
+                    code: code.clone(),
+                    ctrl: *ctrl,
+                    shift: *shift,
+                    alt: *alt,
+                },
+                if *down { 1.0 } else { 0.0 },
             )),
             InputEvent::Os2lCmd { id, value } => value
                 .is_finite()
@@ -568,18 +591,20 @@ impl Mapper {
         for m in show
             .input_mappings
             .iter()
-            .filter(|m| m.device == device && m.message == key)
+            .filter(|m| m.matches(device, &key))
         {
             if !target_is_live(&m.target, visible) {
                 continue;
             }
             live_seen = true;
             let k = (device.to_owned(), key.clone());
-            let is_button_like = matches!(key, InputMessage::MidiNote { .. })
-                || matches!(
-                    &m.target,
-                    InputTarget::TapTempo | InputTarget::Blackout | InputTarget::ResumeSync
-                );
+            let is_button_like = matches!(
+                key,
+                InputMessage::MidiNote { .. } | InputMessage::Key { .. }
+            ) || matches!(
+                &m.target,
+                InputTarget::TapTempo | InputTarget::Blackout | InputTarget::ResumeSync
+            );
             match &m.target {
                 InputTarget::FaderRelease { fader } => {
                     let holds_channels = show

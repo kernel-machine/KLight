@@ -219,6 +219,26 @@ switched on stays on.
 so use a network you trust. Allow TCP port 8010 and mDNS (UDP 5353) in the
 firewall.
 
+## Keyboard keys
+
+A key of the computer keyboard can play a widget in *Show mode*, which is what
+you need when a MIDI controller is missing or dead during an event.
+
+1. In *Design mode*, select the widget in the Virtual Console and press
+   **Learn key** (frames have **Key: next page** and **Key: previous page**; a
+   channel fader has **Key: release**), then press the key. `Shift`, `Ctrl` and
+   `Alt` are part of the key: `G` and `Shift+G` are two keys.
+2. Switch to *Show mode* and press the key. It does what a click does: a
+   *Flash* button is on while the key is held, a *Toggle* switches at each press,
+   and holding the key down does not press again.
+
+Keys the browser or the system keeps (`Esc`, `Tab`, `F5`, `Ctrl+W`…) cannot be
+used. A key does nothing while you type in a field, in *Design mode*, or if its
+widget is on a page of a frame that is not showing. If the key is already used,
+kLight asks before it drives both. Remove a key like any other mapping (the ×
+next to it). It works from a remote client too, if that client may play (not
+read-only).
+
 ## Channel faders and fader banks
 
 A channel fader sets DMX channels directly and **wins over everything**:

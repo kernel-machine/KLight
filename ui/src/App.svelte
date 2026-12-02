@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { app, goto, pref, run, setPref } from './lib/app.svelte';
+  import { app, client, goto, pref, run, setPref } from './lib/app.svelte';
+  import { KeyForwarder } from './lib/keyboard';
   import StatusBar from './components/StatusBar.svelte';
   import MasterBar from './components/MasterBar.svelte';
   import Monitor from './components/Monitor.svelte';
@@ -26,12 +27,32 @@
     app.s.connection === 'connected' && app.s.permission === 'full' && app.s.runtime?.state.mode === 'Design',
   );
 
+  // Keys bound to widgets act in Show mode, wherever the operator is.
+  const playing = $derived(app.s.connection === 'connected' && app.s.permission !== 'read_only' && app.s.runtime?.state.mode === 'Show');
+  const keys = new KeyForwarder(
+    (code, mods, down) => client.keyIn(code, mods, down),
+    () => app.s.show?.input_mappings ?? [],
+    () => playing,
+  );
+  function onkeydown(e: KeyboardEvent) {
+    if (keys.keydown(e)) e.preventDefault();
+  }
+  function onkeyup(e: KeyboardEvent) {
+    if (keys.keyup(e)) e.preventDefault();
+  }
+  // Nothing stays held when keys stop acting or the window loses the focus.
+  $effect(() => {
+    if (!playing) keys.releaseAll();
+  });
+
   $effect(() => setPref('tab', app.tab));
   $effect(() => {
     document.documentElement.dataset.theme = theme;
     setPref('theme', theme);
   });
 </script>
+
+<svelte:window {onkeydown} {onkeyup} onblur={() => keys.releaseAll()} />
 
 <div class="shell">
   <header>

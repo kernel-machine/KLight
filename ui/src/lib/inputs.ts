@@ -51,6 +51,7 @@ export function controllerRows(inputs: InputInfo[], devices: InputDeviceConfig[]
 /** The kind of device that sends a message. */
 function kindOfMessage(m: InputMessage | undefined): string {
   if (m?.type === 'os2l_button' || m?.type === 'os2l_cmd') return 'os2l';
+  if (m?.type === 'key') return 'keyboard';
   return 'midi';
 }
 
@@ -85,7 +86,7 @@ export function grownDevices(prev: Map<string, number>, inputs: InputInfo[]): st
   return inputs.filter((i) => i.events > (prev.get(i.name) ?? i.events)).map((i) => i.name);
 }
 
-const KIND_ORDER = { midi_note: 0, midi_cc: 1, os2l_button: 2, os2l_cmd: 3 } as const;
+const KIND_ORDER = { midi_note: 0, midi_cc: 1, os2l_button: 2, os2l_cmd: 3, key: 4 } as const;
 
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -99,6 +100,7 @@ export function compareMessages(a: InputMessage, b: InputMessage): number {
   if (a.type === 'os2l_cmd' && b.type === 'os2l_cmd') return a.id - b.id;
   if (a.type === 'midi_note' && b.type === 'midi_note') return a.channel - b.channel || a.note - b.note;
   if (a.type === 'midi_cc' && b.type === 'midi_cc') return a.channel - b.channel || a.controller - b.controller;
+  if (a.type === 'key' && b.type === 'key') return compareText(a.code, b.code) || Number(a.ctrl) - Number(b.ctrl) || Number(a.shift) - Number(b.shift) || Number(a.alt) - Number(b.alt);
   return 0;
 }
 
