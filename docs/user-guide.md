@@ -419,6 +419,10 @@ movement uses is refused and lists them.
 ## DMX interfaces
 
 - **Enttec DMX USB Pro**: recommended for live use, it repeats the last frame by itself.
+- **Enttec DMX USB Pro Mk2**: the same, with two DMX outputs. Patch one universe
+  to each output: choose this interface for both, the same serial number, and
+  output 1 for one universe and output 2 for the other. A plain Pro has one
+  output only: use *Enttec DMX USB Pro* for it.
 - **Enttec Open DMX**: the PC generates the signal; if the engine stops, the
   output stops too ("no hardware buffer" badge).
 - **Art-Net**: over the network. Choose Art-Net for a universe, then a node from

@@ -11,6 +11,9 @@ pub const UNIVERSE_SIZE: usize = 512;
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum OutputKind {
     EnttecPro,
+    /// Enttec DMX USB Pro Mk2: two DMX outputs on one USB device, one
+    /// universe each (SPEC §9.1).
+    EnttecProMk2,
     OpenDmx,
     /// Art-Net over UDP (SPEC §9.4).
     ArtNet,
@@ -34,6 +37,10 @@ pub struct OutputAssignment {
     /// sent to. `None` uses the id of the universe minus one.
     #[serde(default)]
     pub artnet_universe: Option<u16>,
+    /// Enttec DMX USB Pro Mk2: which of the two DMX outputs of the device
+    /// (1 or 2). `None` is output 1.
+    #[serde(default)]
+    pub device_port: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

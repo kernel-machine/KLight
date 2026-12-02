@@ -880,6 +880,12 @@ trait OutputDriver: Send {
 - Packet protocol: `0x7E`, label, length LSB/MSB, data, `0xE7`.
   Label 6 = *Output Only Send DMX Packet*; data starts with start code `0x00`.
 - Send only when the frame changes + a periodic refresh.
+- **DMX USB Pro Mk2** (`EnttecProMk2`): two DMX outputs on one USB device, one
+  universe each (`device_port` 1 or 2 in the assignment). The two drivers share
+  one serial connection; opening it sends the "set API key" (label 13) and the
+  "port assignment" (label 0xCB) requests that enable the second output, which
+  is then written with label 0xA9. The constants come from a community
+  implementation, not from Enttec's documentation: check them on real hardware.
 
 ### 9.2 Enttec Open DMX
 - FTDI chip without intelligence: the PC generates break, MAB and frame.

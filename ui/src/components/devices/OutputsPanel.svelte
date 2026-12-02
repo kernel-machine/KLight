@@ -35,7 +35,7 @@
     return () => clearInterval(t);
   });
 
-  const BLANK: OutputAssignment = { kind: 'Fake', serial_number: null, port_hint: null, address: null, artnet_universe: null };
+  const BLANK: OutputAssignment = { kind: 'Fake', serial_number: null, port_hint: null, address: null, artnet_universe: null, device_port: null };
 
   function setOutput(u: Universe, output: OutputAssignment | null) {
     run({ type: 'set_universe_output', id: u.id, output });
@@ -44,7 +44,8 @@
   function assign(u: Universe, kind: OutputKind | '', serial: string) {
     if (kind === '') return setOutput(u, null);
     if (kind === 'ArtNet') return setOutput(u, { ...BLANK, kind, address: u.output?.address ?? null, artnet_universe: u.output?.artnet_universe ?? null });
-    setOutput(u, { ...BLANK, kind, serial_number: serial || null });
+    // A Mk2 has two outputs: keep the one already chosen (new ones start on output 1).
+    setOutput(u, { ...BLANK, kind, serial_number: serial || null, device_port: kind === 'EnttecProMk2' ? (u.output?.device_port ?? 1) : null });
   }
 
   function setNode(u: Universe, ip: string) {
@@ -92,6 +93,7 @@
         <select aria-label="Interface of universe {u.id}" value={u.output?.kind ?? ''} onchange={(e) => assign(u, e.currentTarget.value as OutputKind | '', u.output?.serial_number ?? ports[0]?.serial_number ?? '')}>
           <option value="">— none —</option>
           <option value="EnttecPro">Enttec DMX USB Pro</option>
+          <option value="EnttecProMk2">Enttec DMX USB Pro Mk2 (2 outputs)</option>
           <option value="OpenDmx">Enttec Open DMX</option>
           <option value="ArtNet">Art-Net</option>
           <option value="Fake">Simulated</option>
@@ -123,6 +125,15 @@
           Art-Net universe
           <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} min="0" max="32767" step="1" onchange={(e) => setPortAddress(u, e.currentTarget)} />
           {#if u.output.artnet_universe == null}<span>(default: {artnetDefaultUniverse(u.id)})</span>{/if}
+        </label>
+      {/if}
+      {#if u.output?.kind === 'EnttecProMk2'}
+        <label class="muted detail">
+          Output of the Mk2
+          <select aria-label="Mk2 output of universe {u.id}" value={String(u.output.device_port ?? 1)} onchange={(e) => u.output && setOutput(u, { ...u.output, device_port: Number(e.currentTarget.value) })}>
+            <option value="1">1</option>
+            <option value="2">2</option>
+          </select>
         </label>
       {/if}
       {#if st}
