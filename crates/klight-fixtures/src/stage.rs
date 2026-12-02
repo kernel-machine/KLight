@@ -16,14 +16,17 @@ use klight_model::{
 use crate::beam::{beam_in_space, beam_of_lit_head, solve_pan_tilt, Beam};
 use crate::convert::Converter;
 use crate::decode::{decode_head, HeadLook};
-use crate::pose::{fixture_pose, Pose};
+use crate::pose::{fixture_pose, head_frames, Pose};
 use crate::profile::FixtureProfile;
 
 const FRAME: usize = 512;
 
 /// Names of the floats of one head in [`StageDecoder::write_looks`], in order.
+/// `yoke_*` and `head_*` are the 3×3 rotations (by rows, stage axes) of the
+/// turning parts of a moving head (see [`crate::head_frames`]); 0 for a head
+/// that cannot move.
 /// The TS reader (`ui/src/lib/stage.ts`) is tested against this list.
-pub const LOOK_FIELDS: [&str; 24] = [
+pub const LOOK_FIELDS: [&str; 42] = [
     "r",
     "g",
     "b",
@@ -48,6 +51,24 @@ pub const LOOK_FIELDS: [&str; 24] = [
     "dir_y",
     "dir_z",
     "cone_half",
+    "yoke_0",
+    "yoke_1",
+    "yoke_2",
+    "yoke_3",
+    "yoke_4",
+    "yoke_5",
+    "yoke_6",
+    "yoke_7",
+    "yoke_8",
+    "head_0",
+    "head_1",
+    "head_2",
+    "head_3",
+    "head_4",
+    "head_5",
+    "head_6",
+    "head_7",
+    "head_8",
 ];
 /// `flags`: the shutter is open.
 pub const FLAG_SHUTTER_OPEN: u32 = 1;
@@ -80,6 +101,9 @@ pub struct StageHead {
     pub roll_deg: f32,
     /// Where the head is and how it is turned (SPEC §7.8).
     pub pose: Pose,
+    /// The head has a pan or a tilt channel with a range: the 3D view draws
+    /// a yoke and a head that turn.
+    pub moving: bool,
     /// Where this head sits from the mounting point of its fixture, in stage
     /// axes: the cells of a multi-head fixture are spread along its width,
     /// centred on the mounting point. Zero for a single head.
@@ -197,6 +221,8 @@ impl StageDecoder {
                     pitch_deg: p.pitch_deg,
                     roll_deg: p.roll_deg,
                     pose,
+                    moving: profile.physical.pan_max_deg > 0.0
+                        || profile.physical.tilt_max_deg > 0.0,
                     cell_offset_m: cell_offset(&pose, head, heads),
                 });
                 d.entries.push(Entry {
@@ -348,6 +374,20 @@ impl StageDecoder {
                 let [x, y, z] = b.origin;
                 ([x + cx, y + cy, z + cz], b.direction, b.half_angle_deg)
             });
+            // The turning parts of a moving head.
+            let mut frames = [0.0_f32; 18];
+            if let Some(h) = self.heads.get(i).filter(|h| h.moving) {
+                let (yoke, head) = head_frames(
+                    &h.pose,
+                    look.pan_deg.unwrap_or(0.0),
+                    look.tilt_deg.unwrap_or(0.0),
+                );
+                for (n, v) in yoke.iter().chain(head.iter()).flatten().enumerate() {
+                    if let Some(slot) = frames.get_mut(n) {
+                        *slot = *v;
+                    }
+                }
+            }
             out.extend_from_slice(&[
                 c.map_or(1.0, |c| c.r),
                 c.map_or(1.0, |c| c.g),
@@ -374,6 +414,7 @@ impl StageDecoder {
                 dz,
                 cone,
             ]);
+            out.extend_from_slice(&frames);
         }
     }
 }

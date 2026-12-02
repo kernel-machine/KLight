@@ -13,12 +13,13 @@ const def = {
   physical: { pan_max_deg: 540, tilt_max_deg: 270, zoom_min_deg: 0, zoom_max_deg: 0 },
 };
 
-export function show(placed: boolean, placement: Partial<StagePlacement> = {}): Show {
+/** `range` gives the pan and tilt travel of the definition (a head that cannot move has 0 and 0). */
+export function show(placed: boolean, placement: Partial<StagePlacement> = {}, range?: { pan: number; tilt: number }): Show {
   return {
     schema_version: 5,
     name: 't',
     universes: [{ id: 1, name: 'U', output: null }],
-    definitions: [def as never],
+    definitions: [range ? ({ ...def, physical: { ...def.physical, pan_max_deg: range.pan, tilt_max_deg: range.tilt } } as never) : (def as never)],
     fixtures: [
       {
         id: 1,

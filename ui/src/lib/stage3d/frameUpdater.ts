@@ -5,7 +5,8 @@
 // core's; only the length drawn and the strobe shape are choices of the view.
 
 import { FLAG_HAS_SPACE_BEAM, LOOK_FIELDS, strobeOn } from '../stage';
-import type { SceneDescription } from './sceneBuilder';
+import { PIVOT_M } from './parts';
+import { viewColumnsFlat, type SceneDescription } from './sceneBuilder';
 
 const N = LOOK_FIELDS.length;
 const F = Object.fromEntries(LOOK_FIELDS.map((k, i) => [k, i])) as Record<(typeof LOOK_FIELDS)[number], number>;
@@ -99,5 +100,49 @@ export function updateBeams(
     colors[c] = (looks[o + F.r] ?? 1) * lit;
     colors[c + 1] = (looks[o + F.g] ?? 1) * lit;
     colors[c + 2] = (looks[o + F.b] ?? 1) * lit;
+  }
+}
+
+/**
+ * Writes the yoke and the head of every moving head from the rotations of the
+ * core (`yoke_*`, `head_*`): the yoke turns with pan, the head with tilt on
+ * top of it. `yokes` and `heads` have 16 floats per head. A head that cannot
+ * move, or is in `hidden` (a drag in progress), is collapsed to nothing.
+ */
+export function updateParts(
+  looks: Float32Array,
+  scene: SceneDescription,
+  yokes: Float32Array,
+  heads: Float32Array,
+  hidden?: ReadonlySet<number>,
+): void {
+  const yokeAt = F.yoke_0;
+  const headAt = F.head_0;
+  for (let i = 0; i < scene.count; i++) {
+    const m = i * 16;
+    const o = i * N;
+    if (!scene.moving[i] || hidden?.has(scene.fixtures[i] ?? -1) || o + N > looks.length) {
+      yokes.fill(0, m, m + 16);
+      heads.fill(0, m, m + 16);
+      continue;
+    }
+    const sc = scene.scales[i] ?? 1;
+    const ax = scene.anchors[i * 3] ?? 0;
+    const ay = scene.anchors[i * 3 + 1] ?? 0;
+    const az = scene.anchors[i * 3 + 2] ?? 0;
+    const yoke = viewColumnsFlat(looks, o + yokeAt);
+    const head = viewColumnsFlat(looks, o + headAt);
+    for (let k = 0; k < 9; k++) {
+      yokes[m + Math.floor(k / 3) * 4 + (k % 3)] = (yoke[k] ?? 0) * sc;
+      heads[m + Math.floor(k / 3) * 4 + (k % 3)] = (head[k] ?? 0) * sc;
+    }
+    yokes[m + 15] = heads[m + 15] = 1;
+    yokes[m + 12] = ax;
+    yokes[m + 13] = ay;
+    yokes[m + 14] = az;
+    // The head turns about the tilt axis, along the pan axis (the yoke's y) from the mounting point.
+    heads[m + 12] = ax + (yoke[3] ?? 0) * PIVOT_M * sc;
+    heads[m + 13] = ay + (yoke[4] ?? 0) * PIVOT_M * sc;
+    heads[m + 14] = az + (yoke[5] ?? 0) * PIVOT_M * sc;
   }
 }

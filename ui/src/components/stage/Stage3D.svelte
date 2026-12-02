@@ -11,8 +11,9 @@
   import { StageDecoder, type StageHeadInfo } from '../../lib/core';
   import { LOOK_FIELDS } from '../../lib/stage';
   import { buildScene, type SceneDescription } from '../../lib/stage3d/sceneBuilder';
-  import { updateBeams } from '../../lib/stage3d/frameUpdater';
+  import { updateBeams, updateParts } from '../../lib/stage3d/frameUpdater';
   import { rememberCamera, rememberedCamera } from '../../lib/stage3d/cameraMemory';
+  import { baseGeometry, clampGeometry, headGeometry, yokeGeometry } from '../../lib/stage3d/parts';
   import { pointCommands } from '../../lib/stage3d/pointing';
   import { changed, rotateEdit, translateEdit } from '../../lib/stage3d/placementEdit';
   import { BUDGET, loadQuality, saveQuality, type Quality } from '../../lib/stage3d/quality';
@@ -134,10 +135,12 @@
     let T: Three;
     let OrbitControls: typeof import('three/examples/jsm/controls/OrbitControls.js').OrbitControls;
     let TransformControls: typeof import('three/examples/jsm/controls/TransformControls.js').TransformControls;
+    let mergeGeometries: typeof import('three/examples/jsm/utils/BufferGeometryUtils.js').mergeGeometries;
     try {
       T = await import('three');
       ({ OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js'));
       ({ TransformControls } = await import('three/examples/jsm/controls/TransformControls.js'));
+      ({ mergeGeometries } = await import('three/examples/jsm/utils/BufferGeometryUtils.js'));
     } catch {
       if (!cancelled()) failure = 'The 3D view could not be loaded.';
       return;
@@ -219,9 +222,10 @@
       orbit.update();
     } else setPreset('foh');
 
-    // ---- the heads: two instanced meshes, two draw calls whatever the count ----
-    const bodyGeo = new T.BoxGeometry(1, 1, 1);
-    const bodyMat = new T.MeshLambertMaterial({ color: 0xffffff });
+    // ---- the heads: instanced meshes (the body or base, the clamp, the yoke, the head and the beams): a draw call each whatever the count ----
+    const merge = (list: THREE_NS.BufferGeometry[]) => mergeGeometries(list);
+    const partGeos = [baseGeometry(T), clampGeometry(T, merge), yokeGeometry(T, merge), headGeometry(T, merge)];
+    const bodyMat = new T.MeshLambertMaterial({ vertexColors: true });
     const coneGeo = new T.ConeGeometry(1, 1, 24, 1, true);
     coneGeo.translate(0, -0.5, 0); // apex at the origin, base at y = -1
     const pos = coneGeo.getAttribute('position');
@@ -233,45 +237,62 @@
     coneGeo.setAttribute('color', new T.BufferAttribute(shade, 3));
     const beamMat = new T.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
     let bodies: THREE_NS.InstancedMesh | null = null;
+    // The clamp (hung fixtures), the yoke and the head (moving heads).
+    let clamps: THREE_NS.InstancedMesh | null = null;
+    let yokes: THREE_NS.InstancedMesh | null = null;
+    let headMeshes: THREE_NS.InstancedMesh | null = null;
+    const solids = () => [bodies, clamps, yokes, headMeshes].filter((m): m is THREE_NS.InstancedMesh => m !== null);
     let beams: THREE_NS.InstancedMesh | null = null;
     const hidden = new Set<number>();
-    const PLAIN = new T.Color(0x6b7280);
-    const PICKED = new T.Color(0xf5a524);
+    const PLAIN = new T.Color(1, 1, 1);
+    const PICKED = new T.Color(1.5, 1.0, 0.25);
 
     rebuild = () => {
       hidden.clear();
-      for (const m of [bodies, beams]) {
+      for (const m of [...solids(), beams]) {
         if (m) {
           three.remove(m);
           m.dispose();
         }
       }
-      bodies = beams = null;
+      bodies = clamps = yokes = headMeshes = beams = null;
       if (!scene.count) {
         dirty = true;
         return;
       }
-      bodies = new T.InstancedMesh(bodyGeo, bodyMat, scene.count);
+      const make = (geo: THREE_NS.BufferGeometry) => {
+        const m = new T.InstancedMesh(geo, bodyMat, scene.count);
+        m.instanceColor = new T.InstancedBufferAttribute(new Float32Array(scene.count * 3), 3);
+        m.frustumCulled = false;
+        return m;
+      };
+      bodies = make(partGeos[0]!);
       bodies.instanceMatrix.array.set(scene.bodyMatrices);
-      bodies.instanceColor = new T.InstancedBufferAttribute(new Float32Array(scene.count * 3), 3);
+      clamps = make(partGeos[1]!);
+      clamps.instanceMatrix.array.set(scene.clampMatrices);
+      yokes = make(partGeos[2]!);
+      headMeshes = make(partGeos[3]!);
+      // Yokes and heads are written with every frame (the core gives their turn); dark until then.
+      yokes.instanceMatrix.array.fill(0);
+      headMeshes.instanceMatrix.array.fill(0);
       beams = new T.InstancedMesh(coneGeo, beamMat, scene.count);
       beams.instanceColor = new T.InstancedBufferAttribute(new Float32Array(scene.count * 3), 3);
       beams.frustumCulled = false;
-      bodies.frustumCulled = false;
-      three.add(bodies, beams);
+      three.add(...solids(), beams);
       paintSelection?.();
       stale = true;
       dirty = true;
     };
     paintSelection = () => {
-      const m = bodies;
-      const arr = m?.instanceColor?.array as Float32Array | undefined;
-      if (!m || !arr) return;
-      scene.fixtures.forEach((f, i) => {
-        const c = selected.has(f) ? PICKED : PLAIN;
-        arr.set([c.r, c.g, c.b], i * 3);
-      });
-      m.instanceColor!.needsUpdate = true;
+      for (const m of solids()) {
+        const arr = m.instanceColor?.array as Float32Array | undefined;
+        if (!arr) continue;
+        scene.fixtures.forEach((f, i) => {
+          const c = selected.has(f) ? PICKED : PLAIN;
+          arr.set([c.r, c.g, c.b], i * 3);
+        });
+        m.instanceColor!.needsUpdate = true;
+      }
       dirty = true;
     };
     rebuild();
@@ -356,6 +377,12 @@
         const start = selectedPlacements();
         drag = { start, origin: pivot.position.clone(), base: Float32Array.from(bodies?.instanceMatrix.array ?? []) };
         for (const p of start) hidden.add(p.fixture);
+        // The clamps stay behind otherwise: they are collapsed with the ghost (the yokes and heads follow `hidden`).
+        const c = clamps?.instanceMatrix.array as Float32Array | undefined;
+        scene.fixtures.forEach((f, i) => {
+          if (hidden.has(f)) c?.fill(0, i * 16, i * 16 + 16);
+        });
+        if (clamps) clamps.instanceMatrix.needsUpdate = true;
         return;
       }
       const d = drag;
@@ -407,7 +434,10 @@
       const r = canvas.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const hit = bodies ? ray.intersectObject(bodies, false)[0] : undefined;
+      // Any part of a fixture picks it (a yoke or a head only where there is one).
+      const hit = ray
+        .intersectObjects([bodies, yokes, headMeshes].filter((m): m is THREE_NS.InstancedMesh => m !== null), false)
+        .find((h) => h.instanceId !== undefined && (h.object === bodies || scene.moving[h.instanceId]));
       const fixture = hit?.instanceId === undefined ? undefined : scene.fixtures[hit.instanceId];
       if (fixture === undefined) {
         if (pointing && canPoint) {
@@ -486,6 +516,11 @@
       if (!dirty && !strobing) return;
       dirty = false;
       last = now;
+      if (looks && yokes && headMeshes) {
+        updateParts(looks, scene, yokes.instanceMatrix.array as Float32Array, headMeshes.instanceMatrix.array as Float32Array, hidden);
+        yokes.instanceMatrix.needsUpdate = true;
+        headMeshes.instanceMatrix.needsUpdate = true;
+      }
       if (looks && beams) {
         const colors = beams.instanceColor!;
         updateBeams(looks, scene, beams.instanceMatrix.array as Float32Array, colors.array as Float32Array, now, hidden);
@@ -533,8 +568,8 @@
       gizmo.detach();
       gizmo.dispose();
       orbit.dispose();
-      for (const m of [bodies, beams]) m?.dispose();
-      bodyGeo.dispose();
+      for (const m of [...solids(), beams]) m?.dispose();
+      for (const g of partGeos) g.dispose();
       coneGeo.dispose();
       bodyMat.dispose();
       beamMat.dispose();

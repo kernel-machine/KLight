@@ -67,6 +67,8 @@ export interface StageHeadInfo {
   roll_deg: number;
   /** Where this head sits from the mounting point of its fixture, in stage axes (cells of a multi-head fixture). */
   cell_offset_space_m: number[];
+  /** Has a pan or tilt range: the 3D view draws a yoke and a head that turn. */
+  moving: boolean;
   /** Mounting point, turn of the body (3×3 by rows) and its size, from the core. */
   pose: { position: number[]; rotation: number[][]; body_m: number[] };
   /** Forward axis seen from above `[x, y]` (where tilt leans the beam at pan 0); shorter as it turns vertical. */

@@ -976,6 +976,7 @@ impl StageView {
                     "pitch_deg": h.pitch_deg,
                     "roll_deg": h.roll_deg,
                     "cell_offset_space_m": h.cell_offset_m,
+                    "moving": h.moving,
                     "pose": {
                         "position": h.pose.position,
                         "rotation": h.pose.rotation,

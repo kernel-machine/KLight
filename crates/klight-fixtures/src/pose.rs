@@ -95,6 +95,17 @@ pub fn fixture_pose(placement: &StagePlacement, physical: Option<&Physical>) -> 
     }
 }
 
+/// The two turning parts of a moving head, as rotations into the frame of
+/// the stage (SPEC §7.8): the yoke, turned by `pan_deg` about the pan axis,
+/// and the head, which the yoke carries and tilts by `tilt_deg`. The `z` axis
+/// of the head frame is the beam, so the head's third column is the
+/// direction of [`crate::beam_in_space`].
+pub fn head_frames(pose: &Pose, pan_deg: f32, tilt_deg: f32) -> (Mat3, Mat3) {
+    let yoke = mul(&pose.rotation, &angles_to_matrix(pan_deg, 0.0, 0.0));
+    let head = mul(&yoke, &angles_to_matrix(0.0, -tilt_deg, 0.0));
+    (yoke, head)
+}
+
 /// `count` points evenly spaced from `start` to `end`, both included: heads
 /// spread along a truss. One point is placed at `start`; none gives none.
 /// Spacing along a line that is not finite gives the start for all.
@@ -387,6 +398,47 @@ mod tests {
             let t = mul(&m, &[[m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]]);
             for (row, id) in t.iter().zip(&IDENTITY) {
                 prop_assert!(near3(*row, *id));
+            }
+        }
+    }
+
+    #[test]
+    fn the_head_frame_points_its_z_axis_along_the_beam() {
+        use crate::beam::beam_in_space;
+        use crate::decode::HeadLook;
+        for mount in [Mount::Hung, Mount::Standing] {
+            let p = StagePlacement {
+                fixture: klight_model::FixtureId(1),
+                x_m: 1.0,
+                y_m: 2.0,
+                height_m: 5.0,
+                rotation_deg: 30.0,
+                mount,
+                pitch_deg: 10.0,
+                roll_deg: -20.0,
+            };
+            let pose = fixture_pose(&p, None);
+            for (pan, tilt) in [(0.0, 0.0), (40.0, 60.0), (-120.0, -35.0), (200.0, 100.0)] {
+                let (yoke, head) = head_frames(&pose, pan, tilt);
+                let look = HeadLook {
+                    pan_deg: Some(pan),
+                    tilt_deg: Some(tilt),
+                    ..HeadLook::default()
+                };
+                let dir = beam_in_space(&p, &look).unwrap().direction;
+                let z = [head[0][2], head[1][2], head[2][2]];
+                assert!(
+                    (0..3).all(|k| (z[k] - dir[k]).abs() < 1e-4),
+                    "{z:?} {dir:?}"
+                );
+                // The yoke does not tilt: its z axis is the pan axis.
+                let pan_axis = [
+                    pose.rotation[0][2],
+                    pose.rotation[1][2],
+                    pose.rotation[2][2],
+                ];
+                let yz = [yoke[0][2], yoke[1][2], yoke[2][2]];
+                assert!((0..3).all(|k| (yz[k] - pan_axis[k]).abs() < 1e-4));
             }
         }
     }

@@ -22,7 +22,9 @@ pub use convert::{
     Converter, Ignored, Resolved,
 };
 pub use decode::{decode_head, HeadLook};
-pub use pose::{angles_to_matrix, fixture_pose, layout_line, matrix_to_angles, Mat3, Pose};
+pub use pose::{
+    angles_to_matrix, fixture_pose, head_frames, layout_line, matrix_to_angles, Mat3, Pose,
+};
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};

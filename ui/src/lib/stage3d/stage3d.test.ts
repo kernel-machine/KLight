@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { StageDecoder } from '../core';
-import { updateBeams, BEAM_LENGTH_M } from './frameUpdater';
+import { updateBeams, updateParts, BEAM_LENGTH_M } from './frameUpdater';
 import { changed, mul9, rotateEdit, translateEdit } from './placementEdit';
 import { forgetCamera, rememberCamera, rememberedCamera } from './cameraMemory';
 import { pointCommands } from './pointing';
@@ -21,17 +21,33 @@ describe('sceneBuilder', () => {
   it('lays a head out in view axes (y up) from the pose of the core', () => {
     const { scene } = lit();
     expect(scene.count).toBe(1);
+    expect(scene.moving).toEqual([true]);
     expect(Array.from(scene.positions)).toEqual([3, 5, 2]);
-    // A hung head: its body hangs down from the mounting point, 0.35 m high by default.
+    // A moving head: a flat base block at the mounting point; a hung one hangs below it.
     const m = scene.bodyMatrices;
-    expect(near(m[13] ?? 0, 5 - 0.175)).toBe(true);
+    expect(near(m[13] ?? 0, 5 - 0.04)).toBe(true);
     expect(near(m[12] ?? 0, 3) && near(m[14] ?? 0, 2)).toBe(true);
-    expect(near(m[0] ?? 0, -0.3) || near(m[0] ?? 0, 0.3)).toBe(true);
+    expect(near(Math.abs(m[0] ?? 0), 0.34)).toBe(true);
   });
 
-  it('a standing head has its body above the mounting point', () => {
-    const { scene } = lit({ mount: 'Standing' });
-    expect((scene.bodyMatrices[13] ?? 0) > 5).toBe(true);
+  it('a fixture that cannot move keeps its whole body, hanging from the mounting point', () => {
+    const d = new StageDecoder(show(true, {}, { pan: 0, tilt: 0 }));
+    const scene = buildScene(d.heads());
+    expect(scene.moving).toEqual([false]);
+    expect(near(scene.bodyMatrices[13] ?? 0, 5 - 0.175)).toBe(true);
+  });
+
+  it('a hung head has a clamp above its mounting point, a standing one has none', () => {
+    const hung = lit().scene;
+    // The clamp is at the mounting point and its stem goes up (the model's -y is the truss side).
+    expect(near(hung.clampMatrices[13] ?? 0, 5)).toBe(true);
+    expect((hung.clampMatrices[5] ?? 0) < 0 || (hung.clampMatrices[4] ?? 0) < 0 || (hung.clampMatrices[6] ?? 0) < 0).toBe(true);
+    // Its model axis +y (the beam side) points down in the view; the clamp lies on the opposite side.
+    expect(near(hung.clampMatrices[5] ?? 0, -1)).toBe(true);
+    const standing = lit({ mount: 'Standing' }).scene;
+    expect(Array.from(standing.clampMatrices).every((v) => v === 0)).toBe(true);
+    // A standing head's model axis +y points up.
+    expect((standing.bodyMatrices[13] ?? 0) > 5).toBe(true);
   });
 
   it('a head hung on its side has a body that stretches along the floor', () => {
@@ -41,6 +57,54 @@ describe('sceneBuilder', () => {
 
   it('is empty for no heads', () => {
     expect(buildScene([]).count).toBe(0);
+  });
+});
+
+describe('moving parts', () => {
+  const parts = (placement: Partial<import('../protocol').StagePlacement>, bytes: number[]) => {
+    const { scene, looks } = lit(placement, bytes);
+    const yokes = new Float32Array(16);
+    const heads = new Float32Array(16);
+    updateParts(looks, scene, yokes, heads);
+    return { scene, yokes, heads };
+  };
+  // Pan and tilt channels: 128 is the center (0°) of a 540° / 270° range.
+  const axisOf = (m: Float32Array) => [m[4] ?? 0, m[5] ?? 0, m[6] ?? 0];
+
+  it('a hung head at the center points its head down, from below its base', () => {
+    const { heads, yokes } = parts({}, [255, 255, 0, 0, 128, 128]);
+    expect(near(axisOf(heads)[1] ?? 0, -1)).toBe(true);
+    expect(near(axisOf(yokes)[1] ?? 0, -1)).toBe(true);
+    // The tilt axis is below the mounting point, along the pan axis.
+    expect((heads[13] ?? 5) < 5).toBe(true);
+    expect(near(yokes[13] ?? 0, 5)).toBe(true);
+  });
+
+  it('a standing head points up, so hung and standing differ', () => {
+    const { heads } = parts({ mount: 'Standing' }, [255, 255, 0, 0, 128, 128]);
+    expect(near(axisOf(heads)[1] ?? 0, 1)).toBe(true);
+    expect((heads[13] ?? 5) > 5).toBe(true);
+  });
+
+  it('the head follows the tilt and the yoke does not', () => {
+    // Tilt +45°: DMX 128 + 45/270*255 ≈ 170.
+    const { heads, yokes } = parts({}, [255, 255, 0, 0, 128, 170]);
+    expect((axisOf(heads)[1] ?? 0) > -0.9).toBe(true);
+    expect(near(Math.hypot(...axisOf(heads)), 1)).toBe(true);
+    expect(near(axisOf(yokes)[1] ?? 0, -1)).toBe(true);
+  });
+
+  it('a fixture that cannot move has no yoke or head, nor has one being dragged', () => {
+    const d = new StageDecoder(show(true, {}, { pan: 0, tilt: 0 }));
+    d.setFrame(1, Uint8Array.from([255, 255, 0, 0, 0, 0]));
+    d.decode();
+    const y = new Float32Array(16).fill(1);
+    const h = new Float32Array(16).fill(1);
+    updateParts(d.looks(), buildScene(d.heads()), y, h);
+    expect(Array.from(y).every((v) => v === 0) && Array.from(h).every((v) => v === 0)).toBe(true);
+    const { scene, looks } = lit();
+    updateParts(looks, scene, y, h, new Set([1]));
+    expect(Array.from(h).every((v) => v === 0)).toBe(true);
   });
 });
 

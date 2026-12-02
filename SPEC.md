@@ -762,8 +762,13 @@ A plan of the venue seen from above, used only to draw the output (§13
   a level fixture.
 - The placement stores what §17 *3D pointing* needs (position, height, the
   three angles, mounting), but v1 computes no output from it.
-- **3D view.** A second client view of the same data: the heads as bodies
-  with a cone of light, in space, free camera. It is a client like the 2D
+- **3D view.** A second client view of the same data: the heads as simple
+  models with a cone of light, in space, free camera. The models are
+  primitives drawn by the view (no model files): a hung fixture has a clamp
+  on the truss side, so that hung and standing can be told apart at a glance;
+  a moving head has a flat base, a yoke and a head with a light lens that turn
+  with pan and tilt, taken from the core (`head_frames`: the rotations of the
+  yoke and of the head, in the look buffer); any other fixture keeps its box. It is a client like the 2D
   plan: it reads the DMX frames and the show, and edits only by sending
   `PlaceFixtures`; it lives in the UI, never in the engine, and adds nothing
   to the tick loop. Position, orientation, body size, beam origin and
