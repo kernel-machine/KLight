@@ -616,20 +616,12 @@ pub fn pose_matrix(yaw_deg: f32, pitch_deg: f32, roll_deg: f32) -> Vec<f32> {
 /// does not have the right size.
 #[wasm_bindgen]
 pub fn pose_angles(matrix: &[f32], previous: &[f32]) -> Vec<f32> {
-    let m: Vec<f32> = matrix.to_vec();
-    let (Some(r0), Some(r1), Some(r2), Some(prev)) =
-        (m.get(0..3), m.get(3..6), m.get(6..9), previous.get(0..3))
+    let (&[m00, m01, m02, m10, m11, m12, m20, m21, m22], &[yaw, pitch, roll]) = (matrix, previous)
     else {
         return Vec::new();
     };
-    let row = |r: &[f32]| [r.first().copied(), r.get(1).copied(), r.get(2).copied()];
-    let rows = [row(r0), row(r1), row(r2)].map(|r| r.map(|v| v.unwrap_or(0.0)));
-    let p = [
-        prev.first().copied().unwrap_or(0.0),
-        prev.get(1).copied().unwrap_or(0.0),
-        prev.get(2).copied().unwrap_or(0.0),
-    ];
-    klight_fixtures::matrix_to_angles(&rows, p).to_vec()
+    let rows = [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]];
+    klight_fixtures::matrix_to_angles(&rows, [yaw, pitch, roll]).to_vec()
 }
 
 /// `count` points `[x, y, z, …]` evenly spaced from `start` to `end`
@@ -989,6 +981,8 @@ impl StageView {
                         "rotation": h.pose.rotation,
                         "body_m": h.pose.body_m,
                     },
+                    "forward_on_plan": h.pose.forward_on_plan(),
+                    "cell_offset_m": h.pose.cell_offset_on_plan(h.head, h.heads),
                 })
             })
             .collect();
@@ -1204,6 +1198,18 @@ mod tests {
             klight_fixtures::stage::LOOK_FIELDS.len()
         );
         assert!(StageView::from_json("nope").is_err());
+    }
+
+    #[test]
+    fn pose_angles_refuses_inputs_of_the_wrong_size() {
+        let m = pose_matrix(30.0, 20.0, -10.0);
+        let back = pose_angles(&m, &[0.0; 3]);
+        assert_eq!(back.len(), 3);
+        assert!((back[0] - 30.0).abs() < 1e-3 && (back[1] - 20.0).abs() < 1e-3);
+        // A 4×4 matrix, or too many previous angles, give nothing.
+        assert!(pose_angles(&[0.0; 16], &[0.0; 3]).is_empty());
+        assert!(pose_angles(&m, &[0.0; 4]).is_empty());
+        assert!(pose_angles(&m[..8], &[0.0; 3]).is_empty());
     }
 
     #[test]

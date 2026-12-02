@@ -65,14 +65,12 @@
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const hexOf = (l: HeadLook) => colorToHex({ r: l.r * l.intensity, g: l.g * l.intensity, b: l.b * l.intensity });
 
-  /** Where cell `i` of a multi-head fixture is: spread along its width. */
+  /** Where cell `i` of a multi-head fixture is: spread along its width (by the core). */
   function cellPos(h: StageHeadInfo): [number, number] {
     const mx = drag && selected.has(h.fixture) ? drag.dx : 0;
     const my = drag && selected.has(h.fixture) ? drag.dy : 0;
-    if (h.heads <= 1) return [h.x_m + mx, h.y_m + my];
-    const off = (h.head - (h.heads - 1) / 2) * 0.3;
-    const a = (h.rotation_deg * Math.PI) / 180;
-    return [h.x_m + mx + Math.cos(a) * off, h.y_m + my + Math.sin(a) * off];
+    const [ox, oy] = h.cell_offset_m;
+    return [h.x_m + mx + ox, h.y_m + my + oy];
   }
 
   const point = (e: PointerEvent): [number, number] => {
@@ -266,11 +264,12 @@
       ctx.shadowBlur = 0;
       ctx.stroke();
       if (hd.kind === 'MovingHead' || hd.kind === 'Scanner') {
-        // A notch towards its rotation: where tilt leans the beam at pan 0.
-        const a = (hd.rotation_deg * Math.PI) / 180;
+        // A notch towards where tilt leans the beam at pan 0 (from the core
+        // pose); shorter as that axis turns vertical.
+        const [fx, fy] = hd.forward_on_plan;
         ctx.beginPath();
         ctx.moveTo(px, py);
-        ctx.lineTo(px - Math.sin(a) * r * 1.5, py + Math.cos(a) * r * 1.5);
+        ctx.lineTo(px + fx * r * 1.5, py + fy * r * 1.5);
         ctx.stroke();
       }
       ctx.restore();

@@ -64,6 +64,11 @@ describe('the flat buffer of the core', () => {
     const one = new StageDecoder(show(true));
     expect(one.heads()).toMatchObject([{ fixture: 1, name: 'head', kind: 'MovingHead', head: 0, heads: 1, universe: 1, x_m: 3, y_m: 2, mount: 'Hung' }]);
     expect(one.universes()).toEqual([1]);
+    // What the plan draws for its body comes from the core pose.
+    const [h] = one.heads();
+    expect(h.forward_on_plan[0]).toBeCloseTo(0);
+    expect(h.forward_on_plan[1]).toBeCloseTo(1);
+    expect(h.cell_offset_m).toEqual([0, 0]);
   });
 
   it('reads the color, the position and the beam of a head from its DMX', () => {

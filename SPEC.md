@@ -749,7 +749,14 @@ A plan of the venue seen from above, used only to draw the output (§13
   pool of light where the cone meets the floor, an ellipse in metres). At the
   center of pan and tilt the beam leaves along the mount axis: straight down
   for a hung head, straight up for a standing one; tilt leans it towards the
-  heading `rotation + pan`. How long a beam that does not light the floor is
+  heading `rotation + pan` for a standing head and `rotation − pan` for a
+  hung one (it is the standing head turned over, so seen from above its pan
+  turns the other way, as on a real fixture). The beam is the direction in
+  the frame of the head turned by the pose matrix, so the body and the beam
+  of a 3D view always agree, and equivalent writings of a pose give the same
+  beam. A height below the floor is treated as the floor. The marks of the
+  plan that show how a body is turned (where tilt leans the beam at pan 0,
+  where the cells of a multi-head fixture are) also come from the pose. How long a beam that does not light the floor is
   drawn, and how small or faint a pool may get, are choices of the view.
   Pitch and roll turn the whole beam; with both at 0 the result is the one of
   a level fixture.

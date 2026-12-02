@@ -25,7 +25,8 @@ pub const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 /// Where a fixture is: the mounting point, the turn of its body, its size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
-    /// The mounting point (where the yoke or the bracket attaches), `[x, y, z]`.
+    /// The mounting point (where the yoke or the bracket attaches), `[x, y, z]`;
+    /// `z` is never below the floor.
     pub position: [f32; 3],
     /// Turns the frame of the head into the frame of the stage. In the frame
     /// of the head `x` is to the right, `y` forward and `z` along the beam
@@ -34,6 +35,31 @@ pub struct Pose {
     /// Size of the body `[width, depth, height]`, in metres; 0 when the
     /// definition does not say (the view draws a default one).
     pub body_m: [f32; 3],
+}
+
+/// Distance between the cells of a multi-head fixture on the plan, in metres.
+const CELL_SPACING_M: f32 = 0.3;
+
+impl Pose {
+    /// The forward axis of the head seen from above, `[x, y]`: where tilt
+    /// leans the beam at pan 0. Its length is how much of it is seen from
+    /// above (0 when it is vertical).
+    pub fn forward_on_plan(&self) -> [f32; 2] {
+        let [r0, r1, _] = &self.rotation;
+        [r0[1], r1[1]]
+    }
+
+    /// Where cell `head` of `heads` is from the mounting point, seen from
+    /// above, `[x, y]` in metres: the cells are spread along the width of
+    /// the body (its right-hand axis).
+    pub fn cell_offset_on_plan(&self, head: u16, heads: u16) -> [f32; 2] {
+        if heads <= 1 {
+            return [0.0, 0.0];
+        }
+        let off = (f32::from(head) - f32::from(heads - 1) / 2.0) * CELL_SPACING_M;
+        let [r0, r1, _] = &self.rotation;
+        [r0[0] * off, r1[0] * off]
+    }
 }
 
 /// The pose of a placed fixture. `physical` is the one of its definition.
@@ -62,7 +88,8 @@ pub fn fixture_pose(placement: &StagePlacement, physical: Option<&Physical>) -> 
         [mm(p.width_mm), mm(p.depth_mm), mm(p.height_mm)]
     });
     Pose {
-        position: [placement.x_m, placement.y_m, placement.height_m],
+        // Nothing is placed below the floor.
+        position: [placement.x_m, placement.y_m, placement.height_m.max(0.0)],
         rotation,
         body_m,
     }
@@ -247,6 +274,33 @@ mod tests {
                 assert!(near3(*a, *b), "{hung:?} {stand:?}");
             }
         }
+    }
+
+    #[test]
+    fn nothing_is_placed_below_the_floor() {
+        let mut p = placed(Mount::Hung, 0.0, 0.0, 0.0);
+        p.height_m = -1.0;
+        assert!(near(fixture_pose(&p, None).position[2], 0.0));
+    }
+
+    #[test]
+    fn the_plan_shows_where_tilt_leans_and_where_the_cells_are() {
+        // Level, turned 90°: forward is to the left, cells along y.
+        let turned = fixture_pose(&placed(Mount::Standing, 90.0, 0.0, 0.0), None);
+        let [fx, fy] = turned.forward_on_plan();
+        assert!(near(fx, -1.0) && near(fy, 0.0));
+        let [cx, cy] = turned.cell_offset_on_plan(0, 3);
+        assert!(near(cx, 0.0) && near(cy, -0.3));
+        assert_eq!(turned.cell_offset_on_plan(0, 1), [0.0, 0.0]);
+        // Hung on the side of a truss: the forward axis is vertical, so
+        // nothing of it is seen from above.
+        let side = fixture_pose(&placed(Mount::Hung, 0.0, 90.0, 0.0), None);
+        let [fx, fy] = side.forward_on_plan();
+        assert!(near(fx.hypot(fy), 0.0));
+        // A hung head is turned over: its cells run the other way.
+        let hung = fixture_pose(&placed(Mount::Hung, 0.0, 0.0, 0.0), None);
+        let [cx, _] = hung.cell_offset_on_plan(0, 2);
+        assert!(near(cx, 0.15));
     }
 
     #[test]

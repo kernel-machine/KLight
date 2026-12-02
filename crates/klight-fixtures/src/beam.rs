@@ -11,10 +11,10 @@
 //! audience, `z` up from the floor. On the plan a direction of 0° points at
 //! the audience and angles grow clockwise seen from above.
 
-use klight_model::{Mount, StagePlacement};
+use klight_model::StagePlacement;
 
 use crate::decode::HeadLook;
-use crate::pose::{angles_to_matrix, apply};
+use crate::pose::{apply, fixture_pose};
 
 /// Full beam angle of a head with no zoom channel.
 pub const DEFAULT_BEAM_DEG: f32 = 25.0;
@@ -76,8 +76,11 @@ fn wrap360(a: f32) -> f32 {
 ///
 /// At tilt 0, the center of its range, the beam leaves along the mount axis:
 /// straight down for a `Hung` head, straight up for a `Standing` one. Tilt
-/// leans it towards the heading `rotation + pan` (the other way when
-/// negative); past 90° a hung head points above the horizontal.
+/// leans it towards the heading `rotation + pan` for a standing head and
+/// `rotation − pan` for a hung one, which is the standing head turned over
+/// (the other way when negative); past 90° a hung head points above the
+/// horizontal. The beam turns with the body: it is the pose of
+/// [`fixture_pose`] applied to the direction in the frame of the head.
 pub fn beam_in_space(placement: &StagePlacement, look: &HeadLook) -> Option<Beam> {
     if look.pan_deg.is_none() && look.tilt_deg.is_none() {
         return None;
@@ -202,26 +205,20 @@ fn lit_beam(placement: &StagePlacement, look: &HeadLook) -> Option<Beam> {
     {
         return None;
     }
-    let up = match p.mount {
-        Mount::Hung => -1.0,
-        Mount::Standing => 1.0,
-    };
-    // The direction for a level fixture turned by `pan` (the yaw is added
-    // below), then the whole pose: yaw, pitch and roll.
+    // The direction in the frame of the head (pan turns it about the pan
+    // axis, tilt leans it from that axis), then the whole pose: mount, yaw,
+    // pitch and roll. Body and beam share one transform.
+    let pose = fixture_pose(p, None);
     let (pan_sin, pan_cos) = pan.to_radians().sin_cos();
-    let (level, vertical) = tilt.to_radians().sin_cos();
-    let level_dir = [-pan_sin * level, pan_cos * level, up * vertical];
-    let direction = apply(
-        &angles_to_matrix(p.rotation_deg, p.pitch_deg, p.roll_deg),
-        level_dir,
-    );
+    let (lean, along) = tilt.to_radians().sin_cos();
+    let direction = apply(&pose.rotation, [-pan_sin * lean, pan_cos * lean, along]);
     let half = look
         .beam_deg
         .filter(|b| b.is_finite())
         .unwrap_or(DEFAULT_BEAM_DEG)
         / 2.0;
     Some(Beam {
-        origin: [p.x_m, p.y_m, p.height_m.max(0.0)],
+        origin: pose.position,
         direction,
         half_angle_deg: half.clamp(1.0, 80.0),
     })
@@ -266,7 +263,8 @@ impl Beam {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use klight_model::FixtureId;
+    use crate::pose::angles_to_matrix;
+    use klight_model::{FixtureId, Mount};
 
     fn placed(rotation_deg: f32, mount: Mount) -> StagePlacement {
         StagePlacement {
@@ -367,7 +365,11 @@ mod tests {
     fn pan_turns_the_beam_from_the_rotation_of_the_fixture() {
         let b = plan(&placed(0.0, Mount::Hung), &look(0.0, 90.0)).unwrap();
         assert!(near(b.dir_deg, 0.0) && near(b.reach, 1.0), "{b:?}");
+        // A hung head is turned over: seen from above, pan turns it the
+        // other way (rotation − pan).
         let b = plan(&placed(90.0, Mount::Hung), &look(-135.0, 90.0)).unwrap();
+        assert!(near(b.dir_deg, 225.0), "{b:?}");
+        let b = plan(&placed(90.0, Mount::Standing), &look(-135.0, 90.0)).unwrap();
         assert!(near(b.dir_deg, 315.0), "{b:?}");
     }
 
@@ -461,6 +463,59 @@ mod tests {
             let [x, y, z] = b.direction;
             assert!(near(x * x + y * y + z * z, 1.0), "{b:?}");
         }
+    }
+
+    /// The beam in the frame of the head (`x` right, `y` forward, `z` the
+    /// pan axis), as a 3D view turns it with the body.
+    fn in_head_frame(pan: f32, tilt: f32) -> [f32; 3] {
+        let (ps, pc) = pan.to_radians().sin_cos();
+        let (ts, tc) = tilt.to_radians().sin_cos();
+        [-ps * ts, pc * ts, tc]
+    }
+
+    #[test]
+    fn the_beam_turns_with_the_body_of_the_head() {
+        // Regression: a hung head panned its beam the opposite way from the
+        // rotation of its pose, so body and beam disagreed in a 3D view.
+        for mount in [Mount::Hung, Mount::Standing] {
+            for (yaw, pitch, roll) in [(0.0, 0.0, 0.0), (30.0, 20.0, -40.0), (-90.0, 90.0, 0.0)] {
+                let mut p = placed(yaw, mount);
+                p.pitch_deg = pitch;
+                p.roll_deg = roll;
+                let pose = crate::pose::fixture_pose(&p, None);
+                for (pan, tilt) in [(90.0, 45.0), (-37.0, 120.0), (200.0, -30.0)] {
+                    let b = beam_in_space(&p, &look(pan, tilt)).unwrap();
+                    let want = apply(&pose.rotation, in_head_frame(pan, tilt));
+                    assert!(
+                        (0..3).all(|i| near(b.direction[i], want[i])),
+                        "{mount:?} {yaw} {pitch} {roll} {pan} {tilt}: {b:?} vs {want:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn equivalent_writings_give_the_same_beam() {
+        let mut hung = placed(25.0, Mount::Hung);
+        hung.roll_deg = 180.0;
+        let stand = placed(25.0, Mount::Standing);
+        for (pan, tilt) in [(90.0, 45.0), (-150.0, 80.0)] {
+            let a = beam_in_space(&hung, &look(pan, tilt)).unwrap();
+            let b = beam_in_space(&stand, &look(pan, tilt)).unwrap();
+            assert!(
+                (0..3).all(|i| near(a.direction[i], b.direction[i])),
+                "{a:?} {b:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_beam_starts_where_the_body_is() {
+        let mut p = placed(0.0, Mount::Standing);
+        p.height_m = -1.0;
+        let b = beam_in_space(&p, &look(0.0, 0.0)).unwrap();
+        assert_eq!(b.origin, crate::pose::fixture_pose(&p, None).position);
     }
 
     #[test]

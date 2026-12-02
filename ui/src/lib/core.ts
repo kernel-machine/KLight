@@ -69,6 +69,10 @@ export interface StageHeadInfo {
   cell_offset_m: number[];
   /** Mounting point, turn of the body (3×3 by rows) and its size, from the core. */
   pose: { position: number[]; rotation: number[][]; body_m: number[] };
+  /** Forward axis seen from above `[x, y]` (where tilt leans the beam at pan 0); shorter as it turns vertical. */
+  forward_on_plan: [number, number];
+  /** Where this cell is from the mounting point, seen from above, in metres. */
+  cell_offset_m: [number, number];
 }
 
 export async function initCore(): Promise<void> {
