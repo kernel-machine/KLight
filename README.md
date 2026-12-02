@@ -72,7 +72,7 @@ value, it's in the scene. Undo is always one click away.
   console, with its pads lit by the console.
 - **Controllers**: MIDI with *learn*, soft takeover and LED color feedback
   (QLC+ controller profiles).
-- **Outputs**: Enttec DMX USB Pro and Enttec Open DMX, with hot-plug, and Art-Net with node discovery.
+- **Outputs**: Enttec DMX USB Pro (and Mk2, two outputs) and Enttec Open DMX, with hot-plug, and Art-Net with node discovery.
 - **Remote**: open the interface from a tablet or a phone, with permissions
   (full, playback, read-only).
 
