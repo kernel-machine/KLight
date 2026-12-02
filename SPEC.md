@@ -715,10 +715,24 @@ A plan of the venue seen from above, used only to draw the output (§13
 *Stage*): it never changes what is sent to the lights.
 - `StageLayout { width_m, depth_m, fixtures: Vec<StagePlacement> }`: the size
   of the plan in metres (finite, greater than zero).
-- `StagePlacement { fixture, x_m, y_m, height_m, rotation_deg, mount }`: where
-  a patched fixture is on the plan, its mounting height, its rotation on the
-  plan, and whether it is hung or standing. Finite numbers;
-  at most one placement per fixture, and only for patched fixtures.
+- `StagePlacement { fixture, x_m, y_m, height_m, rotation_deg, mount,
+  pitch_deg, roll_deg }`: where a patched fixture is in space and how it is
+  turned. `x_m, y_m, height_m` is the mounting point (where the yoke or the
+  bracket attaches); `mount` (hung or standing) is the base orientation and
+  the three angles are relative to it. Finite numbers; at most one placement
+  per fixture, and only for patched fixtures. Show files before schema 8 have
+  no pitch and roll: they read as 0 and the beam does not change.
+- Orientation: Euler angles in degrees, order yaw (`rotation_deg`) → pitch →
+  roll, each about the axis the previous one left (`R = Rz(yaw) · Rx(pitch) ·
+  Ry(roll)`; `x` right, `y` towards the audience, `z` up). A head hung on the
+  side of a truss is `Hung` with a pitch of 90°. Writings that mean the same
+  pose (`Hung` with a roll of 180° and `Standing`) give the same pose matrix.
+  The core is the only place where angles and matrices are converted
+  (`klight-fixtures::pose`, exposed by `klight-wasm`); going back from a
+  matrix returns the writing closest to the previous angles, so values do not
+  jump at pitch ±90° (gimbal lock). The size of the body comes from the
+  `.qxf` `Physical/Dimensions`. The core also spreads heads evenly along a
+  line (`layout_line`).
 - It is show data: saved with the show, edited only in Design mode, undoable.
   Deleting a fixture removes its placement in the same undo step. A fixture
   with no placement is not drawn.
@@ -734,8 +748,17 @@ A plan of the venue seen from above, used only to draw the output (§13
   pool of light where the cone meets the floor, an ellipse in metres). At the
   center of pan and tilt the beam leaves along the mount axis: straight down
   for a hung head, straight up for a standing one; tilt leans it towards the
-  heading `rotation + pan`. How long a beam that does not light the floor is
+  heading `rotation + pan` for a standing head and `rotation − pan` for a
+  hung one (it is the standing head turned over, so seen from above its pan
+  turns the other way, as on a real fixture). The beam is the direction in
+  the frame of the head turned by the pose matrix, so the body and the beam
+  of a 3D view always agree, and equivalent writings of a pose give the same
+  beam. A height below the floor is treated as the floor. The marks of the
+  plan that show how a body is turned (where tilt leans the beam at pan 0,
+  where the cells of a multi-head fixture are) also come from the pose. How long a beam that does not light the floor is
   drawn, and how small or faint a pool may get, are choices of the view.
+  Pitch and roll turn the whole beam; with both at 0 the result is the one of
+  a level fixture.
 - The placement stores what §17 *3D pointing* needs (position, height,
   rotation, mounting), but v1 computes no output from it.
 

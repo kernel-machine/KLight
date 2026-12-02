@@ -59,6 +59,15 @@ pub struct StagePlacement {
     pub rotation_deg: f32,
     #[serde(default)]
     pub mount: Mount,
+    /// Tilt of the fixture about its right-hand axis, in degrees, applied
+    /// after `rotation_deg` and relative to `mount` (a head hung on the side
+    /// of a truss is `Hung` with 90°). Euler order: yaw (`rotation_deg`),
+    /// then pitch, then roll, each about the axis the previous one left.
+    #[serde(default)]
+    pub pitch_deg: f32,
+    /// Turn of the fixture about its forward axis, in degrees, after the pitch.
+    #[serde(default)]
+    pub roll_deg: f32,
 }
 
 /// Why a stage layout or a placement is refused.
@@ -66,7 +75,7 @@ pub struct StagePlacement {
 pub enum StageError {
     #[error("the stage size must be finite and greater than zero")]
     BadSize,
-    #[error("fixture {0}: the position, height and rotation must be finite numbers")]
+    #[error("fixture {0}: the position, height and angles must be finite numbers")]
     NotFinite(u32),
     #[error("fixture {0} is placed twice")]
     Duplicate(u32),
@@ -85,9 +94,16 @@ pub fn check_size(width_m: f32, depth_m: f32) -> Result<(), StageError> {
 
 impl StagePlacement {
     pub fn check(&self) -> Result<(), StageError> {
-        if [self.x_m, self.y_m, self.height_m, self.rotation_deg]
-            .iter()
-            .all(|v| v.is_finite())
+        if [
+            self.x_m,
+            self.y_m,
+            self.height_m,
+            self.rotation_deg,
+            self.pitch_deg,
+            self.roll_deg,
+        ]
+        .iter()
+        .all(|v| v.is_finite())
         {
             Ok(())
         } else {
@@ -181,6 +197,8 @@ mod tests {
             height_m: 4.0,
             rotation_deg: 0.0,
             mount: Mount::Hung,
+            pitch_deg: 0.0,
+            roll_deg: 0.0,
         }
     }
 
@@ -256,5 +274,27 @@ mod tests {
             serde_json::from_str(r#"{"fixture":1,"x_m":1,"y_m":2,"height_m":3,"rotation_deg":0}"#)
                 .unwrap();
         assert_eq!(p.mount, Mount::Hung);
+    }
+
+    #[test]
+    fn a_show_file_without_pitch_and_roll_reads_them_as_zero() {
+        let p: StagePlacement =
+            serde_json::from_str(r#"{"fixture":1,"x_m":1,"y_m":2,"height_m":3,"rotation_deg":0}"#)
+                .unwrap();
+        assert_eq!((p.pitch_deg, p.roll_deg), (0.0, 0.0));
+    }
+
+    #[test]
+    fn pitch_and_roll_must_be_finite() {
+        let bad = StagePlacement {
+            pitch_deg: f32::NAN,
+            ..at(1, 0.0)
+        };
+        assert_eq!(bad.check(), Err(StageError::NotFinite(1)));
+        let bad = StagePlacement {
+            roll_deg: f32::INFINITY,
+            ..at(1, 0.0)
+        };
+        assert_eq!(bad.check(), Err(StageError::NotFinite(1)));
     }
 }

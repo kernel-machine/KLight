@@ -227,6 +227,7 @@ impl ChannelDef {
 /// Physical properties (ranges used for unit conversions).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(default)]
 pub struct Physical {
     /// Total pan range in degrees (e.g. 540).
     pub pan_max_deg: f32,
@@ -235,6 +236,10 @@ pub struct Physical {
     /// Beam angle range of the zoom, in degrees.
     pub zoom_min_deg: f32,
     pub zoom_max_deg: f32,
+    /// Size of the body in millimetres (0 when the definition does not say).
+    pub width_mm: f32,
+    pub height_mm: f32,
+    pub depth_mm: f32,
 }
 
 /// A head: a group of channels of a multi-cell fixture (indices into `ModeDef::channels`).

@@ -17,7 +17,7 @@ async function drive(page: Page, opts: { place: boolean; red: number }) {
     const f = show.fixtures.filter((x) => x.name.startsWith('RGB Par')).at(-1);
     if (!f) throw new Error('no RGB Par patched');
     const commands: unknown[] = [];
-    if (place) commands.push({ type: 'place_fixtures', placements: [{ fixture: f.id, x_m: 4, y_m: 3, height_m: 5, rotation_deg: 0, mount: 'Hung' }] });
+    if (place) commands.push({ type: 'place_fixtures', placements: [{ fixture: f.id, x_m: 4, y_m: 3, height_m: 5, rotation_deg: 0, mount: 'Hung', pitch_deg: 0, roll_deg: 0 }] });
     commands.push({ type: 'set_channel', universe: f.universe, address: f.address, value: red });
     let id = 1000;
     for (const command of commands) {

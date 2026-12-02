@@ -15,4 +15,8 @@ tilt_max_deg: number,
 /**
  * Beam angle range of the zoom, in degrees.
  */
-zoom_min_deg: number, zoom_max_deg: number, };
+zoom_min_deg: number, zoom_max_deg: number, 
+/**
+ * Size of the body in millimetres (0 when the definition does not say).
+ */
+width_mm: number, height_mm: number, depth_mm: number, };

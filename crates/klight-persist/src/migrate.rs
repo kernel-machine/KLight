@@ -13,7 +13,7 @@ type Migration = fn(Value) -> Result<Value, String>;
 
 /// `MIGRATIONS[i]` migrates from version `i` to `i + 1`.
 const MIGRATIONS: &[Migration] = &[
-    v0_to_v1, v1_to_v2, v2_to_v3, v3_to_v4, v4_to_v5, v5_to_v6, v6_to_v7,
+    v0_to_v1, v1_to_v2, v2_to_v3, v3_to_v4, v4_to_v5, v5_to_v6, v6_to_v7, v7_to_v8,
 ];
 
 /// Version 0: pre-release files without `schema_version` and with
@@ -42,6 +42,24 @@ fn v1_to_v2(mut v: Value) -> Result<Value, String> {
 fn v2_to_v3(mut v: Value) -> Result<Value, String> {
     let obj = v.as_object_mut().ok_or("show is not a JSON object")?;
     obj.insert("schema_version".into(), Value::from(3));
+    Ok(v)
+}
+
+/// Version 8 gives every stage placement a pitch and a roll (SPEC §7.8): the
+/// existing ones are level, so both are 0 and their beams do not change.
+fn v7_to_v8(mut v: Value) -> Result<Value, String> {
+    let obj = v.as_object_mut().ok_or("show is not a JSON object")?;
+    let placements = obj
+        .get_mut("stage")
+        .and_then(|s| s.get_mut("fixtures"))
+        .and_then(Value::as_array_mut);
+    for p in placements.into_iter().flatten() {
+        if let Some(p) = p.as_object_mut() {
+            p.entry("pitch_deg").or_insert_with(|| Value::from(0.0));
+            p.entry("roll_deg").or_insert_with(|| Value::from(0.0));
+        }
+    }
+    obj.insert("schema_version".into(), Value::from(8));
     Ok(v)
 }
 

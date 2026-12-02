@@ -28,6 +28,11 @@ describe('stage layout commands', () => {
     expect(c?.placements).toEqual([{ ...newPlacement(1, 2, 2), rotation_deg: 45 }]);
   });
 
+  it('edits pitch and roll of the whole selection in one command', () => {
+    const c = editCommand(show, new Set([1, 2]), { pitch_deg: 90, roll_deg: -15 });
+    expect(c?.placements.map((p) => [p.pitch_deg, p.roll_deg])).toEqual([[90, -15], [90, -15]]);
+  });
+
   it('lists what is not on the plan', () => {
     expect(unplacedFixtures(show)).toEqual([{ id: 3, name: 'f3' }]);
   });
@@ -37,7 +42,7 @@ describe('stage layout commands', () => {
     const layout = { width: 2, height: 2, positions: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }] };
     const c = placeGroupCommand(show, group, layout, { x: 1, y: 1 }, 2);
     expect(c?.placements).toEqual([
-      { fixture: 2, x_m: 1, y_m: 1, height_m: 7, rotation_deg: 90, mount: 'Standing' },
+      { fixture: 2, x_m: 1, y_m: 1, height_m: 7, rotation_deg: 90, mount: 'Standing', pitch_deg: 0, roll_deg: 0 },
       newPlacement(3, 3, 1),
     ]);
   });

@@ -600,6 +600,47 @@ pub fn artnet_universe_for_node(node_outputs: &[u16], current: i32) -> i32 {
     klight_model::artnet::universe_for_node(node_outputs, current).map_or(-1, i32::from)
 }
 
+/// The 3×3 rotation matrix (9 floats, by rows) of a yaw, pitch and roll in
+/// degrees (SPEC §7.8). The only place the Euler angles are turned into a pose.
+#[wasm_bindgen]
+pub fn pose_matrix(yaw_deg: f32, pitch_deg: f32, roll_deg: f32) -> Vec<f32> {
+    klight_fixtures::angles_to_matrix(yaw_deg, pitch_deg, roll_deg)
+        .iter()
+        .flatten()
+        .copied()
+        .collect()
+}
+
+/// `[yaw, pitch, roll]` in degrees of a rotation matrix (9 floats, by rows),
+/// the writing closest to `previous` (three angles). Empty when the input
+/// does not have the right size.
+#[wasm_bindgen]
+pub fn pose_angles(matrix: &[f32], previous: &[f32]) -> Vec<f32> {
+    let (&[m00, m01, m02, m10, m11, m12, m20, m21, m22], &[yaw, pitch, roll]) = (matrix, previous)
+    else {
+        return Vec::new();
+    };
+    let rows = [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]];
+    klight_fixtures::matrix_to_angles(&rows, [yaw, pitch, roll]).to_vec()
+}
+
+/// `count` points `[x, y, z, …]` evenly spaced from `start` to `end`
+/// (3 floats each, both included): heads spread along a truss.
+#[wasm_bindgen]
+pub fn layout_line(count: u32, start: &[f32], end: &[f32]) -> Vec<f32> {
+    let point = |v: &[f32]| {
+        [
+            v.first().copied().unwrap_or(0.0),
+            v.get(1).copied().unwrap_or(0.0),
+            v.get(2).copied().unwrap_or(0.0),
+        ]
+    };
+    klight_fixtures::layout_line(count.min(10_000) as usize, point(start), point(end))
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 /// Brightness (0..=1) of a linear RGB color, as a matrix that drives the
 /// dimmer reads it: its brightest component.
 #[wasm_bindgen]
@@ -932,6 +973,15 @@ impl StageView {
                     "height_m": h.height_m,
                     "rotation_deg": h.rotation_deg,
                     "mount": h.mount,
+                    "pitch_deg": h.pitch_deg,
+                    "roll_deg": h.roll_deg,
+                    "pose": {
+                        "position": h.pose.position,
+                        "rotation": h.pose.rotation,
+                        "body_m": h.pose.body_m,
+                    },
+                    "forward_on_plan": h.pose.forward_on_plan(),
+                    "cell_offset_m": h.pose.cell_offset_on_plan(h.head, h.heads),
                 })
             })
             .collect();
@@ -1137,6 +1187,18 @@ mod tests {
             klight_fixtures::stage::LOOK_FIELDS.len()
         );
         assert!(StageView::from_json("nope").is_err());
+    }
+
+    #[test]
+    fn pose_angles_refuses_inputs_of_the_wrong_size() {
+        let m = pose_matrix(30.0, 20.0, -10.0);
+        let back = pose_angles(&m, &[0.0; 3]);
+        assert_eq!(back.len(), 3);
+        assert!((back[0] - 30.0).abs() < 1e-3 && (back[1] - 20.0).abs() < 1e-3);
+        // A 4×4 matrix, or too many previous angles, give nothing.
+        assert!(pose_angles(&[0.0; 16], &[0.0; 3]).is_empty());
+        assert!(pose_angles(&m, &[0.0; 4]).is_empty());
+        assert!(pose_angles(&m[..8], &[0.0; 3]).is_empty());
     }
 
     #[test]

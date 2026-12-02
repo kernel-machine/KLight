@@ -16,6 +16,7 @@ use klight_model::{
 use crate::beam::{beam_in_space, Beam};
 use crate::convert::Converter;
 use crate::decode::{decode_head, HeadLook};
+use crate::pose::{fixture_pose, Pose};
 use crate::profile::FixtureProfile;
 
 const FRAME: usize = 512;
@@ -65,6 +66,10 @@ pub struct StageHead {
     pub height_m: f32,
     pub rotation_deg: f32,
     pub mount: Mount,
+    pub pitch_deg: f32,
+    pub roll_deg: f32,
+    /// Where the head is and how it is turned (SPEC §7.8).
+    pub pose: Pose,
 }
 
 struct Entry {
@@ -152,6 +157,9 @@ impl StageDecoder {
                     height_m: p.height_m,
                     rotation_deg: p.rotation_deg,
                     mount: p.mount,
+                    pitch_deg: p.pitch_deg,
+                    roll_deg: p.roll_deg,
+                    pose: fixture_pose(p, Some(&profile.physical)),
                 });
                 d.entries.push(Entry {
                     def: def.clone(),

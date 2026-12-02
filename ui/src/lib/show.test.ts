@@ -10,7 +10,7 @@ const def = {
   kind: 'Other' as const,
   channels: [],
   modes: [{ name: 'm', channels: [0, 1, 2, 3, 4, 5], heads: [], physical: null }],
-  physical: { pan_max_deg: 0, tilt_max_deg: 0, zoom_min_deg: 0, zoom_max_deg: 0 },
+  physical: { pan_max_deg: 0, tilt_max_deg: 0, zoom_min_deg: 0, zoom_max_deg: 0, width_mm: 0, height_mm: 0, depth_mm: 0 },
 };
 
 function show(addresses: number[]): Show {

@@ -365,6 +365,12 @@ fn parse_physical(el: &Element) -> Physical {
         p.pan_max_deg = parse_f32(f.attr("PanMax")).unwrap_or(0.0).max(0.0);
         p.tilt_max_deg = parse_f32(f.attr("TiltMax")).unwrap_or(0.0).max(0.0);
     }
+    if let Some(d) = el.child("Dimensions") {
+        let mm = |name| parse_f32(d.attr(name)).unwrap_or(0.0).max(0.0);
+        p.width_mm = mm("Width");
+        p.height_mm = mm("Height");
+        p.depth_mm = mm("Depth");
+    }
     if let Some(l) = el.child("Lens") {
         p.zoom_min_deg = parse_f32(l.attr("DegreesMin")).unwrap_or(0.0).max(0.0);
         p.zoom_max_deg = parse_f32(l.attr("DegreesMax")).unwrap_or(0.0).max(0.0);
@@ -508,6 +514,25 @@ mod tests {
         assert!(spaced.contains("\"Red \""));
         let d = parse_qxf(&spaced).unwrap();
         assert_eq!(d.modes[0].channels, vec![1, 2, 3, 0]);
+    }
+
+    #[test]
+    fn the_size_of_the_body_is_read_from_the_dimensions() {
+        let with = RGB.replace(
+            "</FixtureDefinition>",
+            "<Physical><Dimensions Weight=\"3\" Width=\"350\" Height=\"500\" Depth=\"250\"/></Physical></FixtureDefinition>",
+        );
+        let d = parse_qxf(&with).unwrap();
+        assert_eq!(
+            (
+                d.physical.width_mm,
+                d.physical.height_mm,
+                d.physical.depth_mm
+            ),
+            (350.0, 500.0, 250.0)
+        );
+        let none = parse_qxf(RGB).unwrap();
+        assert_eq!(none.physical.width_mm, 0.0);
     }
 
     #[test]

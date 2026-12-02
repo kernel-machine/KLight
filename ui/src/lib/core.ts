@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, pose_matrix, pose_angles, layout_line } from './wasm/klight_wasm.js';
 import type {
   InputMapping,
   InputMessage,
@@ -63,6 +63,14 @@ export interface StageHeadInfo {
   height_m: number;
   rotation_deg: number;
   mount: 'Hung' | 'Standing';
+  pitch_deg: number;
+  roll_deg: number;
+  /** Mounting point, turn of the body (3×3 by rows) and its size, from the core. */
+  pose: { position: number[]; rotation: number[][]; body_m: number[] };
+  /** Forward axis seen from above `[x, y]` (where tilt leans the beam at pan 0); shorter as it turns vertical. */
+  forward_on_plan: [number, number];
+  /** Where this cell is from the mounting point, seen from above, in metres. */
+  cell_offset_m: [number, number];
 }
 
 export async function initCore(): Promise<void> {
@@ -550,5 +558,19 @@ export class Matrix {
 function pairs(a: Float32Array): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   for (let i = 0; i + 1 < a.length; i += 2) out.push([a[i]!, a[i + 1]!]);
+  return out;
+}
+
+/** The 3×3 rotation matrix (by rows) of a yaw, pitch and roll in degrees. */
+export const poseMatrix = (yaw: number, pitch: number, roll: number): number[] => Array.from(pose_matrix(yaw, pitch, roll));
+
+/** `[yaw, pitch, roll]` of a rotation matrix, the writing closest to `previous`. */
+export const poseAngles = (matrix: number[], previous: [number, number, number]): number[] => Array.from(pose_angles(new Float32Array(matrix), new Float32Array(previous)));
+
+/** `count` points `[x, y, z]` from `start` to `end`, evenly spaced (heads along a truss). */
+export function layoutLine(count: number, start: [number, number, number], end: [number, number, number]): Array<[number, number, number]> {
+  const flat = layout_line(count, new Float32Array(start), new Float32Array(end));
+  const out: Array<[number, number, number]> = [];
+  for (let i = 0; i + 2 < flat.length; i += 3) out.push([flat[i], flat[i + 1], flat[i + 2]]);
   return out;
 }
