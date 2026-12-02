@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { StageDecoder } from '../core';
 import { updateBeams, BEAM_LENGTH_M } from './frameUpdater';
 import { changed, mul9, rotateEdit, translateEdit } from './placementEdit';
+import { pointCommands } from './pointing';
 import { buildScene } from './sceneBuilder';
 import { show } from './testShow';
 
@@ -155,5 +156,38 @@ describe('the frame budget', () => {
     for (let i = 0; i < runs; i++) updateBeams(many, scene, m, c, i);
     const ms = (performance.now() - t0) / runs;
     expect(ms).toBeLessThan(4);
+  });
+});
+
+describe('pointing', () => {
+  it('aims a hung head at a point on the floor, with angles from the core', () => {
+    const { d } = lit();
+    // The head is at (3, 2), 5 m up: a point 5 m towards the audience is 45° of tilt.
+    const a = d.aim(0, [3, 7, 0]);
+    expect(a && near(a[0], 0) && near(a[1], 45)).toBe(true);
+    // Straight below is the center.
+    const below = d.aim(0, [3, 2, 0]);
+    expect(below && near(below[1], 0)).toBe(true);
+  });
+
+  it('builds one programmer_set per selected head that can reach the point', () => {
+    const { d } = lit();
+    const heads = d.heads();
+    const p = pointCommands(heads, new Set([1]), d, [3, 7, 0]);
+    expect(p.unreachable).toBe(0);
+    expect(p.commands).toHaveLength(1);
+    const c = p.commands[0];
+    expect(c?.type === 'programmer_set' && c.target).toEqual({ type: 'fixture', id: 1 });
+    expect(c?.type === 'programmer_set' && c.value.type === 'position' && near(c.value.tilt, 45)).toBe(true);
+    // Nothing selected: nothing sent.
+    expect(pointCommands(heads, new Set(), d, [3, 7, 0]).commands).toHaveLength(0);
+  });
+
+  it('counts a head that cannot reach the point', () => {
+    const { d } = lit();
+    // Straight up from a hung head: past its tilt range.
+    const p = pointCommands(d.heads(), new Set([1]), d, [3, 2, 20]);
+    expect(p.commands).toHaveLength(0);
+    expect(p.unreachable).toBe(1);
   });
 });

@@ -93,6 +93,93 @@ pub fn beam_of_lit_head(placement: &StagePlacement, look: &HeadLook) -> Option<B
     lit_beam(placement, look)
 }
 
+/// Slack, in degrees, when a pan or tilt is compared with the range of its
+/// channel (a head with no pan can still be aimed straight ahead).
+const RANGE_SLACK_DEG: f32 = 0.5;
+
+/// Pan and tilt, in degrees from the center, that make a head point at
+/// `target` (`[x, y, z]` in metres): the inverse of [`beam_in_space`] (SPEC
+/// §17 *3D pointing*).
+///
+/// `pan_range_deg` and `tilt_range_deg` are the total travel of the channels
+/// (0 for a channel the head does not have: its angle must then come out 0).
+/// A direction has two writings, `(pan, tilt)` and `(pan ± 180°, -tilt)`, and
+/// a wide pan has more; the one inside the ranges and closest to `previous`
+/// is chosen, so the head turns the shortest way. `None` when the target is
+/// at the head itself, a value is not finite, or no writing fits the ranges.
+pub fn solve_pan_tilt(
+    placement: &StagePlacement,
+    pan_range_deg: f32,
+    tilt_range_deg: f32,
+    target: [f32; 3],
+    previous: (f32, f32),
+) -> Option<(f32, f32)> {
+    let p = placement;
+    let finite = [
+        p.rotation_deg,
+        p.pitch_deg,
+        p.roll_deg,
+        p.x_m,
+        p.y_m,
+        p.height_m,
+        pan_range_deg,
+        tilt_range_deg,
+        previous.0,
+        previous.1,
+        target[0],
+        target[1],
+        target[2],
+    ]
+    .iter()
+    .all(|v| v.is_finite());
+    if !finite {
+        return None;
+    }
+    let world = [
+        target[0] - p.x_m,
+        target[1] - p.y_m,
+        target[2] - p.height_m.max(0.0),
+    ];
+    let len = (world[0] * world[0] + world[1] * world[1] + world[2] * world[2]).sqrt();
+    if len < 1e-4 {
+        return None;
+    }
+    // Into the frame of the level fixture: the inverse (transpose) of the pose.
+    let m = angles_to_matrix(p.rotation_deg, p.pitch_deg, p.roll_deg);
+    let col = |c: usize| {
+        let at = |r: usize| m.get(r).and_then(|row| row.get(c)).copied().unwrap_or(0.0);
+        (at(0) * world[0] + at(1) * world[1] + at(2) * world[2]) / len
+    };
+    let (lx, ly, lz) = (col(0), col(1), col(2));
+    let up = match p.mount {
+        Mount::Hung => -1.0,
+        Mount::Standing => 1.0,
+    };
+    let level = lx.hypot(ly);
+    let tilt = level.atan2(up * lz).to_degrees();
+    // Straight along the pan axis: any pan will do, keep the one it has.
+    let pan = if level < 1e-5 {
+        previous.0
+    } else {
+        (-lx).atan2(ly).to_degrees()
+    };
+    let fits = |angle: f32, range: f32| angle.abs() <= range.max(0.0) / 2.0 + RANGE_SLACK_DEG;
+    let mut best: Option<((f32, f32), f32)> = None;
+    for (base_pan, base_tilt) in [(pan, tilt), (pan + 180.0, -tilt)] {
+        for turns in -2..=2 {
+            let (a, b) = (base_pan + 360.0 * turns as f32, base_tilt);
+            if !fits(a, pan_range_deg) || !fits(b, tilt_range_deg) {
+                continue;
+            }
+            let cost = (a - previous.0).abs() + (b - previous.1).abs();
+            if best.is_none_or(|(_, c)| cost < c) {
+                best = Some(((a, b), cost));
+            }
+        }
+    }
+    best.map(|(angles, _)| angles)
+}
+
 fn lit_beam(placement: &StagePlacement, look: &HeadLook) -> Option<Beam> {
     if !look.shutter_open || look.intensity <= 0.0 {
         return None;
@@ -400,5 +487,101 @@ mod tests {
             ..HeadLook::default()
         };
         assert!(beam_in_space(&placed(0.0, Mount::Hung), &l).is_some());
+    }
+
+    fn aims_at(p: &StagePlacement, pan: f32, tilt: f32, target: [f32; 3]) -> bool {
+        let b = beam_in_space(p, &look(pan, tilt)).unwrap();
+        let w = [
+            target[0] - b.origin[0],
+            target[1] - b.origin[1],
+            target[2] - b.origin[2],
+        ];
+        let n = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
+        let dot = (w[0] * b.direction[0] + w[1] * b.direction[1] + w[2] * b.direction[2]) / n;
+        dot > 0.99999
+    }
+
+    #[test]
+    fn the_solved_angles_point_the_beam_at_the_target() {
+        let targets = [
+            [2.0, 3.0, 0.0],
+            [6.0, 1.0, 0.0],
+            [-3.0, 9.0, 0.5],
+            [2.0, 3.5, 1.0],
+            [4.0, 3.0, 8.0],
+        ];
+        let mut solved = 0;
+        for mount in [Mount::Hung, Mount::Standing] {
+            for (rotation, pitch, roll) in [(0.0, 0.0, 0.0), (35.0, 0.0, 0.0), (-120.0, 20.0, 10.0)]
+            {
+                let mut p = placed(rotation, mount);
+                p.pitch_deg = pitch;
+                p.roll_deg = roll;
+                for t in targets {
+                    // A hung head cannot point far above its own height, nor a
+                    // standing one far below: those targets have no solution.
+                    if let Some((pan, tilt)) = solve_pan_tilt(&p, 540.0, 270.0, t, (0.0, 0.0)) {
+                        assert!(aims_at(&p, pan, tilt, t), "{mount:?} {rotation} {t:?}");
+                        solved += 1;
+                    }
+                }
+            }
+        }
+        assert!(solved >= 15, "only {solved} of 30 targets were reachable");
+    }
+
+    #[test]
+    fn straight_below_a_hung_head_is_the_center() {
+        let p = placed(0.0, Mount::Hung);
+        let (pan, tilt) = solve_pan_tilt(&p, 540.0, 270.0, [2.0, 3.0, 0.0], (30.0, 0.0)).unwrap();
+        assert!(near(tilt, 0.0), "{tilt}");
+        // Any pan points straight down: the one it already has is kept.
+        assert!(near(pan, 30.0), "{pan}");
+    }
+
+    #[test]
+    fn a_target_ahead_of_a_hung_head_leans_towards_it() {
+        // 5 m up, 5 m towards the audience: 45°, pan 0 (the heading of tilt).
+        let p = placed(0.0, Mount::Hung);
+        let (pan, tilt) = solve_pan_tilt(&p, 540.0, 270.0, [2.0, 8.0, 0.0], (0.0, 0.0)).unwrap();
+        assert!(near(pan, 0.0) && near(tilt, 45.0), "{pan} {tilt}");
+    }
+
+    #[test]
+    fn the_writing_closest_to_the_previous_angles_is_chosen() {
+        let p = placed(0.0, Mount::Hung);
+        let t = [2.0, 8.0, 0.0];
+        // Coming from the back side of the range it flips instead of spinning.
+        let (pan, tilt) = solve_pan_tilt(&p, 540.0, 270.0, t, (180.0, -45.0)).unwrap();
+        assert!(near(pan, 180.0) && near(tilt, -45.0), "{pan} {tilt}");
+        assert!(aims_at(&p, pan, tilt, t));
+    }
+
+    #[test]
+    fn the_ranges_decide_which_writing_is_reachable() {
+        let p = placed(0.0, Mount::Hung);
+        // Behind the head (towards the stage back), pan ±90° only: the flipped
+        // writing with a negative tilt is the only one inside the ranges.
+        let t = [2.0, -2.0, 0.0];
+        let (pan, tilt) = solve_pan_tilt(&p, 180.0, 270.0, t, (0.0, 0.0)).unwrap();
+        assert!(pan.abs() <= 90.5 && tilt.abs() <= 135.5, "{pan} {tilt}");
+        assert!(aims_at(&p, pan, tilt, t));
+        // Not enough tilt for either writing.
+        assert!(solve_pan_tilt(&p, 180.0, 60.0, t, (0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn a_head_with_no_pan_is_only_aimed_in_its_own_plane() {
+        let p = placed(0.0, Mount::Hung);
+        let ahead = [2.0, 8.0, 0.0];
+        assert!(solve_pan_tilt(&p, 0.0, 270.0, ahead, (0.0, 0.0)).is_some());
+        assert!(solve_pan_tilt(&p, 0.0, 270.0, [8.0, 3.0, 0.0], (0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn nothing_is_solved_for_a_target_at_the_head_or_a_bad_number() {
+        let p = placed(0.0, Mount::Hung);
+        assert!(solve_pan_tilt(&p, 540.0, 270.0, [2.0, 3.0, 5.0], (0.0, 0.0)).is_none());
+        assert!(solve_pan_tilt(&p, 540.0, 270.0, [f32::NAN, 0.0, 0.0], (0.0, 0.0)).is_none());
     }
 }

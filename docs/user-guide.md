@@ -144,6 +144,13 @@ Design mode click a fixture (shift adds to the selection) and use *Move* or
 step. In Show mode the view is read-only. On a touch screen there is no
 gizmo; use the fields above.
 
+**Point the heads at a spot.** Turn on *Point*, click the heads to select
+them (shift adds), then click on the floor: each head that can reach the spot
+turns its pan and tilt to it, taking the shortest way from where it is. It is
+a programmer value like any other (clear it with the programmer), not part of
+the show. A head that cannot reach the spot, or that cannot move, is
+reported and left as it is. It works in Show mode too.
+
 **Keeping it light.** The 3D switch (*Off*, *Low* 15 fps, *High* 30 fps) is
 saved in the browser of each device. On a tablet, a phone or any other
 computer than the one running the engine it starts *Off*: turn it on if the

@@ -531,6 +531,16 @@ export class StageDecoder {
   looks(): Float32Array {
     return this.v.looks();
   }
+  /**
+   * `[pan, tilt]` (degrees from the center) that make the head at index `head`
+   * of `heads()` point at the stage point `[x, y, z]` metres, from where it is
+   * now (the last `decode()`); `null` when it cannot be aimed there. Computed
+   * by the core (SPEC §17 3D pointing), never by the view.
+   */
+  aim(head: number, target: readonly [number, number, number]): [number, number] | null {
+    const a = this.v.aim(head, target[0], target[1], target[2]);
+    return a.length === 2 ? [a[0] ?? 0, a[1] ?? 0] : null;
+  }
   free() {
     this.v.free();
   }

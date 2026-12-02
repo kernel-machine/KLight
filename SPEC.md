@@ -36,7 +36,7 @@ Order of priorities when they conflict:
   gobo projection and imported stage models. The 2D and 3D stage views
   (§7.8, §13) show the output; they never feed back into it.
 - Tracking cue lists, hot backup, Ableton Link, automatic music
-  synchronisation, 3D pointing: see §17 (the architecture must allow for them).
+  synchronisation: see §17 (the architecture must allow for them).
 - User scripts (possibly a WASM sandbox in the future, never JS in the engine).
 - Import of QLC+ `.qxw` workspaces (after v1).
 
@@ -784,6 +784,20 @@ A plan of the venue seen from above, used only to draw the output (§13
   read-only. On a touch screen there is no gizmo: the numeric inspector of
   the Stage panel edits height, yaw, pitch and roll of the selection.
 
+- **3D pointing.** A pure core function `solve_pan_tilt(placement, ranges,
+  target, previous)` is the inverse of the beam computation: the pan and tilt
+  (degrees from the center, in the frame of the show) that make a head point
+  at a point in space. A direction has two writings (`(pan, tilt)` and
+  `(pan ± 180°, -tilt)`, more with a wide pan): it gives the one inside the
+  travel of both channels and closest to the angles the head has now, and
+  nothing when there is none or the head cannot move. The decoder exposes it
+  per head (`StageDecoder::aim`) and `klight-wasm` to the UI. In the 3D view
+  the **Point** tool (any client that may operate) aims the selected heads at
+  a click on the floor, with one `ProgrammerSet` of a `Position` per head: it
+  is an ordinary programmer value, so it is never part of the show, follows
+  the programmer's rules, and a head that cannot reach the point is reported.
+  The areas and their focus (§7.5) keep their own, linear model.
+
 ---
 
 ## 8. Engine (klight-engine-core)
@@ -1405,14 +1419,11 @@ Not to be implemented now, but the v1 choices must not make them hard.
   3. automation: "section type → scenes/effects" rules and per-track
      timelines, as a command source with **lower priority than the operator**.
   Check the licenses of audio analysis libraries (some are GPL/AGPL).
-- **3D pointing**: with the position of the heads in space, "all point here"
-  computes pan/tilt for each one. The areas and their focus (§7.5) would keep
-  their model: only the conversion from the area to pan and tilt changes,
-  from linear in degrees to exact.
+- **3D pointing** (done for the 3D view, §7.8: *Point*): what is left is to
+  use it for the areas and their focus (§7.5): only the conversion from the
+  area to pan and tilt would change, from linear in degrees to exact.
 - Show/timeline with audio, Art-Net/sACN output, `.qxw` import.
-- 3D pointing builds on the pose of §7.8: a pure core function
-  `solve_pan_tilt(pose, target)` would be the inverse of the beam
-  computation. A 3D editor of the venue, haze, shadows and gobo projection
+- 3D pointing builds on the pose of §7.8 (`solve_pan_tilt`). A 3D editor of the venue, haze, shadows and gobo projection
   stay out of scope until decided otherwise.
 
 ---

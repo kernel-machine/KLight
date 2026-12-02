@@ -7,11 +7,12 @@
   // This component is loaded on demand, with three.js, when the view opens.
   import { onDestroy, onMount, untrack } from 'svelte';
   import type * as THREE_NS from 'three';
-  import { app, client, run } from '../../lib/app.svelte';
+  import { app, client, notify, run } from '../../lib/app.svelte';
   import { StageDecoder, type StageHeadInfo } from '../../lib/core';
   import { LOOK_FIELDS } from '../../lib/stage';
   import { buildScene, type SceneDescription } from '../../lib/stage3d/sceneBuilder';
   import { updateBeams } from '../../lib/stage3d/frameUpdater';
+  import { pointCommands } from '../../lib/stage3d/pointing';
   import { changed, rotateEdit, translateEdit } from '../../lib/stage3d/placementEdit';
   import { BUDGET, loadQuality, saveQuality, type Quality } from '../../lib/stage3d/quality';
   import type { StagePlacement } from '../../lib/protocol';
@@ -31,16 +32,20 @@
   let mode = $state<'translate' | 'rotate'>('translate');
   let snap = $state(0.5);
   let ready = $state(false);
+  // "Point": a click on the floor aims the selected heads there (a programmer value, not an edit of the show).
+  let pointing = $state(false);
 
   const show = $derived(app.s.show);
   const plan = $derived({ w: show?.stage.width_m ?? 12, d: show?.stage.depth_m ?? 8 });
   const editable = $derived(app.s.permission === 'full' && app.s.runtime?.state.mode === 'Design');
+  const canPoint = $derived(app.s.connection === 'connected' && app.s.permission !== 'read_only');
   const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
   $effect(() => saveQuality(quality));
-  // Leaving Design mode, or losing the right to edit, drops the selection.
+  // Without the right to edit or to point, nothing stays selected.
   $effect(() => {
-    if (!editable && selected.size) selected = new Set();
+    if (!canPoint) pointing = false;
+    if (!editable && !(pointing && canPoint) && selected.size) selected = new Set();
   });
 
   let decoder: StageDecoder | null = null;
@@ -347,13 +352,17 @@
     canvas.addEventListener('pointerup', (e) => {
       const from = downAt;
       downAt = null;
-      if (!from || !editable || gizmoBusy() || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) return;
+      if (!from || !(editable || (pointing && canPoint)) || gizmoBusy() || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) return;
       const r = canvas.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
       const hit = bodies ? ray.intersectObject(bodies, false)[0] : undefined;
       const fixture = hit?.instanceId === undefined ? undefined : scene.fixtures[hit.instanceId];
       if (fixture === undefined) {
+        if (pointing && canPoint) {
+          pointAt();
+          return;
+        }
         if (!e.shiftKey) selected = new Set();
         return;
       }
@@ -362,6 +371,21 @@
       else next.add(fixture);
       selected = next;
     });
+    /** The point of the floor under the pointer, in stage axes, aimed at by the selected heads. */
+    function pointAt() {
+      const d = decoder;
+      if (!d || selected.size === 0) {
+        notify('Select the heads to point first.', 'info');
+        return;
+      }
+      const hit = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), new T.Vector3());
+      if (!hit) return;
+      const { w, d: depth } = plan;
+      const target: [number, number, number] = [Math.min(Math.max(hit.x, 0), w), Math.min(Math.max(hit.z, 0), depth), 0];
+      const p = pointCommands(heads, selected, d, target);
+      for (const c of p.commands) void run(c);
+      if (p.unreachable) notify(`${p.unreachable} ${p.unreachable === 1 ? 'head cannot' : 'heads cannot'} point there.`, 'warning');
+    }
     const gizmoBusy = () => (gizmo as unknown as { dragging: boolean }).dragging;
 
     // ---- size and the loop ----
@@ -498,6 +522,10 @@
       {#each ['foh', 'top', 'side'] as const as p (p)}
         <button onclick={() => setPreset?.(p)}>{p === 'foh' ? 'FOH' : p === 'top' ? 'Top' : 'Side'}</button>
       {/each}
+      {#if canPoint}
+        <span class="sep"></span>
+        <button class:active={pointing} aria-pressed={pointing} title="Select heads, then click the floor to point them there" onclick={() => (pointing = !pointing)}>Point</button>
+      {/if}
       {#if editable && !touch}
         <span class="sep"></span>
         <button class:active={mode === 'translate'} onclick={() => (mode = 'translate')}>Move</button>

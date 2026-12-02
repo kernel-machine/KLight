@@ -13,7 +13,7 @@ use klight_model::{
     FixtureDefinition, FixtureId, FixtureKind, Mount, Orientation, Show, UniverseId,
 };
 
-use crate::beam::{beam_in_space, beam_of_lit_head, Beam};
+use crate::beam::{beam_in_space, beam_of_lit_head, solve_pan_tilt, Beam};
 use crate::convert::Converter;
 use crate::decode::{decode_head, HeadLook};
 use crate::pose::{fixture_pose, Pose};
@@ -270,6 +270,27 @@ impl StageDecoder {
                 *slot = space;
             }
         }
+    }
+
+    /// Pan and tilt, in degrees from the center, that make head `head` (an
+    /// index of [`heads`](Self::heads)) point at `target` (`[x, y, z]` in
+    /// metres), the way from where it is now being the shortest. `None` when
+    /// the head cannot be aimed there, or cannot move at all (SPEC §17 *3D pointing*).
+    pub fn aim(&self, head: usize, target: [f32; 3]) -> Option<(f32, f32)> {
+        let placement = self.placements.get(head)?;
+        let physical = &self.entries.get(head)?.profile.physical;
+        let look = self.looks.get(head)?;
+        // A head that cannot move (no pan, no tilt) cannot be aimed.
+        if physical.pan_max_deg <= 0.0 && physical.tilt_max_deg <= 0.0 {
+            return None;
+        }
+        solve_pan_tilt(
+            placement,
+            physical.pan_max_deg,
+            physical.tilt_max_deg,
+            target,
+            (look.pan_deg.unwrap_or(0.0), look.tilt_deg.unwrap_or(0.0)),
+        )
     }
 
     pub fn looks(&self) -> &[HeadLook] {
