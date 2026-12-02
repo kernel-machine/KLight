@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, run } from '../../lib/app.svelte';
-  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText } from '../../lib/core';
+  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText, openDmxMaxHz, openDmxRefreshFromText } from '../../lib/core';
   import type { ArtNetNodeInfo, OutputAssignment, OutputKind, SerialPortInfo, Universe } from '../../lib/protocol';
 
   const show = $derived(app.s.show!);
@@ -67,15 +67,15 @@
     setOutput(u, { ...u.output, artnet_universe: typed.value });
   }
 
-  // Empty goes back to the fastest rate; a rate the interface cannot do is refused by the engine and shown below.
+  // Blank goes back to the fastest rate; text the engine would refuse is not sent: the field goes back to the current rate.
   function setRefresh(u: Universe, input: HTMLInputElement) {
     if (!u.output) return;
-    const hz = input.validity.badInput || input.value.trim() === '' ? null : Math.trunc(Number(input.value));
-    if (input.validity.badInput) {
+    const typed = input.validity.badInput ? null : openDmxRefreshFromText(input.value);
+    if (!typed) {
       input.value = String(u.output.refresh_hz ?? '');
       return;
     }
-    setOutput(u, { ...u.output, refresh_hz: hz });
+    setOutput(u, { ...u.output, refresh_hz: typed.value });
   }
 
   function nodeLabel(n: ArtNetNodeInfo) {
@@ -140,9 +140,9 @@
       {#if u.output?.kind === 'OpenDmx'}
         <label class="muted detail">
           Refresh rate
-          <input type="number" aria-label="Refresh rate of universe {u.id}" placeholder="max" value={u.output.refresh_hz ?? ''} min="1" step="1" onchange={(e) => setRefresh(u, e.currentTarget)} />
+          <input type="number" aria-label="Refresh rate of universe {u.id}" placeholder="max" value={u.output.refresh_hz ?? ''} min="1" max={openDmxMaxHz()} step="1" onchange={(e) => setRefresh(u, e.currentTarget)} />
           Hz
-          {#if u.output.refresh_hz == null}<span>(default: the fastest, about 43 Hz)</span>{/if}
+          {#if u.output.refresh_hz == null}<span>(default: the fastest, {openDmxMaxHz()} Hz)</span>{/if}
         </label>
       {/if}
       {#if st}

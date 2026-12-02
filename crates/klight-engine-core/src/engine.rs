@@ -3078,18 +3078,14 @@ fn unbind(widgets: &mut [Widget], gone: &dyn Fn(&ChannelBinding) -> bool) {
     }
 }
 
-/// Refuses an Art-Net assignment the driver could never use (SPEC §9.4),
-/// whichever command brings it into the show.
+/// Refuses an assignment the driver could never use (SPEC §9.4), whichever
+/// command brings it into the show.
 fn check_output(
     output: Option<&klight_model::patch::OutputAssignment>,
 ) -> Result<(), CommandError> {
-    match output {
-        Some(o) if o.kind == klight_model::patch::OutputKind::ArtNet => {
-            klight_model::artnet::check_assignment(o.address.as_deref(), o.artnet_universe)
-                .map_err(CommandError::invalid)
-        }
-        _ => Ok(()),
-    }
+    output
+        .map_or(Ok(()), |o| o.check())
+        .map_err(CommandError::invalid)
 }
 
 fn check_palette(p: &Palette) -> Result<(), CommandError> {

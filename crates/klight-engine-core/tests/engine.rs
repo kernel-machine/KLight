@@ -1786,6 +1786,59 @@ fn artnet_output_of_a_new_universe_is_validated() {
     );
 }
 
+fn open_dmx_output(refresh_hz: Option<u16>) -> Option<OutputAssignment> {
+    Some(OutputAssignment {
+        kind: OutputKind::OpenDmx,
+        serial_number: None,
+        port_hint: None,
+        address: None,
+        artnet_universe: None,
+        refresh_hz,
+    })
+}
+
+#[test]
+fn open_dmx_refresh_rate_is_validated() {
+    let mut e = engine(test_show());
+    for hz in [0, 44, u16::MAX] {
+        assert!(matches!(
+            err(
+                &mut e,
+                0,
+                Command::SetUniverseOutput {
+                    id: U1,
+                    output: open_dmx_output(Some(hz))
+                }
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+        assert!(matches!(
+            err(
+                &mut e,
+                0,
+                Command::AddUniverse {
+                    universe: Universe {
+                        id: UniverseId(90),
+                        name: "U90".into(),
+                        output: open_dmx_output(Some(hz)),
+                    }
+                }
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+    }
+    for hz in [None, Some(1), Some(43)] {
+        ok(
+            &mut e,
+            0,
+            Command::SetUniverseOutput {
+                id: U1,
+                output: open_dmx_output(hz),
+            },
+        );
+    }
+}
+
 fn pan16(e: &klight_engine_core::Engine, address: usize) -> u16 {
     u16::from_be_bytes([dmx(e, address), dmx(e, address + 1)])
 }
