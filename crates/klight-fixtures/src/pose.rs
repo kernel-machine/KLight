@@ -106,6 +106,32 @@ pub fn head_frames(pose: &Pose, pan_deg: f32, tilt_deg: f32) -> (Mat3, Mat3) {
     (yoke, head)
 }
 
+/// Where a moving head turns about its tilt axis, along the pan axis from the
+/// mounting point (metres, at scale 1; see [`model_scale`]).
+pub const HEAD_PIVOT_M: f32 = 0.24;
+/// From the tilt axis to the lens, along the beam (metres, at scale 1).
+pub const HEAD_LENS_M: f32 = 0.1875;
+/// The height of a moving head the model is made for (metres).
+pub const MODEL_HEIGHT_M: f32 = 0.45;
+
+/// How much the model of a moving head is scaled for a body `height_m` high
+/// (0 when the definition does not say): `0.6..=2.5` times the standard one.
+pub fn model_scale(height_m: f32) -> f32 {
+    if height_m.is_finite() && height_m > 0.0 {
+        (height_m / MODEL_HEIGHT_M).clamp(0.6, 2.5)
+    } else {
+        1.0
+    }
+}
+
+/// From the mounting point to the lens of a moving head, in the stage axes:
+/// the yoke carries the tilt axis (along its `z`), the head carries the lens
+/// (along its `z`, the beam). Where the beam leaves the head.
+pub fn lens_offset(yoke: &Mat3, head: &Mat3, scale: f32) -> [f32; 3] {
+    let z = |m: &Mat3, r: usize| m.get(r).and_then(|row| row.get(2)).copied().unwrap_or(0.0);
+    [0, 1, 2].map(|r| (z(yoke, r) * HEAD_PIVOT_M + z(head, r) * HEAD_LENS_M) * scale)
+}
+
 /// `count` points evenly spaced from `start` to `end`, both included: heads
 /// spread along a truss. One point is placed at `start`; none gives none.
 /// Spacing along a line that is not finite gives the start for all.
@@ -441,5 +467,33 @@ mod tests {
                 assert!((0..3).all(|k| (yz[k] - pan_axis[k]).abs() < 1e-4));
             }
         }
+    }
+
+    #[test]
+    fn the_lens_is_at_the_end_of_the_head_along_the_beam() {
+        let p = StagePlacement {
+            fixture: klight_model::FixtureId(1),
+            x_m: 0.0,
+            y_m: 0.0,
+            height_m: 5.0,
+            rotation_deg: 0.0,
+            mount: Mount::Hung,
+            pitch_deg: 0.0,
+            roll_deg: 0.0,
+        };
+        let pose = fixture_pose(&p, None);
+        // Hung, tilt 0: straight down, from the tilt axis and then the lens.
+        let (yoke, head) = head_frames(&pose, 0.0, 0.0);
+        let o = lens_offset(&yoke, &head, 1.0);
+        assert!(o[0].abs() < 1e-5 && o[1].abs() < 1e-5);
+        assert!((o[2] + (HEAD_PIVOT_M + HEAD_LENS_M)).abs() < 1e-5, "{o:?}");
+        // Tilt 90°: the lens is level with the tilt axis, away from the pan axis.
+        let (yoke, head) = head_frames(&pose, 0.0, 90.0);
+        let o = lens_offset(&yoke, &head, 2.0);
+        assert!((o[2] + HEAD_PIVOT_M * 2.0).abs() < 1e-4, "{o:?}");
+        assert!((o[1] - HEAD_LENS_M * 2.0).abs() < 1e-4, "{o:?}");
+        assert_eq!(model_scale(0.0), 1.0);
+        assert_eq!(model_scale(10.0), 2.5);
+        assert!((model_scale(0.45) - 1.0).abs() < 1e-6);
     }
 }

@@ -8,7 +8,7 @@
 // rotation matrices alike (the swap is its own inverse).
 
 import type { StageHeadInfo } from '../core';
-import { BASE_M, PIVOT_M, modelScale } from './parts';
+import { BASE_M } from './parts';
 
 /** Body size when the definition does not give one (metres): width, height along the beam, depth. */
 export const DEFAULT_BODY_M: readonly [number, number, number] = [0.3, 0.35, 0.3];
@@ -28,8 +28,9 @@ export interface SceneDescription {
   anchors: Float32Array;
   /** Per head: has a yoke and a head that turn (the core says so). */
   moving: boolean[];
-  /** Per head: the scale of the models of a moving head. */
+  /** Per head: the scale of the models of a moving head, and where its tilt axis is from the mounting point (metres), from the core. */
   scales: Float32Array;
+  pivots: Float32Array;
 }
 
 /** `rotation` maps the frame of the head to the stage: conjugated by the swap it maps it to the view. */
@@ -59,6 +60,7 @@ export function buildScene(heads: readonly StageHeadInfo[]): SceneDescription {
   const positions = new Float32Array(n * 3);
   const anchors = new Float32Array(n * 3);
   const scales = new Float32Array(n).fill(1);
+  const pivots = new Float32Array(n);
   heads.forEach((h, i) => {
     const rot = viewColumns(h.pose.rotation);
     const [bw, bd, bh] = h.pose.body_m;
@@ -78,8 +80,9 @@ export function buildScene(heads: readonly StageHeadInfo[]): SceneDescription {
     ];
     if (h.moving) {
       // A moving head: a flat base block at the mounting point; the yoke and the head turn with the DMX.
-      const sc = modelScale(bh ?? 0);
+      const sc = h.model.scale;
       scales[i] = sc;
+      pivots[i] = h.model.pivot_m * sc;
       bodyMatrices.set(place(BASE_M[0] * sc, BASE_M[1] * sc, BASE_M[2] * sc, (BASE_M[1] * sc) / 2), i * 16);
     } else {
       // Any other fixture: its body hangs from the mounting point along the beam axis.
@@ -93,7 +96,6 @@ export function buildScene(heads: readonly StageHeadInfo[]): SceneDescription {
       i * 16,
     );
   });
-  return { count: n, fixtures: heads.map((h) => h.fixture), bodyMatrices, clampMatrices, positions, anchors, moving: heads.map((h) => h.moving), scales };
+  return { count: n, fixtures: heads.map((h) => h.fixture), bodyMatrices, clampMatrices, positions, anchors, moving: heads.map((h) => h.moving), scales, pivots };
 }
 
-export { PIVOT_M };

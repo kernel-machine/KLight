@@ -69,6 +69,8 @@ export interface StageHeadInfo {
   cell_offset_space_m: number[];
   /** Has a pan or tilt range: the 3D view draws a yoke and a head that turn. */
   moving: boolean;
+  /** The model of a moving head, from the core: its scale, and where the tilt axis and the lens are (metres at scale 1). */
+  model: { scale: number; pivot_m: number; lens_m: number };
   /** Mounting point, turn of the body (3×3 by rows) and its size, from the core. */
   pose: { position: number[]; rotation: number[][]; body_m: number[] };
   /** Forward axis seen from above `[x, y]` (where tilt leans the beam at pan 0); shorter as it turns vertical. */

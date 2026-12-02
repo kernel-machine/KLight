@@ -3,6 +3,8 @@ import { StageDecoder } from '../core';
 import { updateBeams, updateParts, BEAM_LENGTH_M } from './frameUpdater';
 import { changed, mul9, rotateEdit, translateEdit } from './placementEdit';
 import { forgetCamera, rememberCamera, rememberedCamera } from './cameraMemory';
+import { LENS_M, PIVOT_M } from './parts';
+import { LOOK_FIELDS } from '../stage';
 import { pointCommands } from './pointing';
 import { buildScene } from './sceneBuilder';
 import { show } from './testShow';
@@ -116,9 +118,11 @@ describe('frameUpdater', () => {
     updateBeams(looks, scene, m, c, 0);
     // The beam points down: the cone axis (second column) is the length, pointing up (apex to base is -direction).
     const len = Math.hypot(m[4] ?? 0, m[5] ?? 0, m[6] ?? 0);
-    expect(near(len, 5)).toBe(true);
-    expect(near(m[5] ?? 0, 5)).toBe(true);
-    expect(near(m[12] ?? 0, 3) && near(m[13] ?? 0, 5) && near(m[14] ?? 0, 2)).toBe(true);
+    // It starts at the lens of the head, below the mounting point (5 m up), and ends on the floor.
+    const lens = 5 - (0.24 + 0.1875);
+    expect(near(len, lens, 0.02)).toBe(true);
+    expect(near(m[5] ?? 0, lens, 0.02)).toBe(true);
+    expect(near(m[12] ?? 0, 3, 0.02) && near(m[13] ?? 0, lens, 0.02) && near(m[14] ?? 0, 2, 0.02)).toBe(true);
     expect((c[0] ?? 0) > 0).toBe(true);
     expect(near(c[2] ?? 0, 0)).toBe(true);
   });
@@ -267,5 +271,31 @@ describe('cameraMemory', () => {
     rememberCamera([1, 2], [0, 0, 0]);
     expect(rememberedCamera()).toEqual({ position: [1, 2, 3], target: [4, 5, 6] });
     forgetCamera();
+  });
+});
+
+describe('where the beam leaves', () => {
+  it('a moving head: from its lens, not from the mounting point', () => {
+    const { d, scene, looks } = lit({}, [255, 255, 0, 0, 128, 128]);
+    const info = d.heads()[0]!;
+    // The models are drawn for the same numbers the core uses to put the lens.
+    expect(near(info.model.pivot_m, PIVOT_M, 1e-6)).toBe(true);
+    expect(near(info.model.lens_m, LENS_M, 1e-6)).toBe(true);
+    const f = (k: string) => looks[LOOK_FIELDS.indexOf(k as never)] ?? NaN;
+    // Hung, tilt about 0 (the DMX center is a degree off): straight down from the mounting point at (3, 2, 5 m).
+    expect(near(f('origin_x'), 3, 0.02) && near(f('origin_y'), 2, 0.02)).toBe(true);
+    expect(near(f('origin_z'), 5 - (info.model.pivot_m + info.model.lens_m) * info.model.scale, 0.02)).toBe(true);
+    // The head model sits at the tilt axis, the lens end of it where the beam starts.
+    const yokes = new Float32Array(16);
+    const heads = new Float32Array(16);
+    updateParts(looks, scene, yokes, heads);
+    expect(near(heads[13] ?? 0, 5 - info.model.pivot_m * info.model.scale, 0.02)).toBe(true);
+  });
+
+  it('a fixture that cannot move keeps the beam at its mounting point', () => {
+    const d = new StageDecoder(show(true, {}, { pan: 0, tilt: 0 }));
+    d.setFrame(1, Uint8Array.from([255, 255, 0, 0, 0, 0]));
+    d.decode();
+    expect(near(d.looks()[LOOK_FIELDS.indexOf('origin_z')] ?? 0, 5)).toBe(true);
   });
 });

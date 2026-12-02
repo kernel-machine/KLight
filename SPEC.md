@@ -768,7 +768,10 @@ A plan of the venue seen from above, used only to draw the output (§13
   on the truss side, so that hung and standing can be told apart at a glance;
   a moving head has a flat base, a yoke and a head with a light lens that turn
   with pan and tilt, taken from the core (`head_frames`: the rotations of the
-  yoke and of the head, in the look buffer); any other fixture keeps its box. It is a client like the 2D
+  yoke and of the head, in the look buffer); any other fixture keeps its box.
+  The beam of a moving head leaves from its lens (the origin in the look
+  buffer, from `lens_offset`), not from the mounting point; the 2D plan keeps
+  the mounting point. It is a client like the 2D
   plan: it reads the DMX frames and the show, and edits only by sending
   `PlaceFixtures`; it lives in the UI, never in the engine, and adds nothing
   to the tick loop. Position, orientation, body size, beam origin and

@@ -5,7 +5,6 @@
 // core's; only the length drawn and the strobe shape are choices of the view.
 
 import { FLAG_HAS_SPACE_BEAM, LOOK_FIELDS, strobeOn } from '../stage';
-import { PIVOT_M } from './parts';
 import { viewColumnsFlat, type SceneDescription } from './sceneBuilder';
 
 const N = LOOK_FIELDS.length;
@@ -127,6 +126,7 @@ export function updateParts(
       continue;
     }
     const sc = scene.scales[i] ?? 1;
+    const pivot = scene.pivots[i] ?? 0;
     const ax = scene.anchors[i * 3] ?? 0;
     const ay = scene.anchors[i * 3 + 1] ?? 0;
     const az = scene.anchors[i * 3 + 2] ?? 0;
@@ -141,8 +141,8 @@ export function updateParts(
     yokes[m + 13] = ay;
     yokes[m + 14] = az;
     // The head turns about the tilt axis, along the pan axis (the yoke's y) from the mounting point.
-    heads[m + 12] = ax + (yoke[3] ?? 0) * PIVOT_M * sc;
-    heads[m + 13] = ay + (yoke[4] ?? 0) * PIVOT_M * sc;
-    heads[m + 14] = az + (yoke[5] ?? 0) * PIVOT_M * sc;
+    heads[m + 12] = ax + (yoke[3] ?? 0) * pivot;
+    heads[m + 13] = ay + (yoke[4] ?? 0) * pivot;
+    heads[m + 14] = az + (yoke[5] ?? 0) * pivot;
   }
 }

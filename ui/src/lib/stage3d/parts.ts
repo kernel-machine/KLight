@@ -13,18 +13,13 @@ import type * as THREE_NS from 'three';
 type Three = typeof THREE_NS;
 type Merge = (geometries: THREE_NS.BufferGeometry[]) => THREE_NS.BufferGeometry | null;
 
-/** Where the head turns about its tilt axis, along the beam axis from the mounting point (metres). */
+/** Where the head turns about its tilt axis, along the pan axis from the mounting point (metres).
+ *  The core has the same number (`model.pivot_m`): the beam leaves from the lens it puts there. */
 export const PIVOT_M = 0.24;
+/** From the tilt axis to the light end of the head (metres); `model.lens_m` in the core. */
+export const LENS_M = 0.1875;
 /** The base block of a moving head: width, height along the beam axis, depth. */
 export const BASE_M: readonly [number, number, number] = [0.34, 0.08, 0.34];
-/** The height of a moving head the models are drawn for; a bigger body scales them up. */
-export const MODEL_HEIGHT_M = 0.45;
-
-/** The scale of the models for a body `height_m` high (0: not known). */
-export function modelScale(heightM: number): number {
-  return heightM > 0 && Number.isFinite(heightM) ? Math.min(2.5, Math.max(0.6, heightM / MODEL_HEIGHT_M)) : 1;
-}
-
 function colored(T: Three, g: THREE_NS.BufferGeometry, shade: number, tint: [number, number, number] = [1, 1, 1]) {
   const n = g.getAttribute('position').count;
   const c = new Float32Array(n * 3);

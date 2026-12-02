@@ -977,6 +977,11 @@ impl StageView {
                     "roll_deg": h.roll_deg,
                     "cell_offset_space_m": h.cell_offset_m,
                     "moving": h.moving,
+                    "model": {
+                        "scale": h.model_scale,
+                        "pivot_m": klight_fixtures::HEAD_PIVOT_M,
+                        "lens_m": klight_fixtures::HEAD_LENS_M,
+                    },
                     "pose": {
                         "position": h.pose.position,
                         "rotation": h.pose.rotation,

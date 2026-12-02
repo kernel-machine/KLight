@@ -16,7 +16,7 @@ use klight_model::{
 use crate::beam::{beam_in_space, beam_of_lit_head, solve_pan_tilt, Beam};
 use crate::convert::Converter;
 use crate::decode::{decode_head, HeadLook};
-use crate::pose::{fixture_pose, head_frames, Pose};
+use crate::pose::{fixture_pose, head_frames, lens_offset, model_scale, Mat3, Pose};
 use crate::profile::FixtureProfile;
 
 const FRAME: usize = 512;
@@ -104,6 +104,8 @@ pub struct StageHead {
     /// The head has a pan or a tilt channel with a range: the 3D view draws
     /// a yoke and a head that turn.
     pub moving: bool,
+    /// How much the 3D model of a moving head is scaled (from the size of its body).
+    pub model_scale: f32,
     /// Where this head sits from the mounting point of its fixture, in stage
     /// axes: the cells of a multi-head fixture are spread along its width,
     /// centred on the mounting point. Zero for a single head.
@@ -223,6 +225,7 @@ impl StageDecoder {
                     pose,
                     moving: profile.physical.pan_max_deg > 0.0
                         || profile.physical.tilt_max_deg > 0.0,
+                    model_scale: model_scale(pose.body_m[2]),
                     cell_offset_m: cell_offset(&pose, head, heads),
                 });
                 d.entries.push(Entry {
@@ -368,12 +371,6 @@ impl StageDecoder {
             if space.is_some() {
                 flags |= FLAG_HAS_SPACE_BEAM;
             }
-            // The beam leaves from the cell, not from the mounting point.
-            let ([ox, oy, oz], [dx, dy, dz], cone) = space.map_or(([0.0; 3], [0.0; 3], 0.0), |b| {
-                let [cx, cy, cz] = cell;
-                let [x, y, z] = b.origin;
-                ([x + cx, y + cy, z + cz], b.direction, b.half_angle_deg)
-            });
             // The turning parts of a moving head.
             let mut frames = [0.0_f32; 18];
             if let Some(h) = self.heads.get(i).filter(|h| h.moving) {
@@ -388,6 +385,36 @@ impl StageDecoder {
                     }
                 }
             }
+            // The beam leaves from the cell, not from the mounting point; a
+            // moving head's leaves from its lens.
+            let lens = self
+                .heads
+                .get(i)
+                .filter(|h| h.moving)
+                .map_or([0.0; 3], |h| {
+                    // The rotation stored from `first` in the flat run, by rows.
+                    let rows = |first: usize| -> Mat3 {
+                        let at = |r: usize, c: usize| {
+                            frames.get(first + r * 3 + c).copied().unwrap_or(0.0)
+                        };
+                        [
+                            [at(0, 0), at(0, 1), at(0, 2)],
+                            [at(1, 0), at(1, 1), at(1, 2)],
+                            [at(2, 0), at(2, 1), at(2, 2)],
+                        ]
+                    };
+                    lens_offset(&rows(0), &rows(9), h.model_scale)
+                });
+            let ([ox, oy, oz], [dx, dy, dz], cone) = space.map_or(([0.0; 3], [0.0; 3], 0.0), |b| {
+                let [cx, cy, cz] = cell;
+                let [x, y, z] = b.origin;
+                let [lx, ly, lz] = lens;
+                (
+                    [x + cx + lx, y + cy + ly, z + cz + lz],
+                    b.direction,
+                    b.half_angle_deg,
+                )
+            });
             out.extend_from_slice(&[
                 c.map_or(1.0, |c| c.r),
                 c.map_or(1.0, |c| c.g),

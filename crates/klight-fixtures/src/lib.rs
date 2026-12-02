@@ -23,7 +23,8 @@ pub use convert::{
 };
 pub use decode::{decode_head, HeadLook};
 pub use pose::{
-    angles_to_matrix, fixture_pose, head_frames, layout_line, matrix_to_angles, Mat3, Pose,
+    angles_to_matrix, fixture_pose, head_frames, layout_line, lens_offset, matrix_to_angles,
+    model_scale, Mat3, Pose, HEAD_LENS_M, HEAD_PIVOT_M, MODEL_HEIGHT_M,
 };
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
