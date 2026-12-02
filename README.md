@@ -13,14 +13,14 @@
 </p>
 
 > [!WARNING]
-> **kLight is a work in progress.** It is not finished and has not been proven
+> **KLight is a work in progress.** It is not finished and has not been proven
 > in real shows yet: don't rely on it for an event that matters. There are no
 > releases yet, and the show file format may still change. Feedback, bug
 > reports and ideas are very welcome.
 
 ---
 
-kLight is a lighting console in software, in the spirit of
+KLight is a lighting console in software, in the spirit of
 [QLC+](https://www.qlcplus.org/), designed first of all for **live use**. You
 patch your fixtures, build scenes, chasers and effects, lay out a virtual
 console and play the show with a mouse, a touch screen or a MIDI controller,
@@ -31,7 +31,7 @@ network.
   <img src="docs/images/scene-editor.png" width="720" alt="The scene editor: the lights of the scene on the left, the panel that sets a value on the right, the values below">
 </p>
 
-## Why kLight
+## Why KLight
 
 **Robustness comes first.** During a show the DMX output must never stop. The
 engine runs in its own process with a watchdog. The interface, a remote
@@ -41,7 +41,7 @@ covered by automated tests, from simulated shows frame by frame to
 long-running soak tests with the real clock.
 
 **Think in intentions, not in channels.** You ask for "the front wash in
-amber" or "the moving heads pointing at the stage, fanned out", and kLight
+amber" or "the moving heads pointing at the stage, fanned out", and KLight
 works out the DMX values for each fixture: colors, positions in degrees,
 strobes in Hz, palettes by name. The channels are always there when you want
 them.
@@ -82,7 +82,7 @@ value, it's in the scene. Undo is always one click away.
 
 ## Not there yet
 
-- Packaged releases and installers: for now kLight is built from source.
+- Packaged releases and installers: for now KLight is built from source.
 - Testing in real shows and on more hardware.
 - Network outputs (Art-Net, sACN): planned, not in the first version.
 - Further ideas (automatic music sync, a 3D view, tracking cue lists…) are in
@@ -113,14 +113,14 @@ The [user guide](docs/user-guide.md) walks through the screens.
 
 ## Contributing
 
-kLight is developed in the open and contributions are welcome: bug reports,
+KLight is developed in the open and contributions are welcome: bug reports,
 fixture problems, ideas, code. Start from [DEVELOPMENT.md](DEVELOPMENT.md) for
 how the project is built and tested, and from the [specification](SPEC.md) for
 how it is designed.
 
 ## License
 
-kLight is free software under the [GNU General Public License, version 3 or
+KLight is free software under the [GNU General Public License, version 3 or
 later](LICENSE). The QLC+ fixture definitions and controller profiles it can
 download keep their own license (Apache License 2.0) and are not part of this
 repository. Ableton Link and Asio are included as git submodules under their own

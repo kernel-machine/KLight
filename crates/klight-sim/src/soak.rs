@@ -4,7 +4,7 @@
 //! The wall time of a tick mixes the engine's work with everything the host
 //! does to the process: other programs on the same CPU, the hypervisor taking
 //! the virtual CPU away (steal), the whole VM paused. None of that is a bug in
-//! kLight, and on a shared CI machine it happens every now and then. So every
+//! KLight, and on a shared CI machine it happens every now and then. So every
 //! tick is judged on what the host cannot change, read on the tick thread
 //! right at the start and the end of its work:
 //! - its **CPU time**: how much the engine computed;

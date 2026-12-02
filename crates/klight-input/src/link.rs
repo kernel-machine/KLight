@@ -127,7 +127,7 @@ impl<S: Session> Driver<S> {
         let session = match &mut self.session {
             Some(s) => s,
             // Started at the tempo showing now, which others adopt only if
-            // kLight is the first of the session.
+            // KLight is the first of the session.
             None => self.session.insert(open(tempo.bpm)?),
         };
         let peers = session.peers();

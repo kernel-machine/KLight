@@ -13,5 +13,5 @@ initCore()
     mount(App, { target });
   })
   .catch((e: unknown) => {
-    document.body.textContent = `kLight could not start: ${String(e)}`;
+    document.body.textContent = `KLight could not start: ${String(e)}`;
   });

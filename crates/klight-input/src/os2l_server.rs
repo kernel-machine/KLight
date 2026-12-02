@@ -158,7 +158,7 @@ impl Advertiser {
         }
         let daemon = self.daemon.as_ref()?;
         // A DNS label: no dots, at most 63 bytes.
-        let mut instance = format!("kLight {}", device.replace('.', " "));
+        let mut instance = format!("KLight {}", device.replace('.', " "));
         while instance.len() > 63 {
             instance.pop();
         }

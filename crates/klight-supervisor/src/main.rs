@@ -1,4 +1,4 @@
-//! kLight supervisor: starts the engine, watches its heartbeat and restarts
+//! KLight supervisor: starts the engine, watches its heartbeat and restarts
 //! it (with `--restore`, so cues and faders come back) if it dies or hangs.
 //!
 //! Deliberately tiny and dependency-free: it must be the most reliable

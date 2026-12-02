@@ -1,8 +1,8 @@
-# kLight — project specification
+# KLight — project specification
 
 DMX lighting control software for live use.
 
-> Product name: **kLight**. In code it is always lowercase: `klight`
+> Product name: **KLight**. In code it is always lowercase: `klight`
 > (prefix of crates, binaries, folders, identifiers).
 > This document is the source of truth for architecture and development plan.
 > Read all of it before writing code. If an implementation choice contradicts
@@ -807,12 +807,12 @@ value to what the layers below give (a 16-bit channel as one value).
   the operator **resumes** it (the Sync button, a virtual console button or a
   mapped control) or chooses a source in the menu. Automation can neither take
   over nor change the source.
-- **Ableton Link** is receive only: kLight follows the tempo and the beat phase
+- **Ableton Link** is receive only: KLight follows the tempo and the beat phase
   of the session (its quantum is the bar) and never proposes a tempo of its
   own. No start/stop sync. Tempo changes and small phase errors (up to a
   quarter of a beat) are followed without the beat ever jumping; larger ones
   are aligned at once, always forward. With no other peer, nothing is reported.
-  kLight joins the Link session only while Link is the chosen source; whoever
+  KLight joins the Link session only while Link is the chosen source; whoever
   starts a session sets its first tempo.
 - **OS2L** sends one message per beat, with the tempo and the number of the beat
   (its remainder by the bar is its place in the bar). The tempo is followed
@@ -995,7 +995,7 @@ Note: Web MIDI is not available on Safari/iOS.
 
 ### 10.3 OS2L (DJ software)
 Open Sound to Light (<https://os2l.org>) lets DJ software such as VirtualDJ
-drive the lights. kLight is the server side.
+drive the lights. KLight is the server side.
 - An **OS2L input** of the show (name and TCP port, 8010 when added by the UI)
   listens for connections and advertises the DNS-SD service `_os2l._tcp`. If the
   advertisement fails, the software can still be pointed at the address and port
@@ -1375,7 +1375,7 @@ To be confirmed with the project owner before the indicated milestone:
   stay possible.
 - ~~Ableton Link~~ — decided: the official C++ library, linked into the engine
   (never into the core). It is GPLv2-or-later, used under GPLv3; a future
-  proprietary license of kLight would need Ableton's commercial license. Its
+  proprietary license of KLight would need Ableton's commercial license. Its
   sources and Asio (BSL-1.0) are git submodules (`THIRD-PARTY.md`); the cargo
   feature `link`, on by default, builds them.
 - ~~UI framework~~ — decided: Svelte + TypeScript, with the core's pure

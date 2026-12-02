@@ -1,6 +1,6 @@
 # Third-party code
 
-kLight is GPL-3.0-or-later (`LICENSE`). The Rust dependencies and their
+KLight is GPL-3.0-or-later (`LICENSE`). The Rust dependencies and their
 licenses are listed by `cargo deny list`. The code below is not a Rust crate,
 so that list and `deny.toml` do not see it.
 

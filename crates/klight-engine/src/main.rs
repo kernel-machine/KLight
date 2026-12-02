@@ -1,4 +1,4 @@
-//! kLight headless engine.
+//! KLight headless engine.
 //!
 //! Runs a show without any UI attached. Prints `HEARTBEAT <ticks>` on stdout
 //! every 250 ms for the supervisor; logs go to stderr and to rotating files.
@@ -442,7 +442,7 @@ fn run(args: Args) -> Result<(), String> {
         ))
         .map_err(|e| format!("cannot start API on {}: {e}", args.bind))?;
     let _ = link.set(server.link());
-    tracing::info!("kLight engine running; show {}", args.show.display());
+    tracing::info!("KLight engine running; show {}", args.show.display());
 
     // Supervisor gone (stdin closed) => clean shutdown with final save.
     let stdin_closed = Arc::new(tokio::sync::Notify::new());

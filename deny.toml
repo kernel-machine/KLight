@@ -1,4 +1,4 @@
-# kLight is GPL-3.0-or-later (SPEC.md §18): dependencies must be compatible
+# KLight is GPL-3.0-or-later (SPEC.md §18): dependencies must be compatible
 # with it. Permissive licenses and MPL-2.0 are; GPL-2.0-only and anything
 # non-free are not.
 [licenses]

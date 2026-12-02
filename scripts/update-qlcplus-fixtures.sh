@@ -37,7 +37,7 @@ commit \`$commit\`, licensed under the Apache License 2.0 (see \`LICENSE\`).
 Copyright of the individual definitions belongs to their authors (see the
 \`<Creator>\` element of each file).
 
-Downloaded by \`scripts/update-qlcplus-fixtures.sh\`; not stored in the kLight repository.
+Downloaded by \`scripts/update-qlcplus-fixtures.sh\`; not stored in the KLight repository.
 EOF
 # Input (controller) profiles, flat: one .qxi per controller.
 rm -rf "$profiles_dest"
@@ -51,7 +51,7 @@ Controller profiles (\`.qxi\`) from the QLC+ project
 (<https://github.com/mcallegari/qlcplus>, \`resources/inputprofiles\`),
 commit \`$commit\`, licensed under the Apache License 2.0 (see \`LICENSE\`).
 
-Downloaded by \`scripts/update-qlcplus-fixtures.sh\`; not stored in the kLight repository.
+Downloaded by \`scripts/update-qlcplus-fixtures.sh\`; not stored in the KLight repository.
 EOF
 profile_count=$(find "$profiles_dest" -name '*.qxi' | wc -l | tr -d ' ')
 echo "profiles/qlcplus: $profile_count input profiles"

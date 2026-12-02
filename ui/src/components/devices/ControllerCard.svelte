@@ -46,7 +46,7 @@
     {#if last}
       <div class="muted last" aria-label="Last message">Last: {last.text} — {last.mapped ? 'mapped' : 'not mapped'}</div>
     {:else if !cfg}
-      <div class="muted last">{os2l ? 'kLight listens for the DJ software only once it is set up.' : 'Mappings work without it; LED feedback needs it.'}</div>
+      <div class="muted last">{os2l ? 'KLight listens for the DJ software only once it is set up.' : 'Mappings work without it; LED feedback needs it.'}</div>
     {/if}
   </div>
   <span class="badge {badge}">{conn}</span>

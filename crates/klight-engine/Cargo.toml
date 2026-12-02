@@ -1,6 +1,6 @@
 [package]
 name = "klight-engine"
-description = "kLight headless engine: assembles tick loop, drivers, inputs, persistence and API."
+description = "KLight headless engine: assembles tick loop, drivers, inputs, persistence and API."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
