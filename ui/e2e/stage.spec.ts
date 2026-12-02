@@ -83,3 +83,127 @@ test('fixtures are placed with the tools, placed in one undo step', async ({ pag
   await expect(lights).toHaveCount(1);
   await expect(page.getByRole('button', { name: /^Place all/ })).toBeVisible();
 });
+
+test('the 3D view draws the placed fixtures and can be turned off', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  // The scene is drawn by three.js on a canvas; the host reports what it drew.
+  const canvas = page.getByLabel('Stage seen in 3D');
+  await expect(canvas).toBeVisible();
+  const host = page.locator('.stage3d .canvas');
+  await expect(host).toHaveAttribute('data-heads', /^[1-9]/);
+  // A budget with a wide margin: the CI draws with a software rasteriser.
+  await expect.poll(async () => Number(await host.getAttribute('data-frame-ms')), { timeout: 10_000 }).toBeLessThan(60);
+
+  // The switch turns the view off and releases the canvas.
+  await page.getByLabel('3D view quality').selectOption('off');
+  await expect(canvas).toHaveCount(0);
+  await expect(page.getByText('The 3D view is off on this device.')).toBeVisible();
+  await page.getByLabel('3D view quality').selectOption('high');
+  await expect(page.getByLabel('Stage seen in 3D')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a fixture dragged with the 3D gizmo stays where it is dropped', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const mode = page.getByRole('button', { name: /^(SHOW|Design) mode$/ });
+  if (/SHOW/.test((await mode.textContent()) ?? '')) await mode.click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  const host = page.locator('.stage3d .canvas');
+  await expect(host).toHaveAttribute('data-heads', /^[1-9]/);
+  const at = async (name: string) => ((await host.getAttribute(name)) ?? '').split(',').map(Number) as [number, number];
+
+  // Select the first head by clicking its body: the gizmo appears on it.
+  await expect(host).toHaveAttribute('data-first-head', /,/);
+  const [hx, hy] = await at('data-first-head');
+  await page.mouse.click(hx, hy);
+  await expect(host).toHaveAttribute('data-gizmo', /,/);
+  await page.waitForTimeout(800);
+
+  // Hover along the x arrow (to the right of the gizmo's center) until the gizmo picks it, then drag and drop.
+  const [gx, gy] = await at('data-gizmo');
+  const [start] = await at('data-first-head');
+  let grip = 0;
+  for (let dx = 15; dx < 160 && !grip; dx += 6) {
+    await page.mouse.move(gx + dx, gy);
+    await page.waitForTimeout(60);
+    if ((await host.getAttribute('data-gizmo-axis')) === 'X') grip = dx;
+  }
+  expect(grip).toBeGreaterThan(0);
+  await page.mouse.down();
+  await page.mouse.move(gx + grip + 80, gy, { steps: 8 });
+  // Another client changes the show in the middle of the drag: the gizmo stays under the hand.
+  await page.waitForTimeout(300);
+  const held = (await at('data-gizmo'))[0];
+  await page.evaluate(async () => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    await new Promise<void>((ok) => {
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: 'hello', name: 'other' }));
+        ok();
+      };
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    ws.send(JSON.stringify({ type: 'command', id: 7000, command: { type: 'set_stage_size', width_m: 13, depth_m: 8 } }));
+    await new Promise((r) => setTimeout(r, 400));
+    ws.close();
+  });
+  expect((await at('data-gizmo'))[0]).toBeCloseTo(held, 0);
+  // From the drop on, the gizmo never goes back to where they were (no flicker).
+  const watch = page.evaluate(
+    ({ from }) =>
+      new Promise<boolean>((done) => {
+        const el = document.querySelector('.stage3d .canvas') as HTMLElement;
+        const x = (name: string) => Number((el.getAttribute(name) ?? '').split(',')[0]);
+        let back = false;
+        const end = performance.now() + 1500;
+        const tick = () => {
+          if (Math.abs(x('data-gizmo') - from) < 8) back = true;
+          if (performance.now() < end) requestAnimationFrame(tick);
+          else done(back);
+        };
+        requestAnimationFrame(tick);
+      }),
+    { from: gx },
+  );
+  await page.mouse.up();
+  expect(await watch).toBe(false);
+  // The gizmo follows the fixture to where it was dropped, not back to where it started.
+  await expect.poll(async () => Math.abs((await at('data-gizmo'))[0] - (await at('data-first-head'))[0])).toBeLessThan(15);
+  // The engine confirms the new place and the head stays there.
+  await expect.poll(async () => (await at('data-first-head'))[0]).toBeGreaterThan(start + 30);
+  const [dropped] = await at('data-first-head');
+  await page.waitForTimeout(1500);
+  expect((await at('data-first-head'))[0]).toBeCloseTo(dropped, 0);
+  // One undo step takes it back.
+  await page.getByRole('button', { name: /Undo/ }).click();
+  await expect.poll(async () => (await at('data-first-head'))[0]).toBeCloseTo(start, 0);
+});
+
+test('the 3D camera is where it was left when the view is opened again', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  const host = page.locator('.stage3d .canvas');
+  await expect(host).toHaveAttribute('data-first-head', /,/);
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await page.waitForTimeout(500);
+  const where = async () => {
+    const at = (await host.getAttribute('data-first-head')) ?? '';
+    return at.split(',').map((v) => Math.round(Number(v)));
+  };
+  const top = await where();
+  // Away to the 2D view and back: still seen from above, not at FOH.
+  await page.getByRole('tab', { name: '2D view' }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  await expect(host).toHaveAttribute('data-first-head', /,/);
+  await page.waitForTimeout(500);
+  expect(await where()).toEqual(top);
+});

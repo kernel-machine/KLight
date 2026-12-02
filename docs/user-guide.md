@@ -122,6 +122,51 @@ Blackout and grand master are always at the top; the DMX monitor can be opened
 from any screen. The bottom bar shows output status, controllers, jitter, last
 save, connected clients, mode, BPM and the tempo source.
 
+## Stage: the plan and the 3D view
+
+The Monitor window has two views of the stage besides the DMX channels: the
+**2D view** (a plan from above) and the **3D view**. Both show what the engine
+is sending, so you can program with no lights connected, and neither changes
+the output.
+
+**Placing fixtures.** In Design mode, drag a fixture on the plan, or use the
+tools below it: *Place all*, a group's grid, and for the selection the height,
+*Rotation* (yaw), *Pitch* and *Roll* in degrees and the mount (hung or
+standing). A head hung on the side of a truss is *Hung* with a pitch of 90°.
+The fields work on a multi-selection ("all on this truss at 6 m"), and every
+change is one undo step.
+
+**The 3D view.** Each placed fixture is a simple model with a cone of light,
+with the colour, intensity, pan and tilt of the real output. A moving head has
+a base, a yoke and a head with a light lens at the end the beam leaves from:
+the head turns with the real pan and tilt. A fixture hung on a truss has a
+clamp on its top (the truss side), a standing one has none, so you can see at
+a glance whether a head is hung or standing, and upside down or not. Drag to turn the camera,
+scroll to zoom; *FOH*, *Top* and *Side* put it back in a usual place. The camera stays where you left it when you go to another screen and come back. In
+Design mode click a fixture (shift adds to the selection) and use *Move* or
+*Rotate*: the gizmo snaps to the grid and to 15°, and the release is one undo
+step. In Show mode the view is read-only. On a touch screen there is no
+gizmo; use the fields above.
+
+**Point the heads at a spot.** Turn on *Point*, click the heads to select
+them (shift adds), then click on the floor: each head that can reach the spot
+turns its pan and tilt to it, taking the shortest way from where it is. It is
+a programmer value like any other (clear it with the programmer), not part of
+the show. A head that cannot reach the spot, or that cannot move, is
+reported and left as it is. It works in Show mode too.
+
+**Keeping it light.** The 3D switch (*Off*, *Low* 15 fps, *High* 30 fps) is
+saved in the browser of each device. On a tablet, a phone or any other
+computer than the one running the engine it starts *Off*: turn it on if the
+device copes. Low also asks the engine for fewer frames, so a slow Wi-Fi does
+not carry more than it needs. Nothing is drawn while nothing changes. If the
+browser has no WebGL, the view says so and you can go back to the 2D one.
+
+*Frame budget:* at most 4 ms of CPU per rendered frame with 200 fixtures on a
+desktop. Writing the beams of 200 fixtures takes about 0.04 ms on the
+development machine (measured by the test suite); drawing is done by the GPU
+in two draw calls, whatever the number of fixtures.
+
 ## Tempo
 
 Beats drive chasers, effects and fades set in beats. The *Tempo source* menu, at

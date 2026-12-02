@@ -4,15 +4,22 @@
 
 import { StageDecoder, type StageHeadInfo } from './core';
 
+/** The 3×3 rotations (by rows, stage axes) of the yoke and of the head of a moving head. */
+const ROT_FIELDS = ['yoke_0', 'yoke_1', 'yoke_2', 'yoke_3', 'yoke_4', 'yoke_5', 'yoke_6', 'yoke_7', 'yoke_8', 'head_0', 'head_1', 'head_2', 'head_3', 'head_4', 'head_5', 'head_6', 'head_7', 'head_8'] as const;
 /** Order of the floats per head: must equal `LOOK_FIELDS` in the core
  *  (checked against the real wasm module in `stage.test.ts`). */
-export const LOOK_FIELDS = ['r', 'g', 'b', 'intensity', 'pan', 'tilt', 'beam', 'strobe_hz', 'flags', 'beam_dir', 'beam_reach', 'beam_half', 'beam_elevation', 'pool_dx', 'pool_dy', 'pool_along', 'pool_across'] as const;
+export const LOOK_FIELDS = ['r', 'g', 'b', 'intensity', 'pan', 'tilt', 'beam', 'strobe_hz', 'flags', 'beam_dir', 'beam_reach', 'beam_half', 'beam_elevation', 'pool_dx', 'pool_dy', 'pool_along', 'pool_across', 'origin_x', 'origin_y', 'origin_z', 'dir_x', 'dir_y', 'dir_z', 'cone_half', ...ROT_FIELDS] as const;
 export const FLAG_SHUTTER_OPEN = 1;
 export const FLAG_HAS_COLOR = 2;
 export const FLAG_HAS_BEAM = 4;
 export const FLAG_HAS_POOL = 8;
+/** The beam in space (`origin_*`, `dir_*`, `cone_half`) is valid; mirrors `FLAG_HAS_SPACE_BEAM` in the core. */
+export const FLAG_HAS_SPACE_BEAM = 16;
 
 export interface BeamLook {
+  /** Where the light leaves the head, and where it points (a unit vector), in metres. */
+  origin: [number, number, number];
+  direction: [number, number, number];
   /** Degrees clockwise from "towards the audience" (down on the plan). */
   dir: number;
   /** How much of the beam is seen from above, 0..1 (1 lying level). */
@@ -72,7 +79,7 @@ export function readLook(buf: Float32Array, i: number): HeadLook | null {
     hasColor: (flags & FLAG_HAS_COLOR) !== 0,
     beam:
       (flags & FLAG_HAS_BEAM) !== 0
-        ? { dir: f(9), reach: f(10), half: f(11), elevation: f(12), pool: (flags & FLAG_HAS_POOL) !== 0 ? { dx: f(13), dy: f(14), along: f(15), across: f(16) } : null }
+        ? { origin: [f(17), f(18), f(19)], direction: [f(20), f(21), f(22)], dir: f(9), reach: f(10), half: f(11), elevation: f(12), pool: (flags & FLAG_HAS_POOL) !== 0 ? { dx: f(13), dy: f(14), along: f(15), across: f(16) } : null }
         : null,
   };
 }

@@ -32,10 +32,11 @@ Order of priorities when they conflict:
 - sACN output: the architecture must allow for it, but only the Enttec
   interfaces and Art-Net (§9.4) are implemented.
 - Show/timeline with audio track, audio triggers.
-- 3D visualizer. The 2D stage visualizer (§7.8, §13) shows the output; it
-  never feeds back into it.
+- A 3D editor of the venue (stage, truss, walls), haze, shadows, reflections,
+  gobo projection and imported stage models. The 2D and 3D stage views
+  (§7.8, §13) show the output; they never feed back into it.
 - Tracking cue lists, hot backup, Ableton Link, automatic music
-  synchronisation, 3D pointing: see §17 (the architecture must allow for them).
+  synchronisation: see §17 (the architecture must allow for them).
 - User scripts (possibly a WASM sandbox in the future, never JS in the engine).
 - Import of QLC+ `.qxw` workspaces (after v1).
 
@@ -759,8 +760,60 @@ A plan of the venue seen from above, used only to draw the output (§13
   drawn, and how small or faint a pool may get, are choices of the view.
   Pitch and roll turn the whole beam; with both at 0 the result is the one of
   a level fixture.
-- The placement stores what §17 *3D pointing* needs (position, height,
-  rotation, mounting), but v1 computes no output from it.
+- The placement stores what §17 *3D pointing* needs (position, height, the
+  three angles, mounting), but v1 computes no output from it.
+- **3D view.** A second client view of the same data: the heads as simple
+  models with a cone of light, in space, free camera. The models are
+  primitives drawn by the view (no model files): a hung fixture has a clamp
+  on the truss side, so that hung and standing can be told apart at a glance;
+  a moving head has a flat base, a yoke and a head with a light lens that turn
+  with pan and tilt, taken from the core (`head_frames`: the rotations of the
+  yoke and of the head, in the look buffer); any other fixture keeps its box.
+  The beam of a moving head leaves from its lens (the origin in the look
+  buffer, from `lens_offset`), not from the mounting point; the 2D plan keeps
+  the mounting point. It is a client like the 2D
+  plan: it reads the DMX frames and the show, and edits only by sending
+  `PlaceFixtures`; it lives in the UI, never in the engine, and adds nothing
+  to the tick loop. Position, orientation, body size, beam origin and
+  direction, cone angle, colour and intensity all come from the core through
+  `klight-wasm` (the beam in space of any lit head, a fixed one included: it
+  points along its mount axis); the view only chooses how long a beam is
+  drawn and how a strobe looks. Three.js (MIT) is loaded on demand, only when
+  the view is opened.
+- **Cost of the 3D view.** `SubscribeDmx` carries an optional `max_rate_hz`:
+  the API server skips frames in between for that connection (the latest
+  frame always wins; other connections are unaffected), outside the tick
+  loop. The view is a per-client setting, never show data: *off*, *low*
+  (15 fps) or *high* (30 fps), kept in the browser; it is **off by default
+  on a remote client** (any client not on the machine of the engine). The
+  budget is at most 4 ms of CPU per rendered frame with 200 fixtures on a
+  desktop; it renders on demand (when nothing changes, nothing is drawn). A
+  client with no WebGL, or that loses the context, gets a notice and the 2D
+  plan.
+- **3D placement editor.** In Design mode with full permission, a fixture is
+  selected by clicking its body (shift adds) and moved or turned with a
+  gizmo, snapped to the grid and to 15°. A drag is a preview on the client
+  only; the release sends **one** `PlaceFixtures` (one undo step). A turn is
+  composed as a matrix and the core gives back yaw, pitch and roll (closest
+  to the previous ones). In Show mode, or without permission, the view is
+  read-only. On a touch screen there is no gizmo: the numeric inspector of
+  the Stage panel edits height, yaw, pitch and roll of the selection.
+
+- **3D pointing.** A pure core function `solve_pan_tilt(placement, pivot,
+  ranges, target, previous)` is the inverse of the beam computation: the pan
+  and tilt (degrees from the center, in the frame of the show) that make a
+  head point at a point in space. It aims from `pivot`, where the beam turns
+  (the tilt axis of the head's cell): the beam drawn from the lens lies on a
+  line through it, so it goes through the target. A direction has two writings (`(pan, tilt)` and
+  `(pan ± 180°, -tilt)`, more with a wide pan): it gives the one inside the
+  travel of both channels and closest to the angles the head has now, and
+  nothing when there is none or the head cannot move. The decoder exposes it
+  per head (`StageDecoder::aim`) and `klight-wasm` to the UI. In the 3D view
+  the **Point** tool (any client that may operate) aims the selected heads at
+  a click on the floor, with one `ProgrammerSet` of a `Position` per head: it
+  is an ordinary programmer value, so it is never part of the show, follows
+  the programmer's rules, and a head that cannot reach the point is reported.
+  The areas and their focus (§7.5) keep their own, linear model.
 
 ---
 
@@ -1178,6 +1231,9 @@ Main screens:
    pan, strobe flashing at its rate. In Design mode the fixtures are placed
    by dragging (a group can be placed at once from its 2D grid); every drop
    is one undo step. It lets a show be programmed with no lights connected.
+   The same panel has a **3D view** of the same stage (§7.8): fixtures with
+   their beams in space, camera presets (FOH, top, side), a placement gizmo in
+   Design mode, and a switch (off / low / high) that is per client.
 
 Always visible:
 - **Status bar**: output interface status, connected controllers, tick
@@ -1380,11 +1436,12 @@ Not to be implemented now, but the v1 choices must not make them hard.
   3. automation: "section type → scenes/effects" rules and per-track
      timelines, as a command source with **lower priority than the operator**.
   Check the licenses of audio analysis libraries (some are GPL/AGPL).
-- **3D pointing**: with the position of the heads in space, "all point here"
-  computes pan/tilt for each one. The areas and their focus (§7.5) would keep
-  their model: only the conversion from the area to pan and tilt changes,
-  from linear in degrees to exact.
-- Show/timeline with audio, Art-Net/sACN output, `.qxw` import, 3D visualizer.
+- **3D pointing** (done for the 3D view, §7.8: *Point*): what is left is to
+  use it for the areas and their focus (§7.5): only the conversion from the
+  area to pan and tilt would change, from linear in degrees to exact.
+- Show/timeline with audio, Art-Net/sACN output, `.qxw` import.
+- 3D pointing builds on the pose of §7.8 (`solve_pan_tilt`). A 3D editor of the venue, haze, shadows and gobo projection
+  stay out of scope until decided otherwise.
 
 ---
 

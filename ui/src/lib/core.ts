@@ -65,6 +65,12 @@ export interface StageHeadInfo {
   mount: 'Hung' | 'Standing';
   pitch_deg: number;
   roll_deg: number;
+  /** Where this head sits from the mounting point of its fixture, in stage axes (cells of a multi-head fixture). */
+  cell_offset_space_m: number[];
+  /** Has a pan or tilt range: the 3D view draws a yoke and a head that turn. */
+  moving: boolean;
+  /** The model of a moving head, from the core: its scale, and where the tilt axis and the lens are (metres at scale 1). */
+  model: { scale: number; pivot_m: number; lens_m: number };
   /** Mounting point, turn of the body (3×3 by rows) and its size, from the core. */
   pose: { position: number[]; rotation: number[][]; body_m: number[] };
   /** Forward axis seen from above `[x, y]` (where tilt leans the beam at pan 0); shorter as it turns vertical. */
@@ -532,6 +538,16 @@ export class StageDecoder {
   /** `lookFields().length` floats per head, in the order of `heads()`. */
   looks(): Float32Array {
     return this.v.looks();
+  }
+  /**
+   * `[pan, tilt]` (degrees from the center) that make the head at index `head`
+   * of `heads()` point at the stage point `[x, y, z]` metres, from where it is
+   * now (the last `decode()`); `null` when it cannot be aimed there. Computed
+   * by the core (SPEC §17 3D pointing), never by the view.
+   */
+  aim(head: number, target: readonly [number, number, number]): [number, number] | null {
+    const a = this.v.aim(head, target[0], target[1], target[2]);
+    return a.length === 2 ? [a[0] ?? 0, a[1] ?? 0] : null;
   }
   free() {
     this.v.free();
