@@ -138,6 +138,23 @@ test('a fixture dragged with the 3D gizmo stays where it is dropped', async ({ p
   expect(grip).toBeGreaterThan(0);
   await page.mouse.down();
   await page.mouse.move(gx + grip + 80, gy, { steps: 8 });
+  // Another client changes the show in the middle of the drag: the gizmo stays under the hand.
+  await page.waitForTimeout(300);
+  const held = (await at('data-gizmo'))[0];
+  await page.evaluate(async () => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    await new Promise<void>((ok) => {
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: 'hello', name: 'other' }));
+        ok();
+      };
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    ws.send(JSON.stringify({ type: 'command', id: 7000, command: { type: 'set_stage_size', width_m: 13, depth_m: 8 } }));
+    await new Promise((r) => setTimeout(r, 400));
+    ws.close();
+  });
+  expect((await at('data-gizmo'))[0]).toBeCloseTo(held, 0);
   await page.mouse.up();
   // The engine confirms the new place and the head stays there.
   await expect.poll(async () => (await at('data-first-head'))[0]).toBeGreaterThan(start + 30);

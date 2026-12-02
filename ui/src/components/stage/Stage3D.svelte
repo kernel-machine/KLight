@@ -54,6 +54,10 @@
   const seen = new Map<number, number[]>();
   let stale = true;
   let dirty = true;
+  // A drag is on: a show that arrives meanwhile (any client's edit, a controller) must not
+  // rebuild the bodies or move the gizmo under the hand; it is applied when the drag ends.
+  let dragging = false;
+  let rebuildAfterDrag = false;
 
   // ---- the show: a new decoder and scene when it really changes ----
   $effect(() => {
@@ -71,7 +75,10 @@
     const next = d.universes();
     if (next.length !== universes.length || next.some((u, i) => u !== universes[i])) universes = next;
     // The rebuild reads the selection to paint it: not a dependency of this effect.
-    untrack(() => rebuild?.());
+    untrack(() => {
+      if (dragging) rebuildAfterDrag = true;
+      else rebuild?.();
+    });
   });
   // Frames only while the view is open and on, at the rate of its quality.
   $effect(() => {
@@ -248,6 +255,7 @@
 
     const selectedPlacements = (): StagePlacement[] => (app.s.show?.stage.fixtures ?? []).filter((p) => selected.has(p.fixture));
     attachGizmo = () => {
+      if (dragging) return;
       gizmo.setMode(mode);
       gizmo.setTranslationSnap(snap > 0 ? snap : null);
       gizmo.setRotationSnap(T.MathUtils.degToRad(15));
@@ -310,7 +318,9 @@
     gizmo.addEventListener('dragging-changed', (ev) => {
       const on = (ev as unknown as { value: boolean }).value;
       orbit.enabled = !on;
+      dragging = on;
       if (on) {
+        rebuildAfterDrag = false;
         const start = selectedPlacements();
         drag = { start, origin: pivot.position.clone(), base: Float32Array.from(bodies?.instanceMatrix.array ?? []) };
         for (const p of start) hidden.add(p.fixture);
@@ -318,6 +328,7 @@
       }
       const d = drag;
       drag = null;
+      rebuildAfterDrag = false;
       if (!d) return;
       let edited: StagePlacement[];
       if (mode === 'translate') {
