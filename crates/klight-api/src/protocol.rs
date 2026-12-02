@@ -103,6 +103,11 @@ pub enum ClientMessage {
     /// DMX monitor: universes whose frames should be streamed.
     SubscribeDmx {
         universes: Vec<UniverseId>,
+        /// At most this many frames per second for this connection (the
+        /// latest frame always wins); absent, the rate of the engine. For
+        /// viewers that cannot use every frame (3D view, remote monitor).
+        #[serde(default)]
+        max_rate_hz: Option<f32>,
     },
     /// Remote MIDI bridge: raw bytes received by a controller on the client.
     MidiIn {

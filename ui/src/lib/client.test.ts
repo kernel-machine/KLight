@@ -102,15 +102,29 @@ describe('EngineClient', () => {
     expect(done).toBe(true);
   });
 
+  it('asks for the fastest rate of the watchers, and every frame if one wants it', () => {
+    const { c, s } = setup();
+    const a = c.watchDmx([1], 15);
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 15 });
+    const b = c.watchDmx([1], 30);
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 30 });
+    const all = c.watchDmx([2]);
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1, 2], max_rate_hz: null });
+    all();
+    b();
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 15 });
+    a();
+  });
+
   it('merges DMX watchers', () => {
     const { c, s } = setup();
     const a = c.watchDmx([1]);
     const b = c.watchDmx([1, 2]);
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1, 2] });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1, 2], max_rate_hz: null });
     b();
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1] });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: null });
     a();
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [] });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [], max_rate_hz: null });
   });
 
   // Regression: learn waited forever if no control was moved, leaving every

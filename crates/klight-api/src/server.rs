@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
@@ -66,11 +66,53 @@ const CLIENT_QUEUE: usize = 1024;
 /// Keys one client may hold at once; a press beyond is ignored.
 const MAX_HELD_KEYS: usize = 32;
 
+/// The DMX frames one connection asked for, and how often (outside the tick
+/// loop: it only decides what the API thread sends).
+#[derive(Default)]
+struct DmxSubscription {
+    universes: Vec<UniverseId>,
+    /// Shortest time between two sends; zero is no limit.
+    min_interval: Duration,
+    last_sent: Option<Instant>,
+}
+
+/// The slowest rate a client can ask for; below it the rate is this one.
+const MIN_DMX_RATE_HZ: f32 = 0.5;
+
+impl DmxSubscription {
+    fn set(&mut self, universes: Vec<UniverseId>, max_rate_hz: Option<f32>) {
+        self.universes = universes.into_iter().take(64).collect();
+        self.min_interval = match max_rate_hz {
+            Some(hz) if hz.is_finite() && hz > 0.0 => {
+                Duration::from_secs_f64(1.0 / f64::from(hz.max(MIN_DMX_RATE_HZ)))
+            }
+            _ => Duration::ZERO,
+        };
+        self.last_sent = None;
+    }
+
+    /// The universes to send now, if the time since the last send allows it.
+    /// What is sent is read at that moment, so the latest frame always wins
+    /// and frames in between are skipped.
+    fn due(&mut self, now: Instant) -> Vec<UniverseId> {
+        if self.universes.is_empty() {
+            return Vec::new();
+        }
+        if let Some(last) = self.last_sent {
+            if now.saturating_duration_since(last) < self.min_interval {
+                return Vec::new();
+            }
+        }
+        self.last_sent = Some(now);
+        self.universes.clone()
+    }
+}
+
 struct ClientHandle {
     tx: mpsc::Sender<ServerMessage>,
     seq: AtomicU64,
     dropped: AtomicU64,
-    dmx: Mutex<Vec<UniverseId>>,
+    dmx: Mutex<DmxSubscription>,
 }
 
 #[derive(Default)]
@@ -427,7 +469,7 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
         tx,
         seq: AtomicU64::new(0),
         dropped: AtomicU64::new(0),
-        dmx: Mutex::new(Vec::new()),
+        dmx: Mutex::new(DmxSubscription::default()),
     });
     if let Ok(mut c) = s.hub.clients.lock() {
         c.insert(id, handle.clone());
@@ -524,9 +566,12 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 }
             }
             Ok(ClientMessage::RequestSnapshot) => s.hub.send(&handle, full_snapshot(&s)),
-            Ok(ClientMessage::SubscribeDmx { universes }) => {
+            Ok(ClientMessage::SubscribeDmx {
+                universes,
+                max_rate_hz,
+            }) => {
                 if let Ok(mut d) = handle.dmx.lock() {
-                    *d = universes.into_iter().take(64).collect();
+                    d.set(universes, max_rate_hz);
                 }
             }
             Ok(ClientMessage::MidiIn { device, bytes }) => {
@@ -693,7 +738,11 @@ async fn broadcast_loop(s: AppState) {
             }
             let mut frame = [0u8; 512];
             for (_, h) in &clients {
-                let subs = h.dmx.lock().map(|d| d.clone()).unwrap_or_default();
+                let subs = h
+                    .dmx
+                    .lock()
+                    .map(|mut d| d.due(Instant::now()))
+                    .unwrap_or_default();
                 for u in subs {
                     if let Some(slot) = s.shared.output(u) {
                         slot.read(&mut frame);
@@ -709,5 +758,63 @@ async fn broadcast_loop(s: AppState) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod dmx_rate_tests {
+    use super::*;
+
+    fn sub(rate: Option<f32>) -> DmxSubscription {
+        let mut s = DmxSubscription::default();
+        s.set(vec![UniverseId(1), UniverseId(2)], rate);
+        s
+    }
+
+    #[test]
+    fn without_a_rate_every_call_sends() {
+        let mut s = sub(None);
+        let t = Instant::now();
+        assert_eq!(s.due(t).len(), 2);
+        assert_eq!(s.due(t).len(), 2);
+    }
+
+    #[test]
+    fn a_rate_skips_the_frames_in_between() {
+        let mut s = sub(Some(20.0));
+        let t = Instant::now();
+        assert_eq!(s.due(t).len(), 2);
+        assert!(s.due(t + Duration::from_millis(20)).is_empty());
+        assert!(s.due(t + Duration::from_millis(49)).is_empty());
+        assert_eq!(s.due(t + Duration::from_millis(50)).len(), 2);
+        // Late: sent at once, and the next interval counts from there.
+        assert_eq!(s.due(t + Duration::from_millis(400)).len(), 2);
+        assert!(s.due(t + Duration::from_millis(420)).is_empty());
+    }
+
+    #[test]
+    fn a_new_subscription_sends_at_once_and_bad_rates_mean_no_limit() {
+        let mut s = sub(Some(1.0));
+        let t = Instant::now();
+        assert_eq!(s.due(t).len(), 2);
+        s.set(vec![UniverseId(3)], Some(1.0));
+        assert_eq!(s.due(t).len(), 1);
+        for bad in [Some(0.0), Some(-3.0), Some(f32::NAN), Some(f32::INFINITY)] {
+            let mut s = sub(bad);
+            assert_eq!(s.due(t).len(), 2);
+            assert_eq!(s.due(t).len(), 2, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_sent_without_universes_and_each_connection_has_its_own_clock() {
+        let mut none = DmxSubscription::default();
+        assert!(none.due(Instant::now()).is_empty());
+        let (mut slow, mut fast) = (sub(Some(1.0)), sub(None));
+        let t = Instant::now();
+        slow.due(t);
+        fast.due(t);
+        assert!(slow.due(t).is_empty());
+        assert_eq!(fast.due(t).len(), 2);
     }
 }
