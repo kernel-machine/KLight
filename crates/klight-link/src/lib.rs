@@ -1,6 +1,6 @@
 //! Ableton Link: follows the tempo and beat phase of the session on the local
 //! network (SPEC §8.4). Receive only: the wrapper cannot change the tempo of a
-//! session; it only gives the tempo a session starts with, if kLight is the
+//! session; it only gives the tempo a session starts with, if KLight is the
 //! one starting it.
 //!
 //! A crash inside the C++ library takes the whole process down (no panic

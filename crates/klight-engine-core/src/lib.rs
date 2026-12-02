@@ -1,4 +1,4 @@
-//! kLight engine core: compilation of the show, layers, HTP/LTP merge,
+//! KLight engine core: compilation of the show, layers, HTP/LTP merge,
 //! fades, chasers, cue lists, effects and the musical clock.
 //!
 //! No I/O. Time is injected through [`clock::Clock`]; given the same show,

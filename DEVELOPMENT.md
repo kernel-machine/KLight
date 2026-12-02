@@ -1,12 +1,12 @@
-# Developing kLight
+# Developing KLight
 
-Everything needed to build, run, test and change kLight. The design of the
+Everything needed to build, run, test and change KLight. The design of the
 system is in [`SPEC.md`](SPEC.md), which is the source of truth: read it before
 writing code, and if an implementation choice contradicts it, open an issue
 instead of deviating. The screens are described in the
 [user guide](docs/user-guide.md).
 
-> kLight is a work in progress: interfaces, the protocol and the show file
+> KLight is a work in progress: interfaces, the protocol and the show file
 > format can still change between commits.
 
 ## Architecture in short
@@ -128,7 +128,7 @@ license and the upstream commit); the controller profiles go to
 `profiles/qlcplus/` (`--qlcplus-profiles`). In Devices, pick the profile of a
 controller and choose what its LEDs do when a widget is on or off. The engine
 loads every `.qxf` under `--fixtures` recursively and the UI lists them by
-manufacturer. Without them kLight still works with the few test definitions in
+manufacturer. Without them KLight still works with the few test definitions in
 `fixtures/` and with the definitions embedded in each show. CI and the desktop
 build download them automatically (`--if-missing`). On Windows run the script
 from Git Bash.
@@ -203,15 +203,15 @@ With Live, or `LinkHut` from the Link repository
 (`cmake -S crates/klight-link/vendor/link -B target/linkhut && cmake --build target/linkhut --target LinkHut`),
 on the same network:
 
-1. Choose *Ableton Link* in *Devices*: the status bar shows the peers and kLight
+1. Choose *Ableton Link* in *Devices*: the status bar shows the peers and KLight
    takes the session's tempo.
-2. Change the tempo in Live: kLight follows it, with no visible jump in a
+2. Change the tempo in Live: KLight follows it, with no visible jump in a
    running effect.
 3. A chaser in beats changes step on Live's beat and starts bars with it.
-4. Press *Tap*: kLight keeps its own tempo for as long as you like; *Sync*
+4. Press *Tap*: KLight keeps its own tempo for as long as you like; *Sync*
    brings it back to the session.
 5. Unplug the network: the status bar reports the source lost and the tempo
-   keeps running (freewheel); plug it back and kLight locks again.
+   keeps running (freewheel); plug it back and KLight locks again.
 
 ## Code rules
 

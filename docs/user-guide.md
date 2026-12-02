@@ -1,8 +1,8 @@
-# kLight — user guide
+# KLight — user guide
 
 ## Starting
 
-Start the kLight desktop app (or `klight-supervisor` from a terminal). The
+Start the KLight desktop app (or `klight-supervisor` from a terminal). The
 engine runs in a separate process: if the interface closes or freezes, the
 lights keep going. If the engine itself hangs, the supervisor restarts it
 within a few seconds, restoring active cues, levels and mode.
@@ -128,25 +128,25 @@ Beats drive chasers, effects and fades set in beats. The *Tempo source* menu, at
 the top of the inputs in *Devices*, chooses where the tempo comes from, one
 source at a time:
 
-- **Tap** (how kLight starts): the *Tap* button, a tap button of the console or
+- **Tap** (how KLight starts): the *Tap* button, a tap button of the console or
   a mapped control.
 - **MIDI clock**: the clock any connected MIDI device sends. It is followed only
   when chosen here.
-- **Ableton Link**: kLight joins the Link session of the local network and
+- **Ableton Link**: KLight joins the Link session of the local network and
   follows its tempo and bar; it never changes the tempo of the others. The bar
-  shows the number of peers. If kLight is the first to join, the session starts
-  at the tempo kLight shows then.
+  shows the number of peers. If KLight is the first to join, the session starts
+  at the tempo KLight shows then.
 - **VirtualDJ (OS2L)**: the beats of the DJ software connected to an OS2L input
   (see *VirtualDJ*): tempo and place in the bar.
 
-With MIDI clock, Link or OS2L chosen, a **tap takes over**: kLight keeps your tempo
+With MIDI clock, Link or OS2L chosen, a **tap takes over**: KLight keeps your tempo
 until you press **Sync**, below *Tap* in the bar on the right (or a console
 button set to *Resume sync*, which blinks meanwhile, or a control mapped to
 *Resume sync* in *Devices*). Choosing a source in the menu does the same. There
 is no timeout.
 
 If the source disappears, the tempo keeps running at its last value and the bar
-says so. The choice is not saved in the show: kLight starts on *Tap* (after a
+says so. The choice is not saved in the show: KLight starts on *Tap* (after a
 crash, the supervisor restarts it with the source you had chosen).
 
 **Network.** Link uses UDP multicast (224.76.78.75, port 20808) on the local
@@ -156,21 +156,21 @@ other (guest Wi-Fi often does not).
 ## VirtualDJ (OS2L)
 
 VirtualDJ, and any software that speaks [OS2L](https://os2l.org), can give
-kLight the beat and drive the virtual console.
+KLight the beat and drive the virtual console.
 
 **Connecting.**
 
 1. In *Devices*, open *Add VirtualDJ or other DJ software (OS2L)* and press
    *Add* (port 8010). The input is saved in the show.
-2. In VirtualDJ, keep the setting `os2l` on *auto*: it finds kLight on the
+2. In VirtualDJ, keep the setting `os2l` on *auto*: it finds KLight on the
    network by itself (on Windows this uses Bonjour). If it does not, set
-   `os2lDirectIp` to the address of the kLight computer and the port, for example
+   `os2lDirectIp` to the address of the KLight computer and the port, for example
    `127.0.0.1:8010` on the same computer, and restart VirtualDJ.
 3. VirtualDJ may connect only when it first has something to send: if the card
    of the input stays *not connected*, press a button with an `os2l_button`
    action.
 
-**Tempo.** Choose *VirtualDJ (OS2L)* in *Tempo source*: kLight follows the tempo
+**Tempo.** Choose *VirtualDJ (OS2L)* in *Tempo source*: KLight follows the tempo
 and the bar of the deck VirtualDJ sends. A single message delayed by the network
 moves nothing. When the music stops, the tempo keeps running at its last value.
 A tap takes over until *Sync*, as with the other sources.
@@ -195,7 +195,7 @@ Don't use `while_pressed` with a widget that does something at each press (*Next
 step*, a cue list's GO…): VirtualDJ is told its light, so it would do it twice.
 
 **Flash.** A *Flash* (or *Palette flash*) widget is on while the pad is held:
-kLight tells VirtualDJ nothing about its button, which then reports the release.
+KLight tells VirtualDJ nothing about its button, which then reports the release.
 VirtualDJ remembers a button it was once told about and makes it an on/off
 switch: if you used the same name for another widget before, restart VirtualDJ
 or pick a new name.
@@ -235,7 +235,7 @@ you need when a MIDI controller is missing or dead during an event.
 Keys the browser or the system keeps (`Esc`, `Tab`, `F5`, `Ctrl+W`…) cannot be
 used. A key does nothing while you type in a field, in *Design mode*, or if its
 widget is on a page of a frame that is not showing. If the key is already used,
-kLight asks before it drives both. Remove a key like any other mapping (the ×
+KLight asks before it drives both. Remove a key like any other mapping (the ×
 next to it). It works from a remote client too, if that client may play (not
 read-only).
 

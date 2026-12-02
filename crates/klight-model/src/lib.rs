@@ -1,4 +1,4 @@
-//! Pure data types for kLight. No I/O, no global state.
+//! Pure data types for KLight. No I/O, no global state.
 //!
 //! Everything the engine runs is described by a [`show::Show`]; everything
 //! that changes it is a [`command::Command`].

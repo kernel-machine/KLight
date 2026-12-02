@@ -98,7 +98,7 @@ fn apply(rt: &mut RuntimeSnapshot, show: &Show, commands: &[Command]) {
     }
 }
 
-/// VirtualDJ with kLight on the other end.
+/// VirtualDJ with KLight on the other end.
 struct Dj {
     show: Show,
     rt: RuntimeSnapshot,

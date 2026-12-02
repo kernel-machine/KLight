@@ -1,6 +1,6 @@
 <script lang="ts">
   // The settings of one configured controller, in a dialog: the feedback
-  // profile and the LED looks (or, for OS2L, how to reach kLight).
+  // profile and the LED looks (or, for OS2L, how to reach KLight).
   import Dialog from '../Dialog.svelte';
   import type { ControllerRow } from '../../lib/inputs';
   import type { InputDeviceConfig, InputProfileInfo, LedBehavior } from '../../lib/protocol';
@@ -43,7 +43,7 @@
 
 <Dialog title={row.name} {subtitle} width={520} {onclose}>
   {#if cfg && os2l}
-    <div class="note">Mapped buttons light up in the DJ software, except those of flash widgets. If it does not find kLight by itself, give it this computer's address and the port <b>{cfg.device.kind.type === 'os2l' ? cfg.device.kind.port : ''}</b> (VirtualDJ: setting os2lDirectIp).</div>
+    <div class="note">Mapped buttons light up in the DJ software, except those of flash widgets. If it does not find KLight by itself, give it this computer's address and the port <b>{cfg.device.kind.type === 'os2l' ? cfg.device.kind.port : ''}</b> (VirtualDJ: setting os2lDirectIp).</div>
   {:else if cfg}
     <label class="field">LED feedback profile
       <select aria-label="Controller profile" value={cfg.device.profile ?? ''} onchange={(e) => patch({ profile: e.currentTarget.value || null, feedback_active: null, feedback_inactive: null })}>

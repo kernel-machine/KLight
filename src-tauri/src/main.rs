@@ -1,4 +1,4 @@
-// kLight desktop shell.
+// KLight desktop shell.
 //
 // Starts `klight-supervisor`, which starts and watches `klight-engine`; the
 // window then loads the UI served by the local engine, exactly like a
@@ -60,7 +60,7 @@ fn main() {
     let app = match app {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("kLight failed to start: {e}");
+            eprintln!("KLight failed to start: {e}");
             std::process::exit(1);
         }
     };

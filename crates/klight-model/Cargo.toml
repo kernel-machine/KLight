@@ -1,6 +1,6 @@
 [package]
 name = "klight-model"
-description = "Pure data types for kLight: show, fixtures, functions, widgets, commands. No I/O."
+description = "Pure data types for KLight: show, fixtures, functions, widgets, commands. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
