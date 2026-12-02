@@ -138,7 +138,7 @@ change is one undo step.
 
 **The 3D view.** Each placed fixture is a body with a cone of light, with the
 colour, intensity, pan and tilt of the real output. Drag to turn the camera,
-scroll to zoom; *FOH*, *Top* and *Side* put it back in a usual place. In
+scroll to zoom; *FOH*, *Top* and *Side* put it back in a usual place. The camera stays where you left it when you go to another screen and come back. In
 Design mode click a fixture (shift adds to the selection) and use *Move* or
 *Rotate*: the gizmo snaps to the grid and to 15°, and the release is one undo
 step. In Show mode the view is read-only. On a touch screen there is no

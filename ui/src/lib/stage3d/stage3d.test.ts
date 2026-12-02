@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { StageDecoder } from '../core';
 import { updateBeams, BEAM_LENGTH_M } from './frameUpdater';
 import { changed, mul9, rotateEdit, translateEdit } from './placementEdit';
+import { forgetCamera, rememberCamera, rememberedCamera } from './cameraMemory';
 import { pointCommands } from './pointing';
 import { buildScene } from './sceneBuilder';
 import { show } from './testShow';
@@ -189,5 +190,18 @@ describe('pointing', () => {
     const p = pointCommands(d.heads(), new Set([1]), d, [3, 2, 20]);
     expect(p.commands).toHaveLength(0);
     expect(p.unreachable).toBe(1);
+  });
+});
+
+describe('cameraMemory', () => {
+  it('gives back the last camera, and ignores a bad one', () => {
+    forgetCamera();
+    expect(rememberedCamera()).toBeNull();
+    rememberCamera([1, 2, 3], [4, 5, 6]);
+    expect(rememberedCamera()).toEqual({ position: [1, 2, 3], target: [4, 5, 6] });
+    rememberCamera([Number.NaN, 0, 0], [0, 0, 0]);
+    rememberCamera([1, 2], [0, 0, 0]);
+    expect(rememberedCamera()).toEqual({ position: [1, 2, 3], target: [4, 5, 6] });
+    forgetCamera();
   });
 });

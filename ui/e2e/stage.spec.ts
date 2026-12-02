@@ -185,3 +185,25 @@ test('a fixture dragged with the 3D gizmo stays where it is dropped', async ({ p
   await page.getByRole('button', { name: /Undo/ }).click();
   await expect.poll(async () => (await at('data-first-head'))[0]).toBeCloseTo(start, 0);
 });
+
+test('the 3D camera is where it was left when the view is opened again', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  const host = page.locator('.stage3d .canvas');
+  await expect(host).toHaveAttribute('data-first-head', /,/);
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await page.waitForTimeout(500);
+  const where = async () => {
+    const at = (await host.getAttribute('data-first-head')) ?? '';
+    return at.split(',').map((v) => Math.round(Number(v)));
+  };
+  const top = await where();
+  // Away to the 2D view and back: still seen from above, not at FOH.
+  await page.getByRole('tab', { name: '2D view' }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  await expect(host).toHaveAttribute('data-first-head', /,/);
+  await page.waitForTimeout(500);
+  expect(await where()).toEqual(top);
+});

@@ -12,6 +12,7 @@
   import { LOOK_FIELDS } from '../../lib/stage';
   import { buildScene, type SceneDescription } from '../../lib/stage3d/sceneBuilder';
   import { updateBeams } from '../../lib/stage3d/frameUpdater';
+  import { rememberCamera, rememberedCamera } from '../../lib/stage3d/cameraMemory';
   import { pointCommands } from '../../lib/stage3d/pointing';
   import { changed, rotateEdit, translateEdit } from '../../lib/stage3d/placementEdit';
   import { BUDGET, loadQuality, saveQuality, type Quality } from '../../lib/stage3d/quality';
@@ -170,7 +171,10 @@
     const camera = new T.PerspectiveCamera(50, 1, 0.1, 200);
     const orbit = new OrbitControls(camera, canvas);
     orbit.enableDamping = false;
-    orbit.addEventListener('change', () => (dirty = true));
+    orbit.addEventListener('change', () => {
+      dirty = true;
+      rememberCamera(camera.position.toArray(), orbit.target.toArray());
+    });
 
     // The floor: the plan, with a 1 m grid; the audience is towards +z (stage y).
     const floor = new T.Group();
@@ -207,7 +211,13 @@
       orbit.update();
       dirty = true;
     };
-    setPreset('foh');
+    // Back from another screen: the camera where it was left; the first time, FOH.
+    const back = rememberedCamera();
+    if (back) {
+      camera.position.set(...back.position);
+      orbit.target.set(...back.target);
+      orbit.update();
+    } else setPreset('foh');
 
     // ---- the heads: two instanced meshes, two draw calls whatever the count ----
     const bodyGeo = new T.BoxGeometry(1, 1, 1);
