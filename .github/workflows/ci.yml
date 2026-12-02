@@ -18,7 +18,7 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive # Ableton Link and Asio
       - name: Linux system dependencies
@@ -39,7 +39,7 @@ jobs:
   without-link:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev pkg-config
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
@@ -51,7 +51,7 @@ jobs:
   ui:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive # the e2e engine includes Ableton Link
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev pkg-config
@@ -63,7 +63,7 @@ jobs:
         run: sh scripts/update-qlcplus-fixtures.sh
       - name: wasm-bindgen CLI (same version as the crate)
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -84,7 +84,7 @@ jobs:
         working-directory: ui
       - name: Playwright traces (open with `npx playwright show-trace`)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-traces
           path: ui/test-results
@@ -93,7 +93,7 @@ jobs:
   soak:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev pkg-config
       - uses: dtolnay/rust-toolchain@1.94.1
       - uses: Swatinem/rust-cache@v2
@@ -121,7 +121,7 @@ jobs:
       matrix:
         target: [qxf, show_file, api_message, os2l, midi]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev pkg-config
       - uses: dtolnay/rust-toolchain@nightly
       - run: cargo install cargo-fuzz --locked
@@ -131,7 +131,7 @@ jobs:
   licenses:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check licenses
