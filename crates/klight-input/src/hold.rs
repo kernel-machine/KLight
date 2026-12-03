@@ -21,14 +21,19 @@ pub struct LearnHold {
     held: Option<(String, InputMessage, u64)>,
     /// The learn ended: the control is let go once it has been still.
     ended: bool,
+    /// A control a new learn took the hold from: let go at the next poll, so
+    /// that it catches the live value (soft takeover) instead of jumping.
+    dropped: Option<(String, InputMessage)>,
 }
 
 impl LearnHold {
     /// A learn in the sandbox starts: nothing is held until it catches a
-    /// control.
+    /// control. One still held by the previous learn is let go.
     pub fn begin(&mut self) {
         self.active = true;
-        self.held = None;
+        if let Some((device, message, _)) = self.held.take() {
+            self.dropped = Some((device, message));
+        }
         self.ended = false;
     }
 
@@ -57,6 +62,9 @@ impl LearnHold {
     /// makes its next message catch the live value (soft takeover, §10)
     /// instead of jumping to it.
     pub fn poll(&mut self, now_us: u64) -> Option<(String, InputMessage)> {
+        if let Some(dropped) = self.dropped.take() {
+            return Some(dropped);
+        }
         let (.., last) = self.held.as_ref()?;
         let still = now_us.saturating_sub(*last);
         let limit = if self.ended { QUIET_US } else { SAFETY_US };
@@ -132,6 +140,20 @@ mod tests {
         assert_eq!(h.poll(2_200_000), Some(("pad".to_owned(), cc(1))));
         assert!(!h.holds("pad", &cc(1), 2_300_000));
         assert!(!h.is_active());
+    }
+
+    #[test]
+    fn a_new_learn_lets_go_of_the_control_still_held_by_the_last_one() {
+        let mut h = LearnHold::default();
+        h.begin();
+        h.caught("pad", &cc(1), 0);
+        h.end();
+        h.begin();
+        assert!(!h.holds("pad", &cc(1), 10));
+        // Its next message has to catch the live value first.
+        assert_eq!(h.poll(10), Some(("pad".to_owned(), cc(1))));
+        assert_eq!(h.poll(20), None);
+        assert!(h.is_learning());
     }
 
     #[test]

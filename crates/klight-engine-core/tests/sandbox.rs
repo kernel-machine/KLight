@@ -1406,3 +1406,41 @@ fn a_commit_is_refused_when_the_live_started_using_a_fixture_it_changes() {
     assert!(functions.iter().any(|f| f.contains("300")), "{functions:?}");
     assert_eq!(e.show(), &before);
 }
+
+#[test]
+fn what_the_live_does_with_something_deleted_in_the_sandbox_is_not_a_divergence() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(&mut sb, &e, Command::RemoveFunction { id: FREE });
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetVirtualConsole {
+            console: VirtualConsole {
+                widgets: vec![button(PLAYING_BTN, CHASE)],
+            },
+        },
+    );
+    // The live uses them: the sandbox, which has them no more, leaves it out.
+    live_apply(&mut e, &mut sb, 0, Command::StartFunction { id: FREE });
+    live_apply(&mut e, &mut sb, 0, Command::WidgetPress { id: FREE_BTN });
+    assert!(sb.engine().show().function(FREE).is_none());
+}
+
+#[test]
+fn a_restart_keeps_the_edits_of_what_the_live_started_since() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(&mut sb, &e, Command::RemoveFunction { id: FREE });
+    let log = sb.log();
+    // The live starts it: a new copy must not drop the edit made before.
+    host(&mut e, Command::StartFunction { id: FREE }).unwrap();
+    let mut again = Sandbox::open(&e, 0);
+    again.replay_accepted(0, &log).unwrap();
+    assert_eq!(again.log(), log);
+    // The commit is what waits for it to stop.
+    assert!(matches!(
+        commit(&mut e, &again),
+        Err(CommandError::SandboxBlocked { .. })
+    ));
+}

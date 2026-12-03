@@ -805,6 +805,18 @@ impl Sandbox {
         Ok(())
     }
 
+    /// Replays edits this sandbox already accepted, on a new copy of the live
+    /// (the supervisor restart, SPEC §8.5). What the live started since does
+    /// not refuse them: an edit of a function the live plays now stays, and
+    /// the commit is what waits for it to stop.
+    pub fn replay_accepted(
+        &mut self,
+        now_us: u64,
+        log: &SandboxLog,
+    ) -> Result<(), (usize, CommandError)> {
+        self.replay(now_us, &RuntimeState::default(), log)
+    }
+
     pub fn engine(&self) -> &Engine {
         &self.engine
     }
@@ -841,10 +853,40 @@ impl Sandbox {
         if targets(self.engine.show(), &env.command).is_some_and(|i| self.detached.contains(i)) {
             return Ok(());
         }
+        // What the user deleted here cannot follow the live: the command is
+        // left out instead of taken for a divergence (which would restart the
+        // sandbox at every use of it on the live).
+        if self.removed_here(&env.command) {
+            return Ok(());
+        }
         self.engine.protect(std::mem::take(&mut self.detached));
         let r = self.engine.apply(now_us, env.clone()).result.map(|_| ());
         self.detached = self.engine.unprotect();
         r
+    }
+
+    /// Whether `cmd` of the live acts on a function or a console widget the
+    /// live show has and the sandbox user deleted.
+    fn removed_here(&self, cmd: &Command) -> bool {
+        let here = self.engine.show();
+        let widget = match cmd {
+            Command::WidgetPress { id }
+            | Command::WidgetRelease { id }
+            | Command::WidgetSetValue { id, .. }
+            | Command::WidgetSetPosition { id, .. } => Some(*id),
+            Command::ReleaseWidgetChannels { widget } => Some(*widget),
+            _ => None,
+        };
+        if let Some(w) = widget {
+            return self.live_show.virtual_console.find(w).is_some()
+                && here.virtual_console.find(w).is_none();
+        }
+        match targets(&self.live_show, cmd) {
+            Some(SandboxItem::Function { id }) => {
+                self.live_show.function(id).is_some() && here.function(id).is_none()
+            }
+            _ => false,
+        }
     }
 
     /// A command of the sandbox user. `live` is the runtime state of the

@@ -340,6 +340,7 @@ impl SandboxHost {
         offer: Offer,
         restoring: bool,
     ) -> Result<(), ApiError> {
+        let offered = restoring.then(|| log.clone());
         let r = self.open(owner, log);
         let mut state = self.lock();
         match r {
@@ -353,9 +354,11 @@ impl SandboxHost {
             }
             Err(e) => {
                 *state = if restoring {
-                    // The saved sandbox is spent; the user is told why.
+                    // A log that no longer fits was dropped with its file;
+                    // one that could not be opened now (the live busy or
+                    // not in Show mode) stays on offer. The user is told why.
                     State::Closed {
-                        restore: None,
+                        restore: offered.filter(|_| self.log_path.exists()),
                         notice: match &e {
                             ApiError::Sandbox { reason } => Some(reason.clone()),
                             _ => None,
@@ -779,6 +782,9 @@ impl Worker {
                 std::thread::sleep(left);
             }
         }
+        // The last edits, made since the last save, are not lost when the
+        // engine stops with the sandbox open.
+        self.save(true);
     }
 
     /// Notes a restart and works out how long to wait before it, longer each
@@ -901,7 +907,9 @@ impl Worker {
             }
         };
         let mut sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
-        if let Err((at, e)) = sandbox.replay(copy.now_us, &copy.state, &log) {
+        // These edits were accepted already: what the live started since
+        // does not drop them (the commit waits for it instead).
+        if let Err((at, e)) = sandbox.replay_accepted(copy.now_us, &log) {
             // The edits no longer fit: what could be replayed stays.
             tracing::error!("sandbox log no longer applies at edit {}: {e}", at + 1);
         }
@@ -1354,6 +1362,23 @@ mod tests {
             })
             .result
             .is_ok());
+    }
+
+    #[test]
+    fn a_saved_log_that_cannot_be_reopened_now_stays_on_offer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = klight_persist::sandbox_path(&dir.path().join("show.klight"));
+        let log = SandboxLog {
+            commands: vec![new_scene(10)],
+        };
+        klight_persist::save_sandbox_log(&path, &log).unwrap();
+        // The live is in Design mode: the sandbox cannot open yet.
+        let r = rig_in(dir, OperatingMode::Design);
+        assert!(r.host.restore(OWNER).is_err());
+        let status = r.host.status();
+        assert!(!status.open);
+        assert_eq!(status.restore, Some(1));
+        assert!(status.notice.is_some());
     }
 
     #[test]

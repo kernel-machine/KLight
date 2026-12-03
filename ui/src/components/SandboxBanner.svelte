@@ -15,7 +15,7 @@
     <button class="primary" onclick={restoreSandbox}>Reopen it</button>
     <button onclick={() => client.sandboxDismissRestore()}>Drop it</button>
   </div>
-{:else if !sb.open && sb.notice}
+{:else if full && !sb.open && sb.notice}
   <div class="banner warn" role="status">
     <span>{sb.notice}</span>
     <button onclick={() => client.sandboxDismissRestore()}>OK</button>
