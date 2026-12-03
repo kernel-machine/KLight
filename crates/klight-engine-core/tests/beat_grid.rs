@@ -239,3 +239,49 @@ fn an_effect_in_beats_starts_its_cycle_on_the_nearest_beat() {
         assert_eq!(pan_tilt(&late), pan_tilt(&on_beat), "at {t} µs");
     }
 }
+
+#[test]
+fn a_matrix_effect_in_beats_starts_its_cycle_on_the_nearest_beat() {
+    let started = |at: u64| {
+        let mut e = engine(test_show());
+        ok(
+            &mut e,
+            0,
+            Command::SetFunction {
+                function: Function {
+                    id: FunctionId(40),
+                    folder: None,
+                    name: "chase".into(),
+                    kind: FunctionKind::MatrixEffect(MatrixEffect {
+                        group: G_PIXELS,
+                        algorithm: MatrixAlgorithm::Chase {
+                            color: Color::RED,
+                            background: Color::BLACK,
+                            width: 1,
+                        },
+                        period: TimeValue::Beats(2.0),
+                        direction: Direction::Forward,
+                        axis: MatrixAxis::Horizontal,
+                        controls: MatrixControls::Color,
+                        run_mode: RunMode::Loop,
+                        fade_in: TimeValue::ZERO,
+                        fade_out: TimeValue::ZERO,
+                    }),
+                },
+            },
+        );
+        ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
+        e.tick(at);
+        ok(&mut e, at, Command::StartFunction { id: FunctionId(40) });
+        e
+    };
+    let reds = |e: &Engine| (0..4).map(|h| dmx(e, 100 + h * 3)).collect::<Vec<_>>();
+    // One started 0.6 beats in plays like one started on beat 1.
+    let mut late = started(300 * MS);
+    let mut on_beat = started(500 * MS);
+    for t in [600 * MS, 800 * MS, 1_100 * MS, 1_400 * MS] {
+        late.tick(t);
+        on_beat.tick(t);
+        assert_eq!(reds(&late), reds(&on_beat), "at {t} µs");
+    }
+}
