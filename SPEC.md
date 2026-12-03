@@ -1527,4 +1527,10 @@ To be confirmed with the project owner before the indicated milestone:
 - ~~UI framework~~ — decided: Svelte + TypeScript, with the core's pure
   functions shared through WebAssembly (`klight-wasm`) instead of a Rust UI.
 - JSON vs SQLite show file: JSON proposed (before M2).
-- Initial list of MIDI controllers to support with a profile (before M5).
+- ~~Initial list of MIDI controllers~~ — decided: Akai APC mini mk2 (RGB),
+  Novation Launchpad X, Launchpad Mini MK3 and Launchpad Pro MK3 ship with
+  hand-written profiles; every other controller comes through the QLC+ input
+  profiles (`.qxi`, converted at run time and shipped with the desktop app,
+  §10.1) or through a profile the user makes with the profile wizard. The
+  Launchpads need Programmer mode, which KLight does not set yet (open:
+  an `init` field of the profile that is sent when the device connects).
