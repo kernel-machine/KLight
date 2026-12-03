@@ -4,6 +4,7 @@
   import Dialog from '../Dialog.svelte';
   import ProfileWizard from './ProfileWizard.svelte';
   import { app, notify } from '../../lib/app.svelte';
+  import { isLocalClient } from '../../lib/localClient';
   import { deleteUserProfile, profileToml } from '../../lib/profilesApi';
   import type { ControllerRow } from '../../lib/inputs';
   import type { InputDeviceConfig, InputProfileInfo, LedBehavior } from '../../lib/protocol';
@@ -43,7 +44,9 @@
   // ---- The profiles of the user
   let wizardOpen = $state(false);
   let exported = $state<string | null>(null);
-  const canMake = $derived(!os2l && app.s.permission === 'full' && !!row.detected?.connected);
+  // Saving and deleting a profile is for a full-permission client on this computer only.
+  const canEdit = $derived(app.s.permission === 'full' && isLocalClient());
+  const canMake = $derived(!os2l && canEdit && !!row.detected?.connected);
   async function made(info: InputProfileInfo) {
     await reloadProfiles();
     patch({ profile: info.id, feedback_active: null, feedback_inactive: null });
@@ -90,7 +93,7 @@
       </div>
       <div class="row">
         <button onclick={exportProfile}>Export…</button>
-        {#if prof.origin === 'user' && app.s.permission === 'full'}<button class="danger-outline" onclick={deleteProfile}>Delete this profile</button>{/if}
+        {#if prof.origin === 'user' && canEdit}<button class="danger-outline" onclick={deleteProfile}>Delete this profile</button>{/if}
       </div>
     {/if}
     {#if canMake}
