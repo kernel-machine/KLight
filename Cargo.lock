@@ -833,6 +833,7 @@ dependencies = [
  "crossbeam-channel",
  "klight-engine-core",
  "klight-fixtures",
+ "klight-input",
  "klight-io",
  "klight-model",
  "klight-persist",

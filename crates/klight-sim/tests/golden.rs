@@ -1,9 +1,12 @@
 //! Golden tests: reference DMX frames in `tests/golden/`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use klight_input::midi::MidiEvent;
+use klight_input::InputEvent;
 use klight_model::function::{Direction, RunMode};
+use klight_model::input_map::{InputMapping, InputMessage, InputTarget};
 use klight_model::*;
-use klight_sim::golden::{check, Scenario};
+use klight_sim::golden::{check, run_with_sandbox, SandboxStep, Scenario};
 use klight_sim::scenario::*;
 
 fn scenario(name: &str, commands: Vec<(u64, Command)>, samples: Vec<u64>) -> Scenario {
@@ -166,4 +169,188 @@ fn golden_chaser_and_effects() {
         (0..12).map(|i| i * 250_000).collect(),
     );
     check(&s).unwrap();
+}
+
+fn pad_cc(value: u8) -> SandboxStep {
+    SandboxStep::Controller {
+        device: "pad".into(),
+        event: InputEvent::Midi(MidiEvent::ControlChange {
+            channel: 0,
+            controller: 1,
+            value,
+        }),
+    }
+}
+
+/// The live show the sandbox tests run on: a chaser playing, and a fader of
+/// a controller mapped to the grand master.
+fn live_scenario() -> Scenario {
+    let mut s = scenario(
+        "sandbox_live",
+        vec![
+            (0, Command::SetBpm { bpm: 120.0 }),
+            (
+                0,
+                Command::SetFunction {
+                    function: scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0),
+                },
+            ),
+            (
+                0,
+                Command::SetFunction {
+                    function: scene(2, vec![explicit(fixture(DIM2), intensity(1.0))], 0),
+                },
+            ),
+            (
+                0,
+                Command::SetFunction {
+                    function: Function {
+                        id: FunctionId(3),
+                        folder: None,
+                        name: "chase".into(),
+                        kind: FunctionKind::Chaser(Chaser {
+                            steps: vec![
+                                ChaserStep {
+                                    scene: FunctionId(1),
+                                    hold: None,
+                                    fade: None,
+                                },
+                                ChaserStep {
+                                    scene: FunctionId(2),
+                                    hold: None,
+                                    fade: None,
+                                },
+                            ],
+                            hold: TimeValue::Beats(1.0),
+                            fade: TimeValue::Ms(100),
+                            direction: Direction::Forward,
+                            run_mode: RunMode::Loop,
+                        }),
+                    },
+                },
+            ),
+            (
+                0,
+                Command::SetMode {
+                    mode: OperatingMode::Show,
+                    pin: None,
+                },
+            ),
+            (0, Command::StartFunction { id: FunctionId(3) }),
+            (3_000_000, Command::SetBlackout { on: true }),
+            (3_300_000, Command::SetBlackout { on: false }),
+        ],
+        vec![
+            0, 250_000, 500_000, 800_000, 1_100_000, 1_400_000, 1_700_000, 2_000_000, 2_300_000,
+            2_600_000, 3_100_000, 3_600_000, 4_000_000,
+        ],
+    );
+    s.show.input_mappings.push(InputMapping {
+        id: MappingId(1),
+        device: "pad".into(),
+        message: InputMessage::MidiCc {
+            channel: 0,
+            controller: 1,
+        },
+        target: InputTarget::GrandMaster,
+    });
+    s
+}
+
+/// SPEC §8.5: a sandbox open and in use changes nothing on the stage. The
+/// live frames are the same, sample by sample, as in the run without it,
+/// while the sandbox shows its own work (new functions started, preview and
+/// highlight) and a learn on a mapped fader holds the fader back from the
+/// live.
+#[test]
+fn golden_live_output_is_identical_with_a_sandbox_in_use() {
+    let s = live_scenario();
+    // Without a sandbox: the fader moves the grand master at 2.2 s.
+    let (without, nothing) =
+        run_with_sandbox(&s, &[(2_100_000, pad_cc(127)), (2_200_000, pad_cc(64))]).unwrap();
+    assert_eq!(nothing.logged + nothing.held, 0);
+    check_frames_are_pinned(&s, &without);
+
+    let new_scene = scene(10, vec![explicit(fixture(RGB), intensity(1.0))], 0);
+    let steps = vec![
+        (500_000, SandboxStep::Open),
+        // New functions, started in the sandbox.
+        (
+            600_000,
+            SandboxStep::User(Command::SetFunction {
+                function: new_scene,
+            }),
+        ),
+        (
+            650_000,
+            SandboxStep::User(Command::StartFunction { id: FunctionId(10) }),
+        ),
+        // Preview and highlight: only the sandbox sees them.
+        (
+            700_000,
+            SandboxStep::User(Command::SetPreview {
+                values: vec![SceneValue {
+                    target: Target::Fixture { id: SPOT1 },
+                    value: ValueSource::Explicit {
+                        value: intensity(1.0),
+                    },
+                }],
+                members: vec![Target::Fixture { id: SPOT1 }],
+            }),
+        ),
+        // What is playing on the live cannot be touched from the sandbox.
+        (
+            800_000,
+            SandboxStep::User(Command::StopFunction { id: FunctionId(3) }),
+        ),
+        (
+            850_000,
+            SandboxStep::User(Command::SetFunction {
+                function: scene(1, vec![explicit(fixture(DIM1), intensity(0.2))], 0),
+            }),
+        ),
+        // Learn on the mapped fader: it is held back from the live.
+        (1_000_000, SandboxStep::LearnBegin),
+        (
+            1_100_000,
+            SandboxStep::LearnCatch {
+                device: "pad".into(),
+                message: InputMessage::MidiCc {
+                    channel: 0,
+                    controller: 1,
+                },
+            },
+        ),
+        (1_200_000, pad_cc(127)),
+        (1_300_000, pad_cc(20)),
+        (1_500_000, pad_cc(100)),
+        (2_000_000, SandboxStep::LearnEnd),
+        (2_100_000, pad_cc(127)),
+        (2_200_000, pad_cc(64)),
+        (2_400_000, SandboxStep::User(Command::ClearPreview)),
+    ];
+    let (with, report) = run_with_sandbox(&s, &steps).unwrap();
+    assert_eq!(with, without, "the sandbox changed what is on the stage");
+    // And it really was in use.
+    assert_eq!(report.logged, 1, "the new function is the one edit");
+    assert_eq!(
+        report.refused, 2,
+        "stopping and editing what plays is refused"
+    );
+    assert_eq!(report.held, 3, "the learned fader is held back");
+    assert_eq!(report.delivered, 2, "and let go once the learn ends");
+    assert!(
+        report.sandbox_differed > 0,
+        "the sandbox shows its own work"
+    );
+}
+
+fn check_frames_are_pinned(s: &Scenario, frames: &[klight_sim::golden::GoldenFrame]) {
+    let path = klight_sim::golden::golden_dir().join(format!("{}.json", s.name));
+    if std::env::var_os("KLIGHT_UPDATE_GOLDEN").is_some() || !path.exists() {
+        std::fs::write(&path, serde_json::to_string_pretty(frames).unwrap() + "\n").unwrap();
+    }
+    let expected: Vec<klight_sim::golden::GoldenFrame> =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(expected, frames, "{} differs from its golden file", s.name);
 }
