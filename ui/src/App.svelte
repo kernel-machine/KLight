@@ -4,7 +4,7 @@
   import StatusBar from './components/StatusBar.svelte';
   import MasterBar from './components/MasterBar.svelte';
   import Monitor from './components/Monitor.svelte';
-  import { openMonitorWindow } from './lib/desktop';
+  import { inDesktop, openMonitorWindow } from './lib/desktop';
   import Notices from './components/Notices.svelte';
   import ShowManager from './components/ShowManager.svelte';
   import Fixtures from './screens/Fixtures.svelte';
@@ -22,9 +22,11 @@
   ] as const;
 
   let monitor = $state(false);
-  // In the desktop app the monitor is a window of its own (and the button
-  // brings it to the front); anywhere else, or if the app refuses, it is the
-  // floating panel.
+  // In the desktop app the monitor is a window of its own: the button opens
+  // it or brings it to the front, and the window is closed like any other
+  // (so the button is not a toggle there and never shows as active).
+  // Anywhere else, or if the app refuses, it is the floating panel.
+  const desktop = inDesktop();
   async function toggleMonitor() {
     if (!monitor && (await openMonitorWindow())) return;
     monitor = !monitor;
@@ -76,7 +78,7 @@
       <button disabled={!editing || !app.s.runtime?.undo_depth} title="Undo the last change to the show" onclick={() => run({ type: 'undo' })}>↶ Undo</button>
       <button disabled={!editing || !app.s.runtime?.redo_depth} title="Redo the change just undone" onclick={() => run({ type: 'redo' })}>↷ Redo</button>
       <button onclick={() => (showManager = true)}>Show…</button>
-      <button onclick={toggleMonitor} class:active={monitor} title="DMX channels and the 2D and 3D stage views">Monitor</button>
+      <button onclick={toggleMonitor} class:active={monitor} title={desktop ? 'Open the monitor window (DMX channels, 2D and 3D views), or bring it to the front' : 'DMX channels and the 2D and 3D stage views'}>Monitor</button>
       <button onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')} title="Theme">◐</button>
     </div>
   </header>

@@ -209,7 +209,7 @@ test('the 3D camera is where it was left when the view is opened again', async (
 });
 
 test('the monitor window shows only the monitor, and in a browser it has no desktop controls', async ({ page }) => {
-  await page.goto('/?view=monitor');
+  await page.goto('/monitor');
   await expect(page.getByRole('tab', { name: 'DMX monitor' })).toBeVisible();
   await page.getByRole('tab', { name: '2D view' }).click();
   await expect(page.getByRole('tab', { name: '2D view' })).toHaveAttribute('aria-selected', 'true');
@@ -239,7 +239,7 @@ test('in the desktop app the Monitor button opens a window, which can be kept on
   await expect(page.getByRole('tab', { name: 'DMX monitor' })).toHaveCount(0);
 
   // The window itself: the choice is sent, and remembered.
-  await page.goto('/?view=monitor');
+  await page.goto('/monitor');
   const top = page.getByLabel('Always on top');
   await top.check();
   await expect.poll(async () => (await calls()).at(-1)).toEqual(['set_monitor_always_on_top', { on: true }]);
@@ -248,4 +248,22 @@ test('in the desktop app the Monitor button opens a window, which can be kept on
   await expect.poll(async () => (await calls()).at(-1)).toEqual(['set_monitor_always_on_top', { on: true }]);
   await page.getByLabel('Always on top').uncheck();
   await expect.poll(async () => (await calls()).at(-1)).toEqual(['set_monitor_always_on_top', { on: false }]);
+});
+
+test('when the system refuses "always on top", the switch goes back off and is not remembered', async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+      invoke: async (command: string) => {
+        if (command === 'set_monitor_always_on_top') throw new Error('not supported');
+      },
+    };
+  });
+  await page.goto('/monitor');
+  // click, not check: the box is unchecked again at once, which is the point.
+  await page.getByLabel('Always on top').click();
+  await expect(page.getByText('not available')).toBeVisible();
+  await expect(page.getByLabel('Always on top')).not.toBeChecked();
+  await page.reload();
+  await expect(page.getByLabel('Always on top')).not.toBeChecked();
+  await expect(page.getByText('not available')).toHaveCount(0);
 });
