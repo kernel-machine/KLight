@@ -591,6 +591,23 @@ pub fn artnet_universe_from_text(text: &str) -> i32 {
     }
 }
 
+/// A typed Open DMX refresh rate as the engine accepts it: the rate, `-1` for
+/// blank (the fastest) or `-2` for text that is refused.
+#[wasm_bindgen]
+pub fn open_dmx_refresh_from_text(text: &str) -> i32 {
+    match klight_model::patch::parse_refresh_hz(text) {
+        Ok(Some(v)) => i32::from(v),
+        Ok(None) => -1,
+        Err(_) => -2,
+    }
+}
+
+/// Highest Open DMX refresh rate in Hz.
+#[wasm_bindgen]
+pub fn open_dmx_max_hz() -> u16 {
+    klight_model::patch::OPEN_DMX_MAX_HZ
+}
+
 /// The Art-Net universe to select when a node is picked: the only one it
 /// outputs, or `current` when it has several. `current` and the result are
 /// `-1` for "none".

@@ -55,6 +55,8 @@ pub fn encode_dmx_packet(label: u8, universe: &[u8; 512], out: &mut [u8; PRO_PAC
     }
 }
 
+pub use klight_model::patch::{open_dmx_period_us, OPEN_DMX_MAX_HZ};
+
 #[cfg(feature = "serial")]
 pub use serial::{EnttecPro, EnttecProMk2, Mk2Hub, OpenDmx};
 
@@ -280,16 +282,18 @@ mod serial {
         port: Option<Box<dyn SerialPort>>,
         frame: [u8; 513],
         timing: FrameTiming,
+        period_us: u64,
     }
 
     impl OpenDmx {
-        pub fn new(port_name: &str, serial_number: Option<String>) -> Self {
+        pub fn new(port_name: &str, serial_number: Option<String>, period_us: u64) -> Self {
             Self {
                 port_name: port_name.to_owned(),
                 serial_number,
                 port: None,
                 frame: [0; 513],
                 timing: FrameTiming::default(),
+                period_us,
             }
         }
     }
@@ -361,8 +365,7 @@ mod serial {
         }
 
         fn min_frame_period_us(&self) -> u64 {
-            // 513 slots at 44 us + break/MAB: ~22.8 ms per frame.
-            23_000
+            self.period_us
         }
     }
 }

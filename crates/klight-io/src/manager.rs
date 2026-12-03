@@ -67,13 +67,24 @@ impl DriverFactory for SystemFactory {
             }
             #[cfg(feature = "serial")]
             OutputKind::EnttecPro | OutputKind::OpenDmx => {
+                // Checked before the port is looked up, so a bad setting is
+                // reported as such, and only for the kind it belongs to.
+                a.check().map_err(DriverError::Config)?;
                 let port = crate::discovery::resolve_port(a)?;
                 Ok(match a.kind {
                     OutputKind::EnttecPro => Box::new(crate::enttec::EnttecPro::new(
                         &port,
                         a.serial_number.clone(),
                     )),
-                    _ => Box::new(crate::enttec::OpenDmx::new(&port, a.serial_number.clone())),
+                    _ => {
+                        let period_us = crate::enttec::open_dmx_period_us(a.refresh_hz)
+                            .ok_or_else(|| DriverError::Config("bad Open DMX rate".into()))?;
+                        Box::new(crate::enttec::OpenDmx::new(
+                            &port,
+                            a.serial_number.clone(),
+                            period_us,
+                        ))
+                    }
                 })
             }
             #[cfg(not(feature = "serial"))]

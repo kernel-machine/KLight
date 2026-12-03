@@ -120,6 +120,7 @@ fn main() {
         port_hint: None,
         address: None,
         artnet_universe: None,
+        refresh_hz: None,
         device_port: None,
     });
     show.functions.push(scene(

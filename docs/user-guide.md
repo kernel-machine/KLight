@@ -489,7 +489,8 @@ movement uses is refused and lists them.
   output 1 for one universe and output 2 for the other. A plain Pro has one
   output only: use *Enttec DMX USB Pro* for it.
 - **Enttec Open DMX**: the PC generates the signal; if the engine stops, the
-  output stops too ("no hardware buffer" badge).
+  output stops too ("no hardware buffer" badge). Its refresh rate can be lowered
+  (1 to 43 Hz, default the fastest) in the Devices screen.
 - **Art-Net**: over the network. Choose Art-Net for a universe, then a node from
   the list or "Broadcast". The Devices screen lists the Art-Net nodes that answer
   on the network (refreshed every few seconds). The Art-Net universe the frames go
