@@ -88,12 +88,13 @@ fn going_to_a_step_starts_a_stopped_chaser_there() {
 }
 
 #[test]
-fn a_step_gone_to_lasts_its_full_hold_from_then() {
+fn a_step_gone_to_counts_its_hold_from_the_nearest_beat() {
     let mut e = rig(three());
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(300_000);
     assert_eq!(position(&e), Some(0));
-    // At 300 ms, to step 1: it lasts 500 ms from now, not until 500 ms.
+    // At 300 ms (0.6 beats), to step 1: its beat counts from beat 1, so it
+    // lasts until beat 2, not until 500 ms nor 500 ms from now.
     ok(
         &mut e,
         300_000,
@@ -105,9 +106,9 @@ fn a_step_gone_to_lasts_its_full_hold_from_then() {
     e.tick(310_000);
     assert_eq!(position(&e), Some(1));
     assert_eq!(dmx(&e, 2), 255);
-    e.tick(700_000);
+    e.tick(990_000);
     assert_eq!(position(&e), Some(1), "still within its hold");
-    e.tick(820_000);
+    e.tick(1_000_000);
     assert_eq!(position(&e), Some(2), "then the chaser goes on from there");
 }
 

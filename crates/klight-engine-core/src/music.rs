@@ -88,6 +88,20 @@ pub fn beats_to_fixed(beats: f32) -> u64 {
     }
 }
 
+/// The beat (fixed point) nearest to `beat` on the grid of a time `len`
+/// beats long: the whole beats, or the multiples of `len` if it is shorter.
+/// A step or a cycle that starts counting there falls on the beats, and on
+/// the taps, which are beats (SPEC §8.4).
+pub fn on_grid(beat: u64, len: u64) -> u64 {
+    let unit = len.clamp(1, BEAT);
+    let below = beat - beat % unit;
+    if beat - below >= unit - unit / 2 {
+        below.saturating_add(unit)
+    } else {
+        below
+    }
+}
+
 impl MusicClock {
     pub fn new(bpm: f64) -> Self {
         Self {
@@ -514,6 +528,23 @@ mod tests {
         assert!((c.bpm() - 150.0).abs() < 0.01);
         assert_eq!(c.beat_at(1_000_000 + 3 * 400_000) % BEAT, 0);
         assert_eq!(c.status().source, TempoSource::Tap);
+    }
+
+    #[test]
+    fn on_grid_rounds_to_the_nearest_beat_or_step() {
+        let q = BEAT / 4;
+        // Whole beats for times of a beat or longer.
+        assert_eq!(on_grid(BEAT * 6 / 10, BEAT), BEAT);
+        assert_eq!(on_grid(BEAT * 4 / 10, BEAT), 0);
+        assert_eq!(on_grid(BEAT / 2, BEAT), BEAT);
+        assert_eq!(on_grid(5 * BEAT + BEAT / 10, 4 * BEAT), 5 * BEAT);
+        assert_eq!(on_grid(3 * BEAT, 2 * BEAT), 3 * BEAT);
+        // Multiples of a shorter time.
+        assert_eq!(on_grid(BEAT * 3 / 10, q), q);
+        assert_eq!(on_grid(BEAT * 7 / 10, q), 3 * q);
+        // A time of zero leaves the beat alone; the top of the range holds.
+        assert_eq!(on_grid(12_345, 0), 12_345);
+        assert_eq!(on_grid(u64::MAX, BEAT), u64::MAX);
     }
 
     /// Pulses at `bpm` from `from_us`, each late or early by up to `jitter_us`
