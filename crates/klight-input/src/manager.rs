@@ -113,6 +113,25 @@ fn send_key(tx: &Sender<Raw>, raw: Raw) {
     }
 }
 
+/// Hands the end of a probe to the mapper. Like a key release it may not be
+/// dropped (the device would get no feedback until [`PROBE_TIMEOUT`]), so it
+/// waits a little for room; false, and a warning, if there was none.
+fn send_probe_end(tx: &Sender<Raw>, device: &str) -> bool {
+    let raw = Raw::ProbeEnd {
+        device: device.to_owned(),
+    };
+    match tx.send_timeout(raw, KEY_RELEASE_WAIT) {
+        Ok(()) | Err(crossbeam_channel::SendTimeoutError::Disconnected(_)) => true,
+        Err(crossbeam_channel::SendTimeoutError::Timeout(_)) => {
+            tracing::warn!(
+                "input queue full: end of the LED test on {device} dropped, \
+                 its feedback resumes when the test times out"
+            );
+            false
+        }
+    }
+}
+
 /// Result of MIDI learn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Learned {
@@ -336,9 +355,7 @@ impl InputManager {
 
     /// The wizard is done with `device`: its LEDs are brought up to date.
     pub fn probe_end(&self, device: &str) {
-        let _ = self.tx.try_send(Raw::ProbeEnd {
-            device: device.to_owned(),
-        });
+        send_probe_end(&self.tx, device);
     }
 
     /// Changes how long a probe lasts (tests, tuning).
@@ -1171,6 +1188,23 @@ fn forget_removed(shared: &Shared, kind: &str, wanted: &BTreeMap<String, u16>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A full queue that drains a moment later must not lose the end of a
+    /// probe, or the device keeps no feedback until the probe times out.
+    #[test]
+    fn the_end_of_a_probe_waits_for_room_in_a_full_queue() {
+        let (tx, rx) = crossbeam_channel::bounded::<Raw>(1);
+        tx.try_send(Raw::ProbeEnd { device: "x".into() }).unwrap();
+        let drain = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            let first = rx.recv().unwrap();
+            let second = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+            (first, second)
+        });
+        assert!(send_probe_end(&tx, "pad"));
+        let (_, second) = drain.join().unwrap();
+        assert!(matches!(second, Raw::ProbeEnd { device } if device == "pad"));
+    }
 
     struct NoHost;
 
