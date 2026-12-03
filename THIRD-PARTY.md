@@ -14,6 +14,14 @@ default). Their license texts are in the submodules (`LICENSE.md`,
 `GNU-GPL-v2.0.md`; Asio's `COPYING`). A distribution of the sources must
 include the submodules.
 
+## QLC+ input profiles
+
+The desktop bundle includes the QLC+ controller profiles (`.qxi`,
+[Apache License 2.0](https://github.com/mcallegari/qlcplus)) that
+`scripts/update-qlcplus-fixtures.sh` downloads into `profiles/qlcplus`. The
+script also copies QLC+'s license text there. Apache-2.0 is compatible with
+GPL-3.0-or-later.
+
 ## npm
 
 The UI depends on [three.js](https://threejs.org) (MIT) for the 3D stage view;

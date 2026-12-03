@@ -21,7 +21,8 @@
     "resources": {
       "../ui/dist/": "ui/",
       "../fixtures/": "fixtures/",
-      "../profiles/controllers/": "profiles/"
+      "../profiles/controllers/": "profiles/",
+      "../profiles/qlcplus/": "qlcplus-profiles/"
     }
   }
 }

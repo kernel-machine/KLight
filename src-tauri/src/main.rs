@@ -12,6 +12,9 @@ use std::sync::Mutex;
 
 use tauri::Manager;
 
+mod engine_args;
+use engine_args::engine_args;
+
 /// The window of the monitor (the main one is "main").
 const MONITOR: &str = "monitor";
 /// The same address as `loader/index.html` and the `--bind` below.
@@ -37,19 +40,7 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
     Command::new(sidecar("klight-supervisor"))
         .arg("--engine")
         .arg(sidecar("klight-engine"))
-        .arg("--")
-        .arg("--show")
-        .arg(&show)
-        .arg("--restore")
-        .args(["--bind", "0.0.0.0:9400"])
-        .arg("--ui")
-        .arg(resources.join("ui"))
-        .arg("--fixtures")
-        .arg(resources.join("fixtures"))
-        .arg("--profiles")
-        .arg(resources.join("profiles"))
-        .arg("--log-dir")
-        .arg(&logs)
+        .args(engine_args(&resources, &show, &logs))
         .stdin(Stdio::null())
         .spawn()
 }
