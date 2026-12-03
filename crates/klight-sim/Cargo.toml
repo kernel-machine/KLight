@@ -12,6 +12,7 @@ klight-model.workspace = true
 klight-fixtures.workspace = true
 klight-engine-core.workspace = true
 klight-io.workspace = true
+klight-input.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 crossbeam-channel.workspace = true

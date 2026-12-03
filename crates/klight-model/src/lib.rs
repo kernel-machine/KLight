@@ -15,6 +15,7 @@ pub mod overrides;
 pub mod palette;
 pub mod patch;
 pub mod runtime;
+pub mod sandbox;
 pub mod show;
 pub mod stage;
 pub mod tree;
@@ -49,5 +50,6 @@ pub use runtime::{
     ActiveFunction, AreaFocus, BeatFlash, ChannelFader, ChannelOverride, ProgrammerEntry,
     RuntimeSnapshot, RuntimeState, SyncSource, SyncState, TempoSource, TempoStatus, MIN_FOCUS_ZOOM,
 };
+pub use sandbox::{SandboxItem, SandboxLog};
 pub use show::{Show, ShowSettings, SCHEMA_VERSION};
 pub use stage::{Mount, StageError, StageLayout, StagePlacement};

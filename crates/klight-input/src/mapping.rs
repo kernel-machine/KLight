@@ -496,6 +496,16 @@ impl Mapper {
         out
     }
 
+    /// A control comes back to the live after being held back (the learn of
+    /// a sandbox): its next message has to catch the value first.
+    pub fn let_go_control(&mut self, device: &str, message: &InputMessage) {
+        for ((d, m, _), st) in &mut self.takeover {
+            if d == device && m == message {
+                st.let_go();
+            }
+        }
+    }
+
     /// Forget takeover state (e.g. after a device reconnects).
     pub fn reset_device(&mut self, device: &str) {
         self.takeover.retain(|(d, ..), _| d != device);

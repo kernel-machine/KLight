@@ -5,6 +5,7 @@
   import FloatingPanel from './FloatingPanel.svelte';
   import DmxMonitor from './DmxMonitor.svelte';
   import StagePanel from './stage/StagePanel.svelte';
+  import ViewBadge from './ViewBadge.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
   type View = 'dmx' | 'stage' | 'stage3d';
@@ -25,6 +26,7 @@
         <button role="tab" aria-selected={view === v.id} class:active={view === v.id} onclick={() => (view = v.id)}>{v.label}</button>
       {/each}
     </div>
+    <ViewBadge />
   {/snippet}
   {#if view === 'dmx'}
     <DmxMonitor />

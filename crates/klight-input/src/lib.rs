@@ -3,6 +3,7 @@
 
 mod dj;
 pub mod feedback;
+pub mod hold;
 #[cfg(feature = "link")]
 mod link;
 pub mod manager;
@@ -21,6 +22,7 @@ pub use feedback::{
     Behavior, ButtonFeedback, ButtonLight, ControllerProfile, FeedbackTime, FeedbackTracker, Look,
     ProfileKind, WidgetState,
 };
+pub use hold::LearnHold;
 pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned, LinkStatus};
 pub use mapping::{InputEvent, Mapper, SoftTakeover, Waiting};
 

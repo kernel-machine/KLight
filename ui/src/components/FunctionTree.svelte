@@ -4,6 +4,8 @@
   import { app, pref, run, setPref } from '../lib/app.svelte';
   import { FUNCTION_CATEGORIES, foldersIn as foldersOf, functionsIn as functionsOf, nextId } from '../lib/show';
   import FunctionIcon from './FunctionIcon.svelte';
+  import { functionLocked, isDetached } from '../lib/sandbox';
+  import { followLive } from '../lib/sandboxActions';
   import type { Function as Fn, FunctionCategory, FunctionFolder } from '../lib/protocol';
 
   let {
@@ -125,6 +127,12 @@
     <span class="dot" class:on={active.has(f.id)}></span>
     <FunctionIcon {f} />
     <span class="name">{f.name}</span>
+    {#if functionLocked(app.sandbox, f.id)}
+      <span class="lock" title="Playing on the live: it cannot be edited in the sandbox (you can play or duplicate it)" aria-label="Cannot be edited in the sandbox">🔒</span>
+    {/if}
+    {#if isDetached(app.sandbox, { type: 'function', id: f.id })}
+      <button class="small follow" title="Played in the sandbox: it no longer follows the live. Click to follow the live again" aria-label="Follow the live again" onclick={(e) => { e.stopPropagation(); followLive({ type: 'function', id: f.id }); }}>↺</button>
+    {/if}
     {#if active.has(f.id)}
       <button class="primary small" onclick={(e) => { e.stopPropagation(); run({ type: 'stop_function', id: f.id }); }}>Stop</button>
     {:else}
@@ -236,6 +244,8 @@
   .head { background: var(--panel-2); border-top: none; }
   .row-item.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
   .fn.sel { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  .lock { font-size: 11px; opacity: 0.8; }
+  .follow { color: var(--accent); border-color: var(--accent); }
   .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .caret { width: 14px; color: var(--muted); }
   .count { font-size: 12px; }

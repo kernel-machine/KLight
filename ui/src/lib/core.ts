@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, open_dmx_refresh_from_text, open_dmx_max_hz, open_dmx_default_hz, pose_matrix, pose_angles, layout_line } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, widget_sandbox_item, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, open_dmx_refresh_from_text, open_dmx_max_hz, pose_matrix, pose_angles, layout_line, open_dmx_default_hz } from './wasm/klight_wasm.js';
 import type {
   InputMapping,
   InputMessage,
@@ -25,6 +25,7 @@ import type {
   Command,
   EffectOverrides,
   FunctionCategory,
+  SandboxItem,
   Widget,
   WidgetKind,
   ChannelInfo,
@@ -479,6 +480,12 @@ export const syncState = (tempo: TempoStatus): SyncState => JSON.parse(sync_stat
 
 /** Whether a widget can be bound to a function (the engine's own rule). */
 export const widgetUsesFunction = (kind: WidgetKind, area: number | null): boolean => widget_uses_function(JSON.stringify(kind), area);
+
+/** What playing the widget acts on in a sandbox (SPEC §8.5): what marks it detached. From the core. */
+export const widgetSandboxItem = (widget: Widget): SandboxItem | null => {
+  const json = widget_sandbox_item(JSON.stringify(widget));
+  return json ? (JSON.parse(json) as SandboxItem) : null;
+};
 
 /** Types of function a chaser step can play. */
 export const chaserStepTypes = (): FunctionCategory[] => JSON.parse(chaser_step_types()) as FunctionCategory[];

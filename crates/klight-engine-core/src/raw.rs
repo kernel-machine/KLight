@@ -176,6 +176,32 @@ pub fn release(raw: &mut RawUniverse, widget: WidgetId, now_us: u64, len_us: u64
     }
 }
 
+/// Frees every byte `widget` holds or is giving back, at once.
+pub fn forget(raw: &mut RawUniverse, widget: WidgetId) {
+    for address in 0..UNIVERSE_SIZE {
+        if raw.get(address).is_some_and(|c| c.by == Some(widget)) {
+            put(raw, address, RawChannel::FREE);
+        }
+    }
+}
+
+/// Frees every byte except those held by the faders in `kept`.
+pub fn clear_keeping(raw: &mut RawUniverse, kept: &std::collections::BTreeSet<WidgetId>) {
+    if kept.is_empty() {
+        *raw = free_universe();
+        return;
+    }
+    for address in 0..UNIVERSE_SIZE {
+        let keep = raw
+            .get(address)
+            .and_then(|c| c.by)
+            .is_some_and(|w| kept.contains(&w));
+        if !keep {
+            put(raw, address, RawChannel::FREE);
+        }
+    }
+}
+
 /// Frees the bytes whose release is over; true if any was.
 pub fn expire(raw: &mut RawUniverse, now_us: u64) -> bool {
     let mut any = false;

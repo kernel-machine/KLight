@@ -3,6 +3,7 @@
   import { useActivity } from '../lib/activity.svelte';
   import { syncState } from '../lib/core';
   import { tempoLabel } from '../lib/tempo';
+  import { modeBadge } from '../lib/sandbox';
 
   const st = $derived(app.s.status);
   const rt = $derived(app.s.runtime?.state);
@@ -55,7 +56,13 @@
     <span class="badge">{st.clients} clients</span>
   {/if}
   {#if rt && tempo}
-    <span class="badge {rt.mode === 'Show' ? 'warn' : ''}">{rt.mode}</span>
+    <span class="badge {app.sandbox.mine ? 'sandbox' : rt.mode === 'Show' ? 'warn' : ''}" title={app.sandbox.mine ? 'Editing a copy: the lights are not touched until you commit' : ''}>{modeBadge(rt.mode, app.sandbox)}</span>
+    {#if app.sandbox.mine && app.sandbox.detached.length}
+      <span class="badge" title="Played in the sandbox: these no longer follow the live until Follow live">{app.sandbox.detached.length} detached from the live</span>
+    {/if}
+    {#if app.sandbox.other}
+      <span class="badge" title="Another client is editing in a sandbox; you stay on the live">Sandbox open</span>
+    {/if}
     <span class="badge {tempo.warn ? 'warn' : ''}">{rt.tempo.bpm.toFixed(1)} BPM · {tempo.text}</span>
   {/if}
   {#if app.s.runtime?.warnings.length}
@@ -66,5 +73,6 @@
 <style>
   .lamp { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--border); margin-right: 4px; vertical-align: middle; transition: background 0.1s, box-shadow 0.1s; }
   .lamp.on { background: var(--ok, #3ecf6e); box-shadow: 0 0 6px var(--ok, #3ecf6e); }
+  .badge.sandbox { background: var(--accent); color: #000; font-weight: 800; }
   footer { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; }
 </style>

@@ -23,6 +23,11 @@
 //! `--inject-slow-tick-ms N` / `--inject-busy-tick-ms N`: one tick in 440
 //! sleeps / computes for N ms, to check the soak fails as it must.
 //!
+//! `--sandbox`: a sandbox is open for the whole run and in use (SPEC §8.5): it
+//! follows the live and its user starts, edits and stops functions, and every
+//! 20 s hands a burst of 300 edits over to the live with a commit, while the
+//! live is judged as always (the commit is on its tick).
+//!
 //! `cargo run -p klight-sim --release --bin klight-soak -- --minutes 30`
 //! (CI: 30 minutes on pull requests, 24-48 h nightly.)
 
@@ -30,7 +35,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use klight_engine_core::{Engine, EngineConfig, LoopHooks, MonotonicClock, TickLoop, TickTiming};
+use klight_engine_core::sandbox::Sandbox;
+use klight_engine_core::{
+    Clock, Engine, EngineConfig, LoopHooks, MonotonicClock, TapRequest, TickLoop, TickTiming,
+};
 use klight_io::{DeviceManager, FakeFactory, ManagerConfig};
 use klight_model::function::{Direction, MovementShape, RunMode};
 use klight_model::*;
@@ -51,6 +59,154 @@ struct Limits {
     late_p99: u64,
     /// Longest pause of the whole process (the machine).
     host_stall: u64,
+}
+
+/// What a sandbox did in a soak run.
+#[derive(Default)]
+struct SandboxRun {
+    /// Passes of its loop, and edits its user made.
+    passes: u64,
+    edits: u64,
+    /// Times it lost the live and started again.
+    restarts: u64,
+    /// Commands the sandbox refused that the live had accepted.
+    divergences: u64,
+    /// Commits handed to the live, and those whose edits did not arrive.
+    commits: u64,
+    commit_failures: u64,
+}
+
+/// A sandbox open and in use (SPEC §8.5), on its own thread: it follows the
+/// live and its user starts, edits and stops functions, once every two
+/// seconds. The live is judged as always.
+fn spawn_sandbox(
+    taps: crossbeam_channel::Sender<TapRequest>,
+    commands: crossbeam_channel::Sender<CommandEnvelope>,
+    clock: Arc<dyn Clock>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) -> std::thread::JoinHandle<Result<SandboxRun, String>> {
+    std::thread::spawn(move || {
+        let follow = || {
+            let (reply, copy_rx) = crossbeam_channel::bounded(1);
+            let (mirror, mirror_rx) = crossbeam_channel::bounded(4096);
+            taps.send(TapRequest { reply, mirror })
+                .map_err(|e| e.to_string())?;
+            let copy = copy_rx
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|e| e.to_string())?;
+            let sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
+            Ok::<_, String>((sandbox, mirror_rx, copy.state))
+        };
+        // What the live plays: the soak starts three functions and keeps
+        // them running, so the state of the copy stands for the live.
+        let (mut sandbox, mut mirror_rx, mut live) = follow()?;
+        let mut run = SandboxRun::default();
+        let mut next_id = 1u64;
+        let mut user = |sandbox: &mut Sandbox, live: &RuntimeState, now: u64, command: Command| {
+            next_id += 1;
+            sandbox.apply(
+                now,
+                live,
+                CommandEnvelope {
+                    id: next_id,
+                    source: CommandSource::LocalUi,
+                    command,
+                },
+            )
+        };
+        while !stop.load(Ordering::Relaxed) {
+            let started = Instant::now();
+            let now = clock.now_us();
+            loop {
+                match mirror_rx.try_recv() {
+                    Ok(m) => {
+                        if let Err(e) = sandbox.mirror(m.now_us, &m.env) {
+                            eprintln!("sandbox refused what the live accepted: {e}");
+                            run.divergences += 1;
+                        }
+                    }
+                    Err(crossbeam_channel::TryRecvError::Empty) => break,
+                    Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                        // Lost the live: a new copy, the edits replayed.
+                        run.restarts += 1;
+                        let log = sandbox.log();
+                        let (mut again, rx, state) = follow()?;
+                        let _ = again.replay(now, &state, &log);
+                        sandbox = again;
+                        mirror_rx = rx;
+                        live = state;
+                        break;
+                    }
+                }
+            }
+            run.passes += 1;
+            // One edit or test every two seconds (44 passes a second).
+            if run.passes.is_multiple_of(88) {
+                let step = run.passes / 88;
+                let id = 100 + (step % 8) as u32;
+                let command = match step % 4 {
+                    0 => Command::SetFunction {
+                        function: scene(id, vec![explicit(fixture(RGB), intensity(0.5))], 200),
+                    },
+                    1 => Command::StartFunction { id: FunctionId(id) },
+                    2 => Command::SetPreview {
+                        values: vec![explicit(fixture(SPOT1), intensity(1.0))],
+                        members: vec![fixture(SPOT1)],
+                    },
+                    _ => Command::StopFunction { id: FunctionId(id) },
+                };
+                let edit = command.is_edit();
+                if user(&mut sandbox, &live, now, command).result.is_ok() && edit {
+                    run.edits += 1;
+                }
+            }
+            // Every 20 s the work is handed over: a burst of edits, the commit
+            // on the live (judged like everything else), and a new sandbox on
+            // the result, which must hold what was committed.
+            if run.passes.is_multiple_of(880) {
+                for i in 0..300u32 {
+                    let f = scene(200 + i, vec![explicit(fixture(RGB), intensity(0.25))], 100);
+                    if user(
+                        &mut sandbox,
+                        &live,
+                        now,
+                        Command::SetFunction { function: f },
+                    )
+                    .result
+                    .is_ok()
+                    {
+                        run.edits += 1;
+                    }
+                }
+                let envelope = CommandEnvelope {
+                    id: 1_000_000 + run.passes,
+                    source: CommandSource::Internal,
+                    command: sandbox.commit_command(),
+                };
+                if commands.send(envelope).is_err() {
+                    return Err("the live stopped taking commands".into());
+                }
+                // The live applies it at its next tick; the tap limit needs
+                // a moment between copies too.
+                std::thread::sleep(Duration::from_millis(400));
+                let (again, rx, state) = follow()?;
+                run.commits += 1;
+                if again.engine().show().function(FunctionId(499)).is_none() {
+                    run.commit_failures += 1;
+                    eprintln!("the commit did not reach the live");
+                }
+                sandbox = again;
+                mirror_rx = rx;
+                live = state;
+                continue;
+            }
+            sandbox.tick(now);
+            if let Some(left) = Duration::from_micros(22_727).checked_sub(started.elapsed()) {
+                std::thread::sleep(left);
+            }
+        }
+        Ok(run)
+    })
 }
 
 /// A tick slower than this in wall time is listed (at most `LIST` of them).
@@ -86,6 +242,7 @@ fn main() {
     };
     let mut inject_sleep_ms = 0u64;
     let mut inject_busy_ms = 0u64;
+    let mut with_sandbox = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -102,11 +259,12 @@ fn main() {
             "--max-host-stall-us" => lim.host_stall = parse(&mut args, lim.host_stall),
             "--inject-slow-tick-ms" => inject_sleep_ms = parse(&mut args, inject_sleep_ms),
             "--inject-busy-tick-ms" => inject_busy_ms = parse(&mut args, inject_busy_ms),
+            "--sandbox" => with_sandbox = true,
             _ => {
                 eprintln!(
                     "usage: klight-soak [--minutes N] [--max-tick-cpu-us N] [--max-cpu-p999-us N] \
                      [--max-work-us N] [--max-p99-us N] [--max-host-stall-us N] \
-                     [--inject-slow-tick-ms N] [--inject-busy-tick-ms N]"
+                     [--inject-slow-tick-ms N] [--inject-busy-tick-ms N] [--sandbox]"
                 );
                 std::process::exit(2);
             }
@@ -214,7 +372,9 @@ fn main() {
     let probe = thread_probe();
     let probed = probe.is_some();
     let clock = Arc::new(MonotonicClock::new());
+    let (tap_tx, tap_rx) = crossbeam_channel::bounded(4);
     let hooks = LoopHooks {
+        tap: Some(tap_rx),
         on_timing: Some(Box::new(move |t| {
             if ttx.try_send(t).is_err() {
                 dropped_in_hook.fetch_add(1, Ordering::Relaxed);
@@ -274,6 +434,9 @@ fn main() {
     let duration = Duration::from_secs_f64(minutes_total * 60.0);
     let start = Instant::now();
     let recorder = factory.recorder("soak");
+    let sandbox_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let sandbox = with_sandbox
+        .then(|| spawn_sandbox(tap_tx, tx.clone(), clock.clone(), sandbox_stop.clone()));
     let witness = match Witness::spawn(clock.clone(), 1_000, 1_000) {
         Ok(w) => w,
         Err(e) => {
@@ -379,6 +542,29 @@ fn main() {
         }
     }
     let stalls: Vec<Interval> = witness.stop();
+    sandbox_stop.store(true, Ordering::SeqCst);
+    if let Some(handle) = sandbox {
+        match handle.join() {
+            Ok(Ok(run)) => {
+                println!(
+                    "sandbox open the whole run: {} passes, {} edits, {} commits, {} restarts",
+                    run.passes, run.edits, run.commits, run.restarts
+                );
+                if run.edits == 0
+                    || run.restarts > 0
+                    || run.divergences > 0
+                    || run.commit_failures > 0
+                {
+                    failures.push(format!(
+                        "sandbox: {} edits, {} restarts, {} refused mirrors and {} lost commits (it must follow the live, be used and commit)",
+                        run.edits, run.restarts, run.divergences, run.commit_failures
+                    ));
+                }
+            }
+            Ok(Err(e)) => failures.push(format!("sandbox: could not follow the live: {e}")),
+            Err(_) => failures.push("sandbox: its thread panicked".into()),
+        }
+    }
     let st = shared.stats.snapshot();
     let elapsed = start.elapsed().as_secs_f64();
     let Ok(mut r) = run.into_inner() else {

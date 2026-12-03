@@ -60,6 +60,43 @@ pub type ArtNetNodesFn = Arc<dyn Fn() -> Vec<ArtNetNodeInfo> + Send + Sync>;
 pub type TakeoversFn = Arc<dyn Fn() -> Vec<TakeoverInfo> + Send + Sync>;
 pub type InputProfilesFn = Arc<dyn Fn() -> Vec<InputProfileInfo> + Send + Sync>;
 
+/// What the API needs of the sandbox (SPEC §8.5), implemented by the host.
+/// The server only routes: the rules are the core's.
+pub trait SandboxControl: Send + Sync {
+    /// The open sandbox, as clients see it (`orphaned` is worked out by the
+    /// server, which knows who is connected).
+    fn status(&self) -> SandboxStatus;
+    /// The client working in the open sandbox and what the sandbox engine
+    /// publishes: that client sees it in place of the live.
+    fn owner_view(&self) -> Option<(ClientId, Arc<EngineShared>)>;
+    /// Opens the sandbox for `client`. `remote` clients need the PIN of the
+    /// show, if it has one.
+    fn enter(&self, client: ClientId, remote: bool, pin: Option<&str>) -> Result<(), ApiError>;
+    /// A command of the owner, for the sandbox engine; its result comes back
+    /// on the results channel.
+    fn submit(&self, env: CommandEnvelope) -> Result<(), ApiError>;
+    /// The command that hands the sandbox over to the live, to be queued
+    /// there with `id`; its result comes back to [`Self::result`].
+    fn commit(&self, client: ClientId, id: u64) -> Result<CommandEnvelope, ApiError>;
+    /// The commit could not be queued on the live: the sandbox is usable
+    /// again instead of waiting for an answer that will never come.
+    fn abort_commit(&self, client: ClientId);
+    /// Closes the sandbox without a commit. Only its owner, or anyone with
+    /// full permission when the owner went away.
+    fn discard(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError>;
+    /// Gives the sandbox to `client`, if its owner went away.
+    fn take_over(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError>;
+    fn restore(&self, client: ClientId) -> Result<(), ApiError>;
+    fn dismiss_restore(&self);
+    /// Every command result passes here, for the commit.
+    fn result(&self, result: &CommandResult);
+    /// MIDI learn for the owner: the control caught is held back from the live.
+    fn learn(&self, client: ClientId);
+    fn learn_end(&self);
+    /// A client disconnected.
+    fn client_gone(&self, client: ClientId);
+}
+
 #[derive(Clone)]
 pub struct ApiHooks {
     pub status: StatusFn,
@@ -72,6 +109,8 @@ pub struct ApiHooks {
     pub input_profiles: Option<InputProfilesFn>,
     /// Faders still travelling to the value of their widget (soft takeover).
     pub takeovers: Option<TakeoversFn>,
+    /// The sandbox (SPEC §8.5); `None` in engines built without one.
+    pub sandbox: Option<Arc<dyn SandboxControl>>,
 }
 
 const CLIENT_QUEUE: usize = 1024;
@@ -87,13 +126,16 @@ struct DmxSubscription {
     /// Shortest time between two sends; zero is no limit.
     min_interval: Duration,
     last_sent: Option<Instant>,
+    /// Shows the stage even to the owner of a sandbox.
+    live: bool,
 }
 
 /// The slowest rate a client can ask for; below it the rate is this one.
 const MIN_DMX_RATE_HZ: f32 = 0.5;
 
 impl DmxSubscription {
-    fn set(&mut self, universes: Vec<UniverseId>, max_rate_hz: Option<f32>) {
+    fn set(&mut self, universes: Vec<UniverseId>, max_rate_hz: Option<f32>, live: bool) {
+        self.live = live;
         self.universes = universes.into_iter().take(64).collect();
         self.min_interval = match max_rate_hz {
             Some(hz) if hz.is_finite() && hz > 0.0 => {
@@ -353,10 +395,14 @@ pub async fn serve(
     // Command results → clients (blocking receiver on its own thread).
     {
         let hub = hub.clone();
+        let sandbox_hook = state.hooks.sandbox.clone();
         std::thread::Builder::new()
             .name("klight-api-results".into())
             .spawn(move || {
                 while let Ok(r) = results.recv() {
+                    if let Some(sb) = &sandbox_hook {
+                        sb.result(&r);
+                    }
                     let target = hub.pending.lock().ok().and_then(|mut p| p.remove(&r.id));
                     match target {
                         Some(PendingCommand::Client { client, id }) => {
@@ -1353,12 +1399,24 @@ async fn ws_handler(
         .on_upgrade(move |socket| connection(socket, addr, s))
 }
 
-fn full_snapshot(s: &AppState) -> ServerMessage {
+/// What the engine publishes for `client`: the sandbox it works in, if it has
+/// one open (SPEC §8.5), otherwise the live.
+fn view_of(s: &AppState, client: ClientId) -> Arc<EngineShared> {
+    s.hooks
+        .sandbox
+        .as_ref()
+        .and_then(|c| c.owner_view())
+        .filter(|(owner, _)| *owner == client)
+        .map_or_else(|| s.shared.clone(), |(_, shared)| shared)
+}
+
+fn full_snapshot(s: &AppState, client: ClientId) -> ServerMessage {
+    let shared = view_of(s, client);
     ServerMessage::Snapshot {
         seq: 0,
-        show_seq: s.shared.show_seq.load(Ordering::Relaxed),
-        show: Box::new(s.shared.show.load().as_ref().clone()),
-        runtime: Box::new(s.shared.snapshot.load().as_ref().clone()),
+        show_seq: shared.show_seq.load(Ordering::Relaxed),
+        show: Box::new(shared.show.load().as_ref().clone()),
+        runtime: Box::new(shared.snapshot.load().as_ref().clone()),
         status: status_with_clients(s),
     }
 }
@@ -1371,6 +1429,10 @@ fn status_with_clients(s: &AppState) -> SystemStatus {
     let mut st = (s.hooks.status)();
     st.clients = s.hub.count();
     st.takeovers = current_takeovers(s);
+    if let Some(sb) = &s.hooks.sandbox {
+        st.sandbox = sb.status();
+        st.sandbox.orphaned = st.sandbox.owner.is_some_and(|o| s.hub.client(o).is_none());
+    }
     st.show_path = Some(current_show_path(s).display().to_string());
     st.show_recovery = s
         .config
@@ -1416,6 +1478,7 @@ mod show_management_tests {
                 ports: None,
                 artnet_nodes: None,
                 input_profiles: None,
+                sandbox: None,
                 takeovers: None,
             },
         }
@@ -1718,7 +1781,7 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
         unregister(&s, id);
         return;
     }
-    s.hub.send(&handle, full_snapshot(&s));
+    s.hub.send(&handle, full_snapshot(&s, id));
 
     let (mut sink, mut stream) = socket.split();
     let writer = tokio::spawn(async move {
@@ -1812,9 +1875,24 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                     source: source.clone(),
                     command,
                 };
-                if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) =
-                    s.commands.try_send(env)
-                {
+                // The owner of a sandbox works in it (SPEC §8.5), except for
+                // the master controls, which always reach the live (§13).
+                let master = is_master_command(&env.command);
+                let sandbox = s
+                    .hooks
+                    .sandbox
+                    .as_ref()
+                    .filter(|c| !master && c.owner_view().is_some_and(|(o, _)| o == id));
+                let sent = match sandbox {
+                    Some(c) => c.submit(env),
+                    None => match s.commands.try_send(env) {
+                        Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
+                            Err(ApiError::Busy)
+                        }
+                        Ok(()) => Ok(()),
+                    },
+                };
+                if let Err(error) = sent {
                     if let Ok(mut p) = s.hub.pending.lock() {
                         p.remove(&global);
                     }
@@ -1823,18 +1901,19 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                         ServerMessage::Error {
                             seq: 0,
                             id: Some(cmd_id),
-                            error: ApiError::Busy,
+                            error,
                         },
                     );
                 }
             }
-            Ok(ClientMessage::RequestSnapshot) => s.hub.send(&handle, full_snapshot(&s)),
+            Ok(ClientMessage::RequestSnapshot) => s.hub.send(&handle, full_snapshot(&s, id)),
             Ok(ClientMessage::SubscribeDmx {
                 universes,
                 max_rate_hz,
+                live,
             }) => {
                 if let Ok(mut d) = handle.dmx.lock() {
-                    d.set(universes, max_rate_hz);
+                    d.set(universes, max_rate_hz, live);
                 }
             }
             Ok(ClientMessage::MidiIn { device, bytes }) => {
@@ -1887,8 +1966,121 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                             error: ApiError::Forbidden,
                         },
                     );
+                } else if let Some(c) = s
+                    .hooks
+                    .sandbox
+                    .as_ref()
+                    .filter(|c| c.owner_view().is_some_and(|(o, _)| o == id))
+                {
+                    // Controllers stay on the live: the control learned is
+                    // held back from it until the learn ends (SPEC §8.5).
+                    c.learn(id);
                 } else if let Some(f) = &s.hooks.learn {
                     f(id);
+                }
+            }
+            Ok(ClientMessage::MidiLearnEnd) => {
+                // Only the owner's learn holds a control back.
+                if let Some(c) = s
+                    .hooks
+                    .sandbox
+                    .as_ref()
+                    .filter(|c| c.owner_view().is_some_and(|(o, _)| o == id))
+                {
+                    c.learn_end();
+                }
+            }
+            Ok(ClientMessage::SandboxEnter { pin, id: req }) => {
+                let r = match (&s.hooks.sandbox, permission) {
+                    (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
+                    (Some(c), _) => {
+                        let c = c.clone();
+                        let remote = !local;
+                        blocking_sandbox(move || c.enter(id, remote, pin.as_deref())).await
+                    }
+                    (None, _) => Err(sandbox_error("this engine has no sandbox")),
+                };
+                sandbox_reply(&s, &handle, req, r);
+            }
+            Ok(ClientMessage::SandboxCommit { id: cmd_id }) => {
+                let global = s.hub.next_cmd.fetch_add(1, Ordering::Relaxed) + 1;
+                let r = match (&s.hooks.sandbox, permission) {
+                    (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
+                    (Some(c), _) => {
+                        let c = c.clone();
+                        blocking_sandbox(move || c.commit(id, global)).await
+                    }
+                    (None, _) => Err(sandbox_error("this engine has no sandbox")),
+                };
+                match r {
+                    Ok(env) => {
+                        if let Ok(mut p) = s.hub.pending.lock() {
+                            p.insert(
+                                global,
+                                PendingCommand::Client {
+                                    client: id,
+                                    id: cmd_id,
+                                },
+                            );
+                        }
+                        if s.commands.try_send(env).is_err() {
+                            if let Ok(mut p) = s.hub.pending.lock() {
+                                p.remove(&global);
+                            }
+                            // Nothing will answer: the sandbox is not "on its
+                            // way" to the live any more.
+                            if let Some(c) = &s.hooks.sandbox {
+                                c.abort_commit(id);
+                            }
+                            sandbox_reply(&s, &handle, Some(cmd_id), Err(ApiError::Busy));
+                        }
+                    }
+                    Err(e) => sandbox_reply(&s, &handle, Some(cmd_id), Err(e)),
+                }
+            }
+            Ok(ClientMessage::SandboxDiscard { id: req }) => {
+                let r = match (&s.hooks.sandbox, permission) {
+                    (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
+                    (Some(c), _) => {
+                        let orphaned = c
+                            .owner_view()
+                            .is_none_or(|(o, _)| s.hub.client(o).is_none());
+                        let c = c.clone();
+                        blocking_sandbox(move || c.discard(id, orphaned)).await
+                    }
+                    (None, _) => Err(sandbox_error("this engine has no sandbox")),
+                };
+                sandbox_reply(&s, &handle, req, r);
+            }
+            Ok(ClientMessage::SandboxTakeOver { id: req }) => {
+                let r = match (&s.hooks.sandbox, permission) {
+                    (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
+                    (Some(c), _) => {
+                        let orphaned = c
+                            .owner_view()
+                            .is_none_or(|(o, _)| s.hub.client(o).is_none());
+                        c.take_over(id, orphaned)
+                    }
+                    (None, _) => Err(sandbox_error("this engine has no sandbox")),
+                };
+                sandbox_reply(&s, &handle, req, r);
+            }
+            Ok(ClientMessage::SandboxRestore { id: req }) => {
+                let r = match (&s.hooks.sandbox, permission) {
+                    (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
+                    (Some(c), _) => {
+                        let c = c.clone();
+                        blocking_sandbox(move || c.restore(id)).await
+                    }
+                    (None, _) => Err(sandbox_error("this engine has no sandbox")),
+                };
+                sandbox_reply(&s, &handle, req, r);
+            }
+            Ok(ClientMessage::SandboxDismissRestore) => {
+                if permission == Permission::Full {
+                    if let Some(c) = &s.hooks.sandbox {
+                        c.dismiss_restore();
+                    }
                 }
             }
             Ok(ClientMessage::Ping) => s.hub.send(&handle, ServerMessage::Pong { seq: 0 }),
@@ -1904,7 +2096,60 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
     tracing::info!(client = id.0, "client disconnected");
 }
 
+/// The controls an operator must always reach on the live, also while working
+/// in a sandbox (SPEC §8.5, §13): blackout, grand master and tempo. *Stop all*
+/// of the owner of a sandbox acts on the sandbox.
+fn is_master_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::SetBlackout { .. }
+            | Command::ToggleBlackout
+            | Command::SetGrandMaster { .. }
+            | Command::TapTempo
+            | Command::SetBpm { .. }
+            | Command::SetTempoSource { .. }
+            | Command::ResumeSync
+    )
+}
+
+/// Runs a sandbox call that may wait (for the live, for a thread to stop)
+/// off the async workers.
+async fn blocking_sandbox<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .unwrap_or_else(|_| Err(sandbox_error("the sandbox call failed")))
+}
+
+fn sandbox_error(reason: &str) -> ApiError {
+    ApiError::Sandbox {
+        reason: reason.into(),
+    }
+}
+
+/// The answer to a sandbox request: an `ack` (when the client asked for one
+/// with an id) or an `error`. What changed is seen in the status.
+fn sandbox_reply(s: &AppState, h: &ClientHandle, id: Option<u64>, r: Result<(), ApiError>) {
+    match (r, id) {
+        (Ok(()), Some(id)) => s.hub.send(
+            h,
+            ServerMessage::Ack {
+                seq: 0,
+                id,
+                warnings: Vec::new(),
+                show_seq: 0,
+            },
+        ),
+        (Ok(()), None) => {}
+        (Err(error), id) => s.hub.send(h, ServerMessage::Error { seq: 0, id, error }),
+    }
+}
+
 fn unregister(s: &AppState, id: ClientId) {
+    if let Some(c) = &s.hooks.sandbox {
+        c.client_gone(id);
+    }
     if let Ok(mut c) = s.hub.clients.lock() {
         c.remove(&id);
     }
@@ -1915,25 +2160,31 @@ fn unregister(s: &AppState, id: ClientId) {
     }
 }
 
-async fn broadcast_loop(s: AppState) {
-    let mut show_seq = s.shared.show_seq.load(Ordering::Relaxed);
-    let mut rt_seq = s.shared.snapshot.load().seq;
-    let mut tick: u64 = 0;
-    let mut last_takeovers = Vec::new();
-    let mut last_inputs: Vec<u64> = Vec::new();
-    let mut last_levels = Vec::new();
-    let mut interval = tokio::time::interval(Duration::from_millis(25));
-    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        interval.tick().await;
-        tick += 1;
-        let clients = s.hub.all();
-        let ss = s.shared.show_seq.load(Ordering::Relaxed);
-        if ss != show_seq {
-            show_seq = ss;
-            let show = s.shared.show.load_full();
-            for (_, h) in &clients {
-                s.hub.send(
+/// What one engine (the live, or the sandbox of its owner) has published to
+/// the clients that see it, so that only changes are sent.
+struct Feed {
+    show_seq: u64,
+    rt_seq: u64,
+    levels: Vec<FaderLevel>,
+}
+
+impl Feed {
+    fn of(shared: &EngineShared) -> Self {
+        Self {
+            show_seq: shared.show_seq.load(Ordering::Relaxed),
+            rt_seq: shared.snapshot.load().seq,
+            levels: Vec::new(),
+        }
+    }
+
+    /// Sends the show and the runtime state to `clients` when they changed.
+    fn send_changes(&mut self, hub: &Hub, shared: &EngineShared, clients: &[Arc<ClientHandle>]) {
+        let ss = shared.show_seq.load(Ordering::Relaxed);
+        if ss != self.show_seq {
+            self.show_seq = ss;
+            let show = shared.show.load_full();
+            for h in clients {
+                hub.send(
                     h,
                     ServerMessage::ShowChanged {
                         seq: 0,
@@ -1943,17 +2194,94 @@ async fn broadcast_loop(s: AppState) {
                 );
             }
         }
-        let snap = s.shared.snapshot.load_full();
-        if snap.seq != rt_seq {
-            rt_seq = snap.seq;
-            for (_, h) in &clients {
-                s.hub.send(
+        let snap = shared.snapshot.load_full();
+        if snap.seq != self.rt_seq {
+            self.rt_seq = snap.seq;
+            for h in clients {
+                hub.send(
                     h,
                     ServerMessage::Runtime {
                         seq: 0,
                         runtime: snap.as_ref().clone(),
                     },
                 );
+            }
+        }
+    }
+
+    /// Sends the levels below the channel faders when they changed, and every
+    /// half second (`refresh`) for the clients that just connected.
+    fn send_levels(
+        &mut self,
+        hub: &Hub,
+        shared: &EngineShared,
+        clients: &[Arc<ClientHandle>],
+        refresh: bool,
+    ) {
+        let levels: Vec<FaderLevel> = shared
+            .fader_levels()
+            .into_iter()
+            .map(|(widget, level)| FaderLevel { widget, level })
+            .collect();
+        let changed = levels != self.levels;
+        if changed || (refresh && !levels.is_empty()) {
+            for h in clients {
+                hub.send(
+                    h,
+                    ServerMessage::FaderLevels {
+                        seq: 0,
+                        levels: levels.clone(),
+                    },
+                );
+            }
+            self.levels = levels;
+        }
+    }
+}
+
+async fn broadcast_loop(s: AppState) {
+    let mut live = Feed::of(&s.shared);
+    let mut sandbox: Option<Feed> = None;
+    // Who sees a sandbox, and which one: a change is a new view.
+    let mut view: Option<(ClientId, usize)> = None;
+    let mut tick: u64 = 0;
+    let mut last_takeovers = Vec::new();
+    let mut last_inputs: Vec<u64> = Vec::new();
+    let mut last_status_sandbox = SandboxStatus::default();
+    let mut interval = tokio::time::interval(Duration::from_millis(25));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        tick += 1;
+        let clients = s.hub.all();
+        let owner = s.hooks.sandbox.as_ref().and_then(|c| c.owner_view());
+        // Whoever enters, leaves or gets a restarted sandbox sees the other
+        // state in full at once (SPEC §8.5).
+        let now_view = owner
+            .as_ref()
+            .map(|(c, shared)| (*c, Arc::as_ptr(shared) as usize));
+        if now_view != view {
+            for c in [view.map(|v| v.0), now_view.map(|v| v.0)]
+                .into_iter()
+                .flatten()
+            {
+                if let Some(h) = s.hub.client(c) {
+                    s.hub.send(&h, full_snapshot(&s, c));
+                }
+            }
+            sandbox = owner.as_ref().map(|(_, shared)| Feed::of(shared));
+            view = now_view;
+        }
+        let owner_id = owner.as_ref().map(|(c, _)| *c);
+        let others: Vec<Arc<ClientHandle>> = clients
+            .iter()
+            .filter(|(c, _)| Some(*c) != owner_id)
+            .map(|(_, h)| h.clone())
+            .collect();
+        live.send_changes(&s.hub, &s.shared, &others);
+        if let (Some((c, shared)), Some(feed)) = (&owner, sandbox.as_mut()) {
+            if let Some(h) = s.hub.client(*c) {
+                feed.send_changes(&s.hub, shared, std::slice::from_ref(&h));
             }
         }
         // A control travelling to its fader is drawn live: send the status as
@@ -1968,7 +2296,10 @@ async fn broadcast_loop(s: AppState) {
             let inputs: Vec<u64> = status.inputs.iter().map(|i| i.events).collect();
             let heard = inputs != last_inputs;
             last_inputs = inputs;
-            if tick.is_multiple_of(20) || moved || heard {
+            // The sandbox opening, closing or counting an edit shows at once.
+            let sandbox_changed = status.sandbox != last_status_sandbox;
+            last_status_sandbox = status.sandbox.clone();
+            if tick.is_multiple_of(20) || moved || heard || sandbox_changed {
                 for (_, h) in &clients {
                     s.hub.send(
                         h,
@@ -1981,35 +2312,28 @@ async fn broadcast_loop(s: AppState) {
             }
         }
         if tick.is_multiple_of(2) {
-            let levels: Vec<FaderLevel> = s
-                .shared
-                .fader_levels()
-                .into_iter()
-                .map(|(widget, level)| FaderLevel { widget, level })
-                .collect();
-            // Every half second too, for the clients that just connected.
-            let changed = levels != last_levels;
-            if changed || (tick.is_multiple_of(20) && !levels.is_empty()) {
-                for (_, h) in &clients {
-                    s.hub.send(
-                        h,
-                        ServerMessage::FaderLevels {
-                            seq: 0,
-                            levels: levels.clone(),
-                        },
-                    );
+            let refresh = tick.is_multiple_of(20);
+            live.send_levels(&s.hub, &s.shared, &others, refresh);
+            if let (Some((c, shared)), Some(feed)) = (&owner, sandbox.as_mut()) {
+                if let Some(h) = s.hub.client(*c) {
+                    feed.send_levels(&s.hub, shared, std::slice::from_ref(&h), refresh);
                 }
-                last_levels = levels;
             }
             let mut frame = [0u8; 512];
-            for (_, h) in &clients {
-                let subs = h
+            for (client, h) in &clients {
+                let (subs, wants_live) = h
                     .dmx
                     .lock()
-                    .map(|mut d| d.due(Instant::now()))
+                    .map(|mut d| (d.due(Instant::now()), d.live))
                     .unwrap_or_default();
+                // The owner of a sandbox sees it, unless it asked for the
+                // stage (SPEC §8.5).
+                let shared = match &owner {
+                    Some((c, sandbox)) if c == client && !wants_live => sandbox,
+                    _ => &s.shared,
+                };
                 for u in subs {
-                    if let Some(slot) = s.shared.output(u) {
+                    if let Some(slot) = shared.output(u) {
                         slot.read(&mut frame);
                         s.hub.send(
                             h,
@@ -2032,7 +2356,7 @@ mod dmx_rate_tests {
 
     fn sub(rate: Option<f32>) -> DmxSubscription {
         let mut s = DmxSubscription::default();
-        s.set(vec![UniverseId(1), UniverseId(2)], rate);
+        s.set(vec![UniverseId(1), UniverseId(2)], rate, false);
         s
     }
 
@@ -2062,7 +2386,7 @@ mod dmx_rate_tests {
         let mut s = sub(Some(1.0));
         let t = Instant::now();
         assert_eq!(s.due(t).len(), 2);
-        s.set(vec![UniverseId(3)], Some(1.0));
+        s.set(vec![UniverseId(3)], Some(1.0), false);
         assert_eq!(s.due(t).len(), 1);
         for bad in [Some(0.0), Some(-3.0), Some(f32::NAN), Some(f32::INFINITY)] {
             let mut s = sub(bad);

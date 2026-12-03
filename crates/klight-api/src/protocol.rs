@@ -108,6 +108,10 @@ pub enum ClientMessage {
         /// viewers that cannot use every frame (3D view, remote monitor).
         #[serde(default)]
         max_rate_hz: Option<f32>,
+        /// Show what goes on stage even while this client has a sandbox
+        /// open (SPEC §8.5): by default the sandbox is what it sees.
+        #[serde(default)]
+        live: bool,
     },
     /// Remote MIDI bridge: raw bytes received by a controller on the client.
     MidiIn {
@@ -128,7 +132,47 @@ pub enum ClientMessage {
         down: bool,
     },
     /// MIDI learn: the next input message received by the core is reported back.
+    /// In the sandbox the control caught is held back from the live (SPEC §8.5).
     MidiLearn,
+    /// The sandbox learn was confirmed or cancelled: the control is let go.
+    MidiLearnEnd,
+    /// Opens the sandbox (SPEC §8.5); the PIN is needed from remote clients
+    /// when the show has one.
+    SandboxEnter {
+        #[serde(default)]
+        pin: Option<String>,
+        /// Answered with an `ack` or an `error` carrying it.
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
+    },
+    /// Hands the sandbox over to the live; the answer is the `ack` or the
+    /// `error` for `id`.
+    SandboxCommit {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+    },
+    /// Closes the sandbox leaving the live as it was.
+    SandboxDiscard {
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
+    },
+    /// Takes over a sandbox whose owner went away (a page that was reloaded,
+    /// a tablet that lost the network): the work is not lost.
+    SandboxTakeOver {
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
+    },
+    /// Reopens the sandbox that was open when the engine stopped.
+    SandboxRestore {
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
+    },
+    /// Drops the saved sandbox that is offered for reopening.
+    SandboxDismissRestore,
     Ping,
 }
 
@@ -245,6 +289,52 @@ pub struct FaderLevel {
     pub level: f32,
 }
 
+/// What is read-only in the sandbox (SPEC §8.5): what plays on the live and
+/// everything it uses. Worked out by the core; clients only show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SandboxReadOnly {
+    pub functions: Vec<klight_model::FunctionId>,
+    pub groups: Vec<klight_model::GroupId>,
+    pub palettes: Vec<klight_model::PaletteId>,
+    /// Console widgets bound to a function that plays: they work, but
+    /// cannot be edited, moved or deleted.
+    pub widgets: Vec<klight_model::WidgetId>,
+}
+
+/// The sandbox (SPEC §8.5), as the status bar and the visualizers need it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SandboxStatus {
+    pub open: bool,
+    /// What the live is playing and cannot be edited in the sandbox.
+    #[serde(default)]
+    pub read_only: SandboxReadOnly,
+    /// The client working in it.
+    pub owner: Option<ClientId>,
+    /// Its owner went away: a client with full permission can discard it.
+    pub orphaned: bool,
+    /// Edits made so far.
+    pub edits: u32,
+    /// The commit is on its way to the live.
+    pub committing: bool,
+    /// Times the sandbox engine started again from a new copy of the live
+    /// (it fell behind it, or stopped following it).
+    #[serde(default)]
+    pub restarts: u32,
+    /// A sandbox left open when the engine stopped can be reopened: the
+    /// number of edits saved.
+    #[serde(default)]
+    pub restore: Option<u32>,
+    /// Why a saved sandbox was dropped (it no longer fits the live).
+    #[serde(default)]
+    pub notice: Option<String>,
+    /// What the owner played in the sandbox, which no longer follows the
+    /// live until *Follow live*.
+    #[serde(default)]
+    pub detached: Vec<klight_model::SandboxItem>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SystemStatus {
@@ -267,6 +357,8 @@ pub struct SystemStatus {
     /// Ableton Link; `None` when the engine was built without it.
     #[serde(default)]
     pub link: Option<LinkInfo>,
+    #[serde(default)]
+    pub sandbox: SandboxStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -389,6 +481,9 @@ pub enum ApiError {
     Forbidden,
     #[error("engine is busy, retry")]
     Busy,
+    /// A sandbox request that cannot be done (SPEC §8.5).
+    #[error("sandbox: {reason}")]
+    Sandbox { reason: String },
 }
 
 impl ServerMessage {
