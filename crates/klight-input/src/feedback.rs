@@ -236,9 +236,9 @@ impl ControllerProfile {
                     }
                 }
             }
-            ProfileKind::RgbSysex { template, .. } => {
-                if parse_template(template, 0, 0, 0, 0).is_none() {
-                    return bad("bad sysex template".into());
+            ProfileKind::RgbSysex { template, max } => {
+                if let Err(e) = check_template(template, *max) {
+                    return bad(e);
                 }
             }
         }
@@ -578,6 +578,10 @@ pub fn perceptual_distance(a: Rgb8, b: Rgb8) -> f32 {
     )
 }
 
+/// The bytes of a SysEx template. Placeholders: `{index}`, `{r}`, `{g}`, `{b}`
+/// (7-bit values) and, for controllers that take 8-bit colors as two 7-bit
+/// bytes, `{r_msb}` `{r_lsb}` `{g_msb}` `{g_lsb}` `{b_msb}` `{b_lsb}`: the value
+/// shifted right by 7 and its low 7 bits.
 fn parse_template(t: &str, index: u8, r: u8, g: u8, b: u8) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     for tok in t.split_whitespace() {
@@ -586,11 +590,39 @@ fn parse_template(t: &str, index: u8, r: u8, g: u8, b: u8) -> Option<Vec<u8>> {
             "{r}" => r,
             "{g}" => g,
             "{b}" => b,
+            "{r_msb}" => r >> 7,
+            "{r_lsb}" => r & 0x7F,
+            "{g_msb}" => g >> 7,
+            "{g_lsb}" => g & 0x7F,
+            "{b_msb}" => b >> 7,
+            "{b_lsb}" => b & 0x7F,
             hex => u8::from_str_radix(hex, 16).ok()?,
         };
         out.push(v);
     }
     (out.first() == Some(&0xF0) && out.last() == Some(&0xF7)).then_some(out)
+}
+
+/// Why a template cannot be sent, if it cannot: MIDI data bytes are 7-bit, so
+/// nothing between `F0` and `F7` may exceed `0x7F`.
+fn check_template(template: &str, max: u8) -> Result<(), String> {
+    let Some(bytes) = parse_template(template, 0, 0, 0, 0) else {
+        return Err("bad sysex template: hex bytes from F0 to F7 and the placeholders {index} {r} {g} {b} {r_msb} {r_lsb} {g_msb} {g_lsb} {b_msb} {b_lsb}".into());
+    };
+    let inner = bytes.get(1..bytes.len().saturating_sub(1)).unwrap_or(&[]);
+    if inner.iter().any(|b| *b > 0x7F) {
+        return Err(
+            "a SysEx message has only 7-bit data bytes: a byte above 7F lies between F0 and F7"
+                .into(),
+        );
+    }
+    let plain = ["{r}", "{g}", "{b}"];
+    if max > 127 && template.split_whitespace().any(|t| plain.contains(&t)) {
+        return Err(format!(
+            "max {max} does not fit a 7-bit byte: use {{r_msb}} {{r_lsb}} (and g, b) or a max of at most 127"
+        ));
+    }
+    Ok(())
 }
 
 /// State of a widget for feedback, derived from the runtime snapshot.
@@ -1620,5 +1652,32 @@ colors = []
             .to_toml()
             .unwrap()
             .contains("inactive_brightness = 0.15\n"));
+    }
+
+    #[test]
+    fn split_placeholders_give_the_high_and_low_seven_bits() {
+        let t = "F0 {r_msb} {r_lsb} {g_msb} {g_lsb} {b_msb} {b_lsb} F7";
+        let bytes = |r, g, b| parse_template(t, 0, r, g, b).unwrap();
+        assert_eq!(bytes(0, 0, 0), [0xF0, 0, 0, 0, 0, 0, 0, 0xF7]);
+        assert_eq!(bytes(127, 127, 127), [0xF0, 0, 127, 0, 127, 0, 127, 0xF7]);
+        assert_eq!(bytes(128, 128, 128), [0xF0, 1, 0, 1, 0, 1, 0, 0xF7]);
+        assert_eq!(bytes(255, 0, 129), [0xF0, 1, 127, 0, 0, 1, 1, 0xF7]);
+    }
+
+    #[test]
+    fn a_wide_color_scale_needs_the_split_placeholders() {
+        let text = |t: &str, max: u32| {
+            format!("name = \"x\"\nkind = \"rgb_sysex\"\ntemplate = \"{t}\"\nmax = {max}\n")
+        };
+        let split = "F0 7D {r_msb} {r_lsb} {g_msb} {g_lsb} {b_msb} {b_lsb} F7";
+        assert!(ControllerProfile::from_toml(&text(split, 255)).is_ok());
+        assert!(ControllerProfile::from_toml(&text("F0 7D {r} {g} {b} F7", 127)).is_ok());
+        rejects(
+            &text("F0 7D {r} {g} {b} F7", 255),
+            "does not fit a 7-bit byte",
+        );
+        rejects(&text("F0 7D 80 {index} F7", 127), "7-bit data bytes");
+        rejects(&text("F0 7D F7 01 F7", 127), "7-bit data bytes");
+        rejects(&text("7D {r}", 127), "bad sysex template");
     }
 }

@@ -1042,7 +1042,12 @@ trait OutputDriver: Send {
   - `none` / `on_off`: LED on/off.
   - `palette`: color chosen through velocity or value → the nearest palette
     color in a perceptual space (e.g. OKLab).
-  - `rgb_sysex`: SysEx template with exact RGB.
+  - `rgb_sysex`: SysEx template with exact RGB: hex bytes from `F0` to `F7`
+    with the placeholders `{index}` (note or controller number), `{r}` `{g}`
+    `{b}` (the color scaled to `max`, at most 127) and, for controllers that
+    take an 8-bit color as two 7-bit bytes, `{r_msb}` `{r_lsb}` `{g_msb}`
+    `{g_lsb}` `{b_msb}` `{b_lsb}` (the value shifted right by 7, and its low 7
+    bits; `max` up to 255). No byte between `F0` and `F7` may exceed `7F`.
   - Common fields: `name`; `source` (the document or tool the bytes come
     from; free text, shown in the UI); `tested_on_hardware` (default `false`:
     `true` only once someone saw the profile work on the real controller);
