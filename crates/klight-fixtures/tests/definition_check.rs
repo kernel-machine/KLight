@@ -349,3 +349,28 @@ fn user_ids_are_never_paths() {
         assert!(!is_valid_user_id(bad), "{bad}");
     }
 }
+
+#[test]
+fn qxf_writer_round_trips_a_definition_made_in_the_editor() {
+    let mut d = good();
+    d.manufacturer = "Acme & <Sons>".into();
+    d.model = "Par \"Pro\" 'x'".into();
+    d.channels.push(ch("Wheel", Attribute::ColorWheel));
+    d.channels[3].default = 7;
+    d.channels[3].capabilities = capability_presets(Attribute::ColorWheel)
+        .remove(0)
+        .capabilities;
+    d.channels.push(ch("Strobe", Attribute::Shutter));
+    d.channels[4].capabilities = capability_presets(Attribute::Shutter)
+        .remove(0)
+        .capabilities;
+    d.modes[0].channels.extend([3, 4]);
+    add_fine_channel(&mut d, 0, Some(0)).unwrap();
+    d.physical.pan_max_deg = 540.5;
+    d.modes[0].heads = vec![HeadDef {
+        channels: vec![0, 1, 2],
+    }];
+    assert!(!has_errors(&check_definition(&d)));
+    let text = write_qxf(&d);
+    assert_eq!(parse_qxf(&text).unwrap(), d);
+}

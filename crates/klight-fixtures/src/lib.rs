@@ -10,6 +10,7 @@ pub mod edit;
 pub mod pose;
 pub mod profile;
 pub mod qxf;
+pub mod qxf_write;
 pub mod qxi;
 pub mod stage;
 pub mod user_file;
@@ -33,6 +34,7 @@ pub use pose::{
 };
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
+pub use qxf_write::write_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};
 pub use stage::{StageDecoder, StageHead};
 pub use user_file::{
