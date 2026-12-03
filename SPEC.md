@@ -1043,6 +1043,17 @@ trait OutputDriver: Send {
   - `palette`: color chosen through velocity or value → the nearest palette
     color in a perceptual space (e.g. OKLab).
   - `rgb_sysex`: SysEx template with exact RGB.
+  - Common fields: `name`; `source` (the document or tool the bytes come
+    from; free text, shown in the UI); `tested_on_hardware` (default `false`:
+    `true` only once someone saw the profile work on the real controller);
+    `simple_leds` (controls with a plain on/off LED); `led_controls` (every
+    control with an LED); `inactive_brightness` (0..=1, default 0.2);
+    `max_messages_per_second` (> 0, default 500).
+  - A profile is checked when it is loaded, whether it comes from a file or
+    from the UI: colors, values and indices are at most 127, palette values
+    and listed controls are unique, every `simple_leds` control is also in
+    `led_controls` when that list is given, the SysEx template parses.
+    A profile that fails is rejected with the reason, never half-loaded.
 - **QLC+ input profiles** (`.qxi`, Apache 2.0, downloaded by
   `scripts/update-qlcplus-fixtures.sh` into `profiles/qlcplus`, not stored in
   the repository) are read at runtime like `.qxf` fixtures and offered as

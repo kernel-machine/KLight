@@ -1,5 +1,7 @@
 # Novation Launchpad X: exact RGB through SysEx (programmer mode).
 name = "Novation Launchpad X"
+source = "Novation Launchpad X Programmer's Reference Manual (programmer mode, RGB SysEx)"
+tested_on_hardware = false
 kind = "rgb_sysex"
 template = "F0 00 20 29 02 0C 03 03 {index} {r} {g} {b} F7"
 max = 127

@@ -1,5 +1,7 @@
 # Any controller with single-color LEDs driven by note velocity.
 name = "Generic on/off"
+source = "Plain note velocity, the lowest common denominator."
+tested_on_hardware = false
 kind = "on_off"
 on = 127
 off = 0

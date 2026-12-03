@@ -1,5 +1,7 @@
 # Akai APC mini (mk1): pad colors chosen by velocity.
 name = "Akai APC mini"
+source = "Akai APC mini communication protocol (note velocity selects the pad color)"
+tested_on_hardware = false
 kind = "palette"
 inactive_brightness = 0.0
 colors = [

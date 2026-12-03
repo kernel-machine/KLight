@@ -8,7 +8,7 @@ use klight_fixtures::qxi::InputProfileDef;
 use klight_model::input_map::{InputMessage, InputTarget, LedBehavior};
 use klight_model::vc::{step_page, sync_light, widget_light, WidgetKind, WidgetLight};
 use klight_model::{AnimationControl, Rgb8, RuntimeSnapshot, Show};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, Serializer};
 
 use crate::dj::is_momentary;
 use crate::mapping::{target_is_live, VisibleSet};
@@ -33,11 +33,11 @@ pub enum WidgetState {
     Armed,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PaletteEntry {
     pub value: u8,
     /// Parsed once when the profile is loaded (`#rrggbb` in files).
-    #[serde(deserialize_with = "hex_color")]
+    #[serde(deserialize_with = "hex_color", serialize_with = "color_hex")]
     pub color: Rgb8,
 }
 
@@ -47,7 +47,20 @@ fn hex_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Rgb8, D::Error> {
         .ok_or_else(|| serde::de::Error::custom(format!("invalid color {s:?}, expected #rrggbb")))
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+fn color_hex<S: Serializer>(c: &Rgb8, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b))
+}
+
+/// Writes the shortest decimal that reads back as the same `f32` (a plain
+/// `f32` as `f64` would print `0.20000000298023224`).
+fn short_f32<S: Serializer>(v: &f32, s: S) -> Result<S::Ok, S::Error> {
+    match v.to_string().parse::<f64>() {
+        Ok(f) => s.serialize_f64(f),
+        Err(_) => s.serialize_f32(*v),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProfileKind {
     None,
@@ -79,14 +92,14 @@ fn default_max() -> u8 {
 
 /// An LED behaviour the controller selects through the MIDI channel of the
 /// feedback message (e.g. "On 100% brightness", "Pulsing 1/4").
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Behavior {
     pub channel: u8,
     pub label: String,
 }
 
 /// A control of the device that has an LED.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LedControl {
     /// `true` for a note, `false` for a controller number.
     pub note: bool,
@@ -127,7 +140,7 @@ impl LedControl {
 
 /// A control whose LED has no color, only on/off (the round buttons around a
 /// pad grid): it takes plain values instead of the profile's color model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SimpleLed {
     /// `true` for a note, `false` for a controller number.
     pub note: bool,
@@ -136,27 +149,34 @@ pub struct SimpleLed {
     pub on: u8,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ControllerProfile {
     pub name: String,
+    /// Where the bytes come from: the manufacturer document, the QLC+ file or
+    /// the profile wizard. Free text, shown in the UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// `true` once someone has seen the profile work on the real controller.
+    #[serde(default)]
+    pub tested_on_hardware: bool,
     #[serde(flatten)]
     pub kind: ProfileKind,
     /// LED behaviours the user can pick per widget state (profiles imported
     /// from QLC+ input profiles). Empty: the profile has a single look.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub behaviors: Vec<Behavior>,
     /// Feedback channel used for the "on" state until the user picks another.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_active: Option<u8>,
     /// Controls with a plain on/off LED in a profile that otherwise has colors.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub simple_leds: Vec<SimpleLed>,
     /// Every control of the device with an LED (from the QLC+ profile), so
     /// stale LED states can be cleared when feedback starts.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub led_controls: Vec<LedControl>,
     /// Brightness factor of the inactive state (0..1).
-    #[serde(default = "default_dim")]
+    #[serde(default = "default_dim", serialize_with = "short_f32")]
     pub inactive_brightness: f32,
     /// Max feedback messages per second for the device.
     #[serde(default = "default_rate")]
@@ -180,16 +200,90 @@ impl ControllerProfile {
     pub fn from_toml(text: &str) -> Result<Self, ProfileError> {
         let p: ControllerProfile =
             toml::from_str(text).map_err(|e| ProfileError::Invalid(e.to_string()))?;
-        if let ProfileKind::Palette { colors } = &p.kind {
-            if colors.is_empty() {
-                return Err(ProfileError::Invalid("palette needs colors".into()));
+        p.validate()?;
+        Ok(p)
+    }
+
+    /// The profile as TOML text, in the format `from_toml` reads.
+    pub fn to_toml(&self) -> Result<String, ProfileError> {
+        toml::to_string(self).map_err(|e| ProfileError::Invalid(e.to_string()))
+    }
+
+    /// Checks everything a file or a UI request can get wrong.
+    pub fn validate(&self) -> Result<(), ProfileError> {
+        let bad = |m: String| Err(ProfileError::Invalid(m));
+        if self.name.trim().is_empty() {
+            return bad("the name is empty".into());
+        }
+        match &self.kind {
+            ProfileKind::None => {}
+            ProfileKind::OnOff { on, off } => {
+                if *on > 127 || *off > 127 {
+                    return bad(format!("on/off values must be at most 127, got {on}/{off}"));
+                }
+            }
+            ProfileKind::Palette { colors } => {
+                if colors.is_empty() {
+                    return bad("palette needs colors".into());
+                }
+                let mut seen = BTreeSet::new();
+                for c in colors {
+                    if c.value > 127 {
+                        return bad(format!("palette value {} is above 127", c.value));
+                    }
+                    if !seen.insert(c.value) {
+                        return bad(format!("palette value {} appears twice", c.value));
+                    }
+                }
+            }
+            ProfileKind::RgbSysex { template, .. } => {
+                if parse_template(template, 0, 0, 0, 0).is_none() {
+                    return bad("bad sysex template".into());
+                }
             }
         }
-        if let ProfileKind::RgbSysex { template, .. } = &p.kind {
-            parse_template(template, 0, 0, 0, 0)
-                .ok_or_else(|| ProfileError::Invalid("bad sysex template".into()))?;
+        let mut seen = BTreeSet::new();
+        for l in &self.simple_leds {
+            if l.on > 127 || l.index > 127 {
+                return bad(format!(
+                    "simple_leds entry {} has a value above 127",
+                    l.index
+                ));
+            }
+            if !seen.insert((l.note, l.index)) {
+                return bad(format!(
+                    "simple_leds lists {} {} twice",
+                    if l.note { "note" } else { "controller" },
+                    l.index
+                ));
+            }
         }
-        Ok(p)
+        let mut controls = BTreeSet::new();
+        for l in &self.led_controls {
+            if l.index > 127 {
+                return bad(format!("led_controls entry {} is above 127", l.index));
+            }
+            if !controls.insert((l.note, l.index)) {
+                return bad(format!(
+                    "led_controls lists {} {} twice",
+                    if l.note { "note" } else { "controller" },
+                    l.index
+                ));
+            }
+        }
+        if !controls.is_empty() && !seen.is_subset(&controls) {
+            return bad("every simple_leds control must also be in led_controls".into());
+        }
+        if self.behaviors.iter().any(|b| b.channel > 15) {
+            return bad("behavior channels must be at most 15".into());
+        }
+        if !(0.0..=1.0).contains(&self.inactive_brightness) {
+            return bad("inactive_brightness must be between 0 and 1".into());
+        }
+        if self.max_messages_per_second == 0 {
+            return bad("max_messages_per_second must be above 0".into());
+        }
+        Ok(())
     }
 
     /// Builds a profile from a QLC+ input profile. Profiles that can show
@@ -263,6 +357,8 @@ impl ControllerProfile {
             .collect();
         Some(Self {
             name: def.name(),
+            source: Some("QLC+ input profile".into()),
+            tested_on_hardware: false,
             kind,
             behaviors,
             default_active,
@@ -1459,5 +1555,70 @@ colors = []
                 0xF0, 0x00, 0x20, 0x29, 0x02, 0x0D, 0x03, 0x03, 36, 0, 127, 0, 0xF7
             ])
         );
+    }
+
+    fn rejects(text: &str, needle: &str) {
+        match ControllerProfile::from_toml(text) {
+            Ok(_) => panic!("accepted: {text}"),
+            Err(e) => assert!(e.to_string().contains(needle), "{e} lacks {needle:?}"),
+        }
+    }
+
+    #[test]
+    fn validation_rejects_each_mistake() {
+        rejects("name = \" \"\nkind = \"none\"", "name is empty");
+        rejects("name = \"x\"\nkind = \"on_off\"\non = 200", "at most 127");
+        rejects(
+            "name = \"x\"\nkind = \"palette\"\ncolors = [{ value = 1, color = \"#ff0000\" }, { value = 1, color = \"#00ff00\" }]",
+            "appears twice",
+        );
+        rejects(
+            "name = \"x\"\nkind = \"palette\"\ncolors = [{ value = 200, color = \"#ff0000\" }]",
+            "above 127",
+        );
+        rejects(
+            "name = \"x\"\nkind = \"none\"\nsimple_leds = [{ note = true, index = 1, on = 1 }, { note = true, index = 1, on = 2 }]",
+            "twice",
+        );
+        rejects(
+            "name = \"x\"\nkind = \"none\"\nled_controls = [{ note = true, index = 1 }, { note = true, index = 1 }]",
+            "twice",
+        );
+        rejects(
+            "name = \"x\"\nkind = \"none\"\nsimple_leds = [{ note = true, index = 1, on = 1 }]\nled_controls = [{ note = true, index = 2 }]",
+            "also be in led_controls",
+        );
+        rejects(
+            "name = \"x\"\nkind = \"none\"\ninactive_brightness = 1.5",
+            "between 0 and 1",
+        );
+        rejects(
+            "name = \"x\"\nkind = \"none\"\nmax_messages_per_second = 0",
+            "above 0",
+        );
+        rejects(
+            "name = \"x\"\nkind = \"rgb_sysex\"\ntemplate = \"90 {r}\"",
+            "template",
+        );
+    }
+
+    #[test]
+    fn to_toml_round_trips_every_kind() {
+        let texts = [
+            "name = \"a\"\nkind = \"none\"",
+            "name = \"b\"\nkind = \"on_off\"\non = 100\noff = 3\ninactive_brightness = 0.15",
+            "name = \"c\"\nsource = \"doc\"\ntested_on_hardware = true\nkind = \"palette\"\ncolors = [{ value = 0, color = \"#000000\" }, { value = 5, color = \"#ffbf00\" }]\nsimple_leds = [{ note = true, index = 82, on = 1 }]\nled_controls = [{ note = true, index = 82 }, { note = false, index = 3 }]",
+            "name = \"d\"\nkind = \"rgb_sysex\"\ntemplate = \"F0 00 {index} {r} {g} {b} F7\"\nmax = 63",
+        ];
+        for t in texts {
+            let p = ControllerProfile::from_toml(t).unwrap();
+            let out = p.to_toml().unwrap();
+            assert_eq!(ControllerProfile::from_toml(&out).unwrap(), p, "{out}");
+        }
+        let p = ControllerProfile::from_toml(texts[1]).unwrap();
+        assert!(p
+            .to_toml()
+            .unwrap()
+            .contains("inactive_brightness = 0.15\n"));
     }
 }

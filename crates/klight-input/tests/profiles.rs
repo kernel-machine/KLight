@@ -88,3 +88,21 @@ fn downloaded_apc_mini_mk2_profile() {
         .unwrap();
     assert_eq!(off, vec![0x90, 11, 0]);
 }
+
+#[test]
+fn shipped_profiles_survive_a_toml_round_trip() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles/controllers");
+    for (id, p) in load_profiles(&dir) {
+        let text = p.to_toml().unwrap();
+        let back = ControllerProfile::from_toml(&text).unwrap();
+        assert_eq!(back, p, "{id}\n{text}");
+    }
+}
+
+#[test]
+fn shipped_profiles_say_where_they_come_from() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles/controllers");
+    for (id, p) in load_profiles(&dir) {
+        assert!(p.source.is_some(), "{id} has no source");
+    }
+}
