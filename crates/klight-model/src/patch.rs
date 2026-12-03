@@ -37,8 +37,8 @@ pub struct OutputAssignment {
     /// sent to. `None` uses the id of the universe minus one.
     #[serde(default)]
     pub artnet_universe: Option<u16>,
-    /// Open DMX: frames per second the computer sends. `None` is the
-    /// fastest the format allows.
+    /// Open DMX: frames per second the computer sends. `None` is
+    /// [`OPEN_DMX_DEFAULT_HZ`].
     #[serde(default)]
     pub refresh_hz: Option<u16>,
     /// Enttec DMX USB Pro Mk2: which of the two DMX outputs of the device
@@ -47,20 +47,21 @@ pub struct OutputAssignment {
     pub device_port: Option<u8>,
 }
 
-/// Shortest period of an Open DMX frame: 513 slots at 44 us + break/MAB is
-/// ~22.8 ms.
-pub const OPEN_DMX_MIN_PERIOD_US: u64 = 23_000;
-/// Highest `refresh_hz` an Open DMX output accepts (1_000_000 / 23_000).
+/// Highest `refresh_hz` an Open DMX output accepts: 513 slots at 44 us plus
+/// break and MAB take ~22.8 ms, so 43 frames per second at most.
 pub const OPEN_DMX_MAX_HZ: u16 = 43;
+/// Rate of an Open DMX output that does not set one (QLC+ uses the same):
+/// well below the most the format allows, so that a loaded computer still
+/// has time to finish a frame before the break of the next.
+pub const OPEN_DMX_DEFAULT_HZ: u16 = 30;
 
-/// Period between Open DMX frames for a requested rate. `None` is the
-/// fastest the format allows; a rate outside `1..=OPEN_DMX_MAX_HZ` is refused,
+/// Period between Open DMX frames for a requested rate. `None` is
+/// [`OPEN_DMX_DEFAULT_HZ`]; a rate outside `1..=OPEN_DMX_MAX_HZ` is refused,
 /// never clamped.
 pub fn open_dmx_period_us(refresh_hz: Option<u16>) -> Option<u64> {
-    match refresh_hz {
-        None => Some(OPEN_DMX_MIN_PERIOD_US),
-        Some(hz) if (1..=OPEN_DMX_MAX_HZ).contains(&hz) => Some(1_000_000 / u64::from(hz)),
-        Some(_) => None,
+    match refresh_hz.unwrap_or(OPEN_DMX_DEFAULT_HZ) {
+        hz if (1..=OPEN_DMX_MAX_HZ).contains(&hz) => Some(1_000_000 / u64::from(hz)),
+        _ => None,
     }
 }
 
@@ -474,7 +475,7 @@ mod open_dmx_tests {
 
     #[test]
     fn period_follows_the_rate() {
-        assert_eq!(open_dmx_period_us(None), Some(23_000));
+        assert_eq!(open_dmx_period_us(None), Some(33_333));
         assert_eq!(open_dmx_period_us(Some(43)), Some(23_255));
         assert_eq!(open_dmx_period_us(Some(30)), Some(33_333));
         assert_eq!(open_dmx_period_us(Some(1)), Some(1_000_000));
