@@ -84,6 +84,7 @@ export type { InputInfo } from "./InputInfo";
 export type { InputMapping } from "./InputMapping";
 export type { InputMessage } from "./InputMessage";
 export type { InputProfileInfo } from "./InputProfileInfo";
+export type { InputProfileOrigin } from "./InputProfileOrigin";
 export type { InputTarget } from "./InputTarget";
 export type { JitterInfo } from "./JitterInfo";
 export type { LedBehavior } from "./LedBehavior";

@@ -173,6 +173,19 @@ pub struct LedBehaviorInfo {
     pub label: String,
 }
 
+/// Where a controller profile comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum InputProfileOrigin {
+    /// Converted from a QLC+ input profile.
+    Qlcplus,
+    /// Shipped with KLight.
+    Builtin,
+    /// Made by the user; the only kind that can be edited or deleted.
+    User,
+}
+
 /// A controller profile devices can use for LED feedback.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -184,6 +197,10 @@ pub struct InputProfileInfo {
     pub behaviors: Vec<LedBehaviorInfo>,
     /// Channel of the behaviour used for "on" until the user picks another.
     pub default_active: Option<u8>,
+    pub origin: InputProfileOrigin,
+    /// The document or tool the profile comes from.
+    pub source: Option<String>,
+    pub tested_on_hardware: bool,
 }
 
 /// A serial port that may be a DMX interface (`GET /api/ports`).

@@ -248,12 +248,20 @@ fn run(args: Args) -> Result<(), String> {
         clock: clock.clone(),
         link: link.clone(),
     });
-    // QLC+ input profiles first: a hand-written profile with the same id wins.
-    let mut profiles = klight_input::load_qxi_profiles(&args.qlcplus_profiles_dir);
-    profiles.extend(klight_input::load_profiles(&args.profiles_dir));
-    let inputs = Arc::new(
-        klight_input::InputManager::start(host.clone(), profiles).map_err(|e| e.to_string())?,
+    // QLC+ profiles, then shipped ones, then the user's: the last one wins.
+    if let Some(dir) = &args.user_profiles_dir {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let profile_set = klight_input::ProfileSet::load(
+        &args.qlcplus_profiles_dir,
+        &args.profiles_dir,
+        args.user_profiles_dir.as_deref(),
     );
+    let inputs = Arc::new(
+        klight_input::InputManager::start(host.clone(), profile_set.profiles.clone())
+            .map_err(|e| e.to_string())?,
+    );
+    inputs.set_profile_set(profile_set);
 
     // Housekeeping: resync outputs when the show changes; heartbeat.
     let stop = Arc::new(AtomicBool::new(false));
@@ -425,6 +433,19 @@ fn run(args: Args) -> Result<(), String> {
                     .profiles()
                     .into_iter()
                     .map(|(id, p)| klight_api::InputProfileInfo {
+                        origin: match inputs.profile_origin(&id) {
+                            klight_input::ProfileOrigin::Qlcplus => {
+                                klight_api::InputProfileOrigin::Qlcplus
+                            }
+                            klight_input::ProfileOrigin::Builtin => {
+                                klight_api::InputProfileOrigin::Builtin
+                            }
+                            klight_input::ProfileOrigin::User => {
+                                klight_api::InputProfileOrigin::User
+                            }
+                        },
+                        source: p.source,
+                        tested_on_hardware: p.tested_on_hardware,
                         id,
                         name: p.name,
                         default_active: p.default_active,

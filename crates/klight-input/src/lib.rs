@@ -22,7 +22,9 @@ pub use feedback::{
     Behavior, ButtonFeedback, ButtonLight, ControllerProfile, FeedbackTime, FeedbackTracker, Look,
     ProfileKind, WidgetState,
 };
-pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned, LinkStatus};
+pub use manager::{
+    profile_changes, InputDeviceStatus, InputHost, InputManager, Learned, LinkStatus, ProfileChange,
+};
 pub use mapping::{InputEvent, Mapper, SoftTakeover, Waiting};
 
 /// One profile file and what loading it gave.
@@ -119,4 +121,43 @@ pub fn load_profiles(dir: &Path) -> BTreeMap<String, ControllerProfile> {
         }
     }
     out
+}
+
+/// Where a profile comes from; a later one replaces an earlier one with the same id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ProfileOrigin {
+    /// Converted from a QLC+ input profile (`.qxi`).
+    Qlcplus,
+    /// Shipped with KLight (`profiles/controllers`).
+    Builtin,
+    /// Made by the user (the user profiles directory).
+    User,
+}
+
+/// Every profile the engine offers, and where each comes from.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProfileSet {
+    pub profiles: BTreeMap<String, ControllerProfile>,
+    pub origins: BTreeMap<String, ProfileOrigin>,
+}
+
+impl ProfileSet {
+    /// Adds `profiles`, replacing any with the same id.
+    pub fn extend(&mut self, origin: ProfileOrigin, profiles: BTreeMap<String, ControllerProfile>) {
+        for (id, p) in profiles {
+            self.origins.insert(id.clone(), origin);
+            self.profiles.insert(id, p);
+        }
+    }
+
+    /// QLC+ profiles, then shipped ones, then the user's: the last one wins.
+    pub fn load(qlcplus: &Path, builtin: &Path, user: Option<&Path>) -> Self {
+        let mut set = Self::default();
+        set.extend(ProfileOrigin::Qlcplus, load_qxi_profiles(qlcplus));
+        set.extend(ProfileOrigin::Builtin, load_profiles(builtin));
+        if let Some(dir) = user {
+            set.extend(ProfileOrigin::User, load_profiles(dir));
+        }
+        set
+    }
 }

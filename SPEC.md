@@ -1063,6 +1063,15 @@ trait OutputDriver: Send {
   the MIDI channel of the feedback message. Controllers without a color table
   get on/off from the feedback range; without any feedback they are not listed.
   A TOML profile with the same id takes precedence.
+- **User profiles**: TOML files of the same format in the **user profiles
+  directory** (`--user-profiles`; the desktop app uses `profiles/` in its data
+  directory). They belong to the hardware, not to a show, so they are not in the
+  show file. For the same id the order is user > shipped TOML > QLC+. The
+  engine can replace its profiles while it runs: a device whose profile changed
+  is told everything again, and one whose profile is gone has the LEDs the
+  profile lit switched off. `GET /api/input-profiles` tells where each profile
+  comes from (`qlcplus`, `builtin`, `user`), its `source` and
+  `tested_on_hardware`.
 - Per configured controller the user picks the LED behaviour for **widget on**
   (it is lit, §7.6; default: the profile's own "on" channel) and for
   **widget off** (default: LED off). A third state (armed / next) with its own

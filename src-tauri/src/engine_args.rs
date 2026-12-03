@@ -11,7 +11,7 @@ pub const QLCPLUS_PROFILES_DIR: &str = "qlcplus-profiles";
 
 /// Arguments after `klight-supervisor --engine <engine>`: the supervisor's own
 /// `--` separator, then the engine's arguments.
-pub fn engine_args(resources: &Path, show: &Path, logs: &Path) -> Vec<OsString> {
+pub fn engine_args(resources: &Path, data: &Path, show: &Path, logs: &Path) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![
         "--".into(),
         "--show".into(),
@@ -28,6 +28,9 @@ pub fn engine_args(resources: &Path, show: &Path, logs: &Path) -> Vec<OsString> 
         args.push(flag.into());
         args.push(dir.into());
     }
+    // The user's own controller profiles live with the rest of their data.
+    args.push("--user-profiles".into());
+    args.push(data.join("profiles").into());
     args.push("--log-dir".into());
     args.push(logs.into());
     args

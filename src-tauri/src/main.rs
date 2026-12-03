@@ -40,7 +40,7 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
     Command::new(sidecar("klight-supervisor"))
         .arg("--engine")
         .arg(sidecar("klight-engine"))
-        .args(engine_args(&resources, &show, &logs))
+        .args(engine_args(&resources, &data, &show, &logs))
         .stdin(Stdio::null())
         .spawn()
 }

@@ -20,6 +20,7 @@ use crate::mapping::{InputEvent, Mapper, Waiting};
 use crate::midi::{self, MidiEvent};
 use crate::os2l::{self, Message as Os2lMessage};
 use crate::os2l_server;
+use crate::{ProfileOrigin, ProfileSet};
 
 /// How many OS2L events wait for a mapper that is behind, besides its queue.
 const OS2L_BACKLOG: usize = 4096;
@@ -147,6 +148,8 @@ struct Shared {
     learn: Mutex<Option<LearnReply>>,
     /// Shared so the feedback loop can use it without copying every profile.
     profiles: Mutex<Arc<BTreeMap<String, ControllerProfile>>>,
+    /// Where each profile comes from (a profile without an entry is shipped).
+    origins: Mutex<BTreeMap<String, ProfileOrigin>>,
     #[cfg(feature = "midi")]
     outputs: Mutex<BTreeMap<String, midir::MidiOutputConnection>>,
     bridges: Mutex<BTreeMap<String, ClientId>>,
@@ -280,6 +283,27 @@ impl InputManager {
             .unwrap_or_default();
         v.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()));
         v
+    }
+
+    /// Replaces every profile, at run time. Devices whose profile changed or
+    /// went away are told again (or darkened) on the next feedback pass.
+    pub fn set_profile_set(&self, set: ProfileSet) {
+        if let Ok(mut o) = self.shared.origins.lock() {
+            *o = set.origins;
+        }
+        if let Ok(mut p) = self.shared.profiles.lock() {
+            *p = Arc::new(set.profiles);
+        }
+    }
+
+    /// Where a profile comes from.
+    pub fn profile_origin(&self, id: &str) -> ProfileOrigin {
+        self.shared
+            .origins
+            .lock()
+            .ok()
+            .and_then(|o| o.get(id).copied())
+            .unwrap_or(ProfileOrigin::Builtin)
     }
 
     /// The faders and knobs whose physical control has not caught them yet,
@@ -430,6 +454,8 @@ fn mapper_loop<H: InputHost + ?Sized>(
     let mut mapper = Mapper::new();
     let mut feedback: BTreeMap<String, FeedbackTracker> = BTreeMap::new();
     let mut buttons: BTreeMap<String, ButtonFeedback> = BTreeMap::new();
+    // The profiles of the last feedback pass, to see which ones changed.
+    let mut known_profiles: Option<Arc<BTreeMap<String, ControllerProfile>>> = None;
     // The button just learned by its press, whose release is still to come.
     let mut learned: Option<(String, InputMessage, Instant)> = None;
     let mut last_feedback = Instant::now();
@@ -616,6 +642,38 @@ fn mapper_loop<H: InputHost + ?Sized>(
                 .lock()
                 .map(|p| Arc::clone(&p))
                 .unwrap_or_default();
+            if let Some(old) = &known_profiles {
+                if !Arc::ptr_eq(old, &profiles) {
+                    for (device, change) in profile_changes(old, &profiles, &show.input_devices) {
+                        match change {
+                            ProfileChange::Resync => {
+                                if let Some(f) = feedback.get_mut(&device) {
+                                    f.resync();
+                                }
+                            }
+                            ProfileChange::Gone(old_profile) => {
+                                // No profile any more: darken what it lit.
+                                if let Some(mut tracker) = feedback.remove(&device) {
+                                    let none = Show::new("none");
+                                    let time = FeedbackTime { blink_on, beat };
+                                    let msgs = tracker.update(
+                                        &none,
+                                        &rt,
+                                        &device,
+                                        &old_profile,
+                                        time,
+                                        usize::MAX,
+                                    );
+                                    for bytes in msgs {
+                                        send_feedback(host, shared, &device, bytes);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            known_profiles = Some(Arc::clone(&profiles));
             for dev in &show.input_devices {
                 if matches!(dev.kind, InputDeviceKind::Os2l { .. }) {
                     // DJ software has its own protocol, and no profile. With
@@ -659,6 +717,36 @@ fn mapper_loop<H: InputHost + ?Sized>(
             }
         }
     }
+}
+
+/// What a change of the profile set means for one device.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProfileChange {
+    /// The profile is different: send everything again.
+    Resync,
+    /// The profile is gone; it is the one to darken the LEDs with.
+    Gone(ControllerProfile),
+}
+
+/// The devices whose profile differs between `old` and `new`.
+pub fn profile_changes(
+    old: &BTreeMap<String, ControllerProfile>,
+    new: &BTreeMap<String, ControllerProfile>,
+    devices: &[klight_model::input_map::InputDeviceConfig],
+) -> Vec<(String, ProfileChange)> {
+    let mut out = Vec::new();
+    for dev in devices {
+        let Some(id) = dev.profile.as_ref() else {
+            continue;
+        };
+        match (old.get(id), new.get(id)) {
+            (Some(a), Some(b)) if a != b => out.push((dev.name.clone(), ProfileChange::Resync)),
+            (Some(a), None) => out.push((dev.name.clone(), ProfileChange::Gone(a.clone()))),
+            // A profile that appears: the device had none, so it is new to the tracker.
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Whether `ev` releases the button just learned; its next message settles it.

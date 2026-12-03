@@ -22,7 +22,12 @@ fn tauri_config() -> serde_json::Value {
 #[test]
 fn engine_gets_the_qlcplus_profiles_from_the_bundle() {
     let res = Path::new("/res");
-    let args = engine_args::engine_args(res, Path::new("/d/show.json"), Path::new("/d/logs"));
+    let args = engine_args::engine_args(
+        res,
+        Path::new("/d"),
+        Path::new("/d/show.json"),
+        Path::new("/d/logs"),
+    );
     assert_eq!(
         value_of(&args, "--qlcplus-profiles"),
         Some(res.join("qlcplus-profiles").into())
