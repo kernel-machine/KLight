@@ -8,7 +8,7 @@ import { isMonitorWindow } from './lib/desktop';
 
 // The same page is the whole UI, or only the monitor when the desktop app
 // opens it in a window of its own.
-const root = isMonitorWindow(location.search) ? MonitorWindow : App;
+const root = isMonitorWindow(location.pathname) ? MonitorWindow : App;
 
 // The core's WebAssembly functions must be ready before the first render.
 initCore()

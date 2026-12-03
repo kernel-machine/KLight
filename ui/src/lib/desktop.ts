@@ -44,11 +44,12 @@ export async function setMonitorAlwaysOnTop(on: boolean): Promise<boolean> {
   }
 }
 
-/** The URL parameter that makes the UI show only the monitor, full window. */
-export const MONITOR_VIEW_PARAM = 'view';
-export const MONITOR_VIEW_VALUE = 'monitor';
+/** The path that makes the UI show only the monitor, full window (the engine
+ * serves the UI for any path). A path, not a query, so it is plainly inside
+ * the origin the desktop capability allows (`src-tauri/capabilities`). */
+export const MONITOR_PATH = '/monitor';
 
 /** True when the page was opened as the monitor window. */
-export function isMonitorWindow(search: string): boolean {
-  return new URLSearchParams(search).get(MONITOR_VIEW_PARAM) === MONITOR_VIEW_VALUE;
+export function isMonitorWindow(pathname: string): boolean {
+  return pathname.replace(/\/+$/, '') === MONITOR_PATH;
 }
