@@ -224,6 +224,15 @@ describe('EngineClient', () => {
       stop();
     });
 
+    it('a viewer that follows the sandbox asks again after a reconnection', () => {
+      const { c, s } = setup();
+      c.followSandbox();
+      expect(s.sent.at(-1)).toEqual({ type: 'follow_sandbox', follow: true });
+      s.sent.length = 0;
+      c.handle({ type: 'welcome', client: 2, permission: 'full', protocol: 1, server: 'test' });
+      expect(s.sent).toContainEqual({ type: 'follow_sandbox', follow: true });
+    });
+
     it('tells the engine when a learn ends, so a held control is let go', () => {
       const { c, s } = setup();
       c.learnEnd();

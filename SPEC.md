@@ -1028,6 +1028,10 @@ mappings as in Design mode, and sees the result only in the visualizers.
 - **Visualizers** (2D, 3D, channel monitor) show the sandbox by default, with
   a per-client switch to **Live** to see what goes on stage. The status bar
   shows *Sandbox* in place of Design/Show.
+  The monitor as a window of its own (desktop app) is a client of its own,
+  so it **follows** the sandbox of whoever has one open (`follow_sandbox`):
+  it is given that sandbox's snapshots and frames, shows the same
+  Sandbox/Live switch, and never edits it.
 - **Persistence**: the sandbox command log is saved in its own file (atomic
   writes, §12), never in the show file. After a crash or a restart the live is
   restored as usual, in Show mode, and the UI offers to reopen the sandbox by

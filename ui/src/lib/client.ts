@@ -223,6 +223,7 @@ export class EngineClient {
       this.state.permission = msg.permission;
       this.state.clientId = msg.client;
       if (this.dmxSubscription.length) this.sendDmxSubscription();
+      if (this.followingSandbox) this.raw({ type: 'follow_sandbox', follow: true });
       this.emit();
       return;
     }
@@ -369,6 +370,18 @@ export class EngineClient {
     this.state.liveView = live;
     if (this.dmxSubscription.length) this.sendDmxSubscription();
     this.emit();
+  }
+
+  private followingSandbox = false;
+
+  /**
+   * For a viewer of its own (the monitor window of the desktop app): see the
+   * sandbox of whoever has one open, as that client does (SPEC §8.5). Kept
+   * across reconnections.
+   */
+  followSandbox(follow = true) {
+    this.followingSandbox = follow;
+    this.raw({ type: 'follow_sandbox', follow });
   }
 
   /** A request about the sandbox, answered by an `ack` or an `error` (SPEC §8.5). */

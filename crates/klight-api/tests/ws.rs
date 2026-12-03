@@ -785,6 +785,31 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
     }
     assert_eq!(stage, 0);
 
+    // A monitor window of its own follows the sandbox of whoever has it open
+    // (SPEC §8.5): it is given the sandbox in full and its frames.
+    send_text(&mut b, r#"{"type":"follow_sandbox","follow":true}"#).await;
+    loop {
+        if let ServerMessage::Snapshot { show, .. } = next_msg(&mut b).await {
+            assert_eq!(show.name, "sandbox");
+            break;
+        }
+    }
+    let mut seen = 0;
+    for _ in 0..20 {
+        seen = first_dmx_byte(&mut b).await;
+        if seen == 200 {
+            break;
+        }
+    }
+    assert_eq!(seen, 200, "the follower sees the sandbox");
+    send_text(&mut b, r#"{"type":"follow_sandbox","follow":false}"#).await;
+    loop {
+        if let ServerMessage::Snapshot { show, .. } = next_msg(&mut b).await {
+            assert_eq!(show.name, "live");
+            break;
+        }
+    }
+
     // Discarding gives the owner the live back in full.
     send_text(&mut a, r#"{"type":"sandbox_discard","id":3}"#).await;
     let (mut acked, mut seen) = (false, false);

@@ -3,10 +3,11 @@
   // same views as the floating panel, filling the window, which the operator
   // can move to another screen and keep above everything else.
   import { onMount } from 'svelte';
-  import { app, pref, setPref } from '../lib/app.svelte';
+  import { app, client, pref, setPref } from '../lib/app.svelte';
   import { inDesktop, setMonitorAlwaysOnTop } from '../lib/desktop';
   import MonitorTabs from './MonitorTabs.svelte';
   import MonitorContent from './MonitorContent.svelte';
+  import ViewBadge from './ViewBadge.svelte';
   import { MONITOR_VIEW_PREF, monitorNotice, onTopOutcome, themeChange, validMonitorView, type MonitorViewId } from './monitorView';
 
   let view = $state<MonitorViewId>(validMonitorView(pref<MonitorViewId>(MONITOR_VIEW_PREF, 'dmx')));
@@ -34,6 +35,7 @@
   });
   onMount(() => {
     document.title = 'KLight Monitor';
+    client.followSandbox();
     if (desktop && onTop) void setOnTop(true);
     const follow = (e: StorageEvent) => {
       const t = themeChange(e);
@@ -49,6 +51,7 @@
 <div class="window">
   <div class="row head">
     <MonitorTabs bind:view />
+    <ViewBadge follower />
     <span class="spacer"></span>
     {#if desktop}
       <label class="top" title="Keep this window above all the others">
