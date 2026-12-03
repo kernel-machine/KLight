@@ -1,6 +1,7 @@
 //! Global inputs (MIDI, OS2L): mappings stored in the show, soft
 //! takeover, learn, controller profiles and feedback.
 
+pub mod check;
 mod dj;
 pub mod feedback;
 #[cfg(feature = "link")]
@@ -12,7 +13,7 @@ pub mod os2l;
 mod os2l_server;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Whether this build has the Ableton Link driver.
 pub const LINK_AVAILABLE: bool = cfg!(feature = "link");
@@ -24,32 +25,82 @@ pub use feedback::{
 pub use manager::{InputDeviceStatus, InputHost, InputManager, Learned, LinkStatus};
 pub use mapping::{InputEvent, Mapper, SoftTakeover, Waiting};
 
+/// One profile file and what loading it gave.
+#[derive(Debug)]
+pub struct LoadedProfile {
+    pub path: PathBuf,
+    /// File name without extension.
+    pub id: String,
+    pub result: Result<ControllerProfile, String>,
+}
+
+fn file_id(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The files with `extension` of a directory (or the one file given), sorted by name.
+fn profile_files(path: &Path, extension: &str) -> Vec<PathBuf> {
+    if path.is_file() {
+        return vec![path.to_owned()];
+    }
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == extension))
+        .collect();
+    files.sort();
+    files
+}
+
+/// Every `*.toml` profile of a directory (or one file), with the reason for
+/// each file that was rejected.
+pub fn load_profiles_checked(path: &Path) -> Vec<LoadedProfile> {
+    profile_files(path, "toml")
+        .into_iter()
+        .map(|p| LoadedProfile {
+            id: file_id(&p),
+            result: std::fs::read_to_string(&p)
+                .map_err(|e| e.to_string())
+                .and_then(|t| ControllerProfile::from_toml(&t).map_err(|e| e.to_string())),
+            path: p,
+        })
+        .collect()
+}
+
+/// Every QLC+ input profile (`*.qxi`) of a directory (or one file). A
+/// controller without any feedback is `Ok(None)`.
+pub fn load_qxi_profiles_checked(
+    path: &Path,
+) -> Vec<(PathBuf, String, Result<Option<ControllerProfile>, String>)> {
+    profile_files(path, "qxi")
+        .into_iter()
+        .map(|p| {
+            let result = std::fs::read_to_string(&p)
+                .map_err(|e| e.to_string())
+                .and_then(|t| klight_fixtures::parse_qxi(&t).map_err(|e| e.to_string()))
+                .map(|def| ControllerProfile::from_qxi(&def));
+            (file_id(&p), p, result)
+        })
+        .map(|(id, p, r)| (p, id, r))
+        .collect()
+}
+
 /// Loads every QLC+ input profile (`*.qxi`) of a directory, keyed by file
 /// name without extension. Controllers without any feedback, and files that
 /// cannot be read or parsed, are skipped.
 pub fn load_qxi_profiles(dir: &Path) -> BTreeMap<String, ControllerProfile> {
     let mut out = BTreeMap::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    for e in entries.flatten() {
-        let path = e.path();
-        if path.extension().is_none_or(|x| x != "qxi") {
-            continue;
-        }
-        let stem = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        match std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|t| klight_fixtures::parse_qxi(&t).map_err(|e| e.to_string()))
-        {
-            Ok(def) => {
-                if let Some(p) = ControllerProfile::from_qxi(&def) {
-                    out.insert(stem, p);
-                }
+    for (path, id, result) in load_qxi_profiles_checked(dir) {
+        match result {
+            Ok(Some(p)) => {
+                out.insert(id, p);
             }
+            Ok(None) => {}
             Err(e) => tracing::warn!("input profile {} rejected: {e}", path.display()),
         }
     }
@@ -59,25 +110,12 @@ pub fn load_qxi_profiles(dir: &Path) -> BTreeMap<String, ControllerProfile> {
 /// Loads every `*.toml` profile of a directory (invalid files are logged and skipped).
 pub fn load_profiles(dir: &Path) -> BTreeMap<String, ControllerProfile> {
     let mut out = BTreeMap::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    for e in entries.flatten() {
-        let path = e.path();
-        if path.extension().is_some_and(|x| x == "toml") {
-            let stem = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            match std::fs::read_to_string(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|t| ControllerProfile::from_toml(&t).map_err(|e| e.to_string()))
-            {
-                Ok(p) => {
-                    out.insert(stem, p);
-                }
-                Err(e) => tracing::warn!("controller profile {} rejected: {e}", path.display()),
+    for l in load_profiles_checked(dir) {
+        match l.result {
+            Ok(p) => {
+                out.insert(l.id, p);
             }
+            Err(e) => tracing::warn!("controller profile {} rejected: {e}", l.path.display()),
         }
     }
     out

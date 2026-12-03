@@ -16,6 +16,8 @@ pub const USAGE: &str = "usage: klight-engine [options]
   --fixtures <dir>      .qxf directory (repeatable; default: fixtures)
   --profiles <dir>      controller profiles (default: profiles/controllers)
   --qlcplus-profiles <dir>  QLC+ input profiles, .qxi (default: profiles/qlcplus)
+  --check-profiles <path>  validate a profile file or directory, print the bytes it sends
+                        (with --qlcplus-profiles: also how the QLC+ ones convert), then exit
   --token <tok>[:perm]  remote client token; perm = full|playback|readonly (repeatable)
   --log-dir <dir>       write rotating log files to this directory
   --exit-on-stdin-close shut down cleanly when stdin closes (used by the supervisor)";
@@ -31,6 +33,7 @@ pub struct Args {
     pub fixture_dirs: Vec<PathBuf>,
     pub profiles_dir: PathBuf,
     pub qlcplus_profiles_dir: PathBuf,
+    pub check_profiles: Option<PathBuf>,
     pub tokens: Vec<TokenGrant>,
     pub log_dir: Option<PathBuf>,
     pub exit_on_stdin_close: bool,
@@ -48,6 +51,7 @@ impl Args {
             fixture_dirs: Vec::new(),
             profiles_dir: PathBuf::from("profiles/controllers"),
             qlcplus_profiles_dir: PathBuf::from("profiles/qlcplus"),
+            check_profiles: None,
             tokens: Vec::new(),
             log_dir: None,
             exit_on_stdin_close: false,
@@ -72,6 +76,9 @@ impl Args {
                 "--profiles" => a.profiles_dir = PathBuf::from(value("--profiles")?),
                 "--qlcplus-profiles" => {
                     a.qlcplus_profiles_dir = PathBuf::from(value("--qlcplus-profiles")?)
+                }
+                "--check-profiles" => {
+                    a.check_profiles = Some(PathBuf::from(value("--check-profiles")?))
                 }
                 "--log-dir" => a.log_dir = Some(PathBuf::from(value("--log-dir")?)),
                 "--token" => {
@@ -118,6 +125,10 @@ mod tests {
         assert!(a.restore);
         assert!(!a.keep_tempo_source);
         assert_eq!(a.tokens[0].permission, Permission::PlaybackOnly);
+        assert!(a.check_profiles.is_none());
+        let c = Args::parse(["--check-profiles", "p.toml"].into_iter().map(String::from)).unwrap();
+        assert_eq!(c.check_profiles, Some(PathBuf::from("p.toml")));
+        assert!(Args::parse(["--check-profiles"].into_iter().map(String::from)).is_err());
         assert!(Args::parse(["--bogus"].into_iter().map(String::from)).is_err());
     }
 }

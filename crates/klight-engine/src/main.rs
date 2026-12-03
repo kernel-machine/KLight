@@ -31,6 +31,16 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(path) = &args.check_profiles {
+        // Only reports; never starts the engine.
+        let qlcplus = args
+            .qlcplus_profiles_dir
+            .exists()
+            .then_some(args.qlcplus_profiles_dir.as_path());
+        let (report, ok) = klight_input::check::check_report(path, qlcplus);
+        print!("{report}");
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     let _log_guard = init_logging(args.log_dir.as_deref());
     if let Err(e) = run(args) {
         tracing::error!("fatal: {e}");
