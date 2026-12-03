@@ -259,9 +259,10 @@ fn live_scenario() -> Scenario {
 
 /// SPEC §8.5: a sandbox open and in use changes nothing on the stage. The
 /// live frames are the same, sample by sample, as in the run without it,
-/// while the sandbox shows its own work (new functions started, preview and
-/// highlight) and a learn on a mapped fader holds the fader back from the
-/// live.
+/// while the sandbox shows its own work (new functions started, the function
+/// the live plays stopped, started again, faded and stopped with *Stop all*
+/// there, preview and highlight) and a learn on a mapped fader holds the
+/// fader back from the live.
 #[test]
 fn golden_live_output_is_identical_with_a_sandbox_in_use() {
     let s = live_scenario();
@@ -299,11 +300,23 @@ fn golden_live_output_is_identical_with_a_sandbox_in_use() {
                 members: vec![Target::Fixture { id: SPOT1 }],
             }),
         ),
-        // What is playing on the live cannot be touched from the sandbox.
+        // What is playing on the live is played in the sandbox only...
         (
             800_000,
             SandboxStep::User(Command::StopFunction { id: FunctionId(3) }),
         ),
+        (
+            820_000,
+            SandboxStep::User(Command::StartFunction { id: FunctionId(3) }),
+        ),
+        (
+            840_000,
+            SandboxStep::User(Command::SetFunctionLevel {
+                id: FunctionId(3),
+                level: 0.3,
+            }),
+        ),
+        // ...and cannot be edited.
         (
             850_000,
             SandboxStep::User(Command::SetFunction {
@@ -330,6 +343,7 @@ fn golden_live_output_is_identical_with_a_sandbox_in_use() {
         (2_100_000, pad_cc(127)),
         (2_200_000, pad_cc(64)),
         (2_400_000, SandboxStep::User(Command::ClearPreview)),
+        (2_500_000, SandboxStep::User(Command::StopAll)),
         // Still for a second: let go, it moves the live again.
         (3_400_000, pad_cc(127)),
         (3_500_000, pad_cc(64)),
@@ -338,10 +352,7 @@ fn golden_live_output_is_identical_with_a_sandbox_in_use() {
     assert_eq!(with, without, "the sandbox changed what is on the stage");
     // And it really was in use.
     assert_eq!(report.logged, 1, "the new function is the one edit");
-    assert_eq!(
-        report.refused, 2,
-        "stopping and editing what plays is refused"
-    );
+    assert_eq!(report.refused, 1, "editing what plays is refused");
     assert_eq!(
         report.held, 5,
         "the learned fader is held back, also while it goes on moving after the learn"

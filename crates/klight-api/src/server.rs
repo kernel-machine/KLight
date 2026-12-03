@@ -2097,14 +2097,14 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
 }
 
 /// The controls an operator must always reach on the live, also while working
-/// in a sandbox (SPEC §8.5, §13): blackout, grand master, stop all and tempo.
+/// in a sandbox (SPEC §8.5, §13): blackout, grand master and tempo. *Stop all*
+/// of the owner of a sandbox acts on the sandbox.
 fn is_master_command(cmd: &Command) -> bool {
     matches!(
         cmd,
         Command::SetBlackout { .. }
             | Command::ToggleBlackout
             | Command::SetGrandMaster { .. }
-            | Command::StopAll
             | Command::TapTempo
             | Command::SetBpm { .. }
             | Command::SetTempoSource { .. }

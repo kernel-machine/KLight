@@ -95,18 +95,18 @@ fn spawn_sandbox(
                 .recv_timeout(Duration::from_secs(5))
                 .map_err(|e| e.to_string())?;
             let sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
-            Ok::<_, String>((sandbox, mirror_rx))
+            Ok::<_, String>((sandbox, mirror_rx, copy.state))
         };
-        let (mut sandbox, mut mirror_rx) = follow()?;
-        // What the live plays (the soak starts these three).
-        let live_active = [FunctionId(3), FunctionId(4), FunctionId(5)];
+        // What the live plays: the soak starts three functions and keeps
+        // them running, so the state of the copy stands for the live.
+        let (mut sandbox, mut mirror_rx, mut live) = follow()?;
         let mut run = SandboxRun::default();
         let mut next_id = 1u64;
-        let mut user = |sandbox: &mut Sandbox, now: u64, command: Command| {
+        let mut user = |sandbox: &mut Sandbox, live: &RuntimeState, now: u64, command: Command| {
             next_id += 1;
             sandbox.apply(
                 now,
-                &live_active,
+                live,
                 CommandEnvelope {
                     id: next_id,
                     source: CommandSource::LocalUi,
@@ -130,10 +130,11 @@ fn spawn_sandbox(
                         // Lost the live: a new copy, the edits replayed.
                         run.restarts += 1;
                         let log = sandbox.log();
-                        let (mut again, rx) = follow()?;
-                        let _ = again.replay(now, &live_active, &log);
+                        let (mut again, rx, state) = follow()?;
+                        let _ = again.replay(now, &state, &log);
                         sandbox = again;
                         mirror_rx = rx;
+                        live = state;
                         break;
                     }
                 }
@@ -155,7 +156,7 @@ fn spawn_sandbox(
                     _ => Command::StopFunction { id: FunctionId(id) },
                 };
                 let edit = command.is_edit();
-                if user(&mut sandbox, now, command).result.is_ok() && edit {
+                if user(&mut sandbox, &live, now, command).result.is_ok() && edit {
                     run.edits += 1;
                 }
             }
@@ -165,9 +166,14 @@ fn spawn_sandbox(
             if run.passes.is_multiple_of(880) {
                 for i in 0..300u32 {
                     let f = scene(200 + i, vec![explicit(fixture(RGB), intensity(0.25))], 100);
-                    if user(&mut sandbox, now, Command::SetFunction { function: f })
-                        .result
-                        .is_ok()
+                    if user(
+                        &mut sandbox,
+                        &live,
+                        now,
+                        Command::SetFunction { function: f },
+                    )
+                    .result
+                    .is_ok()
                     {
                         run.edits += 1;
                     }
@@ -183,7 +189,7 @@ fn spawn_sandbox(
                 // The live applies it at its next tick; the tap limit needs
                 // a moment between copies too.
                 std::thread::sleep(Duration::from_millis(400));
-                let (again, rx) = follow()?;
+                let (again, rx, state) = follow()?;
                 run.commits += 1;
                 if again.engine().show().function(FunctionId(499)).is_none() {
                     run.commit_failures += 1;
@@ -191,6 +197,7 @@ fn spawn_sandbox(
                 }
                 sandbox = again;
                 mirror_rx = rx;
+                live = state;
                 continue;
             }
             sandbox.tick(now);

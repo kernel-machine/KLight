@@ -749,6 +749,22 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
         1,
         "B stayed on the live"
     );
+    // *Stop all* of the owner stops the sandbox, never the stage (SPEC §8.5).
+    send_text(
+        &mut a,
+        r#"{"type":"command","id":10,"command":{"type":"stop_all"}}"#,
+    )
+    .await;
+    loop {
+        if let ServerMessage::Ack { id: 10, .. } = next_msg(&mut a).await {
+            break;
+        }
+    }
+    assert_eq!(
+        fake.submitted.lock().unwrap().last(),
+        Some(&Command::StopAll),
+        "in the sandbox"
+    );
     // Frames: the sandbox for its owner by default, the stage on request.
     send_text(&mut a, r#"{"type":"subscribe_dmx","universes":[1]}"#).await;
     send_text(&mut b, r#"{"type":"subscribe_dmx","universes":[1]}"#).await;

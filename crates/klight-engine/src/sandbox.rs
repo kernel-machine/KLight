@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 use arc_swap::{ArcSwap, ArcSwapOption};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use klight_api::{ApiError, SandboxControl, SandboxReadOnly, SandboxStatus};
-use klight_engine_core::sandbox::{disabled_widgets, frozen, Sandbox};
+use klight_engine_core::sandbox::{frozen, locked_widgets, Sandbox};
 use klight_engine_core::{Clock, EngineShared, MirrorMsg, TapCopy, TapRequest};
 use klight_model::{
     ClientId, Command, CommandEnvelope, CommandError, CommandResult, CommandSource, FunctionId,
-    OperatingMode, SandboxLog,
+    OperatingMode, SandboxItem, SandboxLog,
 };
 
 /// How long the live takes to answer a request to follow it: a few ticks.
@@ -70,6 +70,8 @@ struct Running {
     restarts: Arc<AtomicU32>,
     /// What is read-only, kept until what it depends on changes.
     read_only: Mutex<Option<ReadOnlyCache>>,
+    /// What the owner played, which no longer follows the live.
+    detached: Arc<ArcSwap<Vec<SandboxItem>>>,
 }
 
 /// What [`SandboxReadOnly`] was worked out from.
@@ -277,8 +279,7 @@ impl SandboxHost {
             return Err(closed("switch the show to Show mode first".into()));
         }
         let mut sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
-        let active: Vec<FunctionId> = copy.state.active.iter().map(|a| a.id).collect();
-        if let Err((at, e)) = sandbox.replay(copy.now_us, &active, &log) {
+        if let Err((at, e)) = sandbox.replay(copy.now_us, &copy.state, &log) {
             klight_persist::remove_sandbox_log(&self.log_path);
             return Err(closed(format!(
                 "the saved sandbox no longer fits the live and was dropped (edit {}: {e})",
@@ -291,6 +292,7 @@ impl SandboxHost {
         let log_now = Arc::new(ArcSwap::from_pointee(sandbox.log()));
         let failed = Arc::new(Mutex::new(None));
         let restarts = Arc::new(AtomicU32::new(0));
+        let detached = Arc::new(ArcSwap::from_pointee(Vec::new()));
         let worker = Worker {
             sandbox,
             mirror_rx,
@@ -307,6 +309,7 @@ impl SandboxHost {
             failed: failed.clone(),
             restarts: restarts.clone(),
             recent_restarts: Vec::new(),
+            detached: detached.clone(),
         };
         let thread = std::thread::Builder::new()
             .name("klight-sandbox".into())
@@ -323,6 +326,7 @@ impl SandboxHost {
             failed,
             restarts,
             read_only: Mutex::new(None),
+            detached,
         })
     }
 
@@ -388,7 +392,7 @@ impl SandboxHost {
             functions: frozen.functions.iter().copied().collect(),
             groups: frozen.groups.iter().copied().collect(),
             palettes: frozen.palettes.iter().copied().collect(),
-            widgets: disabled_widgets(&sandbox.show.load(), &frozen),
+            widgets: locked_widgets(&sandbox.show.load(), &frozen),
         };
         *cache = Some(ReadOnlyCache {
             live_seq: key.0,
@@ -513,6 +517,7 @@ impl SandboxControl for SandboxHost {
                     restarts: r.restarts.load(Ordering::Relaxed),
                     restore: None,
                     notice: None,
+                    detached: r.detached.load().as_ref().clone(),
                 }
             }
         }
@@ -728,6 +733,8 @@ struct Worker {
     restarts: Arc<AtomicU32>,
     /// When it restarted lately: too many in a short time is giving up.
     recent_restarts: Vec<Instant>,
+    /// What the owner detached, as the status shows it.
+    detached: Arc<ArcSwap<Vec<SandboxItem>>>,
 }
 
 /// What a pass of the sandbox thread found.
@@ -840,12 +847,13 @@ impl Worker {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Msg::User(env) => {
-                    let active = live_active(&self.live);
-                    let r = self.sandbox.apply(now, &active, *env);
+                    let live = self.live.snapshot.load_full();
+                    let r = self.sandbox.apply(now, &live.state, *env);
                     // The log is up to date before the answer goes out.
                     if r_changed(&self.log, &self.sandbox) {
                         self.log.store(Arc::new(self.sandbox.log()));
                     }
+                    self.publish_detached();
                     if let Err(TrySendError::Full(_)) = self.results.try_send(r) {
                         tracing::warn!("sandbox result dropped: consumer too slow");
                     }
@@ -893,8 +901,7 @@ impl Worker {
             }
         };
         let mut sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
-        let active: Vec<FunctionId> = copy.state.active.iter().map(|a| a.id).collect();
-        if let Err((at, e)) = sandbox.replay(copy.now_us, &active, &log) {
+        if let Err((at, e)) = sandbox.replay(copy.now_us, &copy.state, &log) {
             // The edits no longer fit: what could be replayed stays.
             tracing::error!("sandbox log no longer applies at edit {}: {e}", at + 1);
         }
@@ -902,7 +909,17 @@ impl Worker {
         self.shared.store(sandbox.engine().shared());
         self.sandbox = sandbox;
         self.mirror_rx = mirror_rx;
+        // A new copy runs as the live does: nothing is detached.
+        self.publish_detached();
         None
+    }
+
+    /// Publishes what is detached, when it changed.
+    fn publish_detached(&mut self) {
+        let now = self.sandbox.detached().items();
+        if **self.detached.load() != now {
+            self.detached.store(Arc::new(now));
+        }
     }
 }
 
@@ -1373,6 +1390,7 @@ mod tests {
             failed: Arc::default(),
             restarts: Arc::default(),
             recent_restarts: Vec::new(),
+            detached: running.detached.clone(),
         }
     }
 

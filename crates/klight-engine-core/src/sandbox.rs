@@ -4,8 +4,10 @@
 //! A [`Sandbox`] is a second [`Engine`] on a copy of the live show and of its
 //! runtime state. It follows the live (every command the live accepts is
 //! applied to it as well, with the same musical clock) while the user edits
-//! on top. What the live is playing, and everything that playing uses, is
-//! read-only here, so that the commit never changes what is on stage.
+//! and plays on top. What the live is playing, and everything that playing
+//! uses, cannot be edited here, so that the commit never changes what is on
+//! stage; it can be played, and what the user plays is *detached* from the
+//! live until it is told to follow it again.
 //!
 //! Everything in this module is pure and deterministic: no threads, no I/O.
 //! The host (`klight-engine`) drives it from its own thread.
@@ -13,10 +15,15 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use std::sync::atomic::Ordering;
+
 use klight_model::function::{Function, FunctionKind, Target, ValueSource};
+use klight_model::runtime::RuntimeState;
+use klight_model::vc::{SliderMode, WidgetKind};
 use klight_model::{
-    Command, CommandEnvelope, CommandError, CommandResult, CommandSource, FixtureId, FolderId,
-    FunctionId, GroupId, OperatingMode, PaletteId, SandboxLog, Show, WidgetId,
+    Command, CommandEnvelope, CommandError, CommandOutcome, CommandResult, CommandSource,
+    FixtureId, FolderId, FunctionId, GroupId, OperatingMode, PaletteId, PatchedFixture,
+    SandboxItem, SandboxLog, Show, UniverseId, WidgetId,
 };
 
 use crate::engine::{Engine, EngineConfig};
@@ -106,9 +113,10 @@ pub fn frozen(show: &Show, active: &[FunctionId]) -> Frozen {
     out
 }
 
-/// The console widgets bound to a function that plays on the live: disabled
-/// in the sandbox (SPEC §8.5). In show order.
-pub fn disabled_widgets(show: &Show, frozen: &Frozen) -> Vec<WidgetId> {
+/// The console widgets bound to a function that plays on the live: they work
+/// in the sandbox but cannot be edited, moved or deleted (SPEC §8.5). In show
+/// order.
+pub fn locked_widgets(show: &Show, frozen: &Frozen) -> Vec<WidgetId> {
     let mut out = Vec::new();
     show.virtual_console.for_each(&mut |w| {
         if w.bound_function()
@@ -215,12 +223,182 @@ fn widget_is_frozen(show: &Show, frozen: &Frozen, id: WidgetId) -> bool {
         .is_some_and(|f| frozen.functions.contains(&f))
 }
 
-/// Whether a sandbox user may send `cmd` (SPEC §8.5): what is playing on the
-/// live and what it uses is read-only, and the patch, the universes and the
-/// clock belong to the live. `show` is the sandbox show; `frozen` is worked
-/// out lazily, only for the commands that need it.
+/// The functions a runtime state says are playing.
+fn active_ids(live: &RuntimeState) -> Vec<FunctionId> {
+    live.active.iter().map(|a| a.id).collect()
+}
+
+/// The DMX addresses `fixture` takes: universe, first (1-based) and one past
+/// the last. `defs` finds the definition when `show` does not have it yet.
+fn fixture_span(
+    show: &Show,
+    fixture: &PatchedFixture,
+    defs: &[&klight_model::FixtureDefinition],
+) -> Option<(UniverseId, u16, u16)> {
+    let footprint = klight_model::validate::footprint(show, fixture).or_else(|| {
+        defs.iter()
+            .find(|d| d.key() == fixture.definition)
+            .and_then(|d| d.mode(&fixture.mode))
+            .map(klight_model::ModeDef::footprint)
+    })?;
+    Some((
+        fixture.universe,
+        fixture.address,
+        fixture.address.saturating_add(footprint),
+    ))
+}
+
+/// A raw channel (Simple Desk or channel fader) the live holds in `span`.
+fn raw_held(live: &RuntimeState, span: (UniverseId, u16, u16)) -> Option<String> {
+    let (universe, first, end) = span;
+    live.channels
+        .iter()
+        .find(|c| c.universe == universe && c.address >= first && c.address < end)
+        .map(|c| format!("channel {}.{} is held on the live", universe.0, c.address))
+}
+
+fn in_group(show: &Show, group: GroupId, fixture: FixtureId) -> bool {
+    show.group(group)
+        .is_some_and(|g| g.members.iter().any(|m| m.fixture == fixture))
+}
+
+/// What runs on the live and is related to `fixture`, if anything (SPEC §8.5,
+/// *Fixtures in the sandbox*): a function playing that uses it, a group of
+/// one included, a palette button applied to it, the programmer, or a raw
+/// channel held on its addresses. Named, for the message.
+pub fn fixture_in_use(
+    live_show: &Show,
+    live: &RuntimeState,
+    frozen: &Frozen,
+    fixture: FixtureId,
+) -> Option<String> {
+    let f = live_show.fixture(fixture)?;
+    let name = format!("fixture {}", f.name);
+    if frozen.fixtures.contains(&fixture) {
+        let by = live
+            .active
+            .iter()
+            .find(|a| {
+                let mut used = Frozen::default();
+                closure(live_show, a.id, &mut used);
+                used.fixtures.contains(&fixture)
+            })
+            .map_or_else(String::new, |a| {
+                format!(" (used by {})", function_name(live_show, a.id))
+            });
+        return Some(format!("{name}{by}"));
+    }
+    for w in &live.palettes {
+        let button = live_show.virtual_console.find(*w);
+        if let Some(b) = button.filter(|b| {
+            b.props
+                .group
+                .is_some_and(|g| in_group(live_show, g, fixture))
+        }) {
+            return Some(format!("{name} (palette button {})", b.props.label));
+        }
+    }
+    let programmed = live.programmer.iter().any(|e| match e.target {
+        Target::Fixture { id } | Target::Head { id, .. } => id == fixture,
+        Target::Group { id } => in_group(live_show, id, fixture),
+        Target::Scene => false,
+    });
+    if programmed {
+        return Some(format!("{name} (the programmer of the live)"));
+    }
+    let held = fixture_span(live_show, f, &[]).and_then(|span| raw_held(live, span));
+    held.map(|why| format!("{name} ({why})"))
+}
+
+/// Whether the live show has the definition `def` replaces and a fixture
+/// related to something running uses it.
+fn definition_in_use(
+    live_show: &Show,
+    live: &RuntimeState,
+    frozen: &Frozen,
+    def: &klight_model::FixtureDefinition,
+) -> Option<String> {
+    let key = def.key();
+    let old = live_show.definitions.iter().find(|d| d.key() == key)?;
+    if old == def {
+        return None;
+    }
+    live_show
+        .fixtures
+        .iter()
+        .filter(|f| f.definition == key)
+        .find_map(|f| fixture_in_use(live_show, live, frozen, f.id))
+}
+
+/// Whether the patch of `fixture` changes where its channels are.
+fn moves(old: &PatchedFixture, new: &PatchedFixture) -> bool {
+    (old.universe, old.address, &old.mode, &old.definition)
+        != (new.universe, new.address, &new.mode, &new.definition)
+}
+
+/// What a commit that patches or unpatches fixtures would change on stage,
+/// named (SPEC §8.5): a fixture something running on the live is related to,
+/// or a fixture that would land on raw channels the live holds.
+pub fn fixture_blockers(
+    live_show: &Show,
+    live: &RuntimeState,
+    commands: &[Command],
+) -> Vec<String> {
+    let frozen = frozen(live_show, &active_ids(live));
+    let defs: Vec<&klight_model::FixtureDefinition> = commands
+        .iter()
+        .filter_map(|c| match c {
+            Command::ImportDefinition { definition } => Some(definition.as_ref()),
+            _ => None,
+        })
+        .collect();
+    let mut out = BTreeSet::new();
+    for c in commands {
+        match c {
+            Command::PatchFixture { fixture, .. } => {
+                let old = live_show.fixture(fixture.id);
+                if old == Some(fixture) {
+                    continue;
+                }
+                if let Some(why) =
+                    old.and_then(|_| fixture_in_use(live_show, live, &frozen, fixture.id))
+                {
+                    out.insert(why);
+                }
+                if old.is_none_or(|o| moves(o, fixture)) {
+                    let held =
+                        fixture_span(live_show, fixture, &defs).and_then(|s| raw_held(live, s));
+                    if let Some(why) = held {
+                        out.insert(format!("fixture {} ({why})", fixture.name));
+                    }
+                }
+            }
+            Command::UnpatchFixture { id } => {
+                if let Some(why) = fixture_in_use(live_show, live, &frozen, *id) {
+                    out.insert(why);
+                }
+            }
+            Command::ImportDefinition { definition } => {
+                if let Some(why) = definition_in_use(live_show, live, &frozen, definition) {
+                    out.insert(why);
+                }
+            }
+            _ => {}
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// Whether a sandbox user may send `cmd` (SPEC §8.5): everything, except
+/// editing or deleting what is playing on the live and what it uses, changing
+/// fixtures something running on the live is related to, and what belongs to
+/// the live (universes, settings, areas, loading, the musical clock). `show`
+/// is the sandbox show; `frozen` is worked out lazily, only for the commands
+/// that need it.
 pub fn check_user_command(
     show: &Show,
+    live_show: &Show,
+    live: &RuntimeState,
     frozen: &dyn Fn() -> Frozen,
     cmd: &Command,
 ) -> Result<(), CommandError> {
@@ -231,14 +409,42 @@ pub fn check_user_command(
         | Command::RenameUniverse { .. }
         | Command::RemoveUniverse { .. }
         | Command::SetUniverseOutput { .. }
-        | Command::ImportDefinition { .. }
-        | Command::PatchFixture { .. }
-        | Command::UnpatchFixture { .. }
         | Command::AddArea { .. }
         | Command::RenameArea { .. }
         | Command::DeleteArea { .. }
         | Command::SetAreaCalibration { .. }
-        | Command::CalibrateAreaEdge { .. } => Err(unavailable("the patch and the universes")),
+        | Command::CalibrateAreaEdge { .. } => Err(unavailable(
+            "the universes, the show settings and the areas",
+        )),
+        Command::PatchFixture { fixture, .. } => {
+            // A fixture the live does not have is added at the commit.
+            let Some(old) = live_show.fixture(fixture.id) else {
+                return Ok(());
+            };
+            if old == fixture {
+                return Ok(());
+            }
+            if let Some(why) = fixture_in_use(live_show, live, &frozen(), fixture.id) {
+                return Err(read_only(why));
+            }
+            if moves(old, fixture) {
+                let held = fixture_span(show, fixture, &[]).and_then(|s| raw_held(live, s));
+                if let Some(why) = held {
+                    return Err(read_only(format!("fixture {} ({why})", fixture.name)));
+                }
+            }
+            Ok(())
+        }
+        Command::UnpatchFixture { id } => match fixture_in_use(live_show, live, &frozen(), *id) {
+            Some(why) => Err(read_only(why)),
+            None => Ok(()),
+        },
+        Command::ImportDefinition { definition } => {
+            match definition_in_use(live_show, live, &frozen(), definition) {
+                Some(why) => Err(read_only(why)),
+                None => Ok(()),
+            }
+        }
         // The sandbox switches between editing (Design) and testing (Show) on
         // its own: that never touches the live.
         Command::SetSandboxOpen { .. } | Command::CommitSandbox { .. } => {
@@ -251,7 +457,6 @@ pub fn check_user_command(
         | Command::ClockPulse { .. }
         | Command::LinkTempo { .. }
         | Command::Os2lBeat { .. } => Err(unavailable("the musical clock, which follows the live")),
-        Command::StopAll => Err(unavailable("stopping all: the live is playing")),
         Command::SetFunction { function } => {
             if frozen().functions.contains(&function.id) {
                 return Err(read_only(&function.name));
@@ -333,6 +538,78 @@ pub fn check_user_command(
             }
             Ok(())
         }
+        // Playing is allowed on everything, what the live plays included: it
+        // only reaches the sandbox engine (SPEC §8.5).
+        _ => Ok(()),
+    }
+}
+
+/// What the sandbox user has detached from the live (SPEC §8.5): the commands
+/// of the live that act on it are not applied to it in the sandbox.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Detached {
+    pub functions: BTreeSet<FunctionId>,
+    pub faders: BTreeSet<WidgetId>,
+    pub palettes: BTreeSet<WidgetId>,
+}
+
+impl Detached {
+    pub fn contains(&self, item: SandboxItem) -> bool {
+        match item {
+            SandboxItem::Function { id } => self.functions.contains(&id),
+            SandboxItem::Fader { widget } => self.faders.contains(&widget),
+            SandboxItem::Palette { widget } => self.palettes.contains(&widget),
+        }
+    }
+
+    fn insert(&mut self, item: SandboxItem) {
+        match item {
+            SandboxItem::Function { id } => self.functions.insert(id),
+            SandboxItem::Fader { widget } => self.faders.insert(widget),
+            SandboxItem::Palette { widget } => self.palettes.insert(widget),
+        };
+    }
+
+    fn remove(&mut self, item: SandboxItem) {
+        match item {
+            SandboxItem::Function { id } => self.functions.remove(&id),
+            SandboxItem::Fader { widget } => self.faders.remove(&widget),
+            SandboxItem::Palette { widget } => self.palettes.remove(&widget),
+        };
+    }
+
+    /// Every item, functions first.
+    pub fn items(&self) -> Vec<SandboxItem> {
+        let functions = self
+            .functions
+            .iter()
+            .map(|&id| SandboxItem::Function { id });
+        let faders = self
+            .faders
+            .iter()
+            .map(|&widget| SandboxItem::Fader { widget });
+        let palettes = self
+            .palettes
+            .iter()
+            .map(|&widget| SandboxItem::Palette { widget });
+        functions.chain(faders).chain(palettes).collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.functions.len() + self.faders.len() + self.palettes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// What a runtime command acts on by name: a function, the channel fader or
+/// the palette button it moves, or the function of the widget it plays.
+/// Commands that act on many (*Stop all*, the releases of a frame or of all
+/// faders) name nothing: the engine leaves the detached ones alone itself.
+pub fn targets(show: &Show, cmd: &Command) -> Option<SandboxItem> {
+    match cmd {
         Command::StartFunction { id }
         | Command::StopFunction { id }
         | Command::ToggleFunction { id }
@@ -344,23 +621,90 @@ pub fn check_user_command(
         | Command::CueBack { id }
         | Command::CuePause { id }
         | Command::CueGoTo { id, .. }
-        | Command::ChaserGoTo { id, .. } => {
-            if frozen().functions.contains(id) {
-                return Err(read_only(function_name(show, *id)));
-            }
-            Ok(())
-        }
-        // The release always goes through: it lets go of what was pressed.
+        | Command::ChaserGoTo { id, .. } => Some(SandboxItem::Function { id: *id }),
         Command::WidgetPress { id }
+        | Command::WidgetRelease { id }
         | Command::WidgetSetValue { id, .. }
-        | Command::WidgetSetPosition { id, .. } => {
-            if widget_is_frozen(show, &frozen(), *id) {
-                return Err(read_only(format!("widget {}", id.0)));
-            }
-            Ok(())
-        }
-        _ => Ok(()),
+        | Command::WidgetSetPosition { id, .. } => widget_item(show.virtual_console.find(*id)?),
+        Command::ReleaseWidgetChannels { widget } => show
+            .virtual_console
+            .find(*widget)
+            .filter(|w| w.is_channel_fader())
+            .map(|w| SandboxItem::Fader { widget: w.id }),
+        _ => None,
     }
+}
+
+/// What playing the console widget `w` acts on: the channel fader or the
+/// palette button itself, or the function it is bound to. The clients mark a
+/// widget detached with it.
+pub fn widget_item(w: &klight_model::vc::Widget) -> Option<SandboxItem> {
+    match w.kind {
+        WidgetKind::Slider {
+            mode: SliderMode::Channel,
+        } => Some(SandboxItem::Fader { widget: w.id }),
+        WidgetKind::Button { action } if action.is_palette() => {
+            Some(SandboxItem::Palette { widget: w.id })
+        }
+        _ => w.bound_function().map(|id| SandboxItem::Function { id }),
+    }
+}
+
+/// What changed between two runtime states of the sandbox: the functions
+/// started, stopped or moved, the channel faders taken, released or moved,
+/// the palette buttons applied or removed.
+fn changed(before: &RuntimeState, after: &RuntimeState) -> Vec<SandboxItem> {
+    let mut out = Vec::new();
+    let functions: BTreeSet<FunctionId> = before
+        .active
+        .iter()
+        .chain(&after.active)
+        .map(|a| a.id)
+        .collect();
+    for id in functions {
+        let b = before.active.iter().find(|a| a.id == id);
+        let a = after.active.iter().find(|a| a.id == id);
+        let o = |s: &RuntimeState| {
+            s.effect_overrides
+                .iter()
+                .find(|o| o.function == id)
+                .cloned()
+        };
+        if b != a || o(before) != o(after) {
+            out.push(SandboxItem::Function { id });
+        }
+    }
+    let faders: BTreeSet<WidgetId> = before
+        .faders
+        .iter()
+        .chain(&after.faders)
+        .map(|f| f.widget)
+        .collect();
+    for widget in faders {
+        let f = |s: &RuntimeState| s.faders.iter().find(|f| f.widget == widget).cloned();
+        let held = |s: &RuntimeState| {
+            s.channels
+                .iter()
+                .filter(|c| c.widget == Some(widget))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        if f(before) != f(after) || held(before) != held(after) {
+            out.push(SandboxItem::Fader { widget });
+        }
+    }
+    let palettes: BTreeSet<WidgetId> = before
+        .palettes
+        .iter()
+        .chain(&after.palettes)
+        .copied()
+        .collect();
+    for widget in palettes {
+        if before.palettes.contains(&widget) != after.palettes.contains(&widget) {
+            out.push(SandboxItem::Palette { widget });
+        }
+    }
+    out
 }
 
 /// A second engine following the live (SPEC §8.5).
@@ -374,6 +718,8 @@ pub struct Sandbox {
     /// palette), and an undo takes back the whole group.
     log: Vec<Vec<Command>>,
     undone: Vec<Vec<Command>>,
+    /// What the user played, which no longer follows the live.
+    detached: Detached,
 }
 
 impl Sandbox {
@@ -417,6 +763,7 @@ impl Sandbox {
             live_show,
             log: Vec::new(),
             undone: Vec::new(),
+            detached: Detached::default(),
         }
     }
 
@@ -429,7 +776,7 @@ impl Sandbox {
         log: &SandboxLog,
     ) -> Result<Self, (usize, CommandError)> {
         let mut s = Self::open(live, now_us);
-        s.replay(now_us, &live.active_functions(), log)?;
+        s.replay(now_us, &live.runtime_state(), log)?;
         Ok(s)
     }
 
@@ -438,13 +785,13 @@ impl Sandbox {
     pub fn replay(
         &mut self,
         now_us: u64,
-        live_active: &[FunctionId],
+        live: &RuntimeState,
         log: &SandboxLog,
     ) -> Result<(), (usize, CommandError)> {
         for (i, command) in log.commands.iter().enumerate() {
             let r = self.apply(
                 now_us,
-                live_active,
+                live,
                 CommandEnvelope {
                     id: 0,
                     source: CommandSource::Internal,
@@ -462,13 +809,20 @@ impl Sandbox {
         &self.engine
     }
 
+    /// What the user played, which no longer follows the live.
+    pub fn detached(&self) -> &Detached {
+        &self.detached
+    }
+
     pub fn tick(&mut self, now_us: u64) {
         self.engine.tick(now_us);
     }
 
     /// Follows the live: a command the live engine accepted is applied here
     /// too, at the time the live applied it. What only the live can do (mode,
-    /// hand-over, previews) is left out.
+    /// hand-over, previews) is left out, and so is what acts on something the
+    /// user detached; *Stop all*, releases and solo frames leave the detached
+    /// items alone (SPEC §8.5).
     ///
     /// An error means the sandbox refused what the live accepted: it no
     /// longer mirrors it, and the host starts it again.
@@ -484,27 +838,48 @@ impl Sandbox {
         {
             return Ok(());
         }
-        self.engine.apply(now_us, env.clone()).result.map(|_| ())
+        if targets(self.engine.show(), &env.command).is_some_and(|i| self.detached.contains(i)) {
+            return Ok(());
+        }
+        self.engine.protect(std::mem::take(&mut self.detached));
+        let r = self.engine.apply(now_us, env.clone()).result.map(|_| ());
+        self.detached = self.engine.unprotect();
+        r
     }
 
-    /// A command of the sandbox user. `live_active` is what the live is
-    /// playing now: it is read-only here. Accepted edits are logged for the
-    /// commit.
+    /// A command of the sandbox user. `live` is the runtime state of the
+    /// live now: what it plays cannot be edited here. Accepted edits are
+    /// logged for the commit; what a runtime command plays is detached.
     pub fn apply(
         &mut self,
         now_us: u64,
-        live_active: &[FunctionId],
+        live: &RuntimeState,
         env: CommandEnvelope,
     ) -> CommandResult {
         let id = env.id;
         let source = env.source.clone();
         let done = |result| CommandResult { id, source, result };
-        let frozen_now = || frozen(&self.live_show, live_active);
-        if let Err(e) = check_user_command(self.engine.show(), &frozen_now, &env.command) {
+        if let Command::SandboxFollowLive { item } = env.command {
+            let warnings = self.follow_live(live, item);
+            return done(Ok(CommandOutcome {
+                warnings,
+                show_seq: self.engine.shared().show_seq.load(Ordering::Relaxed),
+            }));
+        }
+        let live_show = Arc::clone(&self.live_show);
+        let frozen_now = || frozen(&live_show, &active_ids(live));
+        if let Err(e) = check_user_command(
+            self.engine.show(),
+            &live_show,
+            live,
+            &frozen_now,
+            &env.command,
+        ) {
             return done(Err(e));
         }
         let before = Arc::clone(self.engine.show());
         let command = env.command.clone();
+        let runtime_before = (!command.is_edit()).then(|| self.engine.runtime_state());
         // The user's commands have the highest priority: the operators of the
         // live that the sandbox follows do not hold its controls.
         let r = self.engine.apply(
@@ -514,6 +889,13 @@ impl Sandbox {
                 ..env
             },
         );
+        if let (Ok(_), Some(was)) = (&r.result, runtime_before) {
+            let now = self.engine.runtime_state();
+            let named = targets(self.engine.show(), &command);
+            for item in named.into_iter().chain(changed(&was, &now)) {
+                self.detached.insert(item);
+            }
+        }
         // An edit that took no undo step (nothing to move) leaves no entry.
         let stepped = !Arc::ptr_eq(&before, self.engine.show())
             || matches!(command, Command::Undo | Command::Redo);
@@ -521,6 +903,31 @@ impl Sandbox {
             self.record(&before, command);
         }
         done(r.result)
+    }
+
+    /// Detached items (all of them with `None`) take at once the state they
+    /// have on the live and follow it again.
+    fn follow_live(&mut self, live: &RuntimeState, item: Option<SandboxItem>) -> Vec<String> {
+        let items = match item {
+            Some(i) => vec![i],
+            None => self.detached.items(),
+        };
+        let mut warnings = Vec::new();
+        for item in items {
+            match item {
+                SandboxItem::Function { id } => {
+                    let running = live.active.iter().find(|a| a.id == id);
+                    let overrides = live.effect_overrides.iter().find(|o| o.function == id);
+                    warnings.extend(self.engine.follow_function(id, running, overrides));
+                }
+                SandboxItem::Fader { widget } => self.engine.follow_fader(widget, live),
+                SandboxItem::Palette { widget } => self
+                    .engine
+                    .follow_palette(widget, live.palettes.contains(&widget)),
+            }
+            self.detached.remove(item);
+        }
+        warnings
     }
 
     fn record(&mut self, before: &Show, command: Command) {

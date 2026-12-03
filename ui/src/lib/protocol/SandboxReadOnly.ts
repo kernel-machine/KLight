@@ -10,6 +10,7 @@ import type { WidgetId } from "./WidgetId";
  */
 export type SandboxReadOnly = { functions: Array<FunctionId>, groups: Array<GroupId>, palettes: Array<PaletteId>, 
 /**
- * Console widgets bound to a function that plays: disabled.
+ * Console widgets bound to a function that plays: they work, but
+ * cannot be edited, moved or deleted.
  */
 widgets: Array<WidgetId>, };

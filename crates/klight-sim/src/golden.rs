@@ -221,10 +221,10 @@ pub fn run_with_sandbox(
                 }
                 SandboxStep::User(command) => {
                     let sb = sandbox.as_mut().ok_or("no sandbox is open")?;
-                    let active = engine.active_functions();
+                    let live = engine.runtime_state();
                     let r = sb.apply(
                         t,
-                        &active,
+                        &live,
                         CommandEnvelope {
                             id: next_id,
                             source: CommandSource::LocalUi,

@@ -974,8 +974,8 @@ mappings as in Design mode, and sees the result only in the visualizers.
   normal validation. An existing fixture can be unpatched only if nothing
   related to it runs on the live: no function active on the live uses it (a
   group it belongs to included), no applied palette button on the live writes
-  it, and no raw channel (Simple Desk or channel fader) is held on the live on
-  its addresses. What the sandbox runs does not count. The commit checks the
+  it, the programmer of the live has no value for it, and no raw channel
+  (Simple Desk or channel fader) is held on the live on its addresses. What the sandbox runs does not count. The commit checks the
   same again, and is refused, naming the fixture and what uses it, if the live
   has started using it in the meantime; it is also refused if the live now
   holds raw channels on the addresses of a new fixture. Unpatching unbinds the
@@ -1044,11 +1044,12 @@ mappings as in Design mode, and sees the result only in the visualizers.
   follows them; *Stop all* in the sandbox stops nothing on the live;
   *Follow live* brings an item back to the live state at once; editing or
   deleting a function active on the live is refused, everything else is
-  allowed; a new fixture can be patched and committed; a fixture is unpatched
-  or repatched only while nothing related to it runs on the live (a function, a group
-  member, an applied palette button, a held raw channel), and a commit that
-  unpatches one the live has started using since is refused, naming it; after runtime commands on what the live plays, both a commit and a
-  discard leave the live runtime as it was.
+  allowed; a new fixture can be patched and committed; a fixture is
+  unpatched or repatched only while nothing related to it runs on the live (a
+  function, a group member, an applied palette button, the programmer, a held
+  raw channel), and a commit that unpatches one the live has started using
+  since is refused, naming it; after runtime commands on what the live plays,
+  both a commit and a discard leave the live runtime as it was.
 
 ---
 

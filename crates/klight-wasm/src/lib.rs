@@ -1159,6 +1159,18 @@ pub fn widget_uses_function(kind: &str, area: Option<u32>) -> Result<bool, JsErr
     widget_uses_function_json(kind, area).map_err(|e| JsError::new(&e))
 }
 
+fn widget_sandbox_item_json(widget: &str) -> Result<Option<String>, String> {
+    let widget: klight_model::vc::Widget = parse(widget, "widget")?;
+    Ok(klight_engine_core::sandbox::widget_item(&widget).map(|i| to_json(&i)))
+}
+
+/// JSON `SandboxItem` that playing the widget (JSON `Widget`) acts on in a
+/// sandbox, or undefined (SPEC §8.5): what marks the widget detached.
+#[wasm_bindgen]
+pub fn widget_sandbox_item(widget: &str) -> Result<Option<String>, JsError> {
+    widget_sandbox_item_json(widget).map_err(|e| JsError::new(&e))
+}
+
 /// JSON `FunctionCategory[]`: the types of function a chaser step can play.
 #[wasm_bindgen]
 pub fn chaser_step_types() -> String {
@@ -1274,6 +1286,51 @@ mod tests {
         let held = r#"{"bpm":120,"source":"Tap","freewheel":false,"beats_per_bar":4,"sync":"Link","held":true}"#;
         assert_eq!(sync_state_json(held), Ok(r#""Suspended""#.to_owned()));
         assert!(sync_state_json("{").is_err());
+    }
+
+    #[test]
+    fn widget_sandbox_item_json_shape() {
+        use klight_model::vc::{ButtonAction, SliderMode, Widget, WidgetProps};
+        let widget = |id: u32, kind: WidgetKind, function: Option<u32>| {
+            to_json(&Widget {
+                id: WidgetId(id),
+                kind,
+                props: WidgetProps::default(),
+                function: function.map(FunctionId),
+                children: Vec::new(),
+            })
+        };
+        let fader = widget(
+            4,
+            WidgetKind::Slider {
+                mode: SliderMode::Channel,
+            },
+            None,
+        );
+        assert_eq!(
+            widget_sandbox_item_json(&fader),
+            Ok(Some(r#"{"type":"fader","widget":4}"#.into()))
+        );
+        let toggle = widget(
+            5,
+            WidgetKind::Button {
+                action: ButtonAction::Toggle,
+            },
+            Some(7),
+        );
+        assert_eq!(
+            widget_sandbox_item_json(&toggle),
+            Ok(Some(r#"{"type":"function","id":7}"#.into()))
+        );
+        let blackout = widget(
+            6,
+            WidgetKind::Button {
+                action: ButtonAction::Blackout,
+            },
+            None,
+        );
+        assert_eq!(widget_sandbox_item_json(&blackout), Ok(None));
+        assert!(widget_sandbox_item_json("{").is_err());
     }
 
     #[test]

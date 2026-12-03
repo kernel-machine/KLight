@@ -50,6 +50,6 @@ pub use runtime::{
     ActiveFunction, AreaFocus, BeatFlash, ChannelFader, ChannelOverride, ProgrammerEntry,
     RuntimeSnapshot, RuntimeState, SyncSource, SyncState, TempoSource, TempoStatus, MIN_FOCUS_ZOOM,
 };
-pub use sandbox::SandboxLog;
+pub use sandbox::{SandboxItem, SandboxLog};
 pub use show::{Show, ShowSettings, SCHEMA_VERSION};
 pub use stage::{Mount, StageError, StageLayout, StagePlacement};

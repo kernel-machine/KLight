@@ -517,7 +517,7 @@ fn tick_with_a_sandbox_open_does_not_allocate() {
     let mut t = 0u64;
     live.tick(t);
     let mut sb = Sandbox::open(&live, t);
-    let active = live.active_functions();
+    let active = live.runtime_state();
     // The user works in the sandbox: a new function, started, and a preview.
     for command in [
         Command::SetFunction {

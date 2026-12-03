@@ -11,7 +11,7 @@
 mod common;
 
 use common::*;
-use klight_engine_core::sandbox::{commit_blockers, disabled_widgets, frozen, Sandbox};
+use klight_engine_core::sandbox::{commit_blockers, frozen, locked_widgets, Sandbox};
 use klight_engine_core::Engine;
 use klight_model::function::{Direction, RunMode};
 use klight_model::vc::{ButtonAction, VirtualConsole, Widget, WidgetKind, WidgetProps};
@@ -125,7 +125,7 @@ fn lit(e: &Engine) -> Vec<usize> {
 fn user(sb: &mut Sandbox, live: &Engine, id: u64, command: Command) -> CommandResult {
     sb.apply(
         0,
-        &live.active_functions(),
+        &live.runtime_state(),
         CommandEnvelope {
             id,
             source: CommandSource::LocalUi,
@@ -257,7 +257,7 @@ fn what_the_sandbox_does_never_reaches_the_live() {
 }
 
 #[test]
-fn what_plays_on_the_live_and_what_it_uses_is_read_only() {
+fn what_plays_on_the_live_and_what_it_uses_cannot_be_edited() {
     let e = live();
     let mut sb = Sandbox::open(&e, 0);
     let playing = |what: &CommandError| matches!(what, CommandError::SandboxReadOnly { .. });
@@ -273,16 +273,6 @@ fn what_plays_on_the_live_and_what_it_uses_is_read_only() {
             &mut sb,
             &e,
             Command::RemoveFunction { id }
-        )));
-        assert!(playing(&user_err(
-            &mut sb,
-            &e,
-            Command::StopFunction { id }
-        )));
-        assert!(playing(&user_err(
-            &mut sb,
-            &e,
-            Command::SetFunctionLevel { id, level: 0.5 }
         )));
     }
     // They can be duplicated; what does not play is free.
@@ -362,12 +352,11 @@ fn the_palettes_and_groups_a_playing_function_uses_are_read_only() {
 }
 
 #[test]
-fn the_patch_the_universes_and_the_clock_belong_to_the_live() {
+fn the_universes_the_settings_and_the_clock_belong_to_the_live() {
     let e = live();
     let mut sb = Sandbox::open(&e, 0);
     let unavailable = |what: &CommandError| matches!(what, CommandError::SandboxUnavailable { .. });
     for command in [
-        Command::UnpatchFixture { id: DIM1 },
         Command::RemoveUniverse { id: U1 },
         Command::AddUniverse {
             universe: Universe {
@@ -381,7 +370,6 @@ fn the_patch_the_universes_and_the_clock_belong_to_the_live() {
         },
         Command::SetBpm { bpm: 90.0 },
         Command::TapTempo,
-        Command::StopAll,
         Command::SetSandboxOpen { open: false },
         Command::LoadShow {
             show: Box::new(Show::new("other")),
@@ -394,18 +382,15 @@ fn the_patch_the_universes_and_the_clock_belong_to_the_live() {
 }
 
 #[test]
-fn console_widgets_bound_to_a_playing_function_are_disabled() {
+fn console_widgets_bound_to_a_playing_function_work_but_cannot_be_edited() {
     let e = live();
     let mut sb = Sandbox::open(&e, 0);
     let disabled = |what: &CommandError| matches!(what, CommandError::SandboxReadOnly { .. });
     // The core says which ones, for the clients to show.
     let fz = frozen(e.show(), &e.active_functions());
-    assert_eq!(disabled_widgets(sb.engine().show(), &fz), vec![PLAYING_BTN]);
-    assert!(disabled(&user_err(
-        &mut sb,
-        &e,
-        Command::WidgetPress { id: PLAYING_BTN }
-    )));
+    assert_eq!(locked_widgets(sb.engine().show(), &fz), vec![PLAYING_BTN]);
+    // It plays (in the sandbox only).
+    user_ok(&mut sb, &e, Command::WidgetPress { id: PLAYING_BTN });
     assert!(disabled(&user_err(
         &mut sb,
         &e,
@@ -1051,4 +1036,373 @@ fn ok_design(e: &mut Engine, f: impl FnOnce(&mut Engine)) {
             pin: None,
         },
     );
+}
+
+// ---- playing what the live plays (SPEC §8.5: *Running what the live plays*,
+// ---- *Detached*, *Fixtures in the sandbox*).
+
+const DIMMER_ON: FunctionId = FunctionId(10);
+const FADER: WidgetId = WidgetId(40);
+
+fn playback_fader(id: WidgetId, function: FunctionId) -> Widget {
+    Widget {
+        id,
+        kind: WidgetKind::Slider {
+            mode: klight_model::vc::SliderMode::Playback,
+        },
+        props: WidgetProps::default(),
+        function: Some(function),
+        children: Vec::new(),
+    }
+}
+
+/// A live in Show mode with one widget, `fader`, and the scene `Dimmer On`
+/// (Dim 2 at full).
+fn live_with(fader: Widget) -> Engine {
+    let mut e = engine(test_show());
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: scene(10, vec![explicit(fixture(DIM2), intensity(1.0))], 0),
+        },
+    );
+    ok(&mut e, 0, console_command(vec![fader]));
+    ok(
+        &mut e,
+        0,
+        Command::SetMode {
+            mode: OperatingMode::Show,
+            pin: None,
+        },
+    );
+    e
+}
+
+fn tick_both(e: &mut Engine, sb: &mut Sandbox, t: u64) {
+    e.tick(t);
+    sb.tick(t);
+}
+
+#[test]
+fn a_fader_of_the_live_is_pulled_down_in_the_sandbox_only_until_it_follows_the_live_again() {
+    // The operator's case: Dimmer On at full from a playback fader on the live.
+    let mut e = live_with(playback_fader(FADER, DIMMER_ON));
+    ok(
+        &mut e,
+        0,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 1.0,
+        },
+    );
+    e.tick(1);
+    assert_eq!(dmx(&e, 2), 255);
+    let mut sb = Sandbox::open(&e, 1);
+
+    // In the sandbox the fader of a function the live plays works.
+    user_ok(
+        &mut sb,
+        &e,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 0.0,
+        },
+    );
+    tick_both(&mut e, &mut sb, 10_000);
+    assert_eq!(dmx(sb.engine(), 2), 0, "the sandbox is dark");
+    assert_eq!(dmx(&e, 2), 255, "the stage is not");
+    assert!(sb.detached().functions.contains(&DIMMER_ON));
+
+    // The live moves it (a controller would too): the sandbox stays as the
+    // user left it.
+    live_apply(
+        &mut e,
+        &mut sb,
+        20_000,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 0.5,
+        },
+    );
+    tick_both(&mut e, &mut sb, 30_000);
+    assert_eq!(dmx(&e, 2), 128);
+    assert_eq!(dmx(sb.engine(), 2), 0);
+
+    // Follow live: the live state at once, then the live again.
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SandboxFollowLive {
+            item: Some(SandboxItem::Function { id: DIMMER_ON }),
+        },
+    );
+    tick_both(&mut e, &mut sb, 40_000);
+    assert_eq!(dmx(sb.engine(), 2), 128);
+    assert!(sb.detached().is_empty());
+    live_apply(
+        &mut e,
+        &mut sb,
+        50_000,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 0.2,
+        },
+    );
+    tick_both(&mut e, &mut sb, 60_000);
+    assert_eq!(dmx(sb.engine(), 2), dmx(&e, 2));
+    assert_eq!(dmx(&e, 2), 51);
+}
+
+#[test]
+fn stop_all_in_the_sandbox_stops_nothing_on_the_live_and_stop_all_of_the_live_spares_what_is_detached(
+) {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(&mut sb, &e, Command::StopAll);
+    tick_both(&mut e, &mut sb, 200_000);
+    assert!(lit(sb.engine()).is_empty());
+    assert_eq!(lit(&e), vec![1], "the stage plays on");
+    assert!(sb.detached().functions.contains(&CHASE));
+
+    // The chaser follows the live again; a function the user starts does not.
+    user_ok(&mut sb, &e, Command::SandboxFollowLive { item: None });
+    user_ok(&mut sb, &e, Command::StartFunction { id: FREE });
+    assert_eq!(sb.engine().active_functions(), vec![CHASE, FREE]);
+    live_apply(&mut e, &mut sb, 300_000, Command::StopAll);
+    tick_both(&mut e, &mut sb, 400_000);
+    assert!(e.active_functions().is_empty());
+    assert_eq!(sb.engine().active_functions(), vec![FREE]);
+}
+
+#[test]
+fn a_channel_fader_released_in_the_sandbox_is_detached_until_it_follows_the_live() {
+    let mut e = live_with(channel_fader(FADER, DIM2));
+    ok(
+        &mut e,
+        0,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 1.0,
+        },
+    );
+    e.tick(1);
+    let mut sb = Sandbox::open(&e, 1);
+    user_ok(
+        &mut sb,
+        &e,
+        Command::ReleaseWidgetChannels { widget: FADER },
+    );
+    tick_both(&mut e, &mut sb, 10_000);
+    assert_eq!((dmx(sb.engine(), 2), dmx(&e, 2)), (0, 255));
+    assert!(sb.detached().faders.contains(&FADER));
+
+    // Releases and moves of the live leave it alone.
+    live_apply(
+        &mut e,
+        &mut sb,
+        20_000,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 0.5,
+        },
+    );
+    live_apply(&mut e, &mut sb, 20_000, Command::ProgrammerClear);
+    live_apply(
+        &mut e,
+        &mut sb,
+        20_000,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 0.5,
+        },
+    );
+    tick_both(&mut e, &mut sb, 30_000);
+    assert_eq!((dmx(sb.engine(), 2), dmx(&e, 2)), (0, 128));
+
+    user_ok(&mut sb, &e, Command::SandboxFollowLive { item: None });
+    tick_both(&mut e, &mut sb, 40_000);
+    assert_eq!(dmx(sb.engine(), 2), 128);
+    let taken = |x: &Engine| x.snapshot().state.faders.first().map(|f| f.taken);
+    assert_eq!(taken(sb.engine()), Some(true));
+}
+
+#[test]
+fn what_the_sandbox_played_never_reaches_the_live_at_the_commit() {
+    let mut e = live_with(playback_fader(FADER, DIMMER_ON));
+    ok(
+        &mut e,
+        0,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 1.0,
+        },
+    );
+    e.tick(1);
+    let before = e.runtime_state();
+    let mut sb = Sandbox::open(&e, 1);
+    user_ok(
+        &mut sb,
+        &e,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 0.0,
+        },
+    );
+    user_ok(&mut sb, &e, Command::StopAll);
+    user_ok(&mut sb, &e, new_scene(20));
+    user_ok(&mut sb, &e, Command::StartFunction { id: FunctionId(20) });
+    // Only the edit travels.
+    assert_eq!(sb.log().commands.len(), 1);
+    commit(&mut e, &sb).unwrap();
+    e.tick(2);
+    let after = e.runtime_state();
+    assert_eq!(after.active, before.active);
+    assert_eq!(after.faders, before.faders);
+    assert_eq!(dmx(&e, 2), 255);
+    assert!(e.show().function(FunctionId(20)).is_some());
+}
+
+fn patched(e: &Engine, id: FixtureId) -> PatchedFixture {
+    e.show().fixture(id).unwrap().clone()
+}
+
+#[test]
+fn new_fixtures_are_patched_in_the_sandbox_and_committed() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    let mut new = patched(&e, DIM1);
+    new.id = FixtureId(20);
+    new.name = "Dim new".into();
+    new.address = 300;
+    user_ok(
+        &mut sb,
+        &e,
+        Command::PatchFixture {
+            fixture: new,
+            force: false,
+        },
+    );
+    // What is made for it in the same commit is checked against it.
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetFunction {
+            function: scene(
+                21,
+                vec![explicit(fixture(FixtureId(20)), intensity(1.0))],
+                0,
+            ),
+        },
+    );
+    let mut widgets = sb.engine().show().virtual_console.widgets.clone();
+    widgets.push(channel_fader(WidgetId(41), FixtureId(20)));
+    user_ok(&mut sb, &e, console_command(widgets));
+    user_ok(&mut sb, &e, Command::StartFunction { id: FunctionId(21) });
+    tick_both(&mut e, &mut sb, 10_000);
+    assert_eq!(dmx(sb.engine(), 300), 255);
+    assert_eq!(dmx(&e, 300), 0);
+    commit(&mut e, &sb).unwrap();
+    assert!(e.show().fixture(FixtureId(20)).is_some());
+    assert!(e.show().virtual_console.find(WidgetId(41)).is_some());
+    e.tick(20_000);
+    assert_eq!(dmx(&e, 300), 0, "the commit starts nothing");
+}
+
+#[test]
+fn a_fixture_is_unpatched_or_moved_only_while_nothing_on_the_live_is_related_to_it() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    let read_only = |what: &CommandError| matches!(what, CommandError::SandboxReadOnly { .. });
+    // The chaser playing on the live uses Dim 1.
+    assert!(read_only(&user_err(
+        &mut sb,
+        &e,
+        Command::UnpatchFixture { id: DIM1 }
+    )));
+    let mut moved = patched(&e, DIM1);
+    moved.address = 400;
+    assert!(read_only(&user_err(
+        &mut sb,
+        &e,
+        Command::PatchFixture {
+            fixture: moved,
+            force: false
+        }
+    )));
+    // A raw channel held on the live counts, where a fixture is and where it
+    // would go.
+    live_apply(
+        &mut e,
+        &mut sb,
+        0,
+        Command::SetChannel {
+            universe: U1,
+            address: 300,
+            value: Some(10),
+        },
+    );
+    let mut onto_held = patched(&e, RGB);
+    onto_held.address = 299;
+    assert!(read_only(&user_err(
+        &mut sb,
+        &e,
+        Command::PatchFixture {
+            fixture: onto_held,
+            force: false
+        }
+    )));
+    // Nothing on the live is related to these.
+    let mut rgbw = patched(&e, RGBW);
+    rgbw.address = 200;
+    user_ok(
+        &mut sb,
+        &e,
+        Command::PatchFixture {
+            fixture: rgbw,
+            force: false,
+        },
+    );
+    user_ok(&mut sb, &e, Command::UnpatchFixture { id: SPOT1 });
+    commit(&mut e, &sb).unwrap();
+    assert_eq!(e.show().fixture(RGBW).unwrap().address, 200);
+    assert!(e.show().fixture(SPOT1).is_none());
+}
+
+#[test]
+fn a_commit_is_refused_when_the_live_started_using_a_fixture_it_changes() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    // The scene FREE uses RGB: it does not play yet.
+    user_ok(&mut sb, &e, Command::UnpatchFixture { id: RGB });
+    let mut new = patched(&e, DIM1);
+    new.id = FixtureId(20);
+    new.address = 300;
+    user_ok(
+        &mut sb,
+        &e,
+        Command::PatchFixture {
+            fixture: new,
+            force: false,
+        },
+    );
+    live_apply(&mut e, &mut sb, 0, Command::StartFunction { id: FREE });
+    live_apply(
+        &mut e,
+        &mut sb,
+        0,
+        Command::SetChannel {
+            universe: U1,
+            address: 300,
+            value: Some(10),
+        },
+    );
+    let before = e.show().clone();
+    let err = commit(&mut e, &sb).unwrap_err();
+    let CommandError::SandboxBlocked { functions } = &err else {
+        panic!("{err:?}");
+    };
+    assert!(functions.iter().any(|f| f.contains("RGB")), "{functions:?}");
+    assert!(functions.iter().any(|f| f.contains("300")), "{functions:?}");
+    assert_eq!(e.show(), &before);
 }

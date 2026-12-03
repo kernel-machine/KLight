@@ -297,7 +297,8 @@ pub struct SandboxReadOnly {
     pub functions: Vec<klight_model::FunctionId>,
     pub groups: Vec<klight_model::GroupId>,
     pub palettes: Vec<klight_model::PaletteId>,
-    /// Console widgets bound to a function that plays: disabled.
+    /// Console widgets bound to a function that plays: they work, but
+    /// cannot be edited, moved or deleted.
     pub widgets: Vec<klight_model::WidgetId>,
 }
 
@@ -328,6 +329,10 @@ pub struct SandboxStatus {
     /// Why a saved sandbox was dropped (it no longer fits the live).
     #[serde(default)]
     pub notice: Option<String>,
+    /// What the owner played in the sandbox, which no longer follows the
+    /// live until *Follow live*.
+    #[serde(default)]
+    pub detached: Vec<klight_model::SandboxItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

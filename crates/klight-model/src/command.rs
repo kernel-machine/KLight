@@ -490,6 +490,12 @@ pub enum Command {
     CommitSandbox {
         commands: Vec<Command>,
     },
+    /// In a sandbox: a detached item (all of them with `None`) takes at once
+    /// the state it has on the live and follows the live again (SPEC §8.5).
+    /// Refused by the live engine.
+    SandboxFollowLive {
+        item: Option<crate::sandbox::SandboxItem>,
+    },
 }
 
 impl Command {
@@ -549,6 +555,7 @@ impl Command {
                     | Command::ClearPreview
                     | Command::SetSandboxOpen { .. }
                     | Command::CommitSandbox { .. }
+                    | Command::SandboxFollowLive { .. }
             )
     }
 }

@@ -122,6 +122,7 @@ export type { Rgb8 } from "./Rgb8";
 export type { RunMode } from "./RunMode";
 export type { RuntimeSnapshot } from "./RuntimeSnapshot";
 export type { RuntimeState } from "./RuntimeState";
+export type { SandboxItem } from "./SandboxItem";
 export type { SandboxReadOnly } from "./SandboxReadOnly";
 export type { SandboxStatus } from "./SandboxStatus";
 export type { Scene } from "./Scene";
