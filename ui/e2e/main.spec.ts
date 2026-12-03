@@ -57,7 +57,7 @@ test('FX function list scrolls without scrolling the page', async ({ page }) => 
   await page.getByRole('button', { name: 'FX', exact: true }).click();
 
   for (let i = 0; i < 24; i++) {
-    await page.getByRole('button', { name: 'New Scene', exact: true }).click();
+    await page.getByRole('button', { name: 'New scene', exact: true }).click();
     await expect(page.locator('.fx .fn')).toHaveCount(i + 1);
   }
 
