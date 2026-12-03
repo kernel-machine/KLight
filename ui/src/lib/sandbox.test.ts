@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { functionLocked, modeBadge, sandboxView, widgetLocked } from './sandbox';
+import { functionLocked, isDetached, modeBadge, sandboxView, widgetLocked } from './sandbox';
 import type { SystemStatus } from './protocol';
 
 function status(sandbox: Partial<SystemStatus['sandbox']>): SystemStatus {
@@ -13,6 +13,7 @@ function status(sandbox: Partial<SystemStatus['sandbox']>): SystemStatus {
       committing: false,
       restore: null,
       notice: null,
+      detached: [],
       ...sandbox,
     },
   } as unknown as SystemStatus;
@@ -42,6 +43,17 @@ describe('sandboxView', () => {
     expect(functionLocked(mine, 5)).toBe(false);
     expect(widgetLocked(mine, 9)).toBe(true);
     expect(widgetLocked(sandboxView(s, 2), 9)).toBe(false);
+  });
+
+  it('marks what the owner played as detached from the live, for the owner only', () => {
+    const s = status({ open: true, owner: 1, detached: [{ type: 'function', id: 3 }, { type: 'fader', widget: 9 }] });
+    const mine = sandboxView(s, 1);
+    expect(isDetached(mine, { type: 'function', id: 3 })).toBe(true);
+    expect(isDetached(mine, { type: 'function', id: 9 })).toBe(false);
+    expect(isDetached(mine, { type: 'fader', widget: 9 })).toBe(true);
+    expect(isDetached(mine, { type: 'palette', widget: 9 })).toBe(false);
+    expect(isDetached(mine, null)).toBe(false);
+    expect(isDetached(sandboxView(s, 2), { type: 'function', id: 3 })).toBe(false);
   });
 
   it('offers a saved sandbox and says why one was dropped', () => {

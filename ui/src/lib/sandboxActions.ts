@@ -2,6 +2,7 @@
 // asks for the PIN, confirms before work is lost and tells the operator.
 import { client, notify } from './app.svelte';
 import { CommandFailed } from './client';
+import type { SandboxItem } from './protocol';
 
 const fail = (e: unknown) => notify(e instanceof CommandFailed ? e.message : String(e), 'error');
 
@@ -37,6 +38,11 @@ export async function discardSandbox(edits: number, confirm: (text: string) => b
 
 export async function restoreSandbox(): Promise<void> {
   await client.sandboxRestore().catch(fail);
+}
+
+/** A detached item (all of them with `null`) takes the state it has on the live and follows it again. */
+export async function followLive(item: SandboxItem | null): Promise<void> {
+  await client.command({ type: 'sandbox_follow_live', item }).catch(fail);
 }
 
 /** Takes over a sandbox whose owner went away (a page that was reloaded). */

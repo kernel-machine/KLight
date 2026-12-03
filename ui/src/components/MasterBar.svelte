@@ -4,7 +4,7 @@
   import { enterDesignMode } from '../lib/designMode';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
   import { syncState } from '../lib/core';
-  import { commitSandbox, discardSandbox, enterSandbox } from '../lib/sandboxActions';
+  import { commitSandbox, discardSandbox, enterSandbox, followLive } from '../lib/sandboxActions';
 
   const rt = $derived(app.s.runtime?.state);
   const disabled = $derived(app.s.connection !== 'connected' || app.s.permission === 'read_only');
@@ -46,6 +46,11 @@
         {sb.committing ? 'Committing…' : 'Commit'}
       </button>
       <button disabled={disabled || sb.committing} title="Close the sandbox leaving the live show as it was" onclick={() => discardSandbox(sb.edits)}>Discard</button>
+      <button
+        disabled={disabled || sb.detached.length === 0}
+        title="What you played in the sandbox takes the state it has on the live and follows the live again"
+        onclick={() => followLive(null)}
+      >Follow live{sb.detached.length ? ` (${sb.detached.length})` : ''}</button>
     </div>
   {:else}
     <!-- Always there, so the bar stays still when the mode changes. -->
@@ -86,7 +91,11 @@
       Sync
     </button>
   {/if}
-  <button {disabled} onclick={() => run({ type: 'stop_all' })}>Stop all</button>
+  <button
+    {disabled}
+    title={sb.mine ? 'Stops everything in the sandbox only: the stage plays on' : ''}
+    onclick={() => run({ type: 'stop_all' })}
+  >{sb.mine ? 'Stop all (sandbox)' : 'Stop all'}</button>
   <label class="gm">
     <span class="val">{Math.round((rt?.grand_master ?? 1) * 100)}%</span>
     <input

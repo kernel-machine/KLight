@@ -57,6 +57,9 @@
   {/if}
   {#if rt && tempo}
     <span class="badge {app.sandbox.mine ? 'sandbox' : rt.mode === 'Show' ? 'warn' : ''}" title={app.sandbox.mine ? 'Editing a copy: the lights are not touched until you commit' : ''}>{modeBadge(rt.mode, app.sandbox)}</span>
+    {#if app.sandbox.mine && app.sandbox.detached.length}
+      <span class="badge" title="Played in the sandbox: these no longer follow the live until Follow live">{app.sandbox.detached.length} detached from the live</span>
+    {/if}
     {#if app.sandbox.other}
       <span class="badge" title="Another client is editing in a sandbox; you stay on the live">Sandbox open</span>
     {/if}
