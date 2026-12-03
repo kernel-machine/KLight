@@ -939,6 +939,15 @@ fn a_refused_commit_leaves_the_runtime_as_it_was() {
 #[test]
 fn a_large_commit_is_cheap_on_the_live_tick() {
     let mut e = live();
+    // A show of some size: the cost of each command used to grow with it.
+    let base: Vec<Command> = (0..600u32)
+        .map(|i| Command::SetFunction {
+            function: scene(2000 + i, vec![explicit(fixture(DIM1), intensity(0.5))], 0),
+        })
+        .collect();
+    e.apply(0, internal(1, Command::CommitSandbox { commands: base }))
+        .result
+        .unwrap();
     let commands: Vec<Command> = (0..1000u32)
         .map(|i| Command::SetFunction {
             function: scene(
@@ -958,7 +967,7 @@ fn a_large_commit_is_cheap_on_the_live_tick() {
         .unwrap();
     // One recompile, not one per command: well within a few ticks' budget.
     assert!(
-        started.elapsed() < std::time::Duration::from_millis(500),
+        started.elapsed() < std::time::Duration::from_millis(50),
         "the commit took {:?}",
         started.elapsed()
     );
