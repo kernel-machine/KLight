@@ -413,6 +413,8 @@ fn run(args: Args) -> Result<(), String> {
         artnet_nodes: None,
         input_profiles: None,
         user_profiles: None,
+        probe: None,
+        probe_end: None,
         takeovers: Some({
             let inputs = inputs.clone();
             Arc::new(move || {
@@ -428,6 +430,14 @@ fn run(args: Args) -> Result<(), String> {
         }),
     };
     let api_hooks = ApiHooks {
+        probe: Some({
+            let inputs = inputs.clone();
+            Arc::new(move |device: &str, bytes| inputs.probe(device, bytes))
+        }),
+        probe_end: Some({
+            let inputs = inputs.clone();
+            Arc::new(move |device: &str| inputs.probe_end(device))
+        }),
         user_profiles: args.user_profiles_dir.clone().map(|user| {
             profiles::user_profile_hooks(
                 profiles::ProfileDirs {

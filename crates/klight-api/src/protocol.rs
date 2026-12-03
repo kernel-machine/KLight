@@ -129,6 +129,18 @@ pub enum ClientMessage {
     },
     /// MIDI learn: the next input message received by the core is reported back.
     MidiLearn,
+    /// Profile wizard: send these exact bytes to a controller (one note-on,
+    /// one controller change or one short SysEx). The device's normal LED
+    /// feedback pauses until `ProfileProbeEnd`, the client goes away, or a
+    /// minute passes without another probe. Needs full permission.
+    ProfileProbe {
+        device: String,
+        bytes: Vec<u8>,
+    },
+    /// The wizard is done with the device.
+    ProfileProbeEnd {
+        device: String,
+    },
     Ping,
 }
 

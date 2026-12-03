@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -27,6 +27,31 @@ const OS2L_BACKLOG: usize = 4096;
 /// How long after a button of DJ software is learned its `off` is taken for
 /// the release of that press.
 const LEARNED_RELEASE: Duration = Duration::from_secs(3);
+
+/// How long a device stays probed after its last probe: a wizard that was
+/// closed without a word (browser crash) must not leave the LEDs frozen.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The longest SysEx a probe may send.
+const MAX_PROBE_SYSEX: usize = 64;
+
+/// Whether `bytes` may be sent to a device on behalf of the profile wizard: one
+/// note-on or controller change, or one short SysEx message.
+pub fn validate_probe(bytes: &[u8]) -> Result<(), String> {
+    match bytes {
+        [0x90..=0x9F | 0xB0..=0xBF, a, b] if *a < 0x80 && *b < 0x80 => Ok(()),
+        [0xF0, data @ .., 0xF7] if bytes.len() <= MAX_PROBE_SYSEX => {
+            if data.iter().all(|b| *b < 0x80) {
+                Ok(())
+            } else {
+                Err("a SysEx message has only 7-bit data bytes".into())
+            }
+        }
+        [0xF0, ..] => Err(format!(
+            "a SysEx probe is F0 .. F7 of at most {MAX_PROBE_SYSEX} bytes"
+        )),
+        _ => Err("a probe is one note-on, one controller change or one SysEx message".into()),
+    }
+}
 
 /// What the input subsystem needs from the engine process.
 pub trait InputHost: Send + Sync + 'static {
@@ -135,6 +160,15 @@ enum Raw {
     },
     /// The OS2L thread (re)started: it has no connection, whatever it had.
     Os2lStarted,
+    /// The profile wizard sets an LED by hand: these exact bytes go to the device.
+    Probe {
+        device: String,
+        bytes: Vec<u8>,
+    },
+    /// The wizard is done with the device: normal feedback starts again.
+    ProbeEnd {
+        device: String,
+    },
 }
 
 #[derive(Default)]
@@ -157,6 +191,8 @@ struct Shared {
     waiting: Mutex<Vec<Waiting>>,
     /// The port each open OS2L input listens on.
     os2l_ports: Mutex<BTreeMap<String, u16>>,
+    /// How long a device stays probed without a new probe; 0 is the default.
+    probe_timeout_ms: AtomicU64,
     #[cfg(feature = "link")]
     link: crate::link::LinkShared,
 }
@@ -283,6 +319,34 @@ impl InputManager {
             .unwrap_or_default();
         v.sort_by(|a, b| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()));
         v
+    }
+
+    /// Sends `bytes` to a device as they are, for the profile wizard, and stops
+    /// its normal feedback until `probe_end` (or [`PROBE_TIMEOUT`] without
+    /// another probe), so the test is not overwritten.
+    pub fn probe(&self, device: &str, bytes: Vec<u8>) -> Result<(), String> {
+        validate_probe(&bytes)?;
+        self.tx
+            .try_send(Raw::Probe {
+                device: device.to_owned(),
+                bytes,
+            })
+            .map_err(|_| "the input queue is full, try again".to_owned())
+    }
+
+    /// The wizard is done with `device`: its LEDs are brought up to date.
+    pub fn probe_end(&self, device: &str) {
+        let _ = self.tx.try_send(Raw::ProbeEnd {
+            device: device.to_owned(),
+        });
+    }
+
+    /// Changes how long a probe lasts (tests, tuning).
+    pub fn set_probe_timeout(&self, timeout: Duration) {
+        let ms = u64::try_from(timeout.as_millis())
+            .unwrap_or(u64::MAX)
+            .max(1);
+        self.shared.probe_timeout_ms.store(ms, Ordering::Relaxed);
     }
 
     /// Replaces every profile, at run time. Devices whose profile changed or
@@ -456,6 +520,8 @@ fn mapper_loop<H: InputHost + ?Sized>(
     let mut buttons: BTreeMap<String, ButtonFeedback> = BTreeMap::new();
     // The profiles of the last feedback pass, to see which ones changed.
     let mut known_profiles: Option<Arc<BTreeMap<String, ControllerProfile>>> = None;
+    // Devices the profile wizard is testing, and when they were last probed.
+    let mut probing: BTreeMap<String, Instant> = BTreeMap::new();
     // The button just learned by its press, whose release is still to come.
     let mut learned: Option<(String, InputMessage, Instant)> = None;
     let mut last_feedback = Instant::now();
@@ -526,6 +592,19 @@ fn mapper_loop<H: InputHost + ?Sized>(
                             CommandSource::Remote { client },
                             host.now_us(),
                         )
+                    }
+                    Raw::Probe { device, bytes } => {
+                        probing.insert(device.clone(), Instant::now());
+                        send_feedback(host, shared, &device, bytes);
+                        continue;
+                    }
+                    Raw::ProbeEnd { device } => {
+                        if probing.remove(&device).is_some() {
+                            if let Some(f) = feedback.get_mut(&device) {
+                                f.resync();
+                            }
+                        }
+                        continue;
                     }
                     Raw::Connected { device } => {
                         mapper.reset_device(&device);
@@ -642,6 +721,22 @@ fn mapper_loop<H: InputHost + ?Sized>(
                 .lock()
                 .map(|p| Arc::clone(&p))
                 .unwrap_or_default();
+            // A probe nobody ended: bring the device up to date.
+            let timeout = match shared.probe_timeout_ms.load(Ordering::Relaxed) {
+                0 => PROBE_TIMEOUT,
+                ms => Duration::from_millis(ms),
+            };
+            let expired: Vec<String> = probing
+                .iter()
+                .filter(|(_, at)| at.elapsed() >= timeout)
+                .map(|(d, _)| d.clone())
+                .collect();
+            for device in expired {
+                probing.remove(&device);
+                if let Some(f) = feedback.get_mut(&device) {
+                    f.resync();
+                }
+            }
             if let Some(old) = &known_profiles {
                 if !Arc::ptr_eq(old, &profiles) {
                     for (device, change) in profile_changes(old, &profiles, &show.input_devices) {
@@ -694,6 +789,9 @@ fn mapper_loop<H: InputHost + ?Sized>(
                         }
                         mapper.light_told(&dev.name, light.message());
                     }
+                    continue;
+                }
+                if probing.contains_key(&dev.name) {
                     continue;
                 }
                 let Some(profile) = dev.profile.as_ref().and_then(|p| profiles.get(p)) else {

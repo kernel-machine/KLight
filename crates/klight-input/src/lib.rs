@@ -24,7 +24,8 @@ pub use feedback::{
     ProfileKind, WidgetState,
 };
 pub use manager::{
-    profile_changes, InputDeviceStatus, InputHost, InputManager, Learned, LinkStatus, ProfileChange,
+    profile_changes, validate_probe, InputDeviceStatus, InputHost, InputManager, Learned,
+    LinkStatus, ProfileChange, PROBE_TIMEOUT,
 };
 pub use mapping::{InputEvent, Mapper, SoftTakeover, Waiting};
 

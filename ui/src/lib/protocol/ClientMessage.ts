@@ -12,4 +12,4 @@ max_rate_hz: number | null, } | { "type": "midi_in", device: string, bytes: Arra
 /**
  * The physical key (`KeyboardEvent.code`).
  */
-code: string, ctrl: boolean, shift: boolean, alt: boolean, down: boolean, } | { "type": "midi_learn" } | { "type": "ping" };
+code: string, ctrl: boolean, shift: boolean, alt: boolean, down: boolean, } | { "type": "midi_learn" } | { "type": "profile_probe", device: string, bytes: Array<number>, } | { "type": "profile_probe_end", device: string, } | { "type": "ping" };

@@ -58,6 +58,8 @@ pub type LearnFn = Arc<dyn Fn(ClientId) + Send + Sync>;
 pub type PortsFn = Arc<dyn Fn() -> Vec<SerialPortInfo> + Send + Sync>;
 pub type ArtNetNodesFn = Arc<dyn Fn() -> Vec<ArtNetNodeInfo> + Send + Sync>;
 pub type TakeoversFn = Arc<dyn Fn() -> Vec<TakeoverInfo> + Send + Sync>;
+pub type ProbeFn = Arc<dyn Fn(&str, Vec<u8>) -> Result<(), String> + Send + Sync>;
+pub type ProbeEndFn = Arc<dyn Fn(&str) + Send + Sync>;
 pub type InputProfilesFn = Arc<dyn Fn() -> Vec<InputProfileInfo> + Send + Sync>;
 
 /// Saves a user profile; the id is checked by the hook. `Err` carries what to tell the user.
@@ -87,6 +89,9 @@ pub struct ApiHooks {
     pub artnet_nodes: Option<ArtNetNodesFn>,
     pub input_profiles: Option<InputProfilesFn>,
     pub user_profiles: Option<UserProfileHooks>,
+    /// Profile wizard: raw bytes to a controller, and the end of the test.
+    pub probe: Option<ProbeFn>,
+    pub probe_end: Option<ProbeEndFn>,
     /// Faders still travelling to the value of their widget (soft takeover).
     pub takeovers: Option<TakeoversFn>,
 }
@@ -105,6 +110,9 @@ struct DmxSubscription {
     min_interval: Duration,
     last_sent: Option<Instant>,
 }
+
+/// Devices one client may probe at once.
+const MAX_PROBED_DEVICES: usize = 8;
 
 /// The slowest rate a client can ask for; below it the rate is this one.
 const MIN_DMX_RATE_HZ: f32 = 0.5;
@@ -1511,6 +1519,8 @@ mod show_management_tests {
                 artnet_nodes: None,
                 input_profiles: None,
                 user_profiles: None,
+                probe: None,
+                probe_end: None,
                 takeovers: None,
             },
         }
@@ -2003,6 +2013,8 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
     // (`G` and `Shift+G` are two keys): let go when it leaves, since it can
     // no longer say so itself.
     let mut held_keys: BTreeSet<(String, [bool; 3])> = BTreeSet::new();
+    // Devices this client is probing; each is released when it goes away.
+    let mut probed: BTreeSet<String> = BTreeSet::new();
     while let Some(Ok(msg)) = stream.next().await {
         let text = match msg {
             Message::Text(t) => t,
@@ -2153,7 +2165,49 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                     f(id);
                 }
             }
+            Ok(ClientMessage::ProfileProbe { device, bytes }) => {
+                let error = if permission != Permission::Full {
+                    Some(ApiError::Forbidden)
+                } else if probed.len() >= MAX_PROBED_DEVICES && !probed.contains(&device) {
+                    Some(ApiError::Malformed {
+                        reason: "too many devices are being probed".into(),
+                    })
+                } else {
+                    match &s.hooks.probe {
+                        Some(f) => match f(&device, bytes) {
+                            Ok(()) => {
+                                probed.insert(device);
+                                None
+                            }
+                            Err(reason) => Some(ApiError::Malformed { reason }),
+                        },
+                        None => None,
+                    }
+                };
+                if let Some(error) = error {
+                    s.hub.send(
+                        &handle,
+                        ServerMessage::Error {
+                            seq: 0,
+                            id: None,
+                            error,
+                        },
+                    );
+                }
+            }
+            Ok(ClientMessage::ProfileProbeEnd { device }) => {
+                if probed.remove(&device) {
+                    if let Some(f) = &s.hooks.probe_end {
+                        f(&device);
+                    }
+                }
+            }
             Ok(ClientMessage::Ping) => s.hub.send(&handle, ServerMessage::Pong { seq: 0 }),
+        }
+    }
+    if let Some(f) = &s.hooks.probe_end {
+        for device in &probed {
+            f(device);
         }
     }
     if let Some(f) = &s.hooks.key_in {
