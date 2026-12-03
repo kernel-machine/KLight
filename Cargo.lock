@@ -704,6 +704,7 @@ dependencies = [
  "futures-util",
  "klight-engine-core",
  "klight-model",
+ "klight-persist",
  "proptest",
  "serde",
  "serde_json",

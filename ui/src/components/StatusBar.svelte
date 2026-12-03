@@ -9,6 +9,7 @@
   const rt = $derived(app.s.runtime?.state);
   const conn = $derived(app.s.connection);
   const tempo = $derived(rt ? tempoLabel(rt.tempo, syncState(rt.tempo), st?.link) : null);
+  const showPath = $derived(st?.show_path);
 
   function ago(ms: number | null | undefined): string {
     if (!ms) return 'never';
@@ -24,6 +25,19 @@
 <footer>
   <span class="badge {conn === 'connected' ? 'ok' : 'danger'}">Engine: {conn}</span>
   {#if st}
+    <span class="badge" title={showPath ?? ''}>Show: {app.s.show?.name ?? 'Unknown'}{showPath ? ` · ${showPath}` : ''}</span>
+    {#if st.show_recovery}
+      <span
+        class="badge warn"
+        title={`${st.show_recovery.reason}\nBackup: ${st.show_recovery.backup_path}`}
+        role="status"
+      >
+        Recovered from backup
+        {st.show_recovery.modified_ms
+          ? ` · ${new Date(st.show_recovery.modified_ms).toLocaleString()}`
+          : ''}
+      </span>
+    {/if}
     {#each st.outputs as o (o.universe)}
       <span class="badge {outClass(o.state)}" title={o.last_error ?? ''}>
         U{o.universe} {o.kind}: {o.state}{o.hardware_buffer ? '' : ' · no hardware buffer'}

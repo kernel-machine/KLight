@@ -37,10 +37,46 @@ pub struct OutputAssignment {
     /// sent to. `None` uses the id of the universe minus one.
     #[serde(default)]
     pub artnet_universe: Option<u16>,
+    /// Open DMX: frames per second the computer sends. `None` is the
+    /// fastest the format allows.
+    #[serde(default)]
+    pub refresh_hz: Option<u16>,
     /// Enttec DMX USB Pro Mk2: which of the two DMX outputs of the device
     /// (1 or 2). `None` is output 1.
     #[serde(default)]
     pub device_port: Option<u8>,
+}
+
+/// Shortest period of an Open DMX frame: 513 slots at 44 us + break/MAB is
+/// ~22.8 ms.
+pub const OPEN_DMX_MIN_PERIOD_US: u64 = 23_000;
+/// Highest `refresh_hz` an Open DMX output accepts (1_000_000 / 23_000).
+pub const OPEN_DMX_MAX_HZ: u16 = 43;
+
+/// Period between Open DMX frames for a requested rate. `None` is the
+/// fastest the format allows; a rate outside `1..=OPEN_DMX_MAX_HZ` is refused,
+/// never clamped.
+pub fn open_dmx_period_us(refresh_hz: Option<u16>) -> Option<u64> {
+    match refresh_hz {
+        None => Some(OPEN_DMX_MIN_PERIOD_US),
+        Some(hz) if (1..=OPEN_DMX_MAX_HZ).contains(&hz) => Some(1_000_000 / u64::from(hz)),
+        Some(_) => None,
+    }
+}
+
+/// Parses a typed Open DMX refresh rate: blank is `Ok(None)` (the fastest),
+/// a whole number in `1..=OPEN_DMX_MAX_HZ` is taken as it is, and anything
+/// else (decimals, out of range, too large) is refused, never changed.
+pub fn parse_refresh_hz(text: &str) -> Result<Option<u16>, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    t.parse::<u16>()
+        .ok()
+        .filter(|hz| open_dmx_period_us(Some(*hz)).is_some())
+        .map(Some)
+        .ok_or_else(|| format!("not a refresh rate (1..={OPEN_DMX_MAX_HZ} Hz): {t}"))
 }
 
 impl OutputAssignment {
@@ -66,6 +102,16 @@ impl OutputAssignment {
         match self.kind {
             OutputKind::ArtNet => {
                 crate::artnet::check_assignment(self.address.as_deref(), self.artnet_universe)
+            }
+            OutputKind::OpenDmx => {
+                open_dmx_period_us(self.refresh_hz)
+                    .map(|_| ())
+                    .ok_or_else(|| {
+                        format!(
+                            "Open DMX refresh rate {:?} Hz is not in 1..={OPEN_DMX_MAX_HZ}",
+                            self.refresh_hz
+                        )
+                    })
             }
             OutputKind::EnttecProMk2 if !matches!(self.mk2_output(), 1 | 2) => Err(format!(
                 "Enttec Pro Mk2 output {} is not 1 or 2",
@@ -418,6 +464,35 @@ impl FixtureGroup {
                 height: 1,
                 positions,
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod open_dmx_tests {
+    use super::*;
+
+    #[test]
+    fn period_follows_the_rate() {
+        assert_eq!(open_dmx_period_us(None), Some(23_000));
+        assert_eq!(open_dmx_period_us(Some(43)), Some(23_255));
+        assert_eq!(open_dmx_period_us(Some(30)), Some(33_333));
+        assert_eq!(open_dmx_period_us(Some(1)), Some(1_000_000));
+    }
+
+    #[test]
+    fn rate_out_of_range_is_refused() {
+        assert_eq!(open_dmx_period_us(Some(0)), None);
+        assert_eq!(open_dmx_period_us(Some(44)), None);
+        assert_eq!(open_dmx_period_us(Some(u16::MAX)), None);
+    }
+
+    #[test]
+    fn typed_rate_is_parsed_not_changed() {
+        assert_eq!(parse_refresh_hz(""), Ok(None));
+        assert_eq!(parse_refresh_hz(" 30 "), Ok(Some(30)));
+        for bad in ["0", "44", "30.5", "-1", "70000", "abc"] {
+            assert!(parse_refresh_hz(bad).is_err(), "{bad}");
         }
     }
 }

@@ -69,6 +69,39 @@ fn now_ms(origin: Instant) -> u64 {
     u64::try_from(origin.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+fn restart_args(args: &[String]) -> (Vec<String>, Option<PathBuf>) {
+    restart_args_with_default(args, &PathBuf::from("show.klight.json"))
+}
+
+fn restart_args_with_default(
+    args: &[String],
+    default_show: &std::path::Path,
+) -> (Vec<String>, Option<PathBuf>) {
+    let mut args = args.to_vec();
+    let show_arg = args.iter().position(|arg| arg == "--show");
+    let original = match show_arg {
+        Some(index) => match args.get(index + 1).map(PathBuf::from) {
+            Some(path) => path,
+            None => return (args, None),
+        },
+        None => default_show.to_owned(),
+    };
+    match klight_persist::load_active_show_path(&original) {
+        Ok(Some(active)) => {
+            if let Some(index) = show_arg {
+                if let Some(value) = args.get_mut(index + 1) {
+                    *value = active.to_string_lossy().into_owned();
+                }
+            } else {
+                args.extend(["--show".into(), active.to_string_lossy().into_owned()]);
+            }
+        }
+        Ok(None) => {}
+        Err(error) => log(&format!("cannot read active show pointer: {error}")),
+    }
+    (args, Some(original))
+}
+
 fn spawn(
     cfg: &Config,
     restore: bool,
@@ -77,8 +110,13 @@ fn spawn(
     origin: Instant,
 ) -> std::io::Result<Child> {
     let mut cmd = Command::new(&cfg.engine);
-    cmd.args(&cfg.engine_args);
+    let (engine_args, pointer_source) = restart_args(&cfg.engine_args);
+    cmd.args(&engine_args);
     cmd.arg("--exit-on-stdin-close");
+    if let Some(path) = pointer_source {
+        cmd.arg("--show-pointer-source")
+            .arg(path.to_string_lossy().as_ref());
+    }
     if restore && !cfg.engine_args.iter().any(|a| a == "--restore") {
         cmd.arg("--restore");
     }
@@ -181,5 +219,42 @@ fn main() {
         }
         restore = true;
         after_crash = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+
+    #[test]
+    fn restart_uses_the_most_recently_activated_show() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("default.json");
+        let active = dir.path().join("other-event.json");
+        klight_persist::save_active_show_path(&base, &active).unwrap();
+
+        let (args, pointer_source) = restart_args(&[
+            "--show".into(),
+            base.display().to_string(),
+            "--restore".into(),
+        ]);
+        assert_eq!(args[1], active.display().to_string());
+        assert_eq!(pointer_source, Some(base));
+    }
+
+    #[test]
+    fn restart_uses_the_active_show_when_default_path_is_implicit() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("show.klight.json");
+        let active = dir.path().join("other-event.klight.json");
+        klight_persist::save_active_show_path(&base, &active).unwrap();
+
+        let (args, pointer_source) = restart_args_with_default(&[], &base);
+        let expected = active.to_string_lossy();
+        assert_eq!(args.first().map(String::as_str), Some("--show"));
+        assert_eq!(args.get(1).map(String::as_str), Some(expected.as_ref()));
+        assert_eq!(pointer_source, Some(base));
     }
 }

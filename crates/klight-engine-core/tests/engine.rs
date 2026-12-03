@@ -66,6 +66,40 @@ fn scene_fades_out_on_stop() {
 }
 
 #[test]
+fn loading_another_show_stops_a_function_that_is_not_in_it() {
+    let mut e = engine(test_show());
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0),
+        },
+    );
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(1) });
+    e.tick(1);
+    assert_eq!(e.snapshot().state.active.len(), 1);
+
+    let mut other = Show::new("other event");
+    other.universes.push(Universe {
+        id: U1,
+        name: "U1".into(),
+        output: None,
+    });
+    ok(
+        &mut e,
+        2,
+        Command::LoadShow {
+            show: Box::new(other),
+        },
+    );
+    e.tick(3);
+
+    assert_eq!(e.show().name, "other event");
+    assert!(e.snapshot().state.active.is_empty());
+    assert!(e.frame(U1).unwrap().iter().all(|&value| value == 0));
+}
+
+#[test]
 fn htp_between_scenes_and_ltp_programmer() {
     let mut e = engine(test_show());
     ok(
@@ -1697,6 +1731,7 @@ fn artnet_output(address: Option<&str>, universe: Option<u16>) -> Option<OutputA
         port_hint: None,
         address: address.map(str::to_owned),
         artnet_universe: universe,
+        refresh_hz: None,
         device_port: None,
     })
 }
@@ -1793,6 +1828,7 @@ fn mk2_output(serial: &str, device_port: Option<u8>) -> Option<OutputAssignment>
         port_hint: None,
         address: None,
         artnet_universe: None,
+        refresh_hz: None,
         device_port,
     })
 }
@@ -1860,6 +1896,60 @@ fn mk2_output_is_validated_and_never_shared() {
             output: mk2_output("A", Some(1)),
         },
     );
+}
+
+fn open_dmx_output(refresh_hz: Option<u16>) -> Option<OutputAssignment> {
+    Some(OutputAssignment {
+        kind: OutputKind::OpenDmx,
+        serial_number: None,
+        port_hint: None,
+        address: None,
+        artnet_universe: None,
+        refresh_hz,
+        device_port: None,
+    })
+}
+
+#[test]
+fn open_dmx_refresh_rate_is_validated() {
+    let mut e = engine(test_show());
+    for hz in [0, 44, u16::MAX] {
+        assert!(matches!(
+            err(
+                &mut e,
+                0,
+                Command::SetUniverseOutput {
+                    id: U1,
+                    output: open_dmx_output(Some(hz))
+                }
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+        assert!(matches!(
+            err(
+                &mut e,
+                0,
+                Command::AddUniverse {
+                    universe: Universe {
+                        id: UniverseId(90),
+                        name: "U90".into(),
+                        output: open_dmx_output(Some(hz)),
+                    }
+                }
+            ),
+            CommandError::InvalidValue { .. }
+        ));
+    }
+    for hz in [None, Some(1), Some(43)] {
+        ok(
+            &mut e,
+            0,
+            Command::SetUniverseOutput {
+                id: U1,
+                output: open_dmx_output(hz),
+            },
+        );
+    }
 }
 
 fn pan16(e: &klight_engine_core::Engine, address: usize) -> u16 {

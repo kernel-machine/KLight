@@ -1,10 +1,15 @@
 <script lang="ts">
   import { app, run } from '../../lib/app.svelte';
-  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText } from '../../lib/core';
+  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText, openDmxMaxHz, openDmxRefreshFromText } from '../../lib/core';
   import type { ArtNetNodeInfo, OutputAssignment, OutputKind, SerialPortInfo, Universe } from '../../lib/protocol';
 
   const show = $derived(app.s.show!);
   const status = $derived(app.s.status);
+  const canEdit = $derived(
+    app.s.connection === 'connected' &&
+    app.s.permission === 'full' &&
+    app.s.runtime?.state.mode === 'Design',
+  );
   let ports = $state<SerialPortInfo[]>([]);
 
   async function refreshPorts() {
@@ -35,23 +40,56 @@
     return () => clearInterval(t);
   });
 
-  const BLANK: OutputAssignment = { kind: 'Fake', serial_number: null, port_hint: null, address: null, artnet_universe: null, device_port: null };
+  const BLANK: OutputAssignment = { kind: 'Fake', serial_number: null, port_hint: null, address: null, artnet_universe: null, refresh_hz: null, device_port: null };
 
-  function setOutput(u: Universe, output: OutputAssignment | null) {
-    run({ type: 'set_universe_output', id: u.id, output });
+  function currentOutput(id: number): OutputAssignment | null {
+    return app.s.show?.universes.find((u) => u.id === id)?.output ?? null;
   }
 
-  function assign(u: Universe, kind: OutputKind | '', serial: string) {
-    if (kind === '') return setOutput(u, null);
-    if (kind === 'ArtNet') return setOutput(u, { ...BLANK, kind, address: u.output?.address ?? null, artnet_universe: u.output?.artnet_universe ?? null });
-    // A Mk2 has two outputs: keep the one already chosen (new ones start on output 1).
-    setOutput(u, { ...BLANK, kind, serial_number: serial || null, device_port: kind === 'EnttecProMk2' ? (u.output?.device_port ?? 1) : null });
+  async function setOutput(
+    u: Universe,
+    output: OutputAssignment | null,
+    control: HTMLSelectElement | HTMLInputElement,
+    restoreValue: (current: OutputAssignment | null) => string,
+  ) {
+    if (!(await run({ type: 'set_universe_output', id: u.id, output }))) control.value = restoreValue(currentOutput(u.id));
   }
 
-  function setNode(u: Universe, ip: string) {
+  function assign(
+    u: Universe,
+    kind: OutputKind | '',
+    serial: string,
+    control: HTMLSelectElement,
+    restoreValue: (current: OutputAssignment | null) => string = (current) => current?.kind ?? '',
+  ) {
+    if (kind === '') return setOutput(u, null, control, restoreValue);
+    if (kind === 'ArtNet') {
+      return setOutput(
+        u,
+        { ...BLANK, kind, address: u.output?.address ?? null, artnet_universe: u.output?.artnet_universe ?? null },
+        control,
+        restoreValue,
+      );
+    }
+    return setOutput(
+      u,
+      {
+        ...BLANK,
+        kind,
+        serial_number: serial || null,
+        device_port: kind === 'EnttecProMk2' ? (u.output?.device_port ?? 1) : null,
+        // The rate belongs to the interface: switching serial number keeps it.
+        refresh_hz: kind === 'OpenDmx' ? (u.output?.refresh_hz ?? null) : null,
+      },
+      control,
+      restoreValue,
+    );
+  }
+
+  function setNode(u: Universe, ip: string, control: HTMLSelectElement) {
     if (!u.output) return;
     const artnet_universe = artnetUniverseForNode(nodes.find((n) => n.ip === ip)?.output_universes ?? [], u.output.artnet_universe);
-    setOutput(u, { ...u.output, address: ip || null, artnet_universe });
+    return setOutput(u, { ...u.output, address: ip || null, artnet_universe }, control, (current) => current?.address ?? '');
   }
 
   // Text the engine would refuse is not sent: the field goes back to the current universe.
@@ -64,7 +102,18 @@
       input.value = String(u.output.artnet_universe ?? '');
       return;
     }
-    setOutput(u, { ...u.output, artnet_universe: typed.value });
+    void setOutput(u, { ...u.output, artnet_universe: typed.value }, input, (current) => String(current?.artnet_universe ?? ''));
+  }
+
+  // Blank goes back to the fastest rate; text the engine would refuse is not sent: the field goes back to the current rate.
+  function setRefresh(u: Universe, input: HTMLInputElement) {
+    if (!u.output) return;
+    const typed = input.validity.badInput ? null : openDmxRefreshFromText(input.value);
+    if (!typed) {
+      input.value = String(u.output.refresh_hz ?? '');
+      return;
+    }
+    void setOutput(u, { ...u.output, refresh_hz: typed.value }, input, (current) => String(current?.refresh_hz ?? ''));
   }
 
   function nodeLabel(n: ArtNetNodeInfo) {
@@ -90,7 +139,7 @@
         {:else}<span class="badge muted">no output</span>{/if}
       </div>
       <div class="pair">
-        <select aria-label="Interface of universe {u.id}" value={u.output?.kind ?? ''} onchange={(e) => assign(u, e.currentTarget.value as OutputKind | '', u.output?.serial_number ?? ports[0]?.serial_number ?? '')}>
+        <select aria-label="Interface of universe {u.id}" value={u.output?.kind ?? ''} disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => assign(u, e.currentTarget.value as OutputKind | '', u.output?.serial_number ?? ports[0]?.serial_number ?? '', e.currentTarget)}>
           <option value="">— none —</option>
           <option value="EnttecPro">Enttec DMX USB Pro</option>
           <option value="EnttecProMk2">Enttec DMX USB Pro Mk2 (2 outputs)</option>
@@ -99,7 +148,7 @@
           <option value="Fake">Simulated</option>
         </select>
         {#if u.output?.kind === 'ArtNet'}
-          <select aria-label="Art-Net node of universe {u.id}" value={u.output.address ?? ''} onchange={(e) => setNode(u, e.currentTarget.value)}>
+          <select aria-label="Art-Net node of universe {u.id}" value={u.output.address ?? ''} disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => setNode(u, e.currentTarget.value, e.currentTarget)}>
             <option value="">Broadcast (every node)</option>
             {#each nodes as n (n.ip)}
               <option value={n.ip}>{nodeLabel(n)}</option>
@@ -109,7 +158,7 @@
             {/if}
           </select>
         {:else}
-          <select aria-label="Serial number of universe {u.id}" value={u.output?.serial_number ?? ''} disabled={!u.output} onchange={(e) => u.output && assign(u, u.output.kind, e.currentTarget.value)}>
+          <select aria-label="Serial number of universe {u.id}" value={u.output?.serial_number ?? ''} disabled={!canEdit || !u.output} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => u.output && assign(u, u.output.kind, e.currentTarget.value, e.currentTarget, (current) => current?.serial_number ?? '')}>
             <option value="">—</option>
             {#each ports.filter((p) => p.serial_number) as p (p.port)}
               <option value={p.serial_number}>{p.serial_number} ({p.product ?? p.port}){p.is_ftdi ? '' : ' · not FTDI'}</option>
@@ -123,14 +172,22 @@
       {#if u.output?.kind === 'ArtNet'}
         <label class="muted detail">
           Art-Net universe
-          <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} min="0" max="32767" step="1" onchange={(e) => setPortAddress(u, e.currentTarget)} />
+          <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} min="0" max="32767" step="1" disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => setPortAddress(u, e.currentTarget)} />
           {#if u.output.artnet_universe == null}<span>(default: {artnetDefaultUniverse(u.id)})</span>{/if}
+        </label>
+      {/if}
+      {#if u.output?.kind === 'OpenDmx'}
+        <label class="muted detail">
+          Refresh rate
+          <input type="number" aria-label="Refresh rate of universe {u.id}" placeholder="max" value={u.output.refresh_hz ?? ''} min="1" max={openDmxMaxHz()} step="1" disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => setRefresh(u, e.currentTarget)} />
+          Hz
+          {#if u.output.refresh_hz == null}<span>(default: the fastest, {openDmxMaxHz()} Hz)</span>{/if}
         </label>
       {/if}
       {#if u.output?.kind === 'EnttecProMk2'}
         <label class="muted detail">
           Output of the Mk2
-          <select aria-label="Mk2 output of universe {u.id}" value={String(u.output.device_port ?? 1)} onchange={(e) => u.output && setOutput(u, { ...u.output, device_port: Number(e.currentTarget.value) })}>
+          <select aria-label="Mk2 output of universe {u.id}" value={String(u.output.device_port ?? 1)} disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => u.output && setOutput(u, { ...u.output, device_port: Number(e.currentTarget.value) }, e.currentTarget, (current) => String(current?.device_port ?? 1))}>
             <option value="1">1</option>
             <option value="2">2</option>
           </select>

@@ -250,7 +250,7 @@ fn run(
             .stats
             .work_us
             .store(u32::try_from(work).unwrap_or(u32::MAX), Ordering::Relaxed);
-        shared.stats.ticks.fetch_add(1, Ordering::Relaxed);
+        shared.stats.ticks.fetch_add(1, Ordering::Release);
         if let Some(cb) = hooks.on_timing.as_mut() {
             let timing = TickTiming {
                 due_us: next,

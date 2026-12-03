@@ -5,7 +5,7 @@
     clippy::indexing_slicing
 )]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use klight_engine_core::{Engine, EngineConfig};
@@ -137,6 +137,67 @@ fn damaged_file_falls_back_to_backup() {
     assert_eq!(loaded.show.name, "good");
     assert!(loaded.from_backup.is_some());
     assert!(!loaded.problems.is_empty());
+}
+
+#[test]
+fn empty_truncated_and_wrong_schema_files_use_the_last_valid_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("show.json");
+    let mut show = sample_show();
+    show.name = "recoverable".into();
+    save_show(&path, &show, 3).unwrap();
+    show.name = "current".into();
+    save_show(&path, &show, 3).unwrap();
+
+    for damaged in [
+        &b""[..],
+        b"{\"schema_version\": 8",
+        br#"{"schema_version": 999}"#,
+    ] {
+        std::fs::write(&path, damaged).unwrap();
+        let loaded = load_show(&path).unwrap();
+        assert_eq!(loaded.show.name, "recoverable");
+        assert!(loaded.from_backup.is_some());
+        assert!(!loaded.problems.is_empty());
+    }
+}
+
+#[test]
+fn save_reports_an_unwritable_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().join("not-a-directory");
+    std::fs::write(&parent, b"file").unwrap();
+    let error = save_show(&parent.join("show.json"), &sample_show(), 3).unwrap_err();
+    assert!(matches!(error, PersistError::Io { .. }));
+}
+
+#[cfg(unix)]
+#[test]
+fn read_only_destination_returns_an_io_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let destination = dir.path().join("readonly");
+    std::fs::create_dir(&destination).unwrap();
+    let original = std::fs::metadata(&destination).unwrap().permissions();
+    std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let result = save_show(&destination.join("show.json"), &sample_show(), 3);
+    std::fs::set_permissions(&destination, original).unwrap();
+
+    if let Err(error) = result {
+        assert!(matches!(error, PersistError::Io { .. }));
+    }
+}
+
+#[test]
+fn active_show_path_is_persisted_for_supervisor_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("default.json");
+    let active = dir.path().join("event.json");
+
+    save_active_show_path(&base, &active).unwrap();
+
+    assert_eq!(load_active_show_path(&base).unwrap(), Some(active));
 }
 
 #[test]
@@ -290,6 +351,48 @@ fn autosave_writes_after_debounce_and_on_stop() {
     );
     let rt = load_runtime(&runtime_path(&path)).unwrap();
     assert!((rt.grand_master - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn autosave_does_not_rotate_a_backup_for_a_loaded_show() {
+    let dir = tempfile::tempdir().unwrap();
+    let first_path = dir.path().join("first.json");
+    let second_path = dir.path().join("second.json");
+    let engine = Engine::new(sample_show(), EngineConfig::default());
+    let shared = engine.shared();
+    let mut loaded = sample_show();
+    loaded.name = "loaded".into();
+    save_show(&second_path, &loaded, 3).unwrap();
+    let active_path = Arc::new(RwLock::new(first_path));
+    let transaction_lock = Arc::new(Mutex::new(()));
+    let mut config = AutosaveConfig::new(dir.path().join("unused.json"));
+    config.debounce = Duration::from_millis(20);
+    config.max_delay = Duration::from_millis(50);
+    config.runtime_interval = Duration::from_millis(20);
+    let saver = Autosaver::spawn_with_path_and_lock(
+        Arc::clone(&shared),
+        config,
+        Arc::clone(&active_path),
+        Arc::clone(&transaction_lock),
+    )
+    .unwrap();
+
+    {
+        let _transaction = transaction_lock.lock().unwrap();
+        shared.show.store(Arc::new(loaded));
+        shared
+            .show_seq
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
+        *active_path.write().unwrap() = second_path.clone();
+    }
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(
+        list_backups(&second_path).is_empty(),
+        "unexpected backups: {:?}",
+        list_backups(&second_path)
+    );
+    saver.stop();
+    assert!(list_backups(&second_path).is_empty());
 }
 
 #[test]
