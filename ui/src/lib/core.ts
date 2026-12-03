@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, widget_sandbox_item, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, open_dmx_refresh_from_text, open_dmx_max_hz, pose_matrix, pose_angles, layout_line } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, widget_sandbox_item, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, open_dmx_refresh_from_text, open_dmx_max_hz, pose_matrix, pose_angles, layout_line, open_dmx_default_hz } from './wasm/klight_wasm.js';
 import type {
   InputMapping,
   InputMessage,
@@ -338,7 +338,7 @@ export const artnetUniverseFromText = (text: string): { value: number | null } |
   if (n === -2) return null;
   return { value: n < 0 ? null : n };
 };
-/** A typed Open DMX refresh rate as the engine takes it: `{ value }` (null for blank, the fastest), or null when refused (not a whole number in 1..=max). */
+/** A typed Open DMX refresh rate as the engine takes it: `{ value }` (null for blank, the default rate), or null when refused (not a whole number in 1..=max). */
 export const openDmxRefreshFromText = (text: string): { value: number | null } | null => {
   const n = open_dmx_refresh_from_text(text);
   if (n === -2) return null;
@@ -346,6 +346,8 @@ export const openDmxRefreshFromText = (text: string): { value: number | null } |
 };
 /** Highest Open DMX refresh rate in Hz; from the core. */
 export const openDmxMaxHz = (): number => open_dmx_max_hz();
+/** Open DMX refresh rate in Hz of an output that does not set one; from the core. */
+export const openDmxDefaultHz = (): number => open_dmx_default_hz();
 /** Universe to select when a node is picked: the only one it outputs, else the current one. */
 export const artnetUniverseForNode = (outputs: number[], current: number | null): number | null => {
   const n = artnet_universe_for_node(Uint16Array.from(outputs), current ?? -1);

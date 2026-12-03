@@ -20,8 +20,8 @@ address: string | null,
  */
 artnet_universe: number | null, 
 /**
- * Open DMX: frames per second the computer sends. `None` is the
- * fastest the format allows.
+ * Open DMX: frames per second the computer sends. `None` is
+ * [`OPEN_DMX_DEFAULT_HZ`].
  */
 refresh_hz: number | null, 
 /**
