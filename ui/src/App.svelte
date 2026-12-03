@@ -70,7 +70,8 @@
       <button onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')} title="Theme">◐</button>
     </div>
   </header>
-  <SandboxBanner />
+  <!-- A grid row of its own, empty (no height) when there is nothing to say. -->
+  <div><SandboxBanner /></div>
   <div class="body">
   <main>
     {#if !app.s.show}

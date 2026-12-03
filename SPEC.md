@@ -918,7 +918,8 @@ mappings as in Design mode, and sees the result only in the visualizers.
   stays in **Show mode** (its structure is frozen, §7.6), Design mode cannot be
   entered, and only the client that opened it works in it; the other clients
   stay on the live and see in the status bar that a sandbox is open. A client
-  with full permission can discard a sandbox whose owner went away.
+  with full permission can take over or discard a sandbox whose owner went
+  away (a reloaded page does not lose the work).
 - **A second engine.** The sandbox is another instance of `engine-core` on a
   copy of the show and of the runtime state, taken on entering. It runs on its
   own thread at a lower priority than the live tick, with its own panic

@@ -518,6 +518,13 @@ impl SandboxControl for FakeSandbox {
         *self.owner.lock().unwrap() = None;
         Ok(())
     }
+    fn take_over(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError> {
+        if !orphaned {
+            return Err(ApiError::Forbidden);
+        }
+        *self.owner.lock().unwrap() = Some(client);
+        Ok(())
+    }
     fn restore(&self, _: ClientId) -> Result<(), ApiError> {
         Err(ApiError::Forbidden)
     }

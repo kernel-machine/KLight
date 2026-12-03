@@ -21,4 +21,4 @@ code: string, ctrl: boolean, shift: boolean, alt: boolean, down: boolean, } | { 
 /**
  * Answered with an `ack` or an `error` carrying it.
  */
-id: number | null, } | { "type": "sandbox_commit", id: number, } | { "type": "sandbox_discard", id: number | null, } | { "type": "sandbox_restore", id: number | null, } | { "type": "sandbox_dismiss_restore" } | { "type": "ping" };
+id: number | null, } | { "type": "sandbox_commit", id: number, } | { "type": "sandbox_discard", id: number | null, } | { "type": "sandbox_take_over", id: number | null, } | { "type": "sandbox_restore", id: number | null, } | { "type": "sandbox_dismiss_restore" } | { "type": "ping" };

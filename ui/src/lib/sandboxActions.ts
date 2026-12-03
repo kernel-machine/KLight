@@ -38,3 +38,8 @@ export async function discardSandbox(edits: number, confirm: (text: string) => b
 export async function restoreSandbox(): Promise<void> {
   await client.sandboxRestore().catch(fail);
 }
+
+/** Takes over a sandbox whose owner went away (a page that was reloaded). */
+export async function takeOverSandbox(): Promise<void> {
+  await client.sandboxTakeOver().catch(fail);
+}

@@ -47,8 +47,20 @@
       </button>
       <button disabled={disabled || sb.committing} title="Close the sandbox leaving the live show as it was" onclick={() => discardSandbox(sb.edits)}>Discard</button>
     </div>
-  {:else if rt?.mode === 'Show' && full && !sb.open}
-    <button class="enter" {disabled} title="Edit during the show without touching the lights" onclick={() => enterSandbox()}>Sandbox</button>
+  {:else}
+    <!-- Always there, so the bar stays still when the mode changes. -->
+    <button
+      class="enter"
+      disabled={disabled || rt?.mode !== 'Show' || !full || sb.open}
+      title={sb.open
+        ? 'A sandbox is already open'
+        : rt?.mode !== 'Show'
+          ? 'Switch to Show mode first: in Design mode you edit the live show itself'
+          : 'Edit during the show without touching the lights'}
+      onclick={() => enterSandbox()}
+    >
+      Sandbox
+    </button>
   {/if}
   <button
     class="blackout"

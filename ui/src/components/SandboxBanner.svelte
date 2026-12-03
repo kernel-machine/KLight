@@ -3,7 +3,7 @@
   // left open when the engine stopped can be reopened, one whose owner went
   // away can be discarded by any client with full permission.
   import { app, client } from '../lib/app.svelte';
-  import { discardSandbox, restoreSandbox } from '../lib/sandboxActions';
+  import { discardSandbox, restoreSandbox, takeOverSandbox } from '../lib/sandboxActions';
 
   const sb = $derived(app.sandbox);
   const full = $derived(app.s.permission === 'full');
@@ -22,7 +22,8 @@
   </div>
 {:else if full && sb.orphaned}
   <div class="banner warn" role="status">
-    <span>The client that opened the sandbox went away.</span>
+    <span>The client that opened the sandbox went away ({sb.edits} edit{sb.edits === 1 ? '' : 's'}).</span>
+    <button class="primary" onclick={takeOverSandbox}>Take it over</button>
     <button onclick={() => discardSandbox(sb.edits)}>Discard it</button>
   </div>
 {/if}

@@ -398,6 +398,11 @@ export class EngineClient {
     return this.request((id) => ({ type: 'sandbox_discard', id }));
   }
 
+  /** Takes over a sandbox whose owner went away (a reloaded page). */
+  sandboxTakeOver(): Promise<void> {
+    return this.request((id) => ({ type: 'sandbox_take_over', id }));
+  }
+
   /** Reopens the sandbox that was open when the engine stopped. */
   sandboxRestore(): Promise<void> {
     return this.request((id) => ({ type: 'sandbox_restore', id }));

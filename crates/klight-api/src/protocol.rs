@@ -158,6 +158,13 @@ pub enum ClientMessage {
         #[cfg_attr(feature = "ts", ts(type = "number | null"))]
         id: Option<u64>,
     },
+    /// Takes over a sandbox whose owner went away (a page that was reloaded,
+    /// a tablet that lost the network): the work is not lost.
+    SandboxTakeOver {
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+        id: Option<u64>,
+    },
     /// Reopens the sandbox that was open when the engine stopped.
     SandboxRestore {
         #[serde(default)]

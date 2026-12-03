@@ -389,6 +389,20 @@ impl SandboxControl for SandboxHost {
         }
     }
 
+    fn take_over(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError> {
+        match &mut *self.lock() {
+            State::Open(r) if r.owner == client => Ok(()),
+            State::Open(r) if orphaned => {
+                // Whatever the old owner was learning is let go.
+                (self.learn.end)();
+                r.owner = client;
+                Ok(())
+            }
+            State::Open(_) => Err(refuse("its owner is still there")),
+            State::Closed { .. } => Err(refuse("no sandbox is open")),
+        }
+    }
+
     fn restore(&self, client: ClientId) -> Result<(), ApiError> {
         let mut state = self.lock();
         let log = match &mut *state {
@@ -931,6 +945,30 @@ mod tests {
             pin: None,
         });
         assert!(ok.result.is_ok());
+    }
+
+    #[test]
+    fn a_sandbox_whose_owner_went_away_can_be_taken_over() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        assert!(r.user(1, new_scene(10)).result.is_ok());
+        let other = ClientId(2);
+        // Not while its owner is there.
+        assert!(matches!(
+            r.host.take_over(other, false),
+            Err(ApiError::Sandbox { .. })
+        ));
+        assert_eq!(r.host.status().owner, Some(OWNER));
+        r.host.take_over(other, true).unwrap();
+        assert_eq!(r.host.status().owner, Some(other));
+        assert_eq!(r.host.owner_view().unwrap().0, other);
+        // The work is still there, and only the new owner can discard it.
+        assert!(named(&r.sandbox_show(), 10).is_some());
+        assert!(matches!(
+            r.host.discard(OWNER, false),
+            Err(ApiError::Forbidden)
+        ));
+        r.host.discard(other, false).unwrap();
     }
 
     #[test]

@@ -183,9 +183,14 @@ describe('EngineClient', () => {
       });
       await expect(committed).rejects.toThrow('Chase, Wash');
 
-      const discarded = c.sandboxDiscard();
-      expect(s.sent.at(-1)).toEqual({ type: 'sandbox_discard', id: 4 });
+      const taken = c.sandboxTakeOver();
+      expect(s.sent.at(-1)).toEqual({ type: 'sandbox_take_over', id: 4 });
       s.push({ type: 'ack', seq: 4, id: 4, warnings: [], show_seq: 0 });
+      await expect(taken).resolves.toBeUndefined();
+
+      const discarded = c.sandboxDiscard();
+      expect(s.sent.at(-1)).toEqual({ type: 'sandbox_discard', id: 5 });
+      s.push({ type: 'ack', seq: 5, id: 5, warnings: [], show_seq: 0 });
       await expect(discarded).resolves.toBeUndefined();
     });
 

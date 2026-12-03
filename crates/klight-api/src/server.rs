@@ -69,6 +69,8 @@ pub trait SandboxControl: Send + Sync {
     /// Closes the sandbox without a commit. Only its owner, or anyone with
     /// full permission when the owner went away.
     fn discard(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError>;
+    /// Gives the sandbox to `client`, if its owner went away.
+    fn take_over(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError>;
     fn restore(&self, client: ClientId) -> Result<(), ApiError>;
     fn dismiss_restore(&self);
     /// Every command result passes here, for the commit.
@@ -757,6 +759,19 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                             .owner_view()
                             .is_none_or(|(o, _)| s.hub.client(o).is_none());
                         c.discard(id, orphaned)
+                    }
+                    (None, _) => Err(sandbox_error("this engine has no sandbox")),
+                };
+                sandbox_reply(&s, &handle, req, r);
+            }
+            Ok(ClientMessage::SandboxTakeOver { id: req }) => {
+                let r = match (&s.hooks.sandbox, permission) {
+                    (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
+                    (Some(c), _) => {
+                        let orphaned = c
+                            .owner_view()
+                            .is_none_or(|(o, _)| s.hub.client(o).is_none());
+                        c.take_over(id, orphaned)
                     }
                     (None, _) => Err(sandbox_error("this engine has no sandbox")),
                 };
