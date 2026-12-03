@@ -62,8 +62,8 @@ fn counter_detects_allocations() {
     assert!(n >= 1);
 }
 
-#[test]
-fn steady_state_tick_does_not_allocate() {
+/// An engine busy with every kind of playback, effect and fader.
+fn loaded_engine() -> Engine {
     let mut e = engine(test_show());
     ok(
         &mut e,
@@ -478,6 +478,12 @@ fn steady_state_tick_does_not_allocate() {
         );
     }
 
+    e
+}
+
+#[test]
+fn steady_state_tick_does_not_allocate() {
+    let mut e = loaded_engine();
     // Warm-up.
     let mut t = 0u64;
     for _ in 0..10 {
@@ -492,6 +498,61 @@ fn steady_state_tick_does_not_allocate() {
         }
     });
     assert_eq!(n, 0, "tick allocated {n} times");
+}
+
+/// SPEC §8.5: with a sandbox open and in use, the tick of the live and the
+/// tick of the sandbox do not allocate either.
+#[test]
+fn tick_with_a_sandbox_open_does_not_allocate() {
+    use klight_engine_core::sandbox::Sandbox;
+    let mut live = loaded_engine();
+    ok(
+        &mut live,
+        0,
+        Command::SetMode {
+            mode: OperatingMode::Show,
+            pin: None,
+        },
+    );
+    let mut t = 0u64;
+    live.tick(t);
+    let mut sb = Sandbox::open(&live, t);
+    let active = live.active_functions();
+    // The user works in the sandbox: a new function, started, and a preview.
+    for command in [
+        Command::SetFunction {
+            function: scene(40, vec![explicit(fixture(RGBW), intensity(0.6))], 40_000),
+        },
+        Command::StartFunction { id: FunctionId(40) },
+        Command::SetPreview {
+            values: vec![explicit(fixture(SPOT1), intensity(1.0))],
+            members: vec![fixture(SPOT1)],
+        },
+    ] {
+        let r = sb.apply(
+            t,
+            &active,
+            CommandEnvelope {
+                id: 1,
+                source: CommandSource::LocalUi,
+                command,
+            },
+        );
+        assert!(r.result.is_ok(), "{r:?}");
+    }
+    for _ in 0..10 {
+        t += 22_727;
+        live.tick(t);
+        sb.tick(t);
+    }
+    let n = count(|| {
+        for _ in 0..2000 {
+            t += 22_727;
+            live.tick(t);
+            sb.tick(t);
+        }
+    });
+    assert_eq!(n, 0, "ticks with a sandbox open allocated {n} times");
 }
 
 /// Paused, resumed, restarted and stepped playbacks tick without allocating

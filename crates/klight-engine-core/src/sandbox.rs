@@ -106,6 +106,20 @@ pub fn frozen(show: &Show, active: &[FunctionId]) -> Frozen {
     out
 }
 
+/// The console widgets bound to a function that plays on the live: disabled
+/// in the sandbox (SPEC §8.5). In show order.
+pub fn disabled_widgets(show: &Show, frozen: &Frozen) -> Vec<WidgetId> {
+    let mut out = Vec::new();
+    show.virtual_console.for_each(&mut |w| {
+        if w.bound_function()
+            .is_some_and(|f| frozen.functions.contains(&f))
+        {
+            out.push(w.id);
+        }
+    });
+    out
+}
+
 /// The functions of `active` that use (or are) what `commands` change: a
 /// commit must wait until they stop (SPEC §8.5). Sorted, without repeats.
 pub fn commit_blockers(
@@ -408,11 +422,22 @@ impl Sandbox {
         log: &SandboxLog,
     ) -> Result<Self, (usize, CommandError)> {
         let mut s = Self::open(live, now_us);
-        let active = live.active_functions();
+        s.replay(now_us, &live.active_functions(), log)?;
+        Ok(s)
+    }
+
+    /// Applies the commands of a log as the user's, in order. Stops at the
+    /// first one that is refused, returning its place.
+    pub fn replay(
+        &mut self,
+        now_us: u64,
+        live_active: &[FunctionId],
+        log: &SandboxLog,
+    ) -> Result<(), (usize, CommandError)> {
         for (i, command) in log.commands.iter().enumerate() {
-            let r = s.apply(
+            let r = self.apply(
                 now_us,
-                &active,
+                live_active,
                 CommandEnvelope {
                     id: 0,
                     source: CommandSource::Internal,
@@ -423,7 +448,7 @@ impl Sandbox {
                 return Err((i, e));
             }
         }
-        Ok(s)
+        Ok(())
     }
 
     pub fn engine(&self) -> &Engine {

@@ -11,7 +11,7 @@
 mod common;
 
 use common::*;
-use klight_engine_core::sandbox::{commit_blockers, frozen, Sandbox};
+use klight_engine_core::sandbox::{commit_blockers, disabled_widgets, frozen, Sandbox};
 use klight_engine_core::Engine;
 use klight_model::function::{Direction, RunMode};
 use klight_model::vc::{ButtonAction, VirtualConsole, Widget, WidgetKind, WidgetProps};
@@ -401,6 +401,9 @@ fn console_widgets_bound_to_a_playing_function_are_disabled() {
     let e = live();
     let mut sb = Sandbox::open(&e, 0);
     let disabled = |what: &CommandError| matches!(what, CommandError::SandboxReadOnly { .. });
+    // The core says which ones, for the clients to show.
+    let fz = frozen(e.show(), &e.active_functions());
+    assert_eq!(disabled_widgets(sb.engine().show(), &fz), vec![PLAYING_BTN]);
     assert!(disabled(&user_err(
         &mut sb,
         &e,

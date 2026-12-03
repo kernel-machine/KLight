@@ -9,10 +9,10 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError};
-use klight_model::{CommandEnvelope, CommandResult};
+use klight_model::{CommandEnvelope, CommandResult, RuntimeState, Show};
 
 use crate::clock::Clock;
-use crate::engine::Engine;
+use crate::engine::{Engine, EngineConfig};
 use crate::stats::JitterWindow;
 
 /// Callback run after every tick.
@@ -63,8 +63,36 @@ pub type TimingHook = Box<dyn FnMut(TickTiming) + Send>;
 /// raise the thread priority, which needs OS calls kept out of this crate).
 pub type StartHook = Box<dyn FnOnce() + Send>;
 
+/// A request to follow the live (SPEC §8.5). The tick loop answers it between
+/// the commands and the tick: the copy it sends back includes every command
+/// applied so far, and every command it applies afterwards (and accepts) is
+/// sent to `mirror`, so that nothing falls between the copy and the stream.
+pub struct TapRequest {
+    pub reply: Sender<TapCopy>,
+    pub mirror: Sender<MirrorMsg>,
+}
+
+/// The live as it was when a [`TapRequest`] was answered.
+pub struct TapCopy {
+    pub show: Arc<Show>,
+    pub state: RuntimeState,
+    pub config: EngineConfig,
+    /// The time of the live engine.
+    pub now_us: u64,
+}
+
+/// A command the live accepted, with the time it applied it.
+pub struct MirrorMsg {
+    pub now_us: u64,
+    pub env: CommandEnvelope,
+}
+
 #[derive(Default)]
 pub struct LoopHooks {
+    /// Requests to follow the live for a sandbox. The stream stops, with no
+    /// more sent, when the receiver of `mirror` is gone or cannot keep up (the
+    /// sandbox then starts again from a new copy).
+    pub tap: Option<Receiver<TapRequest>>,
     pub on_start: Option<StartHook>,
     pub on_tick: Option<TickHook>,
     pub on_timing: Option<TimingHook>,
@@ -140,6 +168,7 @@ fn run(
     let mut window = JitterWindow::default();
     let mut next = clock.now_us();
     let mut panics: u32 = 0;
+    let mut mirror: Option<Sender<MirrorMsg>> = None;
     while !stop.load(Ordering::Relaxed) {
         let hz = u64::from(engine.show().settings.tick_hz.clamp(1, 1000));
         let period = 1_000_000 / hz;
@@ -155,9 +184,33 @@ fn run(
             let limit = engine.config().max_commands_per_tick;
             for _ in 0..limit {
                 let Ok(env) = commands.try_recv() else { break };
+                // Only with a sandbox open is anything copied.
+                let followed = mirror.as_ref().map(|_| env.clone());
                 let r = engine.apply(now, env);
+                if let (Some(env), true) = (followed, r.result.is_ok()) {
+                    let sent = mirror
+                        .as_ref()
+                        .is_some_and(|m| m.try_send(MirrorMsg { now_us: now, env }).is_ok());
+                    if !sent {
+                        // Gone, or too slow to follow: it starts again.
+                        mirror = None;
+                    }
+                }
                 if let Err(TrySendError::Full(_)) = results.try_send(r) {
                     tracing::warn!("command result dropped: consumer too slow");
+                }
+            }
+            if let Some(taps) = &hooks.tap {
+                while let Ok(req) = taps.try_recv() {
+                    let copy = TapCopy {
+                        show: Arc::clone(engine.show()),
+                        state: engine.runtime_state(),
+                        config: engine.config().clone(),
+                        now_us: now,
+                    };
+                    if req.reply.try_send(copy).is_ok() {
+                        mirror = Some(req.mirror);
+                    }
                 }
             }
             if !commands.is_empty() {
