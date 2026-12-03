@@ -38,10 +38,12 @@ describe('desktop shell bridge', () => {
     expect(await setMonitorAlwaysOnTop(false)).toBe(false);
   });
 
-  it('recognises the monitor window by its URL', () => {
-    expect(isMonitorWindow('?view=monitor')).toBe(true);
-    expect(isMonitorWindow('?engine=ws://x&view=monitor')).toBe(true);
-    expect(isMonitorWindow('')).toBe(false);
-    expect(isMonitorWindow('?view=other')).toBe(false);
+  // A path, not a query: the desktop capability allows `http://127.0.0.1:9400/*`,
+  // and whether that pattern also admits a query depends on Tauri's URL matching.
+  it('recognises the monitor window by its path', () => {
+    expect(isMonitorWindow('/monitor')).toBe(true);
+    expect(isMonitorWindow('/monitor/')).toBe(true);
+    expect(isMonitorWindow('/')).toBe(false);
+    expect(isMonitorWindow('/monitors')).toBe(false);
   });
 });

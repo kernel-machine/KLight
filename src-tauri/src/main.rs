@@ -15,12 +15,16 @@ use tauri::Manager;
 /// The window of the monitor (the main one is "main").
 const MONITOR: &str = "monitor";
 /// The same address as `loader/index.html` and the `--bind` below.
-const MONITOR_URL: &str = "http://127.0.0.1:9400/?view=monitor";
+const MONITOR_URL: &str = "http://127.0.0.1:9400/monitor";
 
 struct Supervisor(Mutex<Option<Child>>);
 
 fn sidecar(name: &str) -> PathBuf {
-    let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() };
+    let exe = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join(&exe)))
@@ -28,8 +32,14 @@ fn sidecar(name: &str) -> PathBuf {
 }
 
 fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
-    let data = app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let resources = app.path().resource_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let data = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let resources = app
+        .path()
+        .resource_dir()
+        .unwrap_or_else(|_| PathBuf::from("."));
     std::fs::create_dir_all(&data)?;
     let logs = data.join("logs");
     std::fs::create_dir_all(&logs)?;
@@ -63,7 +73,9 @@ async fn open_monitor_window(app: tauri::AppHandle) -> Result<(), String> {
         w.show().map_err(|e| e.to_string())?;
         return w.set_focus().map_err(|e| e.to_string());
     }
-    let url = MONITOR_URL.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+    let url = MONITOR_URL
+        .parse::<tauri::Url>()
+        .map_err(|e| e.to_string())?;
     tauri::WebviewWindowBuilder::new(&app, MONITOR, tauri::WebviewUrl::External(url))
         .title("KLight Monitor")
         .inner_size(900.0, 600.0)
@@ -76,13 +88,18 @@ async fn open_monitor_window(app: tauri::AppHandle) -> Result<(), String> {
 /// Keeps the monitor window above the others, or stops doing so.
 #[tauri::command]
 fn set_monitor_always_on_top(app: tauri::AppHandle, on: bool) -> Result<(), String> {
-    let w = app.get_webview_window(MONITOR).ok_or("the monitor window is not open")?;
+    let w = app
+        .get_webview_window(MONITOR)
+        .ok_or("the monitor window is not open")?;
     w.set_always_on_top(on).map_err(|e| e.to_string())
 }
 
 fn main() {
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_monitor_window, set_monitor_always_on_top])
+        .invoke_handler(tauri::generate_handler![
+            open_monitor_window,
+            set_monitor_always_on_top
+        ])
         .on_window_event(|window, event| {
             // The monitor window must not keep the app (and the engine) alive.
             if window.label() == "main" {
