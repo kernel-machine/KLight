@@ -78,5 +78,5 @@ wizard sets `tested_on_hardware = true`: the person who made it saw it work.
 ## Controllers that need a mode
 
 The Launchpads light pads by SysEx only in *Programmer mode*. KLight does not
-switch it: set it on the device (Launchpad X: hold Session, then the bottom
-scene button; Mini and Pro MK3 have a similar setup menu).
+switch it: set it on the device (Launchpad Mini MK3: hold Session, then press the
+bottom Scene Launch button; for the others see the User Guide).
