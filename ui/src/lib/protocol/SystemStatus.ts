@@ -3,6 +3,7 @@ import type { InputInfo } from "./InputInfo";
 import type { JitterInfo } from "./JitterInfo";
 import type { LinkInfo } from "./LinkInfo";
 import type { OutputInfo } from "./OutputInfo";
+import type { SandboxStatus } from "./SandboxStatus";
 import type { ShowRecovery } from "./ShowRecovery";
 import type { TakeoverInfo } from "./TakeoverInfo";
 
@@ -22,4 +23,4 @@ show_recovery: ShowRecovery | null,
 /**
  * Ableton Link; `None` when the engine was built without it.
  */
-link: LinkInfo | null, };
+link: LinkInfo | null, sandbox: SandboxStatus, };

@@ -698,6 +698,7 @@ and every rule below is computed by the core (§3).
 
 **Design / Show** mode at core level: in Show mode commands that modify the
 structure are rejected. Switching to Design from remote clients requires a PIN.
+The **sandbox** (§8.5) edits like Design mode while the live stays in Show mode.
 
 ### 7.7 Commands
 Exhaustive, serialisable `enum Command`, with a `CommandSource` (local UI,
@@ -844,6 +845,7 @@ A plan of the venue seen from above, used only to draw the output (§13
    the layers below give those channels. It is not part of the show or of the
    saved state, only exists in Design mode, and ends by itself unless sent again
    within 3 s, so that an editor that goes away leaves nothing on the lights.
+   In the sandbox (§8.5) it reaches only the sandbox engine.
 6. Grand master and blackout
 
 Raw channels, set in the Simple Desk or held by console channel faders (§7.6),
@@ -905,6 +907,150 @@ value to what the layers below give (a 16-bit channel as one value).
 - Test: with a virtual clock, a chaser at 1 step per beat at 120 BPM changes
   step exactly every 500 ms; a BPM change causes no phase jump.
 
+### 8.5 Sandbox
+Editing during a live show without touching the lights (what other consoles
+call *blind*). The output stays the show's: running chasers, effects and
+movements go on; meanwhile the user creates and edits functions, widgets and
+mappings as in Design mode, and sees the result only in the visualizers.
+
+- **One sandbox**, global. Entering it needs the same permission as Design mode
+  (full permission; PIN from remote clients). While it is open the live engine
+  stays in **Show mode** (its structure is frozen, §7.6), Design mode cannot be
+  entered, and only the client that opened it works in it; the other clients
+  stay on the live and see in the status bar that a sandbox is open. A client
+  with full permission can take over or discard a sandbox whose owner went
+  away (a reloaded page does not lose the work).
+- **A second engine.** The sandbox is another instance of `engine-core` on a
+  copy of the show and of the runtime state, taken on entering. It runs on its
+  own thread at a lower priority than the live tick, with its own panic
+  handler; its output goes only to the visualizers and the channel monitor,
+  **never to the output drivers**. It may skip ticks when late. A failure of
+  the sandbox engine never reaches the live engine: the supervisor restarts it
+  from a new copy of the live plus the sandbox command log. The live code path
+  does not change while a sandbox is open.
+- **Mirror of the live.** After entering, every command applied by the live
+  engine is applied to the sandbox engine too, with the same musical clock, so
+  what runs on stage runs in the sandbox, in step. The user's work goes on top,
+  and what the user has *detached* (below) no longer follows.
+- **The user can do everything, except change what plays on the live.** In
+  the sandbox the user edits and runs anything, as in Design and Show mode. The
+  only thing refused is to edit or delete a function active on the live, or
+  what it uses (steps, scenes, palettes, groups, fixtures), since the commit
+  would change what is on stage; such a function can be duplicated. Fixtures
+  have their own rule (*Fixtures in the sandbox*, below). Console
+  widgets bound to a function active on the live cannot be edited, moved or
+  deleted, but they work. If the live starts a function the sandbox has
+  changed, the commit is refused while it runs, naming it.
+- **Running what the live plays.** Runtime commands (start, stop, toggle,
+  level, speed, effect overrides, cue and chaser steps, the buttons and faders
+  of the console, palette buttons, channel faders, *Stop all*) are allowed in
+  the sandbox on everything, what is active on the live included: they reach
+  only the sandbox engine and are not part of the commit, which carries edits
+  only. So the operator can test in the sandbox how a fader of the live show
+  behaves, e.g. pull down a dimmer the live holds at full, without touching the
+  stage.
+- **When the sandbox closes the stage goes on as it was.** Whatever the
+  sandbox started, stopped or moved is dropped with the sandbox engine, on
+  commit as on discard: the lights keep playing what the live was playing, and
+  the commit only adds the edits.
+- **Detached.** A function, channel fader or palette button the sandbox user
+  sends a runtime command to is **detached** (*Stop all* in the sandbox
+  detaches every function and palette button it stops): from then on the
+  commands of the live that act on it (its start, stop, level, speed,
+  overrides, steps, the widgets bound to it, the moves of that channel fader,
+  whatever source sent them, controllers included, and *Stop all* of the live)
+  are no longer applied to it in the sandbox, so what the user is testing is
+  not moved from the stage. Everything else keeps following the live, and the
+  global controls (blackout, grand master, tempo) are always followed. A
+  detached item goes back to following the live only through **Follow live**,
+  offered for each detached item and for all of them: it takes at once the
+  state it has on the live (running or not, level, speed, overrides, step or
+  cue; a channel fader its held channels, or none; a palette button applied or
+  not) and is followed again from then on. Stopping a detached function in the
+  sandbox does not attach it again. The visualizers and the console of the
+  sandbox mark what is detached, and the status bar shows how many items are.
+- **Fixtures in the sandbox.** New fixtures can be patched (importing their
+  definition if needed) on free addresses of the existing universes, with the
+  normal validation. An existing fixture can be unpatched only if nothing
+  related to it runs on the live: no function active on the live uses it (a
+  group it belongs to included), no applied palette button on the live writes
+  it, the programmer of the live has no value for it, and no raw channel
+  (Simple Desk or channel fader) is held on the live on its addresses. What the sandbox runs does not count. The commit checks the
+  same again, and is refused, naming the fixture and what uses it, if the live
+  has started using it in the meantime; it is also refused if the live now
+  holds raw channels on the addresses of a new fixture. Unpatching unbinds the
+  faders and drops the members as in Design mode (§7.6), and that is replayed
+  at the commit. Changing the patch of an existing fixture (universe, address,
+  mode) follows the same rule as unpatching it: allowed only while nothing
+  related to it runs on the live, at its old addresses, and no raw channel is
+  held on the live on its new ones; the commit checks it again.
+- **Not in the sandbox**: the universes, the show settings, areas and their
+  calibrations and loading another show are refused, since the commit would
+  change the lights the live is using; the musical clock (tempo
+  source, tap, BPM) belongs to the live and the sandbox follows it, so that it
+  stays in time with the stage. The sandbox has its own Design/Show switch:
+  Design to edit, Show to test (the live is not touched either way).
+- **Master controls.** *Blackout*, *grand master* and the tempo controls (tap,
+  BPM, source) sent by the owner of a sandbox always reach the live, never the
+  sandbox (§13: they are always reachable); the sandbox follows them like any
+  other command of the live, so the master bar shows what is on stage. *Stop
+  all* sent by the owner of a sandbox acts on the sandbox only (see
+  *Detached*); the live is stopped from another client or a controller.
+- **Preview and highlight** (§8.2, §13) reach only the sandbox engine, never the
+  stage.
+- **Virtual console on screen** acts on the sandbox: its buttons and faders
+  test the new functions there, and those of the live show too (see
+  *Detached*).
+- **Controllers stay on the live.** MIDI, OS2L and keys keep driving the live
+  engine through the live show's mappings; mappings learned in the sandbox act
+  only after the commit (soft takeover applies, §10). **Learn** in the sandbox
+  holds back every message of the control being learned from the live until
+  the learn is confirmed or cancelled **and the control has been still for
+  about a second**, so moving a mapped fader to learn it does not move the
+  live; once let go, the control has to catch the live value (soft takeover)
+  before it moves anything. A learn that is never ended releases its control
+  after a minute without messages. Learning a control already mapped on the live warns
+  as usual.
+- **Undo** inside the sandbox has its own history.
+- **Commit** replays the sandbox commands on the live engine as **one undo
+  step**, all or nothing, through the normal validation: no other path writes
+  into the live show. Since the live structure was frozen, the replay is
+  deterministic. The replay applies every command to one copy of the show,
+  with no recompile in between, and the live engine takes the result once, in
+  a single step, only if all of them passed: a refused commit leaves the
+  runtime (held channels, applied palettes, overrides) untouched, and its cost
+  on the live tick does not grow with the number of commands. The commit is
+  also refused, naming them, while a console widget holds channels or an
+  applied palette on the live, or is bound to a function that plays, and the
+  commit would change or remove it. After the commit the sandbox closes and the live returns to
+  Show mode. **Discard** (with confirmation) closes it leaving the live as it
+  was.
+- **Visualizers** (2D, 3D, channel monitor) show the sandbox by default, with
+  a per-client switch to **Live** to see what goes on stage. The status bar
+  shows *Sandbox* in place of Design/Show.
+- **Persistence**: the sandbox command log is saved in its own file (atomic
+  writes, §12), never in the show file. After a crash or a restart the live is
+  restored as usual, in Show mode, and the UI offers to reopen the sandbox by
+  replaying the log on a copy of the live; a log that no longer applies is
+  dropped with a message. The log holds edits only: a reopened sandbox runs as
+  the live does, with nothing detached. The same holds when the supervisor
+  restarts a failed sandbox engine.
+- **Tests**: a golden test with a sandbox open and in use (new functions
+  started, functions of the live stopped and their faders moved there, learn,
+  preview, highlight) gives DMX frames identical to the same run without it;
+  the allocation test also covers a tick with a sandbox open; the soak runs
+  with a sandbox open. A detached function ignores the commands of the live
+  (a controller included) and *Stop all*, while one that is not detached
+  follows them; *Stop all* in the sandbox stops nothing on the live;
+  *Follow live* brings an item back to the live state at once; editing or
+  deleting a function active on the live is refused, everything else is
+  allowed; a new fixture can be patched and committed; a fixture is
+  unpatched or repatched only while nothing related to it runs on the live (a
+  function, a group member, an applied palette button, the programmer, a held
+  raw channel), and a commit that unpatches one the live has started using
+  since is refused, naming it; after runtime commands on what the live plays,
+  both a commit and a discard leave the live runtime as it was.
+
 ---
 
 ## 9. Output drivers (klight-io)
@@ -944,8 +1090,19 @@ trait OutputDriver: Send {
 - FTDI chip without intelligence: the PC generates break, MAB and frame.
 - 250000 baud, 8N2. Break ≥ 88 µs, MAB ≥ 8 µs, then start code + 512 channels.
 - Dedicated high-priority thread; timing measured and exposed.
+- A frame is on the wire for 513 × 44 µs after its data starts; the driver
+  never starts the next break before that time (plus a margin for the USB
+  latency) has passed. The end of a write or a flush does not tell: the FTDI
+  chip may still be sending bytes from its buffer, and a break over them
+  shifts the next frame by one or more slots (a fixture then reads one
+  channel's value in the next: e.g. a dimmer value in a strobe channel).
 - If the engine stops, the output stops: show it in the UI
   ("no hardware buffer" badge).
+- Refresh rate: `refresh_hz` in the assignment, 1..=43 frames per second (a frame
+  takes ~23 ms, so 43 Hz is the fastest). Left out, it is **30 Hz** (as in
+  QLC+). A value outside the range is refused, never clamped. A lower rate
+  spends less CPU and leaves the break and MAB timing less exposed to the
+  scheduler.
 
 ### 9.3 Fake driver
 `FakeOutput` that records all frames with timestamps and can simulate errors
@@ -1009,7 +1166,8 @@ trait OutputDriver: Send {
   it is ignored while the fader is not visible. Its LED is on while the fader
   is taken, so there is something to release, and off otherwise.
 - **MIDI learn**: the client asks the core for learn mode; the core answers
-  with the first message received.
+  with the first message received. In the sandbox (§8.5) the learned control
+  is held back from the live until the learn ends.
 - **Last message**: each input device reports the last message it received
   (clock excluded) in `SystemStatus.inputs`, pushed as soon as it changes, so
   clients can show which control was just moved, mapped or not.
@@ -1187,6 +1345,7 @@ same press and release.
   frequently, used by the supervisor to restore after a restart.
 - Tolerant loading: a damaged file must not cause a panic; the last valid
   backup is offered.
+- **Sandbox command log** (§8.5) in its own file, never in the show file.
 
 ---
 
@@ -1243,7 +1402,7 @@ Main screens:
 
 Always visible:
 - **Status bar**: output interface status, connected controllers, tick
-  jitter, last autosave, connected remote clients, Design/Show mode, BPM and
+  jitter, last autosave, connected remote clients, Design/Show/Sandbox mode, BPM and
   the state of the chosen tempo source (§8.4: waiting, following, lost,
   suspended; Link peers).
 - **Blackout** and **grand master** always reachable.

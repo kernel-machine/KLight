@@ -19,6 +19,9 @@ export async function learnMapping(target: InputTarget, opts: { signal: AbortSig
     if (!(e instanceof LearnCancelled)) throw e;
     if (e.reason !== 'cancelled') notify(`MIDI learn stopped: ${e.message}`, 'warning');
     return false;
+  } finally {
+    // In the sandbox the control is held back from the live until now.
+    client.learnEnd();
   }
 }
 

@@ -105,14 +105,14 @@ describe('EngineClient', () => {
   it('asks for the fastest rate of the watchers, and every frame if one wants it', () => {
     const { c, s } = setup();
     const a = c.watchDmx([1], 15);
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 15 });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 15, live: false });
     const b = c.watchDmx([1], 30);
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 30 });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 30, live: false });
     const all = c.watchDmx([2]);
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1, 2], max_rate_hz: null });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1, 2], max_rate_hz: null, live: false });
     all();
     b();
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 15 });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: 15, live: false });
     a();
   });
 
@@ -120,11 +120,11 @@ describe('EngineClient', () => {
     const { c, s } = setup();
     const a = c.watchDmx([1]);
     const b = c.watchDmx([1, 2]);
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1, 2], max_rate_hz: null });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1, 2], max_rate_hz: null, live: false });
     b();
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: null });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [1], max_rate_hz: null, live: false });
     a();
-    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [], max_rate_hz: null });
+    expect(s.sent.at(-1)).toEqual({ type: 'subscribe_dmx', universes: [], max_rate_hz: null, live: false });
   });
 
   // Regression: learn waited forever if no control was moved, leaving every
@@ -154,5 +154,80 @@ describe('EngineClient', () => {
     await expect(p).resolves.toEqual({ device: 'pad', message });
     // The timeout firing later changes nothing.
     scheduled.at(-1)!();
+  });
+
+  describe('sandbox (SPEC §8.5)', () => {
+    it('knows its own id, to tell if it owns the sandbox', () => {
+      const { c } = setup();
+      expect(c.state.clientId).toBe(1);
+    });
+
+    it('requests are answered by an ack or a typed error', async () => {
+      const { c, s } = setup();
+      const entered = c.sandboxEnter('1234');
+      expect(s.sent.at(-1)).toEqual({ type: 'sandbox_enter', pin: '1234', id: 1 });
+      s.push({ type: 'ack', seq: 1, id: 1, warnings: [], show_seq: 0 });
+      await expect(entered).resolves.toBeUndefined();
+
+      const refused = c.sandboxEnter();
+      s.push({ type: 'error', seq: 2, id: 2, error: { kind: 'command', error: { type: 'bad_pin' } } });
+      await expect(refused).rejects.toThrow('Wrong PIN');
+
+      const committed = c.sandboxCommit();
+      expect(s.sent.at(-1)).toEqual({ type: 'sandbox_commit', id: 3 });
+      s.push({
+        type: 'error',
+        seq: 3,
+        id: 3,
+        error: { kind: 'command', error: { type: 'sandbox_blocked', functions: ['Chase', 'Wash'] } },
+      });
+      await expect(committed).rejects.toThrow('Chase, Wash');
+
+      const taken = c.sandboxTakeOver();
+      expect(s.sent.at(-1)).toEqual({ type: 'sandbox_take_over', id: 4 });
+      s.push({ type: 'ack', seq: 4, id: 4, warnings: [], show_seq: 0 });
+      await expect(taken).resolves.toBeUndefined();
+
+      const discarded = c.sandboxDiscard();
+      expect(s.sent.at(-1)).toEqual({ type: 'sandbox_discard', id: 5 });
+      s.push({ type: 'ack', seq: 5, id: 5, warnings: [], show_seq: 0 });
+      await expect(discarded).resolves.toBeUndefined();
+    });
+
+    it('the read-only reasons are told in words', async () => {
+      const { c, s } = setup();
+      const p = c.command({ type: 'stop_function', id: 3 });
+      s.push({
+        type: 'error',
+        seq: 1,
+        id: 1,
+        error: { kind: 'command', error: { type: 'sandbox_read_only', what: 'Chase' } },
+      });
+      await expect(p).rejects.toThrow('Chase is playing on the lights');
+    });
+
+    it('errors nobody waits for are passed on', () => {
+      const { c, s } = setup();
+      const seen: string[] = [];
+      c.onProblem = (e) => seen.push(e.kind);
+      s.push({ type: 'error', seq: 1, id: null, error: { kind: 'forbidden' } });
+      expect(seen).toEqual(['forbidden']);
+    });
+
+    it('the visualizers show the sandbox unless asked for the stage', () => {
+      const { c, s } = setup();
+      const stop = c.watchDmx([1]);
+      expect(s.sent.at(-1)).toMatchObject({ type: 'subscribe_dmx', live: false });
+      c.setLiveView(true);
+      expect(s.sent.at(-1)).toMatchObject({ type: 'subscribe_dmx', universes: [1], live: true });
+      expect(c.state.liveView).toBe(true);
+      stop();
+    });
+
+    it('tells the engine when a learn ends, so a held control is let go', () => {
+      const { c, s } = setup();
+      c.learnEnd();
+      expect(s.sent.at(-1)).toEqual({ type: 'midi_learn_end' });
+    });
   });
 });

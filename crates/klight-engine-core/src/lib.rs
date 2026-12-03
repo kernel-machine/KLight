@@ -17,6 +17,7 @@ pub mod playback;
 pub mod preview;
 pub mod raw;
 pub mod runner;
+pub mod sandbox;
 pub mod scene_edit;
 pub mod shared;
 pub mod stats;
@@ -25,6 +26,8 @@ pub use clock::{Clock, MonotonicClock, VirtualClock};
 pub use engine::{Engine, EngineConfig, PREVIEW_HOLD_US};
 pub use frame::{DmxFrame, FrameSlot};
 pub use runner::{
-    LoopHooks, ProbeDelta, ThreadProbe, ThreadSample, TickLoop, TickTiming, TimingHook,
+    LoopHooks, MirrorMsg, ProbeDelta, TapCopy, TapRequest, ThreadProbe, ThreadSample, TickLoop,
+    TickTiming, TimingHook,
 };
+pub use sandbox::{Frozen, Sandbox};
 pub use shared::{EngineShared, FaderMeter, TickStatsSnapshot, UniverseOutput};

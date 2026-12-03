@@ -614,3 +614,26 @@ fn resume_sync_controls_load_from_the_v6_example() {
     );
     assert_eq!(show.input_mappings[0].target, InputTarget::ResumeSync);
 }
+
+#[test]
+fn the_sandbox_log_has_its_own_file_and_survives_a_restart() {
+    use klight_model::{Command, SandboxLog};
+    let dir = tempfile::tempdir().unwrap();
+    let show = dir.path().join("show.klight");
+    let path = klight_persist::sandbox_path(&show);
+    assert_ne!(path, show);
+    assert!(klight_persist::load_sandbox_log(&path).unwrap().is_none());
+    let log = SandboxLog {
+        commands: vec![Command::SetShowName {
+            name: "in the sandbox".into(),
+        }],
+    };
+    klight_persist::save_sandbox_log(&path, &log).unwrap();
+    assert_eq!(klight_persist::load_sandbox_log(&path).unwrap(), Some(log));
+    // A damaged file is an error, not a log: the restore is not offered.
+    std::fs::write(&path, b"{ not json").unwrap();
+    assert!(klight_persist::load_sandbox_log(&path).is_err());
+    klight_persist::remove_sandbox_log(&path);
+    assert!(klight_persist::load_sandbox_log(&path).unwrap().is_none());
+    klight_persist::remove_sandbox_log(&path);
+}

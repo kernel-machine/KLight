@@ -12,7 +12,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use klight_model::{RuntimeState, Show};
+use klight_model::{RuntimeState, SandboxLog, Show};
 
 pub use autosave::{AutosaveConfig, AutosaveStatus, Autosaver};
 
@@ -277,4 +277,39 @@ pub fn save_runtime(path: &Path, state: &RuntimeState) -> Result<(), PersistErro
 pub fn load_runtime(path: &Path) -> Result<RuntimeState, PersistError> {
     let bytes = read_limited(path)?;
     serde_json::from_slice(&bytes).map_err(|e| PersistError::Json(e.to_string()))
+}
+
+/// Where the command log of a sandbox is kept (SPEC §8.5, §12): its own file
+/// next to the show, never in the show file.
+pub fn sandbox_path(show_path: &Path) -> PathBuf {
+    let name = show_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "show".into());
+    show_path.with_file_name(format!("{name}.sandbox.json"))
+}
+
+pub fn save_sandbox_log(path: &Path, log: &SandboxLog) -> Result<(), PersistError> {
+    let bytes = serde_json::to_vec(log).map_err(|e| PersistError::Json(e.to_string()))?;
+    write_atomic(path, &bytes)
+}
+
+/// The saved log, if there is one: `Ok(None)` when no sandbox was left open.
+pub fn load_sandbox_log(path: &Path) -> Result<Option<SandboxLog>, PersistError> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let bytes = read_limited(path)?;
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| PersistError::Json(e.to_string()))
+}
+
+/// Forgets the saved log (the sandbox was committed, discarded or dropped).
+pub fn remove_sandbox_log(path: &Path) {
+    if let Err(e) = fs::remove_file(path) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!("cannot remove {}: {e}", path.display());
+        }
+    }
 }

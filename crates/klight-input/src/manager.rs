@@ -145,6 +145,8 @@ struct Shared {
     /// The last message of each device (clock pulses excluded).
     last_messages: Mutex<BTreeMap<String, InputMessage>>,
     learn: Mutex<Option<LearnReply>>,
+    /// Learn in the sandbox: the control caught is held back from the live.
+    hold: Mutex<crate::hold::LearnHold>,
     /// Shared so the feedback loop can use it without copying every profile.
     profiles: Mutex<Arc<BTreeMap<String, ControllerProfile>>>,
     #[cfg(feature = "midi")]
@@ -241,6 +243,30 @@ impl InputManager {
     pub fn learn(&self, reply: LearnReply) {
         if let Ok(mut l) = self.shared.learn.lock() {
             *l = Some(reply);
+        }
+    }
+
+    /// Learn for the sandbox (SPEC §8.5): like [`Self::learn`], and once a
+    /// control is caught every message of it is held back from the live until
+    /// [`Self::end_learn_hold`] (the learn confirmed or cancelled).
+    pub fn learn_held(&self, reply: LearnReply) {
+        if let Ok(mut h) = self.shared.hold.lock() {
+            h.begin();
+        }
+        self.learn(reply);
+    }
+
+    /// The sandbox learn ended: the control is let go to the live, and a
+    /// learn still waiting for a message is cancelled.
+    pub fn end_learn_hold(&self) {
+        if let Ok(mut h) = self.shared.hold.lock() {
+            // A learn still waiting for a message is cancelled.
+            if h.is_learning() {
+                if let Ok(mut l) = self.shared.learn.lock() {
+                    *l = None;
+                }
+            }
+            h.end();
         }
     }
 
@@ -558,7 +584,8 @@ fn mapper_loop<H: InputHost + ?Sized>(
                     {
                         continue;
                     }
-                    if let Some(message) = note_event(shared, &device, &ev) {
+                    let message = note_event(shared, &device, &ev);
+                    if let Some(message) = message.clone() {
                         // Keys are learned in the browser (`learnKey`): they
                         // never answer a pending MIDI learn.
                         let reply = if matches!(ev, InputEvent::Key { .. }) {
@@ -573,10 +600,27 @@ fn mapper_loop<H: InputHost + ?Sized>(
                             {
                                 learned = Some((device.clone(), message.clone(), Instant::now()));
                             }
+                            if let Ok(mut h) = shared.hold.lock() {
+                                h.caught(&device, &message, host.now_us());
+                            }
                             reply(Learned {
                                 device: device.clone(),
                                 message,
                             });
+                            continue;
+                        }
+                    }
+                    // The control being learned in the sandbox does not move
+                    // the live while the user works on it.
+                    if let Some(message) = &message {
+                        let now = host.now_us();
+                        let (released, held) = shared.hold.lock().map_or((None, false), |mut h| {
+                            (h.poll(now), h.holds(&device, message, now))
+                        });
+                        if let Some((d, m)) = released {
+                            mapper.let_go_control(&d, &m);
+                        }
+                        if held {
                             continue;
                         }
                     }
@@ -598,6 +642,16 @@ fn mapper_loop<H: InputHost + ?Sized>(
         // Feedback every 20 ms, only differences.
         if last_feedback.elapsed() >= Duration::from_millis(20) {
             last_feedback = Instant::now();
+            // A control of a sandbox learn that has been still is let go: its
+            // next message catches the live value instead of moving it.
+            let released = shared
+                .hold
+                .lock()
+                .ok()
+                .and_then(|mut h| h.poll(host.now_us()));
+            if let Some((d, m)) = released {
+                mapper.let_go_control(&d, &m);
+            }
             let show = host.show();
             let rt = host.runtime();
             let blink_on = (start.elapsed().as_millis() / 250).is_multiple_of(2);

@@ -5,6 +5,7 @@
 
 mod args;
 mod host;
+mod sandbox;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -193,21 +194,32 @@ fn run(args: Args) -> Result<(), String> {
 
     let (cmd_tx, cmd_rx) = crossbeam_channel::bounded::<CommandEnvelope>(4096);
     let (res_tx, res_rx) = crossbeam_channel::bounded::<CommandResult>(4096);
+    // A sandbox follows the live through this (SPEC §8.5); idle without one.
+    let (tap_tx, tap_rx) = crossbeam_channel::bounded(4);
     let hooks = LoopHooks {
         on_start: Some(Box::new(|| raise_priority("tick"))),
         on_tick: None,
         on_timing: None,
         probe: None,
+        tap: Some(tap_rx),
     };
+    let sandbox_results = res_tx.clone();
     let tick =
         TickLoop::spawn(engine, clock.clone(), cmd_rx, res_tx, hooks).map_err(|e| e.to_string())?;
 
     // Outputs.
-    let devices = Arc::new(Mutex::new(DeviceManager::new(
-        Arc::new(SystemFactory::default()),
-        shared.clone(),
-        ManagerConfig::default(),
-    )));
+    // Open DMX makes its timing on the computer: its thread gets a high
+    // priority, like the tick (SPEC §9.2).
+    let devices = Arc::new(Mutex::new(
+        DeviceManager::new(
+            Arc::new(SystemFactory::default()),
+            shared.clone(),
+            ManagerConfig::default(),
+        )
+        .with_realtime_hook(Arc::new(|u| {
+            raise_priority(&format!("Open DMX output (universe {})", u.0));
+        })),
+    ));
     if let Ok(mut d) = devices.lock() {
         d.sync(&shared.show.load());
     }
@@ -243,6 +255,41 @@ fn run(args: Args) -> Result<(), String> {
     profiles.extend(klight_input::load_profiles(&args.profiles_dir));
     let inputs = Arc::new(
         klight_input::InputManager::start(host.clone(), profiles).map_err(|e| e.to_string())?,
+    );
+
+    // The sandbox (SPEC §8.5): a second engine whose output reaches only the
+    // visualizers. Learn in it holds the control back from the live.
+    let sandbox = sandbox::SandboxHost::new(
+        shared.clone(),
+        cmd_tx.clone(),
+        tap_tx,
+        sandbox_results,
+        clock.clone(),
+        klight_persist::sandbox_path(&args.show),
+        sandbox::LearnPort {
+            begin: {
+                let (inputs, link) = (inputs.clone(), link.clone());
+                Box::new(move |client| {
+                    let link = link.clone();
+                    inputs.learn_held(Box::new(move |learned| {
+                        if let Some(l) = link.get() {
+                            l.send(
+                                client,
+                                ServerMessage::Learned {
+                                    seq: 0,
+                                    device: learned.device,
+                                    message: learned.message,
+                                },
+                            );
+                        }
+                    }));
+                })
+            },
+            end: {
+                let inputs = inputs.clone();
+                Box::new(move || inputs.end_learn_hold())
+            },
+        },
     );
 
     // Housekeeping: resync outputs when the show changes; heartbeat.
@@ -355,6 +402,7 @@ fn run(args: Args) -> Result<(), String> {
                     enabled: l.enabled,
                     peers: l.peers,
                 }),
+                sandbox: Default::default(),
             }
         })
     };
@@ -393,6 +441,7 @@ fn run(args: Args) -> Result<(), String> {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        sandbox: Some(sandbox.clone()),
         takeovers: Some({
             let inputs = inputs.clone();
             Arc::new(move || {
@@ -539,6 +588,8 @@ fn run(args: Args) -> Result<(), String> {
     tracing::info!("shutting down");
 
     runtime.block_on(server.shutdown());
+    // The sandbox thread stops; its log stays to be offered at the next start.
+    drop(sandbox);
     stop.store(true, Ordering::SeqCst);
     let _ = housekeeping.join();
     drop(host);

@@ -80,6 +80,8 @@ pub const PREVIEW_HOLD_US: u64 = 3_000_000;
 #[derive(Debug)]
 struct Runtime {
     mode: OperatingMode,
+    /// A sandbox is open (SPEC §8.5): Design mode cannot be entered.
+    sandbox_open: bool,
     grand_master: f32,
     blackout: bool,
     playbacks: Vec<Playback>,
@@ -211,6 +213,16 @@ pub struct Engine {
     shared: Arc<EngineShared>,
     undo: Vec<Arc<Show>>,
     redo: Vec<Arc<Show>>,
+    /// While a sandbox commit replays: the one show every edit applies to,
+    /// without recompiling (SPEC §8.5). `None` the rest of the time.
+    batch: Option<Show>,
+    /// The show `batch` is compiled to, once a patch edit of the replay has
+    /// changed the fixtures the widget helpers read. `None` otherwise.
+    batch_compiled: Option<Arc<CompiledShow>>,
+    /// In a sandbox engine, while it follows a command of the live: what the
+    /// user detached, which *Stop all*, the releases and solo frames of the
+    /// live leave alone (SPEC §8.5). Empty in the live engine.
+    protected: crate::sandbox::Detached,
     rt: Runtime,
     frames: Vec<DmxFrame>,
     outputs: Vec<Arc<FrameSlot>>,
@@ -247,6 +259,14 @@ fn operator_only(source: &CommandSource) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// Refuses everything but the host itself (the sandbox hand-over, SPEC §8.5).
+fn internal_only(source: &CommandSource) -> Result<(), CommandError> {
+    match source {
+        CommandSource::Internal => Ok(()),
+        _ => Err(CommandError::NotPermitted),
+    }
+}
+
 /// Refuses time reports from anything but the inputs that measure the time:
 /// they drive the clock without the operator's take over.
 fn time_source_only(source: &CommandSource) -> Result<(), CommandError> {
@@ -271,8 +291,12 @@ impl Engine {
             shared,
             undo: Vec::new(),
             redo: Vec::new(),
+            batch: None,
+            batch_compiled: None,
+            protected: crate::sandbox::Detached::default(),
             rt: Runtime {
                 mode: OperatingMode::Design,
+                sandbox_open: false,
                 grand_master: 1.0,
                 blackout: false,
                 playbacks: Vec::with_capacity(256),
@@ -831,7 +855,9 @@ impl Engine {
         let (mut held, mut free) = (false, false);
         let bpm = self.rt.music.bpm();
         for &widget in widgets {
-            if !self.rt.faders.iter().any(|s| s.widget == widget && s.taken) {
+            if !self.rt.faders.iter().any(|s| s.widget == widget && s.taken)
+                || self.protected.faders.contains(&widget)
+            {
                 continue;
             }
             let key = ControlKey::Widget(widget);
@@ -1121,7 +1147,173 @@ impl Engine {
         self.recompile();
     }
 
+    /// The functions playing now (SPEC §8.5 freezes them and what they use).
+    pub fn active_functions(&self) -> Vec<FunctionId> {
+        let mut ids: Vec<FunctionId> = self.rt.playbacks.iter().map(|p| p.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// Replays the edits of a sandbox as one undo step, all or nothing
+    /// (SPEC §8.5). Refused, naming them, while what the edits change is
+    /// playing: the commit never changes what is on stage.
+    fn commit_sandbox(&mut self, commands: Vec<Command>) -> EditResult {
+        let active = self.active_functions();
+        let blocked = crate::sandbox::commit_blockers(&self.show, &active, &commands);
+        if !blocked.is_empty() {
+            let functions = blocked
+                .iter()
+                .map(|id| {
+                    self.show
+                        .function(*id)
+                        .map_or_else(|| format!("function {}", id.0), |f| f.name.clone())
+                })
+                .collect();
+            return Err(CommandError::SandboxBlocked { functions });
+        }
+        let fixtures =
+            crate::sandbox::fixture_blockers(&self.show, &self.runtime_state(), &commands);
+        if !fixtures.is_empty() {
+            return Err(CommandError::SandboxBlocked {
+                functions: fixtures,
+            });
+        }
+        // One mutable show, cloned once: every command validates against the
+        // result of the previous ones, with no recompile in between. The live
+        // runtime is touched once, and only if the whole replay succeeds.
+        // The widget helpers read the compiled fixtures: after an edit of the
+        // patch the batch is compiled again for them (once per patch edit,
+        // never for the others).
+        self.batch = Some((*self.show).clone());
+        self.batch_compiled = None;
+        let mut warnings = Vec::new();
+        let mut failed = None;
+        for cmd in commands {
+            // Only plain edits travel: no undo, no loading, no hand-over.
+            let plain = cmd.is_edit()
+                && !matches!(
+                    cmd,
+                    Command::Undo | Command::Redo | Command::LoadShow { .. }
+                );
+            let patch = matches!(
+                cmd,
+                Command::PatchFixture { .. }
+                    | Command::UnpatchFixture { .. }
+                    | Command::ImportDefinition { .. }
+            );
+            let r = if plain {
+                self.apply_edit(cmd)
+            } else {
+                Err(CommandError::invalid("not an edit a sandbox can commit"))
+            };
+            if patch && r.is_ok() {
+                self.batch_compiled = self
+                    .batch
+                    .as_ref()
+                    .map(|b| Arc::new(CompiledShow::build(b)));
+            }
+            match r {
+                Ok(w) => warnings.extend(w),
+                Err(e) => {
+                    failed = Some(e);
+                    break;
+                }
+            }
+        }
+        let result = self.batch.take();
+        self.batch_compiled = None;
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        let Some(result) = result else {
+            return Ok(warnings);
+        };
+        if result == *self.show {
+            return Ok(warnings);
+        }
+        let blocked = self.runtime_blockers(&result);
+        if !blocked.is_empty() {
+            return Err(CommandError::SandboxBlocked { functions: blocked });
+        }
+        // One step, one recompile, for the whole replay.
+        self.commit(result);
+        Ok(warnings)
+    }
+
+    /// What the live runtime holds that the commit of `new` would change at
+    /// once: console widgets that hold raw channels, a palette applied, a
+    /// fader taken, or a widget bound to a function that plays (SPEC §8.5:
+    /// the commit never changes what is on stage). Named for the message.
+    fn runtime_blockers(&self, new: &Show) -> Vec<String> {
+        let compiled = CompiledShow::build(new);
+        let old = &self.compiled;
+        let mut widgets: Vec<WidgetId> = Vec::new();
+        let fader_targets = |c: &CompiledShow, w: WidgetId| {
+            c.faders
+                .iter()
+                .find(|f| f.widget == w)
+                .map(|f| f.targets.clone())
+        };
+        for c in self.rt.raw.iter().flatten() {
+            if let Some(w) = c.by {
+                if fader_targets(&compiled, w) != fader_targets(old, w) {
+                    widgets.push(w);
+                }
+            }
+        }
+        for f in self.rt.faders.iter().filter(|f| f.taken) {
+            if fader_targets(&compiled, f.widget) != fader_targets(old, f.widget) {
+                widgets.push(f.widget);
+            }
+        }
+        for l in &self.rt.live {
+            let n = compiled.palette_button(l.widget);
+            let ok = n.is_some_and(|b| b.error.is_none())
+                && n.map(|b| b.key) == old.palette_button(l.widget).map(|b| b.key);
+            if !ok {
+                widgets.push(l.widget);
+            }
+        }
+        // A widget bound to a function that plays must stay as it is.
+        let active = self.active_functions();
+        let mut bound = Vec::new();
+        self.show.virtual_console.for_each(&mut |w| {
+            if w.bound_function().is_some_and(|f| active.contains(&f)) {
+                bound.push((w.id, w.bound_function()));
+            }
+        });
+        for (id, function) in bound {
+            let mut same = false;
+            new.virtual_console.for_each(&mut |w| {
+                if w.id == id && w.bound_function() == function {
+                    same = true;
+                }
+            });
+            if !same {
+                widgets.push(id);
+            }
+        }
+        widgets.sort_unstable();
+        widgets.dedup();
+        widgets
+            .into_iter()
+            .map(|id| {
+                let mut label = String::new();
+                self.show.virtual_console.for_each(&mut |w| {
+                    if w.id == id {
+                        label = w.props.label.clone();
+                    }
+                });
+                format!("console widget {} ({label})", id.0)
+            })
+            .collect()
+    }
+
     fn edit(&mut self, f: impl FnOnce(&mut Show) -> EditResult) -> EditResult {
+        if let Some(batch) = self.batch.as_mut() {
+            return f(batch);
+        }
         let mut s = (*self.show).clone();
         let warnings = f(&mut s)?;
         let before = Arc::clone(&self.compiled);
@@ -1660,7 +1852,7 @@ impl Engine {
                 mode,
                 binding,
             } => {
-                let compiled = self.compiled.clone();
+                let compiled = self.edit_compiled();
                 self.edit(|s| {
                     check_parent_page(s, parent, page)?;
                     let before = s.virtual_console.ids();
@@ -1702,14 +1894,14 @@ impl Engine {
                 y,
                 widgets,
             } => {
-                let compiled = self.compiled.clone();
+                let compiled = self.edit_compiled();
                 self.edit(|s| {
                     add_widgets(s, &compiled, parent, page, (x, y), widgets)?;
                     Ok(Vec::new())
                 })
             }
             Command::MoveWidgets { ids, dx, dy } => {
-                let plan = plan_move(&self.show, &ids, dx, dy)?;
+                let plan = plan_move(self.batch.as_ref().unwrap_or(&self.show), &ids, dx, dy)?;
                 // Nothing to move (against the edge): not an undo step.
                 if plan.is_empty() {
                     return Ok(Vec::new());
@@ -1726,14 +1918,14 @@ impl Engine {
                 x,
                 y,
             } => {
-                let compiled = self.compiled.clone();
+                let compiled = self.edit_compiled();
                 self.edit(|s| {
                     reparent_widgets(s, &compiled, &ids, parent, page, (x, y))?;
                     Ok(Vec::new())
                 })
             }
             Command::ArrangeWidgets { ids, arrangement } => {
-                let plan = plan_arrange(&self.show, &ids, arrangement)?;
+                let plan = plan_arrange(self.batch.as_ref().unwrap_or(&self.show), &ids, arrangement)?;
                 if plan.is_empty() {
                     return Ok(Vec::new());
                 }
@@ -1749,14 +1941,14 @@ impl Engine {
                 dy,
                 step,
             } => {
-                let compiled = self.compiled.clone();
+                let compiled = self.edit_compiled();
                 self.edit(|s| {
                     duplicate_widgets(s, &compiled, &ids, count, (dx, dy), &step)?;
                     Ok(Vec::new())
                 })
             }
             Command::SetVirtualConsole { mut console } => {
-                let compiled = self.compiled.clone();
+                let compiled = self.edit_compiled();
                 self.edit(|s| {
                     check_console(s, &compiled, &console)?;
                     // Against the console it replaces, still in the show.
@@ -2072,10 +2264,15 @@ impl Engine {
             if sibling.id == widget {
                 continue;
             }
-            if matches!(sibling.kind, WidgetKind::Button { action } if action.is_palette()) {
+            if matches!(sibling.kind, WidgetKind::Button { action } if action.is_palette())
+                && !self.protected.palettes.contains(&sibling.id)
+            {
                 self.remove_palette(sibling.id);
             }
-            if let Some(f) = sibling.bound_function() {
+            if let Some(f) = sibling
+                .bound_function()
+                .filter(|f| !self.protected.functions.contains(f))
+            {
                 let _ = self.stop_function(f);
             }
         }
@@ -2375,11 +2572,12 @@ impl Engine {
     }
 
     fn stop_all(&mut self) {
+        let kept = &self.protected.functions;
         let ids: Vec<FunctionId> = self
             .rt
             .playbacks
             .iter()
-            .filter(|p| !p.stopping)
+            .filter(|p| !p.stopping && !kept.contains(&p.id))
             .map(|p| p.id)
             .collect();
         for id in ids {
@@ -2389,7 +2587,7 @@ impl Engine {
             .rt
             .live
             .iter()
-            .filter(|l| l.applied)
+            .filter(|l| l.applied && !self.protected.palettes.contains(&l.widget))
             .map(|l| l.widget)
             .collect();
         for id in applied {
@@ -2556,10 +2754,11 @@ impl Engine {
             Command::ProgrammerClear => {
                 self.rt.programmer_entries.clear();
                 self.rebuild_programmer();
+                let kept = &self.protected.faders;
                 self.rt
                     .raw
                     .iter_mut()
-                    .for_each(|r| *r = raw::free_universe());
+                    .for_each(|r| raw::clear_keeping(r, kept));
             }
             Command::ReleaseWidgetChannels { widget } => {
                 let faders = self.faders_of(widget)?;
@@ -2591,15 +2790,18 @@ impl Engine {
                         .compiled
                         .universe_index(u)
                         .ok_or_else(|| CommandError::not_found(u))?;
+                    let kept = &self.protected.faders;
                     if let Some(r) = self.rt.raw.get_mut(i) {
-                        *r = raw::free_universe();
+                        raw::clear_keeping(r, kept);
                     }
                 }
-                None => self
-                    .rt
-                    .raw
-                    .iter_mut()
-                    .for_each(|r| *r = raw::free_universe()),
+                None => {
+                    let kept = &self.protected.faders;
+                    self.rt
+                        .raw
+                        .iter_mut()
+                        .for_each(|r| raw::clear_keeping(r, kept));
+                }
             },
             Command::SetGrandMaster { level } => {
                 self.rt.grand_master = finite01(level, "grand master")?
@@ -2682,7 +2884,23 @@ impl Engine {
             | Command::WidgetSetPosition { .. }) => {
                 return self.apply_widget(source, cmd);
             }
+            Command::SetSandboxOpen { open } => {
+                internal_only(source)?;
+                self.rt.sandbox_open = open;
+            }
+            Command::CommitSandbox { commands } => {
+                internal_only(source)?;
+                return self.commit_sandbox(commands);
+            }
+            Command::SandboxFollowLive { .. } => {
+                return Err(CommandError::invalid(
+                    "following the live is done in a sandbox",
+                ));
+            }
             Command::SetMode { mode, pin } => {
+                if mode == OperatingMode::Design && self.rt.sandbox_open {
+                    return Err(CommandError::SandboxOpen);
+                }
                 if mode == OperatingMode::Design && source.is_remote() {
                     if let Some(required) = &self.show.settings.design_pin {
                         if pin.as_deref() != Some(required.as_str()) {
@@ -2917,61 +3135,7 @@ impl Engine {
         warnings.extend(self.rebuild_programmer());
         warnings.extend(self.restore_channels(state));
         for a in &state.active {
-            if let Err(e) = self.start_function(a.id) {
-                warnings.push(format!("could not restore function {}: {e}", a.id.0));
-                continue;
-            }
-            let level = if a.level.is_finite() {
-                a.level.clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            let now = self.now_us;
-            let bpm = self.rt.music.bpm();
-            let id = a.id;
-            let position = a.position;
-            let (ctx, playbacks, pool) = self.ctx_parts();
-            if let Some(p) = playbacks.iter_mut().rev().find(|p| p.id == id) {
-                p.level = f32_to16(level);
-                match (&mut p.kind, position) {
-                    (PlaybackKind::CueList(state), Some(pos)) => {
-                        if let Some(cue) = state.list.cues.get(pos as usize) {
-                            state.current = Some(pos as usize);
-                            let scene = cue.scene.clone();
-                            p.instances.clear();
-                            let mut inst = SceneInstance::default();
-                            inst.rebind(scene, now, bpm, ctx.base, ctx.channels);
-                            p.instances.push(inst);
-                        }
-                    }
-                    (PlaybackKind::Chaser(state), Some(pos)) => {
-                        // `pos` is the step's place in the show's chaser.
-                        let found = state
-                            .chaser
-                            .steps
-                            .iter()
-                            .enumerate()
-                            .find(|(_, s)| s.index == pos as usize)
-                            .map(|(i, s)| (i, s.content.clone()));
-                        if let Some((i, content)) = found {
-                            state.step = i;
-                            p.show_now(pool, &content, &ctx);
-                        }
-                    }
-                    _ => p.snap(&ctx),
-                }
-                if let Some(rate) = speed_rate(a.speed) {
-                    p.set_rate(rate, now, ctx.music);
-                } else {
-                    warnings.push(format!(
-                        "function {} has speed {} (1/16 to 16): restored at x1",
-                        id.0, a.speed
-                    ));
-                }
-                if a.paused {
-                    p.toggle_pause(now, ctx.music);
-                }
-            }
+            self.restore_active(a, &mut warnings);
         }
         self.rt.overrides.clear();
         for o in &state.effect_overrides {
@@ -3012,6 +3176,176 @@ impl Engine {
         // pre-restore state once restore() has returned.
         self.publish_snapshot();
         warnings
+    }
+
+    /// The compiled show the edit helpers read: the batch's, while a sandbox
+    /// commit has changed its patch.
+    fn edit_compiled(&self) -> Arc<CompiledShow> {
+        self.batch_compiled
+            .clone()
+            .unwrap_or_else(|| self.compiled.clone())
+    }
+
+    // -------------------------------------------------- sandbox (SPEC §8.5)
+
+    /// What the commands applied from now on leave alone (see `protected`).
+    pub(crate) fn protect(&mut self, detached: crate::sandbox::Detached) {
+        self.protected = detached;
+    }
+
+    /// Takes back what [`Self::protect`] was given.
+    pub(crate) fn unprotect(&mut self) -> crate::sandbox::Detached {
+        std::mem::take(&mut self.protected)
+    }
+
+    /// A function takes at once the state the live gives it: running as
+    /// `live` says, or stopped with `None`, with no fade.
+    pub(crate) fn follow_function(
+        &mut self,
+        id: FunctionId,
+        live: Option<&ActiveFunction>,
+        overrides: Option<&EffectOverrides>,
+    ) -> Vec<String> {
+        let mut warnings = Vec::new();
+        self.rt.playbacks.retain(|p| p.id != id);
+        self.rt.pending_levels.remove(&id);
+        if let Some(a) = live {
+            self.restore_active(a, &mut warnings);
+        }
+        self.rt.overrides.retain(|o| o.function != id);
+        if let Some(o) = overrides.filter(|_| self.effect_kind(id).is_ok()) {
+            self.rt.overrides.push(o.clamped());
+        }
+        self.dirty = true;
+        warnings
+    }
+
+    /// A channel fader takes at once what it holds on the live (its channels
+    /// and level), or holds nothing.
+    pub(crate) fn follow_fader(&mut self, widget: WidgetId, live: &RuntimeState) {
+        for u in &mut self.rt.raw {
+            raw::forget(u, widget);
+        }
+        let compiled = self.compiled.clone();
+        if let Some(f) = compiled.faders.iter().find(|f| f.widget == widget) {
+            let held = live
+                .channels
+                .iter()
+                .filter(|c| c.widget == Some(widget) && !c.releasing);
+            for c in held {
+                let address = c.address.wrapping_sub(1);
+                let drives = f.targets.iter().any(|t| {
+                    t.universe == c.universe && (t.coarse == address || t.fine == address)
+                });
+                let universe = compiled
+                    .universe_index(c.universe)
+                    .filter(|_| drives && usize::from(address) < UNIVERSE_SIZE)
+                    .and_then(|i| self.rt.raw.get_mut(i));
+                if let Some(u) = universe {
+                    raw::take_byte(u, address, c.value, widget);
+                }
+            }
+            for t in f.targets.iter().filter(|t| t.fine != NO_ADDR) {
+                let Some(u) = compiled
+                    .universe_index(t.universe)
+                    .and_then(|i| self.rt.raw.get_mut(i))
+                else {
+                    continue;
+                };
+                let held = |a: u16| u.get(usize::from(a)).and_then(RawChannel::holder);
+                if held(t.coarse) == Some(widget) && held(t.fine) == Some(widget) {
+                    raw::join(u, t.coarse, t.fine);
+                }
+            }
+        }
+        let level = live
+            .faders
+            .iter()
+            .find(|f| f.widget == widget)
+            .map(|f| f.level)
+            .filter(|l| l.is_finite());
+        if let (Some(level), Some(s)) = (
+            level,
+            self.rt.faders.iter_mut().find(|s| s.widget == widget),
+        ) {
+            s.level = level.clamp(0.0, 1.0);
+        }
+        self.sync_faders();
+        self.dirty = true;
+    }
+
+    /// A palette button is applied, or not, as on the live, with no fade.
+    pub(crate) fn follow_palette(&mut self, widget: WidgetId, applied: bool) {
+        self.rt.live.retain(|l| l.widget != widget);
+        if applied && self.palette_fade(widget).is_ok() {
+            self.rt.live.push(LivePalette {
+                widget,
+                applied: true,
+                start: u16::MAX,
+                since_us: self.now_us,
+                fade_us: 0,
+            });
+        }
+        self.dirty = true;
+    }
+
+    /// Starts one function as a saved state has it, straight where it was.
+    fn restore_active(&mut self, a: &ActiveFunction, warnings: &mut Vec<String>) {
+        if let Err(e) = self.start_function(a.id) {
+            warnings.push(format!("could not restore function {}: {e}", a.id.0));
+            return;
+        }
+        let level = if a.level.is_finite() {
+            a.level.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let now = self.now_us;
+        let bpm = self.rt.music.bpm();
+        let id = a.id;
+        let position = a.position;
+        let (ctx, playbacks, pool) = self.ctx_parts();
+        if let Some(p) = playbacks.iter_mut().rev().find(|p| p.id == id) {
+            p.level = f32_to16(level);
+            match (&mut p.kind, position) {
+                (PlaybackKind::CueList(state), Some(pos)) => {
+                    if let Some(cue) = state.list.cues.get(pos as usize) {
+                        state.current = Some(pos as usize);
+                        let scene = cue.scene.clone();
+                        p.instances.clear();
+                        let mut inst = SceneInstance::default();
+                        inst.rebind(scene, now, bpm, ctx.base, ctx.channels);
+                        p.instances.push(inst);
+                    }
+                }
+                (PlaybackKind::Chaser(state), Some(pos)) => {
+                    // `pos` is the step's place in the show's chaser.
+                    let found = state
+                        .chaser
+                        .steps
+                        .iter()
+                        .enumerate()
+                        .find(|(_, s)| s.index == pos as usize)
+                        .map(|(i, s)| (i, s.content.clone()));
+                    if let Some((i, content)) = found {
+                        state.step = i;
+                        p.show_now(pool, &content, &ctx);
+                    }
+                }
+                _ => p.snap(&ctx),
+            }
+            if let Some(rate) = speed_rate(a.speed) {
+                p.set_rate(rate, now, ctx.music);
+            } else {
+                warnings.push(format!(
+                    "function {} has speed {} (1/16 to 16): restored at x1",
+                    id.0, a.speed
+                ));
+            }
+            if a.paused {
+                p.toggle_pause(now, ctx.music);
+            }
+        }
     }
 
     /// The raw channels and the faders holding them. A channel that was being
