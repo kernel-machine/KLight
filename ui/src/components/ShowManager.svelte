@@ -5,7 +5,7 @@
   import type { Show } from '../lib/protocol/Show';
 
   type Backup = {
-    id: number;
+    id: string;
     path: string;
     modified_ms: number | null;
     size_bytes: number;
@@ -26,7 +26,7 @@
 
   let recent = $state<string[]>(pref<string[]>('recent-shows', []));
   const localClient = typeof location !== 'undefined' &&
-    (['localhost', '127.0.0.1', '::1'].includes(location.hostname) ||
+    (['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname) ||
       location.hostname.endsWith('.localhost') ||
       location.protocol === 'tauri:' ||
       location.protocol === 'file:');
@@ -49,7 +49,7 @@
     return slash >= 0 ? `${current.slice(0, slash + 1)}${fileName}` : fileName;
   }
 
-  function needsConfirmation(): boolean {
+  function confirmSwitch(): boolean {
     const runtime = app.s.runtime?.state;
     const liveOutputs = app.s.status?.outputs.some((output) => output.state === 'ok') ?? false;
     const runningFunctions = (runtime?.active.length ?? 0) > 0;
@@ -59,40 +59,62 @@
     );
   }
 
-  async function loadShow(
-    filePath: string,
-    recovery?: OpenedShow['recovered_from'],
-    confirmed = false,
-  ) {
-    if (!confirmed && !needsConfirmation()) return false;
-    if (app.s.runtime?.state.mode === 'Show') {
+  async function prepareSwitch(): Promise<boolean | null> {
+    if (!confirmSwitch()) return null;
+    const wasShow = app.s.runtime?.state.mode === 'Show';
+    if (wasShow) {
       try {
         if (!(await enterDesignMode(
           (command) => client.command(command),
           () => window.prompt('PIN for Design mode'),
-        ))) return false;
+        ))) return null;
       } catch (error) {
         notify(String(error), 'error');
-        return false;
+        return null;
       }
     }
+    return wasShow;
+  }
+
+  async function restoreMode(wasShow: boolean) {
+    if (!wasShow) return;
+    try {
+      await client.command({ type: 'set_mode', mode: 'Show', pin: null });
+    } catch (error) {
+      notify(`Could not restore Show mode: ${String(error)}`, 'error');
+    }
+  }
+
+  function recordOpened(opened: OpenedShow) {
+    path = opened.path;
+    remember(opened.path);
+    if (opened.recovered_from) {
+      const date = opened.recovered_from.modified_ms
+        ? new Date(opened.recovered_from.modified_ms).toLocaleString()
+        : 'unknown date';
+      notify(
+        `Recovered "${opened.show.name}" from ${opened.recovered_from.backup_path} (${date}). ${opened.recovered_from.reason}`,
+        'warning',
+      );
+    }
+  }
+
+  async function loadShow(
+    filePath: string,
+    recovery?: OpenedShow['recovered_from'],
+  ) {
+    const wasShow = await prepareSwitch();
+    if (wasShow === null) return false;
     try {
       const opened = await request<OpenedShow>('/api/show/path', {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ path: filePath }),
       });
-      path = opened.path;
-      remember(opened.path);
-      const recovered = opened.recovered_from ?? recovery;
-      if (recovered) {
-        const date = recovered.modified_ms
-          ? new Date(recovered.modified_ms).toLocaleString()
-          : 'unknown date';
-        notify(`Recovered "${opened.show.name}" from ${recovered.backup_path} (${date}). ${recovered.reason}`, 'warning');
-      }
+      recordOpened({ ...opened, recovered_from: opened.recovered_from ?? recovery ?? null });
       return true;
     } catch (error) {
+      await restoreMode(wasShow);
       notify(String(error), 'error');
       return false;
     }
@@ -126,7 +148,8 @@
       siblingPath(`${safeName}.klight.json`),
     )?.trim();
     if (!filePath) return;
-    if (!needsConfirmation()) return;
+    const wasShow = await prepareSwitch();
+    if (wasShow === null) return;
     busy = true;
     try {
       const created = await request<OpenedShow>('/api/show/new', {
@@ -134,11 +157,10 @@
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name, path: filePath }),
       });
-      if (await loadShow(created.path, null, true)) {
-        path = created.path;
-        await refreshBackups();
-      }
+      recordOpened(created);
+      await refreshBackups();
     } catch (error) {
+      await restoreMode(wasShow);
       notify(String(error), 'error');
     } finally {
       busy = false;
@@ -196,7 +218,9 @@
       'Full path for the imported show copy',
       siblingPath(file.name.replace(/\.klight\.json$|\.json$/i, '.klight.json')),
     )?.trim();
-    if (!filePath || !needsConfirmation()) return;
+    if (!filePath) return;
+    const wasShow = await prepareSwitch();
+    if (wasShow === null) return;
     busy = true;
     try {
       const imported = await request<OpenedShow>(`/api/show/import?path=${encodeURIComponent(filePath)}`, {
@@ -204,10 +228,10 @@
         headers: { 'content-type': 'application/json' },
         body: await file.arrayBuffer(),
       });
-      if (!(await loadShow(imported.path, null, true))) return;
-      path = imported.path;
+      recordOpened(imported);
       await refreshBackups();
     } catch (error) {
+      await restoreMode(wasShow);
       notify(String(error), 'error');
     } finally {
       busy = false;
@@ -228,7 +252,9 @@
       'Full path for a restored copy (the current show will not be overwritten)',
       siblingPath(`restored-${backup.id}.klight.json`),
     )?.trim();
-    if (!filePath || !needsConfirmation()) return;
+    if (!filePath) return;
+    const wasShow = await prepareSwitch();
+    if (wasShow === null) return;
     busy = true;
     try {
       const restored = await request<OpenedShow>('/api/show/restore-copy', {
@@ -236,11 +262,10 @@
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ id: backup.id, path: filePath }),
       });
-      if (await loadShow(restored.path, null, true)) {
-        path = restored.path;
-        await refreshBackups();
-      }
+      recordOpened(restored);
+      await refreshBackups();
     } catch (error) {
+      await restoreMode(wasShow);
       notify(String(error), 'error');
     } finally {
       busy = false;

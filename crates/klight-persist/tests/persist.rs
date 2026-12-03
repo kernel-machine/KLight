@@ -5,7 +5,7 @@
     clippy::indexing_slicing
 )]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use klight_engine_core::{Engine, EngineConfig};
@@ -351,6 +351,48 @@ fn autosave_writes_after_debounce_and_on_stop() {
     );
     let rt = load_runtime(&runtime_path(&path)).unwrap();
     assert!((rt.grand_master - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn autosave_does_not_rotate_a_backup_for_a_loaded_show() {
+    let dir = tempfile::tempdir().unwrap();
+    let first_path = dir.path().join("first.json");
+    let second_path = dir.path().join("second.json");
+    let engine = Engine::new(sample_show(), EngineConfig::default());
+    let shared = engine.shared();
+    let mut loaded = sample_show();
+    loaded.name = "loaded".into();
+    save_show(&second_path, &loaded, 3).unwrap();
+    let active_path = Arc::new(RwLock::new(first_path));
+    let transaction_lock = Arc::new(Mutex::new(()));
+    let mut config = AutosaveConfig::new(dir.path().join("unused.json"));
+    config.debounce = Duration::from_millis(20);
+    config.max_delay = Duration::from_millis(50);
+    config.runtime_interval = Duration::from_millis(20);
+    let saver = Autosaver::spawn_with_path_and_lock(
+        Arc::clone(&shared),
+        config,
+        Arc::clone(&active_path),
+        Arc::clone(&transaction_lock),
+    )
+    .unwrap();
+
+    {
+        let _transaction = transaction_lock.lock().unwrap();
+        shared.show.store(Arc::new(loaded));
+        shared
+            .show_seq
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
+        *active_path.write().unwrap() = second_path.clone();
+    }
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(
+        list_backups(&second_path).is_empty(),
+        "unexpected backups: {:?}",
+        list_backups(&second_path)
+    );
+    saver.stop();
+    assert!(list_backups(&second_path).is_empty());
 }
 
 #[test]

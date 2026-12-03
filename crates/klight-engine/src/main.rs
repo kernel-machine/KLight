@@ -217,11 +217,15 @@ fn run(args: Args) -> Result<(), String> {
     let artnet_discovery = Arc::new(klight_io::NodeDiscovery::default());
 
     // Persistence.
+    let autosave_config = AutosaveConfig::new(args.show.clone());
+    let keep_backups = autosave_config.keep_backups;
+    let transaction_lock = Arc::new(Mutex::new(()));
     let autosave = Arc::new(
-        Autosaver::spawn_with_path(
+        Autosaver::spawn_with_path_and_lock(
             shared.clone(),
-            AutosaveConfig::new(args.show.clone()),
+            autosave_config,
             show_path.clone(),
+            transaction_lock.clone(),
         )
         .map_err(|e| e.to_string())?,
     );
@@ -469,6 +473,8 @@ fn run(args: Args) -> Result<(), String> {
         static_dir: args.ui_dir.clone(),
         tokens: args.tokens.clone(),
         local_permission: klight_api::Permission::Full,
+        keep_backups,
+        transaction_lock,
         library,
         show_path,
         startup_show_path,

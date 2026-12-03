@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -69,6 +69,11 @@ pub struct Autosaver {
     handle: Option<JoinHandle<()>>,
 }
 
+struct AutosaveBaseline {
+    show_seq: u64,
+    show_path: PathBuf,
+}
+
 fn unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -87,14 +92,44 @@ impl Autosaver {
         config: AutosaveConfig,
         show_path: Arc<RwLock<PathBuf>>,
     ) -> std::io::Result<Self> {
+        Self::spawn_with_path_and_lock(shared, config, show_path, Arc::new(Mutex::new(())))
+    }
+
+    pub fn spawn_with_path_and_lock(
+        shared: Arc<EngineShared>,
+        config: AutosaveConfig,
+        show_path: Arc<RwLock<PathBuf>>,
+        transaction_lock: Arc<Mutex<()>>,
+    ) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let status = Arc::new(Status::default());
         let (s2, st2) = (stop.clone(), status.clone());
-        // Baseline taken now: changes made after spawn() returns are saved.
-        let baseline = shared.show_seq.load(Ordering::SeqCst);
+        let (baseline, initial_path) = {
+            let _transaction = transaction_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let path = show_path
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            (shared.show_seq.load(Ordering::Acquire), path)
+        };
         let handle = std::thread::Builder::new()
             .name("klight-autosave".into())
-            .spawn(move || run(shared, config, show_path, baseline, s2, st2))?;
+            .spawn(move || {
+                run(
+                    shared,
+                    config,
+                    show_path,
+                    transaction_lock,
+                    AutosaveBaseline {
+                        show_seq: baseline,
+                        show_path: initial_path,
+                    },
+                    s2,
+                    st2,
+                )
+            })?;
         Ok(Self {
             stop,
             status,
@@ -129,23 +164,28 @@ fn run(
     shared: Arc<EngineShared>,
     cfg: AutosaveConfig,
     show_path: Arc<RwLock<PathBuf>>,
-    baseline: u64,
+    transaction_lock: Arc<Mutex<()>>,
+    baseline: AutosaveBaseline,
     stop: Arc<AtomicBool>,
     status: Arc<Status>,
 ) {
-    let mut saved_show_seq = baseline;
+    let mut saved_show_seq = baseline.show_seq;
     let mut saved_state_seq = 0u64;
     let mut first_change: Option<Instant> = None;
     let mut last_change = Instant::now();
     let mut seen_seq = saved_show_seq;
     let mut last_runtime = Instant::now() - cfg.runtime_interval;
 
-    let save_show = |status: &Status| -> bool {
-        let path = show_path
+    let active_path = || {
+        show_path
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    };
+    let mut saved_path = baseline.show_path;
+    let save_show = |path: &std::path::Path, status: &Status| -> bool {
         let show = shared.show.load_full();
-        match crate::save_show(&path, &show, cfg.keep_backups) {
+        match crate::save_show(path, &show, cfg.keep_backups) {
             Ok(()) => {
                 status.update(|s| {
                     s.last_show_save_ms = Some(unix_ms());
@@ -164,7 +204,19 @@ fn run(
 
     loop {
         let stopping = stop.load(Ordering::Relaxed);
-        let seq = shared.show_seq.load(Ordering::Relaxed);
+        let (seq, path) = {
+            let _transaction = transaction_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (shared.show_seq.load(Ordering::Acquire), active_path())
+        };
+        if path != saved_path {
+            saved_path = path.clone();
+            saved_show_seq = seq;
+            seen_seq = seq;
+            first_change = None;
+            last_change = Instant::now();
+        }
         if seq != seen_seq {
             seen_seq = seq;
             last_change = Instant::now();
@@ -174,7 +226,19 @@ fn run(
         if seq != saved_show_seq {
             let quiet = last_change.elapsed() >= cfg.debounce;
             let overdue = first_change.is_some_and(|t| t.elapsed() >= cfg.max_delay);
-            if (quiet || overdue || stopping) && save_show(&status) {
+            let saved = if quiet || overdue || stopping {
+                let _transaction = transaction_lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if active_path() != path || shared.show_seq.load(Ordering::Acquire) != seq {
+                    None
+                } else {
+                    Some(save_show(&path, &status))
+                }
+            } else {
+                None
+            };
+            if saved == Some(true) {
                 saved_show_seq = seq;
                 first_change = None;
             }
@@ -184,9 +248,10 @@ fn run(
         if candidate.seq != saved_state_seq
             && (last_runtime.elapsed() >= cfg.runtime_interval || stopping)
         {
-            let path = show_path
-                .read()
+            let _transaction = transaction_lock
+                .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let path = active_path();
             let snap = shared.snapshot.load();
             match crate::save_runtime(&crate::runtime_path(&path), &snap.state) {
                 Ok(()) => {
