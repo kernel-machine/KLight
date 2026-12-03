@@ -1424,7 +1424,11 @@ fn view_of(s: &AppState, client: ClientId) -> Arc<EngineShared> {
 }
 
 fn full_snapshot(s: &AppState, client: ClientId) -> ServerMessage {
-    let shared = view_of(s, client);
+    snapshot_of(s, &view_of(s, client))
+}
+
+/// The state of one engine (the live, or a sandbox) in full.
+fn snapshot_of(s: &AppState, shared: &EngineShared) -> ServerMessage {
     ServerMessage::Snapshot {
         seq: 0,
         show_seq: shared.show_seq.load(Ordering::Relaxed),
@@ -1857,7 +1861,16 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 id: cmd_id,
                 command,
             }) => {
-                if !permission.allows(&command) {
+                // A viewer following a sandbox sees it but never edits it
+                // (SPEC §8.5); its commands would otherwise reach the live
+                // while it shows the sandbox. The master controls still do.
+                let follower = handle.follows_sandbox.load(Ordering::Relaxed)
+                    && s.hooks
+                        .sandbox
+                        .as_ref()
+                        .and_then(|c| c.owner_view())
+                        .is_some_and(|(o, _)| o != id);
+                if !permission.allows(&command) || (follower && !is_master_command(&command)) {
                     s.hub.send(
                         &handle,
                         ServerMessage::Error {
@@ -1950,8 +1963,10 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 }
             }
             Ok(ClientMessage::FollowSandbox { follow }) => {
+                // The broadcast loop sends the new view in full: sent from
+                // here, the snapshot could be followed by changes of the other
+                // view, computed by the loop before this flag changed.
                 handle.follows_sandbox.store(follow, Ordering::Relaxed);
-                s.hub.send(&handle, full_snapshot(&s, id));
             }
             Ok(ClientMessage::MidiIn { device, bytes }) => {
                 if permission == Permission::ReadOnly {
@@ -2281,6 +2296,8 @@ async fn broadcast_loop(s: AppState) {
     let mut sandbox: Option<Feed> = None;
     // Who sees a sandbox, and which one: a change is a new view.
     let mut view: Option<(ClientId, usize)> = None;
+    // The viewers that followed the sandbox at the last tick.
+    let mut following: BTreeSet<ClientId> = BTreeSet::new();
     let mut tick: u64 = 0;
     let mut last_takeovers = Vec::new();
     let mut last_inputs: Vec<u64> = Vec::new();
@@ -2292,39 +2309,50 @@ async fn broadcast_loop(s: AppState) {
         tick += 1;
         let clients = s.hub.all();
         let owner = s.hooks.sandbox.as_ref().and_then(|c| c.owner_view());
-        // Whoever enters, leaves or gets a restarted sandbox sees the other
-        // state in full at once (SPEC §8.5).
+        // Read once per tick: the snapshots and the changes below must agree
+        // on who sees what, even if a viewer starts or stops following now.
+        let follows: BTreeSet<ClientId> = clients
+            .iter()
+            .filter(|(_, h)| h.follows_sandbox.load(Ordering::Relaxed))
+            .map(|(c, _)| *c)
+            .collect();
+        let sees_sandbox = |c: ClientId| {
+            owner
+                .as_ref()
+                .is_some_and(|(o, _)| *o == c || follows.contains(&c))
+        };
+        // Whoever enters, leaves or gets a restarted sandbox, or starts or
+        // stops following it, sees the other state in full at once (SPEC §8.5).
         let now_view = owner
             .as_ref()
             .map(|(c, shared)| (*c, Arc::as_ptr(shared) as usize));
+        let mut changed: BTreeSet<ClientId> = BTreeSet::new();
         if now_view != view {
-            let mut changed: Vec<ClientId> = [view.map(|v| v.0), now_view.map(|v| v.0)]
-                .into_iter()
-                .flatten()
-                .collect();
             changed.extend(
-                clients
-                    .iter()
-                    .filter(|(_, h)| h.follows_sandbox.load(Ordering::Relaxed))
-                    .map(|(c, _)| *c),
+                [view.map(|v| v.0), now_view.map(|v| v.0)]
+                    .into_iter()
+                    .flatten(),
             );
-            changed.sort();
-            changed.dedup();
-            for c in changed {
-                if let Some(h) = s.hub.client(c) {
-                    s.hub.send(&h, full_snapshot(&s, c));
-                }
-            }
+            changed.extend(follows.union(&following).copied());
             sandbox = owner.as_ref().map(|(_, shared)| Feed::of(shared));
             view = now_view;
+        } else if owner.is_some() {
+            changed.extend(follows.symmetric_difference(&following).copied());
         }
+        for c in changed {
+            if let Some(h) = s.hub.client(c) {
+                let shared = match &owner {
+                    Some((_, sandbox)) if sees_sandbox(c) => sandbox,
+                    _ => &s.shared,
+                };
+                s.hub.send(&h, snapshot_of(&s, shared));
+            }
+        }
+        following = follows.clone();
         // Who sees the sandbox (its owner and the viewers following it) and
         // who sees the live.
-        let (viewers, others): (Vec<_>, Vec<_>) = clients.iter().partition(|(c, h)| {
-            owner
-                .as_ref()
-                .is_some_and(|(o, _)| h.sees_sandbox_of(*c, *o))
-        });
+        let (viewers, others): (Vec<_>, Vec<_>) =
+            clients.iter().partition(|(c, _)| sees_sandbox(*c));
         let viewers: Vec<Arc<ClientHandle>> = viewers.into_iter().map(|(_, h)| h.clone()).collect();
         let others: Vec<Arc<ClientHandle>> = others.into_iter().map(|(_, h)| h.clone()).collect();
         live.send_changes(&s.hub, &s.shared, &others);

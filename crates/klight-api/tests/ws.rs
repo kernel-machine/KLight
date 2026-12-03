@@ -802,6 +802,43 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
         }
     }
     assert_eq!(seen, 200, "the follower sees the sandbox");
+    // It never edits it, and what it shows is not the live: its commands
+    // (a head pointed in the 3D view) reach neither. The master controls do.
+    send_text(
+        &mut b,
+        r#"{"type":"command","id":11,"command":{"type":"set_show_name","name":"from the follower"}}"#,
+    )
+    .await;
+    loop {
+        match next_msg(&mut b).await {
+            ServerMessage::Error {
+                id: Some(11),
+                error,
+                ..
+            } => {
+                assert!(matches!(error, ApiError::Forbidden), "{error:?}");
+                break;
+            }
+            ServerMessage::Ack { id: 11, .. } => panic!("the follower edited"),
+            _ => {}
+        }
+    }
+    send_text(
+        &mut b,
+        r#"{"type":"command","id":12,"command":{"type":"set_grand_master","level":0.6}}"#,
+    )
+    .await;
+    loop {
+        if let ServerMessage::Ack { id: 12, .. } = next_msg(&mut b).await {
+            break;
+        }
+    }
+    assert_eq!(
+        fake.submitted.lock().unwrap().last(),
+        Some(&Command::StopAll),
+        "nothing from the follower in the sandbox"
+    );
+    assert_ne!(live_shared.show.load().name, "from the follower");
     send_text(&mut b, r#"{"type":"follow_sandbox","follow":false}"#).await;
     loop {
         if let ServerMessage::Snapshot { show, .. } = next_msg(&mut b).await {
