@@ -109,15 +109,16 @@ pub enum Fault {
     Wall(u64),
 }
 
-/// The engine's faults in one tick. With a probe: CPU time over `cpu_us` and
+/// The engine's faults in one tick. With a probe: CPU time (see `tick_cpu_us`) over `cpu_us` and
 /// any voluntary context switch. Without one (other OSes): wall-time work
 /// over `wall_us`, which the host can inflate.
 pub fn tick_faults(t: &TickTiming, cpu_us: u64, wall_us: u64) -> Vec<Fault> {
     match t.probe {
         Some(p) => {
             let mut f = Vec::new();
-            if p.cpu_us > cpu_us {
-                f.push(Fault::Cpu(p.cpu_us));
+            let cpu = p.cpu_us.min(t.work_us); // as `tick_cpu_us`
+            if cpu > cpu_us {
+                f.push(Fault::Cpu(cpu));
             }
             if p.voluntary_switches > 0 {
                 f.push(Fault::Blocked(p.voluntary_switches));
@@ -127,6 +128,14 @@ pub fn tick_faults(t: &TickTiming, cpu_us: u64, wall_us: u64) -> Vec<Fault> {
         None if t.work_us > wall_us => vec![Fault::Wall(t.work_us)],
         None => Vec::new(),
     }
+}
+
+/// The CPU time of one tick's work, if probed. The probe is read inside the
+/// work's wall-time window, so one thread cannot have computed for longer than
+/// that window: a larger reading is the VM's thread CPU clock jumping (seen on
+/// CI), and it is capped at the wall time of the work.
+pub fn tick_cpu_us(t: &TickTiming) -> Option<u64> {
+    t.probe.map(|p| p.cpu_us.min(t.work_us))
 }
 
 /// Reads the calling thread's CPU time (its CPU clock, precise to the
@@ -265,6 +274,21 @@ mod tests {
         assert_eq!(
             tick_faults(&tick(6_000, Some((5_800, 0))), 3_000, 3_000),
             vec![Fault::Cpu(5_800)]
+        );
+    }
+
+    #[test]
+    fn cpu_time_above_the_wall_time_of_the_work_is_a_misread() {
+        // CI main, 2 Dec 2026: the thread CPU clock moved 3354 us during a
+        // tick whose work took at most 245 us of wall time. One thread cannot
+        // compute longer than it ran: the reading was the VM's, not the engine's.
+        let t = tick(245, Some((3_354, 0)));
+        assert!(tick_faults(&t, 3_000, 3_000).is_empty());
+        assert_eq!(tick_cpu_us(&t), Some(245));
+        // A tick that really computes is still caught.
+        assert_eq!(
+            tick_faults(&tick(5_200, Some((5_100, 0))), 3_000, 3_000),
+            vec![Fault::Cpu(5_100)]
         );
     }
 
