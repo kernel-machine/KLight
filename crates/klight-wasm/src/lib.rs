@@ -1220,6 +1220,109 @@ pub fn color_sequence_json(n: u32) -> String {
     to_json(&colors)
 }
 
+// ------------------------------------------------------- fixture editor
+
+/// Issues of a definition (JSON `FixtureDefinition` → JSON `DefinitionIssue[]`).
+pub fn check_definition_json(definition: &str) -> Result<String, String> {
+    let def: klight_model::FixtureDefinition = parse(definition, "fixture definition")?;
+    Ok(to_json(&klight_fixtures::check_definition(&def)))
+}
+
+/// JSON `DefinitionIssue[]` of a JSON `FixtureDefinition`: errors refuse the
+/// save, warnings allow it (SPEC §7.3).
+#[wasm_bindgen]
+pub fn check_definition(definition: &str) -> Result<String, JsError> {
+    check_definition_json(definition).map_err(|e| JsError::new(&e))
+}
+
+/// Reads the text of a `.qxf` file into a JSON `FixtureDefinition`.
+#[wasm_bindgen]
+pub fn parse_qxf_definition(text: &str) -> Result<String, JsError> {
+    klight_fixtures::parse_qxf(text)
+        .map(|d| to_json(&d))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Writes a JSON `FixtureDefinition` as the text of a `.qxf` file.
+#[wasm_bindgen]
+pub fn definition_to_qxf(definition: &str) -> Result<String, JsError> {
+    let def: klight_model::FixtureDefinition =
+        parse(definition, "fixture definition").map_err(|e| JsError::new(&e))?;
+    Ok(klight_fixtures::write_qxf(&def))
+}
+
+/// The id a user definition is saved under, or `undefined` when the
+/// manufacturer and model leave nothing usable.
+#[wasm_bindgen]
+pub fn user_definition_id(manufacturer: &str, model: &str) -> Option<String> {
+    klight_fixtures::user_definition_id(manufacturer, model)
+}
+
+/// JSON `CapabilityPreset[]` for a JSON `Attribute`.
+#[wasm_bindgen]
+pub fn capability_presets(attribute: &str) -> Result<String, JsError> {
+    let attribute: klight_model::Attribute =
+        parse(attribute, "attribute").map_err(|e| JsError::new(&e))?;
+    Ok(to_json(&klight_fixtures::capability_presets(attribute)))
+}
+
+/// Result of an editing helper: the new definition and, when it adds a
+/// channel, the index of the first new one.
+#[derive(serde::Serialize)]
+struct Edited {
+    definition: klight_model::FixtureDefinition,
+    channel: u16,
+}
+
+/// Adds the fine channel of `channel` (`mode` < 0: to no mode).
+pub fn add_fine_channel_json(definition: &str, channel: u16, mode: i32) -> Result<String, String> {
+    let mut def: klight_model::FixtureDefinition = parse(definition, "fixture definition")?;
+    let mode = usize::try_from(mode).ok();
+    let index =
+        klight_fixtures::add_fine_channel(&mut def, channel, mode).map_err(|e| e.to_string())?;
+    Ok(to_json(&Edited {
+        definition: def,
+        channel: index,
+    }))
+}
+
+/// JSON `{ definition, channel }`: the definition with the fine channel of
+/// `channel` added (to `mode`, right after it; `mode` < 0 adds it to none).
+#[wasm_bindgen]
+pub fn add_fine_channel(definition: &str, channel: u16, mode: i32) -> Result<String, JsError> {
+    add_fine_channel_json(definition, channel, mode).map_err(|e| JsError::new(&e))
+}
+
+pub fn repeat_channels_as_heads_json(
+    definition: &str,
+    mode: u32,
+    group: &str,
+    copies: u16,
+) -> Result<String, String> {
+    let mut def: klight_model::FixtureDefinition = parse(definition, "fixture definition")?;
+    let group: Vec<u16> = parse(group, "channel group")?;
+    klight_fixtures::repeat_channels_as_heads(
+        &mut def,
+        usize::try_from(mode).unwrap_or(usize::MAX),
+        &group,
+        copies,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(to_json(&def))
+}
+
+/// JSON `FixtureDefinition` with `group` (JSON `number[]` of channel indices)
+/// repeated `copies` times as heads of `mode` (pixel bars).
+#[wasm_bindgen]
+pub fn repeat_channels_as_heads(
+    definition: &str,
+    mode: u32,
+    group: &str,
+    copies: u16,
+) -> Result<String, JsError> {
+    repeat_channels_as_heads_json(definition, mode, group, copies).map_err(|e| JsError::new(&e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1563,6 +1666,27 @@ mod tests {
             serde_json::from_str(&show.remove_covered_values_of(scene).unwrap()).unwrap();
         assert_eq!(kept.values.len(), 1);
         assert!(show.covered_values_of("{").is_err());
+    }
+
+    #[test]
+    fn fixture_editor_helpers() {
+        let def = klight_fixtures::parse_qxf(include_str!("../../../fixtures/Generic-RGB-Par.qxf"))
+            .unwrap();
+        let json = to_json(&def);
+        assert_eq!(check_definition_json(&json).unwrap(), "[]");
+        assert!(check_definition_json("{").is_err());
+        let edited = add_fine_channel_json(&json, 0, 0).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&edited).unwrap();
+        assert_eq!(v["channel"], def.channels.len());
+        assert!(add_fine_channel_json(&json, 99, -1).is_err());
+        let heads = repeat_channels_as_heads_json(&json, 0, "[0]", 3).unwrap();
+        let back: klight_model::FixtureDefinition = serde_json::from_str(&heads).unwrap();
+        assert_eq!(back.modes[0].heads.len(), 3);
+        assert!(repeat_channels_as_heads_json(&json, 9, "[0]", 3).is_err());
+        assert_eq!(
+            user_definition_id("Chauvet", "Par 64").as_deref(),
+            Some("chauvet-par-64")
+        );
     }
 
     #[test]
