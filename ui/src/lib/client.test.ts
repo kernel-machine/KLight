@@ -224,6 +224,34 @@ describe('EngineClient', () => {
       stop();
     });
 
+    it('a viewer that follows the sandbox asks again after a reconnection', () => {
+      const { c, s } = setup();
+      c.followSandbox();
+      expect(s.sent.at(-1)).toEqual({ type: 'follow_sandbox', follow: true });
+      s.sent.length = 0;
+      c.handle({ type: 'welcome', client: 2, permission: 'full', protocol: 1, server: 'test' });
+      expect(s.sent).toContainEqual({ type: 'follow_sandbox', follow: true });
+    });
+
+    it('asking to follow while the socket is still connecting does not throw, and is sent on welcome', () => {
+      // A browser WebSocket throws on `send` before it is open: the monitor
+      // window asks as soon as it mounts, right after `connect()`.
+      let open = false;
+      const s = new FakeSocket();
+      const send = s.send.bind(s);
+      s.send = (data: string) => {
+        if (!open) throw new Error('InvalidStateError: still connecting');
+        send(data);
+      };
+      const c = new EngineClient('ws://x/ws', () => s, null, () => {});
+      c.connect();
+      expect(() => c.followSandbox()).not.toThrow();
+      open = true;
+      s.onopen?.({});
+      s.push({ type: 'welcome', client: 1, permission: 'full', protocol: 1, server: 'test' });
+      expect(s.sent).toContainEqual({ type: 'follow_sandbox', follow: true });
+    });
+
     it('tells the engine when a learn ends, so a held control is let go', () => {
       const { c, s } = setup();
       c.learnEnd();

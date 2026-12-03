@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -168,6 +168,15 @@ struct ClientHandle {
     seq: AtomicU64,
     dropped: AtomicU64,
     dmx: Mutex<DmxSubscription>,
+    /// A viewer that sees the sandbox of whoever has one open (SPEC §8.5).
+    follows_sandbox: AtomicBool,
+}
+
+impl ClientHandle {
+    /// This client is shown the sandbox that `owner` has open.
+    fn sees_sandbox_of(&self, id: ClientId, owner: ClientId) -> bool {
+        id == owner || self.follows_sandbox.load(Ordering::Relaxed)
+    }
 }
 
 #[derive(Default)]
@@ -1406,12 +1415,20 @@ fn view_of(s: &AppState, client: ClientId) -> Arc<EngineShared> {
         .sandbox
         .as_ref()
         .and_then(|c| c.owner_view())
-        .filter(|(owner, _)| *owner == client)
+        .filter(|(owner, _)| {
+            s.hub
+                .client(client)
+                .is_some_and(|h| h.sees_sandbox_of(client, *owner))
+        })
         .map_or_else(|| s.shared.clone(), |(_, shared)| shared)
 }
 
 fn full_snapshot(s: &AppState, client: ClientId) -> ServerMessage {
-    let shared = view_of(s, client);
+    snapshot_of(s, &view_of(s, client))
+}
+
+/// The state of one engine (the live, or a sandbox) in full.
+fn snapshot_of(s: &AppState, shared: &EngineShared) -> ServerMessage {
     ServerMessage::Snapshot {
         seq: 0,
         show_seq: shared.show_seq.load(Ordering::Relaxed),
@@ -1449,7 +1466,6 @@ mod show_management_tests {
 
     use super::*;
     use klight_model::Show;
-    use std::sync::atomic::AtomicBool;
 
     fn test_state(path: PathBuf) -> AppState {
         let show = Arc::new(Show::new("running"));
@@ -1484,14 +1500,34 @@ mod show_management_tests {
         }
     }
 
+    /// A directory no other test (nor another run) uses. The time alone is not
+    /// enough: its resolution is a microsecond on macOS, so tests started
+    /// together got the same name.
     fn test_dir() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let suffix = std::time::SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("klight-api-show-{suffix}"));
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "klight-api-show-{}-{suffix}-{n}",
+            std::process::id()
+        ));
         std::fs::create_dir(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn test_dirs_never_collide_when_the_clock_is_coarse() {
+        // Many in a row get the same timestamp on a coarse clock: the names
+        // must still differ.
+        let dirs: Vec<PathBuf> = (0..200).map(|_| test_dir()).collect();
+        let names: std::collections::HashSet<_> = dirs.iter().collect();
+        assert_eq!(names.len(), dirs.len());
+        for d in dirs {
+            let _ = std::fs::remove_dir(d);
+        }
     }
 
     #[tokio::test]
@@ -1765,6 +1801,7 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
         seq: AtomicU64::new(0),
         dropped: AtomicU64::new(0),
         dmx: Mutex::new(DmxSubscription::default()),
+        follows_sandbox: AtomicBool::new(false),
     });
     if let Ok(mut c) = s.hub.clients.lock() {
         c.insert(id, handle.clone());
@@ -1824,7 +1861,16 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 id: cmd_id,
                 command,
             }) => {
-                if !permission.allows(&command) {
+                // A viewer following a sandbox sees it but never edits it
+                // (SPEC §8.5); its commands would otherwise reach the live
+                // while it shows the sandbox. The master controls still do.
+                let follower = handle.follows_sandbox.load(Ordering::Relaxed)
+                    && s.hooks
+                        .sandbox
+                        .as_ref()
+                        .and_then(|c| c.owner_view())
+                        .is_some_and(|(o, _)| o != id);
+                if !permission.allows(&command) || (follower && !is_master_command(&command)) {
                     s.hub.send(
                         &handle,
                         ServerMessage::Error {
@@ -1915,6 +1961,12 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 if let Ok(mut d) = handle.dmx.lock() {
                     d.set(universes, max_rate_hz, live);
                 }
+            }
+            Ok(ClientMessage::FollowSandbox { follow }) => {
+                // The broadcast loop sends the new view in full: sent from
+                // here, the snapshot could be followed by changes of the other
+                // view, computed by the loop before this flag changed.
+                handle.follows_sandbox.store(follow, Ordering::Relaxed);
             }
             Ok(ClientMessage::MidiIn { device, bytes }) => {
                 if permission == Permission::ReadOnly {
@@ -2244,6 +2296,8 @@ async fn broadcast_loop(s: AppState) {
     let mut sandbox: Option<Feed> = None;
     // Who sees a sandbox, and which one: a change is a new view.
     let mut view: Option<(ClientId, usize)> = None;
+    // The viewers that followed the sandbox at the last tick.
+    let mut following: BTreeSet<ClientId> = BTreeSet::new();
     let mut tick: u64 = 0;
     let mut last_takeovers = Vec::new();
     let mut last_inputs: Vec<u64> = Vec::new();
@@ -2255,34 +2309,55 @@ async fn broadcast_loop(s: AppState) {
         tick += 1;
         let clients = s.hub.all();
         let owner = s.hooks.sandbox.as_ref().and_then(|c| c.owner_view());
-        // Whoever enters, leaves or gets a restarted sandbox sees the other
-        // state in full at once (SPEC §8.5).
+        // Read once per tick: the snapshots and the changes below must agree
+        // on who sees what, even if a viewer starts or stops following now.
+        let follows: BTreeSet<ClientId> = clients
+            .iter()
+            .filter(|(_, h)| h.follows_sandbox.load(Ordering::Relaxed))
+            .map(|(c, _)| *c)
+            .collect();
+        let sees_sandbox = |c: ClientId| {
+            owner
+                .as_ref()
+                .is_some_and(|(o, _)| *o == c || follows.contains(&c))
+        };
+        // Whoever enters, leaves or gets a restarted sandbox, or starts or
+        // stops following it, sees the other state in full at once (SPEC §8.5).
         let now_view = owner
             .as_ref()
             .map(|(c, shared)| (*c, Arc::as_ptr(shared) as usize));
+        let mut changed: BTreeSet<ClientId> = BTreeSet::new();
         if now_view != view {
-            for c in [view.map(|v| v.0), now_view.map(|v| v.0)]
-                .into_iter()
-                .flatten()
-            {
-                if let Some(h) = s.hub.client(c) {
-                    s.hub.send(&h, full_snapshot(&s, c));
-                }
-            }
+            changed.extend(
+                [view.map(|v| v.0), now_view.map(|v| v.0)]
+                    .into_iter()
+                    .flatten(),
+            );
+            changed.extend(follows.union(&following).copied());
             sandbox = owner.as_ref().map(|(_, shared)| Feed::of(shared));
             view = now_view;
+        } else if owner.is_some() {
+            changed.extend(follows.symmetric_difference(&following).copied());
         }
-        let owner_id = owner.as_ref().map(|(c, _)| *c);
-        let others: Vec<Arc<ClientHandle>> = clients
-            .iter()
-            .filter(|(c, _)| Some(*c) != owner_id)
-            .map(|(_, h)| h.clone())
-            .collect();
-        live.send_changes(&s.hub, &s.shared, &others);
-        if let (Some((c, shared)), Some(feed)) = (&owner, sandbox.as_mut()) {
-            if let Some(h) = s.hub.client(*c) {
-                feed.send_changes(&s.hub, shared, std::slice::from_ref(&h));
+        for c in changed {
+            if let Some(h) = s.hub.client(c) {
+                let shared = match &owner {
+                    Some((_, sandbox)) if sees_sandbox(c) => sandbox,
+                    _ => &s.shared,
+                };
+                s.hub.send(&h, snapshot_of(&s, shared));
             }
+        }
+        following = follows.clone();
+        // Who sees the sandbox (its owner and the viewers following it) and
+        // who sees the live.
+        let (viewers, others): (Vec<_>, Vec<_>) =
+            clients.iter().partition(|(c, _)| sees_sandbox(*c));
+        let viewers: Vec<Arc<ClientHandle>> = viewers.into_iter().map(|(_, h)| h.clone()).collect();
+        let others: Vec<Arc<ClientHandle>> = others.into_iter().map(|(_, h)| h.clone()).collect();
+        live.send_changes(&s.hub, &s.shared, &others);
+        if let (Some((_, shared)), Some(feed)) = (&owner, sandbox.as_mut()) {
+            feed.send_changes(&s.hub, shared, &viewers);
         }
         // A control travelling to its fader is drawn live: send the status as
         // soon as the positions change, not only every half second.
@@ -2314,10 +2389,8 @@ async fn broadcast_loop(s: AppState) {
         if tick.is_multiple_of(2) {
             let refresh = tick.is_multiple_of(20);
             live.send_levels(&s.hub, &s.shared, &others, refresh);
-            if let (Some((c, shared)), Some(feed)) = (&owner, sandbox.as_mut()) {
-                if let Some(h) = s.hub.client(*c) {
-                    feed.send_levels(&s.hub, shared, std::slice::from_ref(&h), refresh);
-                }
+            if let (Some((_, shared)), Some(feed)) = (&owner, sandbox.as_mut()) {
+                feed.send_levels(&s.hub, shared, &viewers, refresh);
             }
             let mut frame = [0u8; 512];
             for (client, h) in &clients {
@@ -2329,7 +2402,7 @@ async fn broadcast_loop(s: AppState) {
                 // The owner of a sandbox sees it, unless it asked for the
                 // stage (SPEC §8.5).
                 let shared = match &owner {
-                    Some((c, sandbox)) if c == client && !wants_live => sandbox,
+                    Some((c, sandbox)) if h.sees_sandbox_of(*client, *c) && !wants_live => sandbox,
                     _ => &s.shared,
                 };
                 for u in subs {

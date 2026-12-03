@@ -1,0 +1,49 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { inDesktop, isMonitorWindow, openMonitorWindow, setMonitorAlwaysOnTop } from './desktop';
+
+type Internals = { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> };
+// The tests run in Node: the page's `window` is stubbed.
+const shell = (internals?: Internals) => vi.stubGlobal('window', internals ? { __TAURI_INTERNALS__: internals } : {});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('desktop shell bridge', () => {
+  it('does nothing in a plain browser', async () => {
+    shell();
+    expect(inDesktop()).toBe(false);
+    expect(await openMonitorWindow()).toBe(false);
+    expect(await setMonitorAlwaysOnTop(true)).toBe(false);
+  });
+
+  it('asks the shell for the monitor window', async () => {
+    const invoke = vi.fn().mockResolvedValue(null);
+    shell({ invoke });
+    expect(inDesktop()).toBe(true);
+    expect(await openMonitorWindow()).toBe(true);
+    expect(invoke).toHaveBeenCalledWith('open_monitor_window');
+  });
+
+  it('sends the always-on-top choice', async () => {
+    const invoke = vi.fn().mockResolvedValue(null);
+    shell({ invoke });
+    expect(await setMonitorAlwaysOnTop(true)).toBe(true);
+    expect(invoke).toHaveBeenCalledWith('set_monitor_always_on_top', { on: true });
+  });
+
+  it('reports a refusal so the caller can fall back', async () => {
+    shell({ invoke: vi.fn().mockRejectedValue('not allowed') });
+    expect(await openMonitorWindow()).toBe(false);
+    expect(await setMonitorAlwaysOnTop(false)).toBe(false);
+  });
+
+  // A path, not a query: the desktop capability allows `http://127.0.0.1:9400/*`,
+  // and whether that pattern also admits a query depends on Tauri's URL matching.
+  it('recognises the monitor window by its path', () => {
+    expect(isMonitorWindow('/monitor')).toBe(true);
+    expect(isMonitorWindow('/monitor/')).toBe(true);
+    expect(isMonitorWindow('/')).toBe(false);
+    expect(isMonitorWindow('/monitors')).toBe(false);
+  });
+});
