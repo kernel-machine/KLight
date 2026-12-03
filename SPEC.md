@@ -1072,6 +1072,15 @@ trait OutputDriver: Send {
   profile lit switched off. `GET /api/input-profiles` tells where each profile
   comes from (`qlcplus`, `builtin`, `user`), its `source` and
   `tested_on_hardware`.
+- **Editing user profiles** (the UI's profile wizard): `PUT
+  /api/input-profiles/user/{id}` with a structured profile (the fields of a
+  profile file), `DELETE` on the same path, and `GET
+  /api/input-profiles/{id}/toml` for the text of any profile (export). A save
+  is checked like a file, written atomically, and takes effect at once; a
+  refused profile is a 400 with the reason and nothing is written. The id is
+  1 to 64 characters of `a-z`, `0-9` and `-`, never a path. Only the local
+  full-permission client may save or delete (the profiles are files of the
+  machine, like show management); every client may read.
 - Per configured controller the user picks the LED behaviour for **widget on**
   (it is lit, §7.6; default: the profile's own "on" channel) and for
   **widget off** (default: LED off). A third state (armed / next) with its own

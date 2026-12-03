@@ -65,6 +65,7 @@ async fn connect_command_ack_and_updates() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
         takeovers: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
@@ -218,6 +219,7 @@ async fn the_levels_below_channel_faders_are_sent_to_clients() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
         takeovers: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
@@ -284,6 +286,7 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
         takeovers: Some({
             let waiting = waiting.clone();
             Arc::new(move || {
@@ -377,6 +380,7 @@ async fn keys_held_by_a_client_are_released_when_it_disconnects() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
         takeovers: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
@@ -452,6 +456,7 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
         takeovers: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();

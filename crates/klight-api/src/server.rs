@@ -60,6 +60,22 @@ pub type ArtNetNodesFn = Arc<dyn Fn() -> Vec<ArtNetNodeInfo> + Send + Sync>;
 pub type TakeoversFn = Arc<dyn Fn() -> Vec<TakeoverInfo> + Send + Sync>;
 pub type InputProfilesFn = Arc<dyn Fn() -> Vec<InputProfileInfo> + Send + Sync>;
 
+/// Saves a user profile; the id is checked by the hook. `Err` carries what to tell the user.
+pub type SaveProfileFn =
+    Arc<dyn Fn(&str, InputProfileDraft) -> Result<InputProfileInfo, String> + Send + Sync>;
+/// Deletes a user profile; `Ok(false)` when there was none.
+pub type DeleteProfileFn = Arc<dyn Fn(&str) -> Result<bool, String> + Send + Sync>;
+/// The TOML text of a profile of any origin.
+pub type ProfileTomlFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// What the engine does for the profile editor of the UI.
+#[derive(Clone)]
+pub struct UserProfileHooks {
+    pub save: SaveProfileFn,
+    pub delete: DeleteProfileFn,
+    pub toml: ProfileTomlFn,
+}
+
 #[derive(Clone)]
 pub struct ApiHooks {
     pub status: StatusFn,
@@ -70,6 +86,7 @@ pub struct ApiHooks {
     /// Art-Net nodes seen on the network lately.
     pub artnet_nodes: Option<ArtNetNodesFn>,
     pub input_profiles: Option<InputProfilesFn>,
+    pub user_profiles: Option<UserProfileHooks>,
     /// Faders still travelling to the value of their widget (soft takeover).
     pub takeovers: Option<TakeoversFn>,
 }
@@ -405,7 +422,12 @@ pub async fn serve(
         .route("/api/show/save-as", post(save_show_as))
         .route("/api/ports", get(ports))
         .route("/api/artnet/nodes", get(artnet_nodes))
-        .route("/api/input-profiles", get(input_profiles));
+        .route("/api/input-profiles", get(input_profiles))
+        .route(
+            "/api/input-profiles/user/{id}",
+            put(save_user_profile).delete(delete_user_profile),
+        )
+        .route("/api/input-profiles/{id}/toml", get(profile_toml));
     if let Some(dir) = &config.static_dir {
         let index = dir.join("index.html");
         app = app.fallback_service(
@@ -478,6 +500,78 @@ async fn input_profiles(State(s): State<AppState>) -> impl IntoResponse {
         .map(|f| f())
         .unwrap_or_default();
     Json(list)
+}
+
+fn forbidden_profile_editing() -> axum::response::Response {
+    (
+        axum::http::StatusCode::FORBIDDEN,
+        "editing controller profiles requires a full-permission local client",
+    )
+        .into_response()
+}
+
+async fn save_user_profile(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(draft): Json<InputProfileDraft>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_profile_editing();
+    }
+    let Some(hooks) = s.hooks.user_profiles.clone() else {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::task::spawn_blocking(move || (hooks.save)(&id, draft)).await {
+        Ok(Ok(info)) => Json(info).into_response(),
+        Ok(Err(error)) => (axum::http::StatusCode::BAD_REQUEST, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("profile task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn delete_user_profile(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_profile_editing();
+    }
+    let Some(hooks) = s.hooks.user_profiles.clone() else {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::task::spawn_blocking(move || (hooks.delete)(&id)).await {
+        Ok(Ok(true)) => axum::http::StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(false)) => axum::http::StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(error)) => (axum::http::StatusCode::BAD_REQUEST, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("profile task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn profile_toml(
+    State(s): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::response::Response {
+    let text = s.hooks.user_profiles.as_ref().and_then(|h| (h.toml)(&id));
+    match text {
+        Some(text) => (
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "text/plain; charset=utf-8",
+            )],
+            text,
+        )
+            .into_response(),
+        None => axum::http::StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn runtime_state(State(s): State<AppState>) -> impl IntoResponse {
@@ -1416,6 +1510,7 @@ mod show_management_tests {
                 ports: None,
                 artnet_nodes: None,
                 input_profiles: None,
+                user_profiles: None,
                 takeovers: None,
             },
         }
@@ -1656,6 +1751,153 @@ mod show_management_tests {
         .unwrap_err();
         assert!(!error.submitted);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn profile_info(id: &str) -> InputProfileInfo {
+        InputProfileInfo {
+            id: id.into(),
+            name: "Mine".into(),
+            behaviors: Vec::new(),
+            default_active: None,
+            origin: InputProfileOrigin::User,
+            source: None,
+            tested_on_hardware: true,
+        }
+    }
+
+    fn draft() -> InputProfileDraft {
+        InputProfileDraft {
+            name: "Mine".into(),
+            source: None,
+            tested_on_hardware: true,
+            kind: ProfileKindDraft::OnOff { on: 127, off: 0 },
+            simple_leds: Vec::new(),
+            inactive_brightness: 0.2,
+        }
+    }
+
+    /// Hooks that keep the saved ids; "bad" is refused with a reason.
+    fn profile_state() -> (AppState, Arc<Mutex<Vec<String>>>) {
+        let saved = Arc::new(Mutex::new(Vec::<String>::new()));
+        let mut state = test_state(test_dir().join("show.json"));
+        state.hooks.user_profiles = Some(UserProfileHooks {
+            save: {
+                let saved = saved.clone();
+                Arc::new(move |id, _| {
+                    if id == "bad" {
+                        return Err("palette needs colors".into());
+                    }
+                    saved.lock().unwrap().push(id.to_owned());
+                    Ok(profile_info(id))
+                })
+            },
+            delete: {
+                let saved = saved.clone();
+                Arc::new(move |id| {
+                    let mut s = saved.lock().unwrap();
+                    let before = s.len();
+                    s.retain(|i| i != id);
+                    Ok(s.len() != before)
+                })
+            },
+            toml: Arc::new(|id| (id == "known").then(|| "name = \"Known\"\n".to_owned())),
+        });
+        (state, saved)
+    }
+
+    const LOCAL: &str = "127.0.0.1:1234";
+    const REMOTE: &str = "192.0.2.10:1234";
+
+    async fn put_profile(state: &AppState, from: &str, id: &str) -> axum::http::StatusCode {
+        save_user_profile(
+            ConnectInfo(from.parse().unwrap()),
+            State(state.clone()),
+            axum::extract::Path(id.into()),
+            Json(draft()),
+        )
+        .await
+        .status()
+    }
+
+    #[tokio::test]
+    async fn a_local_client_saves_and_deletes_user_profiles() {
+        let (state, saved) = profile_state();
+        assert_eq!(
+            put_profile(&state, LOCAL, "mine").await,
+            axum::http::StatusCode::OK
+        );
+        assert_eq!(*saved.lock().unwrap(), vec!["mine".to_owned()]);
+        let delete = |id: &str, from: &str| {
+            delete_user_profile(
+                ConnectInfo(from.parse().unwrap()),
+                State(state.clone()),
+                axum::extract::Path(id.into()),
+            )
+        };
+        assert_eq!(
+            delete("mine", LOCAL).await.status(),
+            axum::http::StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            delete("mine", LOCAL).await.status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_profile_is_a_400_with_the_reason() {
+        let (state, saved) = profile_state();
+        let response = save_user_profile(
+            ConnectInfo(LOCAL.parse().unwrap()),
+            State(state),
+            axum::extract::Path("bad".into()),
+            Json(draft()),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"palette needs colors");
+        assert!(saved.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn remote_clients_cannot_change_user_profiles() {
+        let (state, saved) = profile_state();
+        assert_eq!(
+            put_profile(&state, REMOTE, "mine").await,
+            axum::http::StatusCode::FORBIDDEN
+        );
+        let response = delete_user_profile(
+            ConnectInfo(REMOTE.parse().unwrap()),
+            State(state.clone()),
+            axum::extract::Path("mine".into()),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
+        assert!(saved.lock().unwrap().is_empty());
+        let mut readonly = state;
+        let mut config = (*readonly.config).clone();
+        config.local_permission = Permission::ReadOnly;
+        readonly.config = Arc::new(config);
+        assert_eq!(
+            put_profile(&readonly, LOCAL, "mine").await,
+            axum::http::StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn a_profile_can_be_exported_as_toml() {
+        let (state, _) = profile_state();
+        let ok = profile_toml(State(state.clone()), axum::extract::Path("known".into())).await;
+        assert_eq!(ok.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(ok.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"name = \"Known\"\n");
+        let missing = profile_toml(State(state), axum::extract::Path("nope".into())).await;
+        assert_eq!(missing.status(), axum::http::StatusCode::NOT_FOUND);
     }
 }
 

@@ -11,6 +11,7 @@ pub mod mapping;
 pub mod midi;
 pub mod os2l;
 mod os2l_server;
+pub mod user;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

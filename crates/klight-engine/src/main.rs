@@ -5,6 +5,7 @@
 
 mod args;
 mod host;
+mod profiles;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -411,6 +412,7 @@ fn run(args: Args) -> Result<(), String> {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
         takeovers: Some({
             let inputs = inputs.clone();
             Arc::new(move || {
@@ -426,37 +428,25 @@ fn run(args: Args) -> Result<(), String> {
         }),
     };
     let api_hooks = ApiHooks {
+        user_profiles: args.user_profiles_dir.clone().map(|user| {
+            profiles::user_profile_hooks(
+                profiles::ProfileDirs {
+                    qlcplus: args.qlcplus_profiles_dir.clone(),
+                    builtin: args.profiles_dir.clone(),
+                    user,
+                },
+                inputs.clone(),
+            )
+        }),
         input_profiles: Some({
             let inputs = inputs.clone();
             Arc::new(move || {
                 inputs
                     .profiles()
                     .into_iter()
-                    .map(|(id, p)| klight_api::InputProfileInfo {
-                        origin: match inputs.profile_origin(&id) {
-                            klight_input::ProfileOrigin::Qlcplus => {
-                                klight_api::InputProfileOrigin::Qlcplus
-                            }
-                            klight_input::ProfileOrigin::Builtin => {
-                                klight_api::InputProfileOrigin::Builtin
-                            }
-                            klight_input::ProfileOrigin::User => {
-                                klight_api::InputProfileOrigin::User
-                            }
-                        },
-                        source: p.source,
-                        tested_on_hardware: p.tested_on_hardware,
-                        id,
-                        name: p.name,
-                        default_active: p.default_active,
-                        behaviors: p
-                            .behaviors
-                            .into_iter()
-                            .map(|b| klight_api::LedBehaviorInfo {
-                                channel: b.channel,
-                                label: b.label,
-                            })
-                            .collect(),
+                    .map(|(id, p)| {
+                        let origin = inputs.profile_origin(&id);
+                        profiles::profile_info(id, p, origin)
                     })
                     .collect()
             })

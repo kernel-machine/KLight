@@ -203,6 +203,51 @@ pub struct InputProfileInfo {
     pub tested_on_hardware: bool,
 }
 
+/// A color of a palette profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ProfileColorDraft {
+    /// Value the controller takes (note velocity or controller value), 0..=127.
+    pub value: u8,
+    /// `#rrggbb`: what the LED shows for `value`.
+    pub color: String,
+}
+
+/// How a profile sets the color of an LED.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProfileKindDraft {
+    None,
+    OnOff { on: u8, off: u8 },
+    Palette { colors: Vec<ProfileColorDraft> },
+    RgbSysex { template: String, max: u8 },
+}
+
+/// A control with a plain on/off LED.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SimpleLedDraft {
+    /// `true` for a note, `false` for a controller number.
+    pub note: bool,
+    pub index: u8,
+    pub on: u8,
+}
+
+/// A profile as the UI sends it (`PUT /api/input-profiles/user/{id}`). The
+/// engine checks it exactly like a profile file (SPEC §10.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct InputProfileDraft {
+    pub name: String,
+    pub source: Option<String>,
+    pub tested_on_hardware: bool,
+    #[serde(flatten)]
+    pub kind: ProfileKindDraft,
+    pub simple_leds: Vec<SimpleLedDraft>,
+    pub inactive_brightness: f32,
+}
+
 /// A serial port that may be a DMX interface (`GET /api/ports`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
