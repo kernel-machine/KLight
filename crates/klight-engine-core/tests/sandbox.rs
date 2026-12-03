@@ -382,10 +382,7 @@ fn the_patch_the_universes_and_the_clock_belong_to_the_live() {
         Command::SetBpm { bpm: 90.0 },
         Command::TapTempo,
         Command::StopAll,
-        Command::SetMode {
-            mode: OperatingMode::Show,
-            pin: None,
-        },
+        Command::SetSandboxOpen { open: false },
         Command::LoadShow {
             show: Box::new(Show::new("other")),
         },
@@ -688,4 +685,36 @@ fn a_saved_log_reopens_the_sandbox_and_a_stale_one_is_refused() {
     };
     let (at, _) = Sandbox::reopen(&other, 0, &stale).err().unwrap();
     assert_eq!(at, 1);
+}
+
+#[test]
+fn the_sandbox_switches_between_editing_and_testing_without_touching_the_live() {
+    let e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(&mut sb, &e, new_scene(10));
+    // Testing: Show mode, where edits are locked, as on the live.
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetMode {
+            mode: OperatingMode::Show,
+            pin: None,
+        },
+    );
+    assert_eq!(
+        user_err(&mut sb, &e, new_scene(11)),
+        CommandError::ShowModeLocked
+    );
+    user_ok(&mut sb, &e, Command::StartFunction { id: FunctionId(10) });
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetMode {
+            mode: OperatingMode::Design,
+            pin: None,
+        },
+    );
+    user_ok(&mut sb, &e, new_scene(11));
+    assert_eq!(sb.log().commands, vec![new_scene(10), new_scene(11)]);
+    assert_eq!(e.snapshot().state.mode, OperatingMode::Show);
 }

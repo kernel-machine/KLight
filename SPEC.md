@@ -937,6 +937,12 @@ mappings as in Design mode, and sees the result only in the visualizers.
   the universes are read-only. Console widgets bound to a function active on
   the live are disabled in the sandbox. If the live starts a function the
   sandbox has changed, the commit is refused while it runs, naming it.
+- **Not in the sandbox**: the show settings, areas and their calibrations and
+  loading another show (all of the patch's kind) are refused like the patch;
+  the musical clock (tempo source, tap, BPM) follows the live and *Stop all*
+  would stop what the live plays, so they are refused too. The sandbox has its
+  own Design/Show switch: Design to edit, Show to test (the live is not
+  touched either way).
 - **Preview and highlight** (§8.2, §13) reach only the sandbox engine, never the
   stage.
 - **Virtual console on screen** acts on the sandbox: its buttons and faders

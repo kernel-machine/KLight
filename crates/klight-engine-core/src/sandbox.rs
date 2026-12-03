@@ -239,9 +239,11 @@ pub fn check_user_command(
         | Command::DeleteArea { .. }
         | Command::SetAreaCalibration { .. }
         | Command::CalibrateAreaEdge { .. } => Err(unavailable("the patch and the universes")),
-        Command::SetMode { .. }
-        | Command::SetSandboxOpen { .. }
-        | Command::CommitSandbox { .. } => Err(unavailable("the operating mode")),
+        // The sandbox switches between editing (Design) and testing (Show) on
+        // its own: that never touches the live.
+        Command::SetSandboxOpen { .. } | Command::CommitSandbox { .. } => {
+            Err(unavailable("opening or handing over a sandbox"))
+        }
         Command::TapTempo
         | Command::SetBpm { .. }
         | Command::SetTempoSource { .. }
