@@ -4,6 +4,7 @@
   import { app, pref, run, setPref } from '../lib/app.svelte';
   import { FUNCTION_CATEGORIES, foldersIn as foldersOf, functionsIn as functionsOf, nextId } from '../lib/show';
   import FunctionIcon from './FunctionIcon.svelte';
+  import { functionLocked } from '../lib/sandbox';
   import type { Function as Fn, FunctionCategory, FunctionFolder } from '../lib/protocol';
 
   let {
@@ -125,10 +126,13 @@
     <span class="dot" class:on={active.has(f.id)}></span>
     <FunctionIcon {f} />
     <span class="name">{f.name}</span>
+    {#if functionLocked(app.sandbox, f.id)}
+      <span class="lock" title="Playing on the live: read-only in the sandbox (you can duplicate it)" aria-label="Read-only in the sandbox">🔒</span>
+    {/if}
     {#if active.has(f.id)}
-      <button class="primary small" onclick={(e) => { e.stopPropagation(); run({ type: 'stop_function', id: f.id }); }}>Stop</button>
+      <button class="primary small" disabled={functionLocked(app.sandbox, f.id)} onclick={(e) => { e.stopPropagation(); run({ type: 'stop_function', id: f.id }); }}>Stop</button>
     {:else}
-      <button class="small" onclick={(e) => { e.stopPropagation(); run({ type: 'start_function', id: f.id }); }}>Start</button>
+      <button class="small" disabled={functionLocked(app.sandbox, f.id)} onclick={(e) => { e.stopPropagation(); run({ type: 'start_function', id: f.id }); }}>Start</button>
     {/if}
   </div>
 {/snippet}
@@ -236,6 +240,7 @@
   .head { background: var(--panel-2); border-top: none; }
   .row-item.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
   .fn.sel { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  .lock { font-size: 11px; opacity: 0.8; }
   .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .caret { width: 14px; color: var(--muted); }
   .count { font-size: 12px; }

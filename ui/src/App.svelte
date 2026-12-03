@@ -5,6 +5,7 @@
   import MasterBar from './components/MasterBar.svelte';
   import Monitor from './components/Monitor.svelte';
   import Notices from './components/Notices.svelte';
+  import SandboxBanner from './components/SandboxBanner.svelte';
   import Fixtures from './screens/Fixtures.svelte';
   import Fx from './screens/Fx.svelte';
   import VirtualConsole from './screens/VirtualConsole.svelte';
@@ -69,6 +70,7 @@
       <button onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')} title="Theme">◐</button>
     </div>
   </header>
+  <SandboxBanner />
   <div class="body">
   <main>
     {#if !app.s.show}
@@ -97,7 +99,7 @@
 </div>
 
 <style>
-  .shell { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+  .shell { display: grid; grid-template-rows: auto auto 1fr auto; height: 100%; }
   .body { display: flex; min-height: 0; }
   header { display: flex; align-items: center; gap: 16px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
   .brand { font-weight: 800; letter-spacing: 0.5px; font-size: 18px; }

@@ -6,6 +6,7 @@
   import { selection } from '../lib/vcSelection.svelte';
   import { mappingsOfWidget } from '../lib/inputs';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
+  import { widgetLocked } from '../lib/sandbox';
   import { padFromFocus, knobFromZoom, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
 
   let {
@@ -25,6 +26,8 @@
   } = $props();
 
   const p = $derived(widget.props);
+  // Bound to a function that plays on the live: disabled in the sandbox (SPEC §8.5).
+  const locked = $derived(widgetLocked(app.sandbox, widget.id));
   // Map mode: how many mappings this widget has (shown when there is at least one).
   const mapped = $derived(app.mapMode && design ? mappingsOfWidget(app.s.show?.input_mappings ?? [], widget.id).length : 0);
   const active = $derived(app.s.runtime?.state.active.find((a) => a.id === widget.function));
@@ -248,6 +251,10 @@
   class:learning={app.learningWidget === widget.id}
   data-widget-id={widget.id}
   class:on={isOn}
+  class:locked
+  class:design
+  title={locked ? 'Playing on the live: read-only in the sandbox' : undefined}
+  aria-disabled={locked || undefined}
   class:blink={blinks}
   class:taken
   class:beat={beat.on}
@@ -417,6 +424,9 @@
   .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
   /* Round badge under the value; always there, active only while the fader holds its channels. */
   .release { flex: none; margin-bottom: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
+  /* Testing in the sandbox: what plays on the live cannot be pressed or moved. */
+  .w.locked:not(.design) { pointer-events: none; opacity: 0.45; filter: grayscale(0.7); }
+  .w.locked.design { opacity: 0.6; }
   .release:disabled { border-color: var(--border); color: var(--muted); opacity: 0.45; cursor: default; }
   .release:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 25%, var(--panel)); border-color: var(--warn); }
   .label { font-size: 12px; padding: 2px 4px; text-align: center; }
