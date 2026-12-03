@@ -55,7 +55,12 @@ pub fn profile_info(id: String, p: ControllerProfile, origin: ProfileOrigin) -> 
 pub fn preview(request: ProfilePreviewRequest) -> Result<Vec<u8>, String> {
     let color = Rgb8::parse_hex(&request.color)
         .ok_or_else(|| format!("invalid color {:?}, expected #rrggbb", request.color))?;
-    let value = serde_json::to_value(&request.draft).map_err(|e| e.to_string())?;
+    // The wizard tries colors before the profile has a name; a saved one needs it.
+    let mut draft = request.draft;
+    if draft.name.trim().is_empty() {
+        draft.name = "Preview".to_owned();
+    }
+    let value = serde_json::to_value(&draft).map_err(|e| e.to_string())?;
     let profile = ControllerProfile::from_json(value).map_err(|e| e.to_string())?;
     let bytes = match request.state {
         ProfilePreviewState::Active => {
@@ -166,6 +171,30 @@ mod tests {
             ..request(ProfilePreviewState::Active, "#ff0000")
         };
         assert!(preview(broken).is_err());
+    }
+
+    /// The wizard previews colors before the user has named the profile.
+    #[test]
+    fn a_draft_without_a_name_still_previews() {
+        use klight_model::input_map::InputMessage;
+        let mut d = draft(ProfileKindDraft::RgbSysex {
+            template: "F0 7D {index} {r} {g} {b} F7".into(),
+            max: 127,
+        });
+        d.name = "  ".into();
+        let request = ProfilePreviewRequest {
+            draft: d,
+            message: InputMessage::MidiNote {
+                channel: 0,
+                note: 11,
+            },
+            state: ProfilePreviewState::Active,
+            color: "#ff0000".into(),
+        };
+        assert_eq!(
+            preview(request).unwrap(),
+            vec![0xF0, 0x7D, 11, 127, 0, 0, 0xF7]
+        );
     }
 
     /// The protocol's draft must stay readable as a controller profile.
