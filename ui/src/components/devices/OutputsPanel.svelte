@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, run } from '../../lib/app.svelte';
-  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText, openDmxMaxHz, openDmxRefreshFromText } from '../../lib/core';
+  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText, openDmxDefaultHz, openDmxMaxHz, openDmxRefreshFromText } from '../../lib/core';
   import type { ArtNetNodeInfo, OutputAssignment, OutputKind, SerialPortInfo, Universe } from '../../lib/protocol';
 
   const show = $derived(app.s.show!);
@@ -179,9 +179,9 @@
       {#if u.output?.kind === 'OpenDmx'}
         <label class="muted detail">
           Refresh rate
-          <input type="number" aria-label="Refresh rate of universe {u.id}" placeholder="max" value={u.output.refresh_hz ?? ''} min="1" max={openDmxMaxHz()} step="1" disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => setRefresh(u, e.currentTarget)} />
+          <input type="number" aria-label="Refresh rate of universe {u.id}" placeholder={String(openDmxDefaultHz())} value={u.output.refresh_hz ?? ''} min="1" max={openDmxMaxHz()} step="1" disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => setRefresh(u, e.currentTarget)} />
           Hz
-          {#if u.output.refresh_hz == null}<span>(default: the fastest, {openDmxMaxHz()} Hz)</span>{/if}
+          {#if u.output.refresh_hz == null}<span>(default: {openDmxDefaultHz()} Hz, at most {openDmxMaxHz()})</span>{/if}
         </label>
       {/if}
       {#if u.output?.kind === 'EnttecProMk2'}

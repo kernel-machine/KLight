@@ -944,12 +944,19 @@ trait OutputDriver: Send {
 - FTDI chip without intelligence: the PC generates break, MAB and frame.
 - 250000 baud, 8N2. Break ≥ 88 µs, MAB ≥ 8 µs, then start code + 512 channels.
 - Dedicated high-priority thread; timing measured and exposed.
+- A frame is on the wire for 513 × 44 µs after its data starts; the driver
+  never starts the next break before that time (plus a margin for the USB
+  latency) has passed. The end of a write or a flush does not tell: the FTDI
+  chip may still be sending bytes from its buffer, and a break over them
+  shifts the next frame by one or more slots (a fixture then reads one
+  channel's value in the next: e.g. a dimmer value in a strobe channel).
 - If the engine stops, the output stops: show it in the UI
   ("no hardware buffer" badge).
 - Refresh rate: `refresh_hz` in the assignment, 1..=43 frames per second (a frame
-  takes ~23 ms, so 43 Hz is the fastest). Left out, it is the fastest. A value
-  outside the range is refused, never clamped. A lower rate spends less CPU and
-  leaves the break and MAB timing less exposed to the scheduler.
+  takes ~23 ms, so 43 Hz is the fastest). Left out, it is **30 Hz** (as in
+  QLC+). A value outside the range is refused, never clamped. A lower rate
+  spends less CPU and leaves the break and MAB timing less exposed to the
+  scheduler.
 
 ### 9.3 Fake driver
 `FakeOutput` that records all frames with timestamps and can simulate errors
