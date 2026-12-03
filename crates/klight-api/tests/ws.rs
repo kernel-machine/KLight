@@ -695,10 +695,15 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
         1,
         "not in the sandbox"
     );
-    assert!(
-        live_shared.snapshot.load().state.blackout,
-        "the live is in blackout"
-    );
+    // The ack leaves when the command is applied; the snapshot is published
+    // at the end of that same tick, so it may land a moment later.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !live_shared.snapshot.load().state.blackout {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the live is in blackout");
     send_text(
         &mut b,
         r#"{"type":"command","id":8,"command":{"type":"set_grand_master","level":0.5}}"#,
