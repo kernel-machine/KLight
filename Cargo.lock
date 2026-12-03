@@ -760,6 +760,8 @@ dependencies = [
  "klight-model",
  "proptest",
  "quick-xml",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 

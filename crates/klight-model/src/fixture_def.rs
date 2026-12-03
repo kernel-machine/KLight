@@ -292,6 +292,38 @@ impl FixtureDefinition {
     }
 }
 
+/// How serious a problem found in a definition is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum IssueSeverity {
+    /// The definition must not be saved or loaded.
+    Error,
+    /// Allowed, but something will not work as the user probably expects.
+    Warning,
+}
+
+/// A problem found by `klight_fixtures::check_definition`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct DefinitionIssue {
+    pub severity: IssueSeverity,
+    /// Where the problem is, as a path the editor can point to:
+    /// `manufacturer`, `channels[2].capabilities[1]`, `modes[0].heads[3]`,
+    /// `physical.pan_max_deg`...
+    pub field: String,
+    pub message: String,
+}
+
+/// A ready-made set of capabilities for a channel attribute.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct CapabilityPreset {
+    pub id: String,
+    pub label: String,
+    pub capabilities: Vec<Capability>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

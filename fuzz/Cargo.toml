@@ -19,6 +19,12 @@ klight-input = { path = "../crates/klight-input", default-features = false }
 members = ["."]
 
 [[bin]]
+name = "user_definition"
+path = "fuzz_targets/user_definition.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "qxf"
 path = "fuzz_targets/qxf.rs"
 test = false
