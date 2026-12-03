@@ -122,6 +122,26 @@ Blackout and grand master are always at the top; the DMX monitor can be opened
 from any screen. The bottom bar shows output status, controllers, jitter, last
 save, connected clients, mode, BPM and the tempo source.
 
+## Shows and recovery
+
+Open **Show…** to create a new show, open one by its full file path, save a
+copy under another name, or import a JSON show file. Imported shows are
+migrated to the current schema and saved as a new copy; **Export current
+show** downloads a portable JSON file. The recent list is local to this
+browser. The status bar shows the active show name and file path.
+
+Switching shows asks for confirmation if Show mode is active, a function is
+running, or an output is live. A confirmed switch returns the console to
+Design mode before loading the new show. File and permission errors are
+reported in the interface.
+
+Each save keeps rotating backups beside the show in `<name>.klight.json.backups`.
+The Show… window lists their dates and sizes. **Restore as copy** writes the
+selected version to a new path and leaves the current file untouched. If a
+show file is damaged, KLight loads the newest valid backup and displays a
+recovery notice with the backup date and the reason the main file could not be
+read.
+
 ## Stage: the plan and the 3D view
 
 The Monitor window has two views of the stage besides the DMX channels: the

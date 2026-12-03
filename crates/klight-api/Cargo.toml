@@ -14,6 +14,7 @@ ts = ["dep:ts-rs", "klight-model/ts"]
 [dependencies]
 klight-model.workspace = true
 klight-engine-core.workspace = true
+klight-persist.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

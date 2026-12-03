@@ -128,6 +128,46 @@ pub fn backup_dir(path: &Path) -> PathBuf {
     path.with_file_name(format!("{name}.backups"))
 }
 
+/// Path of the small pointer used by the supervisor to reopen a Save As show
+/// after restarting the engine.
+pub fn active_show_path_file(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "show".into());
+    path.with_file_name(format!("{name}.active"))
+}
+
+pub fn save_active_show_path(base: &Path, active: &Path) -> Result<(), PersistError> {
+    write_atomic(
+        &active_show_path_file(base),
+        active.to_string_lossy().as_bytes(),
+    )
+}
+
+pub fn load_active_show_path(base: &Path) -> Result<Option<PathBuf>, PersistError> {
+    let pointer = active_show_path_file(base);
+    match fs::metadata(&pointer) {
+        Ok(metadata) if metadata.len() > 4096 => {
+            return Err(PersistError::TooLarge(metadata.len()))
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(PersistError::Io {
+                path: pointer,
+                source: error,
+            })
+        }
+    }
+    let bytes = read_limited(&pointer)?;
+    let path = String::from_utf8(bytes).map_err(|error| PersistError::Json(error.to_string()))?;
+    if path.trim().is_empty() {
+        return Err(PersistError::Json("active show path is empty".into()));
+    }
+    Ok(Some(PathBuf::from(path)))
+}
+
 fn backup_path(path: &Path, n: usize) -> PathBuf {
     backup_dir(path).join(format!("{n:03}.json"))
 }
