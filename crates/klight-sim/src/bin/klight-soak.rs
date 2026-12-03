@@ -24,8 +24,9 @@
 //! sleeps / computes for N ms, to check the soak fails as it must.
 //!
 //! `--sandbox`: a sandbox is open for the whole run and in use (SPEC §8.5): it
-//! follows the live and its user starts, edits and stops functions, while the
-//! live is judged as always.
+//! follows the live and its user starts, edits and stops functions, and every
+//! 20 s hands a burst of 300 edits over to the live with a commit, while the
+//! live is judged as always (the commit is on its tick).
 //!
 //! `cargo run -p klight-sim --release --bin klight-soak -- --minutes 30`
 //! (CI: 30 minutes on pull requests, 24-48 h nightly.)
@@ -70,6 +71,9 @@ struct SandboxRun {
     restarts: u64,
     /// Commands the sandbox refused that the live had accepted.
     divergences: u64,
+    /// Commits handed to the live, and those whose edits did not arrive.
+    commits: u64,
+    commit_failures: u64,
 }
 
 /// A sandbox open and in use (SPEC §8.5), on its own thread: it follows the
@@ -77,6 +81,7 @@ struct SandboxRun {
 /// seconds. The live is judged as always.
 fn spawn_sandbox(
     taps: crossbeam_channel::Sender<TapRequest>,
+    commands: crossbeam_channel::Sender<CommandEnvelope>,
     clock: Arc<dyn Clock>,
     stop: Arc<std::sync::atomic::AtomicBool>,
 ) -> std::thread::JoinHandle<Result<SandboxRun, String>> {
@@ -153,6 +158,40 @@ fn spawn_sandbox(
                 if user(&mut sandbox, now, command).result.is_ok() && edit {
                     run.edits += 1;
                 }
+            }
+            // Every 20 s the work is handed over: a burst of edits, the commit
+            // on the live (judged like everything else), and a new sandbox on
+            // the result, which must hold what was committed.
+            if run.passes.is_multiple_of(880) {
+                for i in 0..300u32 {
+                    let f = scene(200 + i, vec![explicit(fixture(RGB), intensity(0.25))], 100);
+                    if user(&mut sandbox, now, Command::SetFunction { function: f })
+                        .result
+                        .is_ok()
+                    {
+                        run.edits += 1;
+                    }
+                }
+                let envelope = CommandEnvelope {
+                    id: 1_000_000 + run.passes,
+                    source: CommandSource::Internal,
+                    command: sandbox.commit_command(),
+                };
+                if commands.send(envelope).is_err() {
+                    return Err("the live stopped taking commands".into());
+                }
+                // The live applies it at its next tick; the tap limit needs
+                // a moment between copies too.
+                std::thread::sleep(Duration::from_millis(400));
+                let (again, rx) = follow()?;
+                run.commits += 1;
+                if again.engine().show().function(FunctionId(499)).is_none() {
+                    run.commit_failures += 1;
+                    eprintln!("the commit did not reach the live");
+                }
+                sandbox = again;
+                mirror_rx = rx;
+                continue;
             }
             sandbox.tick(now);
             if let Some(left) = Duration::from_micros(22_727).checked_sub(started.elapsed()) {
@@ -388,7 +427,8 @@ fn main() {
     let start = Instant::now();
     let recorder = factory.recorder("soak");
     let sandbox_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let sandbox = with_sandbox.then(|| spawn_sandbox(tap_tx, clock.clone(), sandbox_stop.clone()));
+    let sandbox = with_sandbox
+        .then(|| spawn_sandbox(tap_tx, tx.clone(), clock.clone(), sandbox_stop.clone()));
     let witness = match Witness::spawn(clock.clone(), 1_000, 1_000) {
         Ok(w) => w,
         Err(e) => {
@@ -499,13 +539,17 @@ fn main() {
         match handle.join() {
             Ok(Ok(run)) => {
                 println!(
-                    "sandbox open the whole run: {} passes, {} edits, {} restarts",
-                    run.passes, run.edits, run.restarts
+                    "sandbox open the whole run: {} passes, {} edits, {} commits, {} restarts",
+                    run.passes, run.edits, run.commits, run.restarts
                 );
-                if run.edits == 0 || run.restarts > 0 || run.divergences > 0 {
+                if run.edits == 0
+                    || run.restarts > 0
+                    || run.divergences > 0
+                    || run.commit_failures > 0
+                {
                     failures.push(format!(
-                        "sandbox: {} edits, {} restarts and {} refused mirrors (it must follow the live and be used)",
-                        run.edits, run.restarts, run.divergences
+                        "sandbox: {} edits, {} restarts, {} refused mirrors and {} lost commits (it must follow the live, be used and commit)",
+                        run.edits, run.restarts, run.divergences, run.commit_failures
                     ));
                 }
             }
