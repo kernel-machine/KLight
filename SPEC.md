@@ -220,6 +220,36 @@ layout (§7.8), project settings. It has a `schema_version` field.
   color wheel, gobo, shutter/strobe, etc.), modes, multiple heads, physical
   ranges (pan/tilt degrees), named capabilities (color wheel slots with their
   color, gobos, prism, strobe ranges).
+- **User definitions** are our own format: the serialized `FixtureDefinition`
+  as JSON with a `format_version` field (not `.qxf`, so that what the model
+  gains later is not lost). They are files of the **user fixtures directory**
+  (`--user-fixtures`; the desktop app uses `fixtures/` in its data directory).
+  The id of a file is 1 to 64 characters of `a-z`, `0-9` and `-`, derived from
+  manufacturer + model, never a path.
+- **Sources and precedence** for the same manufacturer/model key:
+  **user > builtin (`fixtures/`) > qlcplus** (an Open Fixture Library source,
+  if added, goes between builtin and qlcplus). The patch dialog shows the
+  source of each definition. Editing a QLC+ definition saves a user copy with
+  the same key, which overrides it; the original stays untouched and deleting
+  the copy brings it back.
+- **Check** (`check_definition`, pure, in `klight-fixtures`, exposed through
+  `klight-wasm`): *errors* refuse the save (no modes or channels; empty
+  manufacturer or model; duplicate channel names; mode or head indices out of
+  range; a channel twice in a mode; a mode over 512 channels; overlapping
+  capability ranges; `min > max`; a fine channel in a mode without the coarse
+  channel of the same attribute); *warnings* allow it (gaps between capability
+  ranges; pan/tilt channels with a range of 0 degrees; a color wheel slot
+  without color; strobe ranges without Hz; heads that do not cover the color
+  channels of a multi-cell mode). The same check runs when the engine loads a
+  user file: a file that fails is rejected with the reason, never half-loaded.
+- **Editing helpers**, also pure: repeat a channel group N times as heads, add
+  the fine channel of a channel, capability presets per attribute.
+- **`.qxf` writer** in `klight-fixtures` for export; parse → write → parse
+  gives the same definition (tested over the whole QLC+ library).
+- Saving a user definition **never changes an open show**: the show keeps its
+  own copy. The editor offers "Update this show's copy"
+  (`Command::ImportDefinition`, one undo step), never run on its own; the
+  patch checks report what a changed footprint breaks, nothing is moved.
 
 ### 7.4 Abstract attributes, intentions and palettes
 Principle: the user expresses **intentions** ("this group red", "these heads
@@ -1349,6 +1379,14 @@ same press and release.
 - The API server must never block the tick loop: it communicates only
   through queues and snapshots.
 - The engine also serves the static files of the web UI for remote clients.
+- **Fixture library** over HTTP: `GET /api/library` (every client; each entry
+  carries its source `user | builtin | qlcplus`), `GET /api/library/definition`,
+  `GET /api/library/qxf?key=` (export of any source), `PUT /api/library/user/{id}`
+  (a structured definition, checked like a file, written atomically, the
+  library updated at once; a refused definition is a 400 with the issues and
+  nothing is written), `DELETE /api/library/user/{id}`. Only the local
+  full-permission client may save or delete (the files belong to the machine,
+  like show management); every client may read.
 
 ---
 
@@ -1514,6 +1552,19 @@ controller groups of the Devices screen are open) stay in the
 client, and so do the selection and the clipboard of the console. The current page of
 a frame is not one: it belongs to the core (§7.6).
 
+### 13.1 Fixture editor
+Opened from the patch dialog ("New fixture…", "Edit a copy…") and from
+Settings. The core owns the model and the checks (§7.3); the UI only edits.
+Steps: **identity** (manufacturer, model, kind; start from blank, a library
+copy or an imported `.qxf`); **channels** (name, attribute, coarse/fine,
+default; capabilities as a 0–255 range bar with typed ranges and presets);
+**modes** (channel order, heads with "repeat as N heads", optional physical
+override, live footprint); **physical** (pan/tilt and zoom range, body size,
+with the hint of the check); **save** (errors block the button and point to
+the field, warnings are listed but allowed). Export as `.qxf` with a note on
+contributing it to QLC+. "Update this show's copy" appears when the open show
+uses the same key.
+
 ---
 
 ## 14. Test strategy
@@ -1649,5 +1700,8 @@ To be confirmed with the project owner before the indicated milestone:
   feature `link`, on by default, builds them.
 - ~~UI framework~~ — decided: Svelte + TypeScript, with the core's pure
   functions shared through WebAssembly (`klight-wasm`) instead of a Rust UI.
+- ~~Fixture editor~~ — decided: user definitions are the JSON of
+  `FixtureDefinition` (not `.qxf`); Open Fixture Library JSON export and the
+  "test on the lights" step (preview layer, §8.2) are follow-ups.
 - JSON vs SQLite show file: JSON proposed (before M2).
 - Initial list of MIDI controllers to support with a profile (before M5).
