@@ -1250,6 +1250,11 @@ Always visible:
 - **Sync** (§8.4), below *Tap* in the same bar: shown while an external tempo
   source is chosen, enabled while it is suspended.
 - **DMX monitor** (channels per universe) that can be opened from any screen.
+  In the desktop app it opens in a window of its own (to move to a second
+  screen), with an **Always on top** switch that keeps it above every other
+  window; in a browser it is the floating panel. The shell gives the UI
+  nothing else: two commands (open the monitor window, keep it on top),
+  reachable only from the local engine's address.
 
 The scene editor is laid out in the order of the work: a header (name; a
 **test** group with Start/Stop and the live preview; the rarely used actions —

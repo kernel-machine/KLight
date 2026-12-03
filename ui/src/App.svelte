@@ -4,6 +4,7 @@
   import StatusBar from './components/StatusBar.svelte';
   import MasterBar from './components/MasterBar.svelte';
   import Monitor from './components/Monitor.svelte';
+  import { openMonitorWindow } from './lib/desktop';
   import Notices from './components/Notices.svelte';
   import ShowManager from './components/ShowManager.svelte';
   import Fixtures from './screens/Fixtures.svelte';
@@ -21,6 +22,13 @@
   ] as const;
 
   let monitor = $state(false);
+  // In the desktop app the monitor is a window of its own (and the button
+  // brings it to the front); anywhere else, or if the app refuses, it is the
+  // floating panel.
+  async function toggleMonitor() {
+    if (!monitor && (await openMonitorWindow())) return;
+    monitor = !monitor;
+  }
   let showManager = $state(false);
   let theme = $state(pref<'dark' | 'light'>('theme', 'dark'));
 
@@ -68,7 +76,7 @@
       <button disabled={!editing || !app.s.runtime?.undo_depth} title="Undo the last change to the show" onclick={() => run({ type: 'undo' })}>↶ Undo</button>
       <button disabled={!editing || !app.s.runtime?.redo_depth} title="Redo the change just undone" onclick={() => run({ type: 'redo' })}>↷ Redo</button>
       <button onclick={() => (showManager = true)}>Show…</button>
-      <button onclick={() => (monitor = !monitor)} class:active={monitor} title="DMX channels and the 2D stage view">Monitor</button>
+      <button onclick={toggleMonitor} class:active={monitor} title="DMX channels and the 2D and 3D stage views">Monitor</button>
       <button onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')} title="Theme">◐</button>
     </div>
   </header>

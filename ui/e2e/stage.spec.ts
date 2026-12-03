@@ -207,3 +207,45 @@ test('the 3D camera is where it was left when the view is opened again', async (
   await page.waitForTimeout(500);
   expect(await where()).toEqual(top);
 });
+
+test('the monitor window shows only the monitor, and in a browser it has no desktop controls', async ({ page }) => {
+  await page.goto('/?view=monitor');
+  await expect(page.getByRole('tab', { name: 'DMX monitor' })).toBeVisible();
+  await page.getByRole('tab', { name: '2D view' }).click();
+  await expect(page.getByRole('tab', { name: '2D view' })).toHaveAttribute('aria-selected', 'true');
+  // No screens, no status bar, and nothing that only the desktop app can do.
+  await expect(page.getByRole('button', { name: 'Fixtures', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Always on top')).toHaveCount(0);
+});
+
+test('in the desktop app the Monitor button opens a window, which can be kept on top', async ({ page }) => {
+  // Stands in for the shell: records what the page asks of it.
+  await page.addInitScript(() => {
+    const calls: Array<[string, unknown]> = [];
+    (window as unknown as Record<string, unknown>).__calls = calls;
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+      invoke: async (command: string, args?: unknown) => {
+        calls.push([command, args]);
+      },
+    };
+  });
+  const calls = () => page.evaluate(() => (window as unknown as { __calls: Array<[string, unknown]> }).__calls);
+
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  expect((await calls()).map((c) => c[0])).toEqual(['open_monitor_window']);
+  // The window is the shell's: no floating panel in this page.
+  await expect(page.getByRole('tab', { name: 'DMX monitor' })).toHaveCount(0);
+
+  // The window itself: the choice is sent, and remembered.
+  await page.goto('/?view=monitor');
+  const top = page.getByLabel('Always on top');
+  await top.check();
+  await expect.poll(async () => (await calls()).at(-1)).toEqual(['set_monitor_always_on_top', { on: true }]);
+  await page.reload();
+  await expect(page.getByLabel('Always on top')).toBeChecked();
+  await expect.poll(async () => (await calls()).at(-1)).toEqual(['set_monitor_always_on_top', { on: true }]);
+  await page.getByLabel('Always on top').uncheck();
+  await expect.poll(async () => (await calls()).at(-1)).toEqual(['set_monitor_always_on_top', { on: false }]);
+});
