@@ -50,6 +50,36 @@ async function showChannels(page: Page) {
   await page.getByRole('tab', { name: 'DMX channels' }).click();
 }
 
+test('FX function list scrolls without scrolling the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+
+  for (let i = 0; i < 24; i++) {
+    await page.getByRole('button', { name: 'New Scene', exact: true }).click();
+    await expect(page.locator('.fx .fn')).toHaveCount(i + 1);
+  }
+
+  // Return with no function selected, so the editor itself does not need to scroll.
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+
+  const sidebar = page.locator('.fx .list');
+  await expect.poll(() =>
+    sidebar.evaluate((el) => el.scrollHeight > el.clientHeight),
+  ).toBe(true);
+  await expect.poll(() =>
+    page.locator('main').evaluate((el) => el.scrollHeight <= el.clientHeight),
+  ).toBe(true);
+
+  await sidebar.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect.poll(() =>
+    sidebar.evaluate((el) => el.scrollTop > 0),
+  ).toBe(true);
+  await expect(page.locator('main')).toHaveJSProperty('scrollTop', 0);
+});
+
 /** Chooses what the next values of the scene go to: one group or one fixture. */
 async function applyTo(page: Page, chip: string) {
   const to = page.getByRole('group', { name: 'Apply to' });
