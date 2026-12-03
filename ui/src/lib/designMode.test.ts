@@ -16,21 +16,21 @@ describe('entering Design mode', () => {
   it('asks nothing when the engine needs no PIN', async () => {
     const send = engine(null);
     const ask = vi.fn(() => '1234');
-    await enterDesignMode(send, ask);
+    await expect(enterDesignMode(send, ask)).resolves.toBe(true);
     expect(ask).not.toHaveBeenCalled();
     expect(send.mock.calls).toEqual([[{ type: 'set_mode', mode: 'Design', pin: null }]]);
   });
 
   it('asks for the PIN the engine needs', async () => {
     const send = engine('1234');
-    await enterDesignMode(send, () => '1234');
+    await expect(enterDesignMode(send, () => '1234')).resolves.toBe(true);
     expect(send).toHaveBeenLastCalledWith({ type: 'set_mode', mode: 'Design', pin: '1234' });
     await expect(enterDesignMode(send, () => '0000')).rejects.toThrow('Wrong PIN');
   });
 
   it('gives up quietly when the question is cancelled', async () => {
     const send = engine('1234');
-    await enterDesignMode(send, () => null);
+    await expect(enterDesignMode(send, () => null)).resolves.toBe(false);
     expect(send).toHaveBeenCalledTimes(1);
   });
 

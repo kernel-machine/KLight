@@ -120,6 +120,8 @@ export class EngineClient {
   private closed = false;
   private dmxSubscription: number[] = [];
   private dmxWatchers = new Map<number, number>();
+  /** The rate each watcher asked for (null: every frame). */
+  private dmxRates = new Set<{ hz: number | null }>();
 
   constructor(
     private readonly url: string,
@@ -199,7 +201,7 @@ export class EngineClient {
     if (msg.type === 'welcome') {
       this.state.connection = 'connected';
       this.state.permission = msg.permission;
-      if (this.dmxSubscription.length) this.raw({ type: 'subscribe_dmx', universes: this.dmxSubscription });
+      if (this.dmxSubscription.length) this.sendDmxSubscription();
       this.emit();
       return;
     }
@@ -303,15 +305,20 @@ export class EngineClient {
   /**
    * Streams the DMX output of some universes until the returned function is
    * called. Several components can watch at the same time (monitor, scene
-   * preview, channel desk): the engine receives the union.
+   * preview, channel desk): the engine receives the union, at the fastest
+   * rate asked for. `maxRateHz` limits the frames per second sent to this
+   * client (the 3D view on a remote one); without it every frame is sent.
    */
-  watchDmx(universes: number[]): () => void {
+  watchDmx(universes: number[], maxRateHz?: number): () => void {
+    const rate = { hz: maxRateHz ?? null };
+    this.dmxRates.add(rate);
     for (const u of universes) this.dmxWatchers.set(u, (this.dmxWatchers.get(u) ?? 0) + 1);
     this.sendDmxSubscription();
     let done = false;
     return () => {
       if (done) return;
       done = true;
+      this.dmxRates.delete(rate);
       for (const u of universes) {
         const n = (this.dmxWatchers.get(u) ?? 1) - 1;
         if (n <= 0) this.dmxWatchers.delete(u);
@@ -323,7 +330,11 @@ export class EngineClient {
 
   private sendDmxSubscription() {
     this.dmxSubscription = [...this.dmxWatchers.keys()].sort((a, b) => a - b);
-    this.raw({ type: 'subscribe_dmx', universes: this.dmxSubscription });
+    // The fastest rate asked for; one watcher that wants every frame wins.
+    const rates = [...this.dmxRates];
+    const limited = rates.length > 0 && rates.every((r) => r.hz !== null);
+    const max_rate_hz = limited ? Math.max(...rates.map((r) => r.hz as number)) : null;
+    this.raw({ type: 'subscribe_dmx', universes: this.dmxSubscription, max_rate_hz });
   }
 
   /**

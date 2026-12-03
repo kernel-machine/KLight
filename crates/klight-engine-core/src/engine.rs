@@ -21,7 +21,7 @@ use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
     CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
     Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
-    SyncSource, Target, TimeValue, ValueSource, WidgetId, UNIVERSE_SIZE,
+    SyncSource, Target, TimeValue, UniverseId, ValueSource, WidgetId, UNIVERSE_SIZE,
 };
 use klight_model::{EffectOverride, EffectOverrides};
 
@@ -1222,7 +1222,7 @@ impl Engine {
                         universe.id.0
                     )));
                 }
-                check_output(universe.output.as_ref())?;
+                check_output(s, universe.id, universe.output.as_ref())?;
                 s.universes.push(universe);
                 Ok(Vec::new())
             }),
@@ -1279,7 +1279,7 @@ impl Engine {
                 Ok(Vec::new())
             }),
             Command::SetUniverseOutput { id, output } => self.edit(|s| {
-                check_output(output.as_ref())?;
+                check_output(s, id, output.as_ref())?;
                 let u = s
                     .universes
                     .iter_mut()
@@ -3078,14 +3078,30 @@ fn unbind(widgets: &mut [Widget], gone: &dyn Fn(&ChannelBinding) -> bool) {
     }
 }
 
-/// Refuses an assignment the driver could never use (SPEC §9.4), whichever
-/// command brings it into the show.
+/// Refuses an assignment the driver could never use (SPEC §9.4), or a Mk2
+/// output another universe already drives, whichever command brings it into
+/// the show.
 fn check_output(
+    show: &Show,
+    universe: UniverseId,
     output: Option<&klight_model::patch::OutputAssignment>,
 ) -> Result<(), CommandError> {
-    output
-        .map_or(Ok(()), |o| o.check())
-        .map_err(CommandError::invalid)
+    let Some(o) = output else {
+        return Ok(());
+    };
+    o.check().map_err(CommandError::invalid)?;
+    if let Some(other) = show
+        .universes
+        .iter()
+        .find(|u| u.id != universe && u.output.as_ref().is_some_and(|x| x.same_mk2_output(o)))
+    {
+        return Err(CommandError::invalid(format!(
+            "Mk2 output {} is already used by universe {}",
+            o.mk2_output(),
+            other.id.0
+        )));
+    }
+    Ok(())
 }
 
 fn check_palette(p: &Palette) -> Result<(), CommandError> {

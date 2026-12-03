@@ -7,13 +7,14 @@
   import StagePanel from './stage/StagePanel.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
-  type View = 'dmx' | 'stage';
+  type View = 'dmx' | 'stage' | 'stage3d';
   const saved = pref<View>('monitor.view', 'dmx');
-  let view = $state<View>(saved === 'stage' ? 'stage' : 'dmx');
+  let view = $state<View>(saved === 'stage' || saved === 'stage3d' ? saved : 'dmx');
   $effect(() => setPref('monitor.view', view));
   const views: Array<{ id: View; label: string }> = [
     { id: 'dmx', label: 'DMX monitor' },
     { id: 'stage', label: '2D view' },
+    { id: 'stage3d', label: '3D view' },
   ];
 </script>
 
@@ -27,11 +28,20 @@
   {/snippet}
   {#if view === 'dmx'}
     <DmxMonitor />
+  {:else if view === 'stage3d'}
+    <!-- three.js is fetched only when this view opens -->
+    {#await import('./stage/Stage3D.svelte') then m}
+      <m.default onfallback={() => (view = 'stage')} />
+    {:catch}
+      <p class="muted">The 3D view could not be loaded.</p>
+    {/await}
   {:else}
     <StagePanel />
   {/if}
 </FloatingPanel>
 
 <style>
-  .tabs { display: flex; gap: 4px; }
+  .tabs { display: flex; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+  .tabs button { border: none; background: none; padding: 4px 12px; font-weight: 600; color: var(--muted); }
+  .tabs button.active { background: var(--panel-2); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 </style>

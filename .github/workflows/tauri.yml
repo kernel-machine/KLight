@@ -1,0 +1,101 @@
+name: Desktop app
+
+# Builds the Tauri desktop app (UI + supervisor + engine in one installer) on
+# every platform, so that a change that breaks the packaging is seen in the PR.
+# It does not sign or publish anything; the installers are kept as artifacts.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "src-tauri/**"
+      - "ui/**"
+      - "crates/**"
+      - "scripts/**"
+      - "fixtures/**"
+      - "profiles/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/tauri.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: msi,nsis
+          - os: macos-latest
+            bundles: app
+          - os: ubuntu-latest
+            bundles: deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive # Ableton Link and Asio
+      - name: Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev libasound2-dev pkg-config \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            src-tauri -> target
+      # The two CLIs take minutes to compile: keep them between runs. Change
+      # the key when a version below changes.
+      - name: Cache the CLI tools
+        id: cli
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/bin/wasm-bindgen*
+            ~/.cargo/bin/cargo-tauri*
+          key: cli-${{ runner.os }}-wasm-bindgen-0.2.130-tauri-cli-2
+      - name: wasm-bindgen CLI (same version as the crate) and Tauri CLI
+        if: steps.cli.outputs.cache-hit != 'true'
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          cargo install tauri-cli --version "^2" --locked
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      # beforeBuildCommand (tauri.conf.json) fetches the QLC+ library, builds
+      # the UI and the engine and supervisor sidecars.
+      - name: Build the desktop app
+        shell: bash
+        run: cargo tauri build --bundles ${{ matrix.bundles }}
+        working-directory: src-tauri
+      # A .app is a folder of ~1800 files: upload it as one archive.
+      - name: Archive the macOS app
+        if: runner.os == 'macOS'
+        run: tar -czf KLight.app.tar.gz -C src-tauri/target/release/bundle/macos KLight.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: klight-desktop-${{ runner.os }}
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
+            KLight.app.tar.gz
+            src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 14

@@ -52,6 +52,7 @@ fn rig() -> Rig {
         address: None,
         artnet_universe: None,
         refresh_hz: None,
+        device_port: None,
     });
     show.universes.push(Universe {
         id: UniverseId(2),
@@ -63,6 +64,7 @@ fn rig() -> Rig {
             address: None,
             artnet_universe: None,
             refresh_hz: None,
+            device_port: None,
         }),
     });
     let mut dim2 = show.fixtures[0].clone();

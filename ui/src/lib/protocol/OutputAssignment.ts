@@ -23,4 +23,9 @@ artnet_universe: number | null,
  * Open DMX: frames per second the computer sends. `None` is the
  * fastest the format allows.
  */
-refresh_hz: number | null, };
+refresh_hz: number | null, 
+/**
+ * Enttec DMX USB Pro Mk2: which of the two DMX outputs of the device
+ * (1 or 2). `None` is output 1.
+ */
+device_port: number | null, };

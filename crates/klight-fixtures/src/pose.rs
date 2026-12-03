@@ -37,8 +37,8 @@ pub struct Pose {
     pub body_m: [f32; 3],
 }
 
-/// Distance between the cells of a multi-head fixture on the plan, in metres.
-const CELL_SPACING_M: f32 = 0.3;
+/// Distance between the cells of a multi-head fixture, in metres.
+pub const CELL_SPACING_M: f32 = 0.3;
 
 impl Pose {
     /// The forward axis of the head seen from above, `[x, y]`: where tilt
@@ -53,12 +53,20 @@ impl Pose {
     /// above, `[x, y]` in metres: the cells are spread along the width of
     /// the body (its right-hand axis).
     pub fn cell_offset_on_plan(&self, head: u16, heads: u16) -> [f32; 2] {
+        let [x, y, _] = self.cell_offset(head, heads);
+        [x, y]
+    }
+
+    /// Where cell `head` of `heads` is from the mounting point, in space
+    /// (`[x, y, z]` metres, stage axes): spread along the width of the body,
+    /// centred on the mounting point. Zero for a single head.
+    pub fn cell_offset(&self, head: u16, heads: u16) -> [f32; 3] {
         if heads <= 1 {
-            return [0.0, 0.0];
+            return [0.0; 3];
         }
         let off = (f32::from(head) - f32::from(heads - 1) / 2.0) * CELL_SPACING_M;
-        let [r0, r1, _] = &self.rotation;
-        [r0[0] * off, r1[0] * off]
+        let [r0, r1, r2] = &self.rotation;
+        [r0[0] * off, r1[0] * off, r2[0] * off]
     }
 }
 
@@ -93,6 +101,43 @@ pub fn fixture_pose(placement: &StagePlacement, physical: Option<&Physical>) -> 
         rotation,
         body_m,
     }
+}
+
+/// The two turning parts of a moving head, as rotations into the frame of
+/// the stage (SPEC §7.8): the yoke, turned by `pan_deg` about the pan axis,
+/// and the head, which the yoke carries and tilts by `tilt_deg`. The `z` axis
+/// of the head frame is the beam, so the head's third column is the
+/// direction of [`crate::beam_in_space`].
+pub fn head_frames(pose: &Pose, pan_deg: f32, tilt_deg: f32) -> (Mat3, Mat3) {
+    let yoke = mul(&pose.rotation, &angles_to_matrix(pan_deg, 0.0, 0.0));
+    let head = mul(&yoke, &angles_to_matrix(0.0, -tilt_deg, 0.0));
+    (yoke, head)
+}
+
+/// Where a moving head turns about its tilt axis, along the pan axis from the
+/// mounting point (metres, at scale 1; see [`model_scale`]).
+pub const HEAD_PIVOT_M: f32 = 0.24;
+/// From the tilt axis to the lens, along the beam (metres, at scale 1).
+pub const HEAD_LENS_M: f32 = 0.1875;
+/// The height of a moving head the model is made for (metres).
+pub const MODEL_HEIGHT_M: f32 = 0.45;
+
+/// How much the model of a moving head is scaled for a body `height_m` high
+/// (1 when the definition does not say): `0.6..=2.5` times the standard one.
+pub fn model_scale(height_m: f32) -> f32 {
+    if height_m.is_finite() && height_m > 0.0 {
+        (height_m / MODEL_HEIGHT_M).clamp(0.6, 2.5)
+    } else {
+        1.0
+    }
+}
+
+/// From the mounting point to the lens of a moving head, in the stage axes:
+/// the yoke carries the tilt axis (along its `z`), the head carries the lens
+/// (along its `z`, the beam). Where the beam leaves the head.
+pub fn lens_offset(yoke: &Mat3, head: &Mat3, scale: f32) -> [f32; 3] {
+    let z = |m: &Mat3, r: usize| m.get(r).and_then(|row| row.get(2)).copied().unwrap_or(0.0);
+    [0, 1, 2].map(|r| (z(yoke, r) * HEAD_PIVOT_M + z(head, r) * HEAD_LENS_M) * scale)
 }
 
 /// `count` points evenly spaced from `start` to `end`, both included: heads
@@ -389,5 +434,74 @@ mod tests {
                 prop_assert!(near3(*row, *id));
             }
         }
+    }
+
+    #[test]
+    fn the_head_frame_points_its_z_axis_along_the_beam() {
+        use crate::beam::beam_in_space;
+        use crate::decode::HeadLook;
+        for mount in [Mount::Hung, Mount::Standing] {
+            let p = StagePlacement {
+                fixture: klight_model::FixtureId(1),
+                x_m: 1.0,
+                y_m: 2.0,
+                height_m: 5.0,
+                rotation_deg: 30.0,
+                mount,
+                pitch_deg: 10.0,
+                roll_deg: -20.0,
+            };
+            let pose = fixture_pose(&p, None);
+            for (pan, tilt) in [(0.0, 0.0), (40.0, 60.0), (-120.0, -35.0), (200.0, 100.0)] {
+                let (yoke, head) = head_frames(&pose, pan, tilt);
+                let look = HeadLook {
+                    pan_deg: Some(pan),
+                    tilt_deg: Some(tilt),
+                    ..HeadLook::default()
+                };
+                let dir = beam_in_space(&p, &look).unwrap().direction;
+                let z = [head[0][2], head[1][2], head[2][2]];
+                assert!(
+                    (0..3).all(|k| (z[k] - dir[k]).abs() < 1e-4),
+                    "{z:?} {dir:?}"
+                );
+                // The yoke does not tilt: its z axis is the pan axis.
+                let pan_axis = [
+                    pose.rotation[0][2],
+                    pose.rotation[1][2],
+                    pose.rotation[2][2],
+                ];
+                let yz = [yoke[0][2], yoke[1][2], yoke[2][2]];
+                assert!((0..3).all(|k| (yz[k] - pan_axis[k]).abs() < 1e-4));
+            }
+        }
+    }
+
+    #[test]
+    fn the_lens_is_at_the_end_of_the_head_along_the_beam() {
+        let p = StagePlacement {
+            fixture: klight_model::FixtureId(1),
+            x_m: 0.0,
+            y_m: 0.0,
+            height_m: 5.0,
+            rotation_deg: 0.0,
+            mount: Mount::Hung,
+            pitch_deg: 0.0,
+            roll_deg: 0.0,
+        };
+        let pose = fixture_pose(&p, None);
+        // Hung, tilt 0: straight down, from the tilt axis and then the lens.
+        let (yoke, head) = head_frames(&pose, 0.0, 0.0);
+        let o = lens_offset(&yoke, &head, 1.0);
+        assert!(o[0].abs() < 1e-5 && o[1].abs() < 1e-5);
+        assert!((o[2] + (HEAD_PIVOT_M + HEAD_LENS_M)).abs() < 1e-5, "{o:?}");
+        // Tilt 90°: the lens is level with the tilt axis, away from the pan axis.
+        let (yoke, head) = head_frames(&pose, 0.0, 90.0);
+        let o = lens_offset(&yoke, &head, 2.0);
+        assert!((o[2] + HEAD_PIVOT_M * 2.0).abs() < 1e-4, "{o:?}");
+        assert!((o[1] - HEAD_LENS_M * 2.0).abs() < 1e-4, "{o:?}");
+        assert_eq!(model_scale(0.0), 1.0);
+        assert_eq!(model_scale(10.0), 2.5);
+        assert!((model_scale(0.45) - 1.0).abs() < 1e-6);
     }
 }

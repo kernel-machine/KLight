@@ -1,0 +1,305 @@
+import { describe, expect, it } from 'vitest';
+import { StageDecoder } from '../core';
+import { updateBeams, updateParts, BEAM_LENGTH_M } from './frameUpdater';
+import { changed, mul9, rotateEdit, translateEdit } from './placementEdit';
+import { forgetCamera, rememberCamera, rememberedCamera } from './cameraMemory';
+import { LENS_M, PIVOT_M } from './parts';
+import { LOOK_FIELDS } from '../stage';
+import { pointCommands } from './pointing';
+import { buildScene } from './sceneBuilder';
+import { show } from './testShow';
+
+const near = (a: number, b: number, eps = 1e-3) => Math.abs(a - b) < eps;
+
+function lit(placement: Partial<import('../protocol').StagePlacement> = {}, bytes: number[] = [255, 255, 0, 0, 128, 128]) {
+  const d = new StageDecoder(show(true, placement));
+  d.setFrame(1, Uint8Array.from(bytes));
+  d.decode();
+  const scene = buildScene(d.heads());
+  return { d, scene, looks: d.looks() };
+}
+
+describe('sceneBuilder', () => {
+  it('lays a head out in view axes (y up) from the pose of the core', () => {
+    const { scene } = lit();
+    expect(scene.count).toBe(1);
+    expect(scene.moving).toEqual([true]);
+    expect(Array.from(scene.positions)).toEqual([3, 5, 2]);
+    // A moving head: a flat base block at the mounting point; a hung one hangs below it.
+    const m = scene.bodyMatrices;
+    expect(near(m[13] ?? 0, 5 - 0.04)).toBe(true);
+    expect(near(m[12] ?? 0, 3) && near(m[14] ?? 0, 2)).toBe(true);
+    expect(near(Math.abs(m[0] ?? 0), 0.34)).toBe(true);
+  });
+
+  it('a fixture that cannot move keeps its whole body, hanging from the mounting point', () => {
+    const d = new StageDecoder(show(true, {}, { pan: 0, tilt: 0 }));
+    const scene = buildScene(d.heads());
+    expect(scene.moving).toEqual([false]);
+    expect(near(scene.bodyMatrices[13] ?? 0, 5 - 0.175)).toBe(true);
+  });
+
+  it('a hung head has a clamp above its mounting point, a standing one has none', () => {
+    const hung = lit().scene;
+    // The clamp is at the mounting point and its stem goes up (the model's -y is the truss side).
+    expect(near(hung.clampMatrices[13] ?? 0, 5)).toBe(true);
+    expect((hung.clampMatrices[5] ?? 0) < 0 || (hung.clampMatrices[4] ?? 0) < 0 || (hung.clampMatrices[6] ?? 0) < 0).toBe(true);
+    // Its model axis +y (the beam side) points down in the view; the clamp lies on the opposite side.
+    expect(near(hung.clampMatrices[5] ?? 0, -1)).toBe(true);
+    const standing = lit({ mount: 'Standing' }).scene;
+    expect(Array.from(standing.clampMatrices).every((v) => v === 0)).toBe(true);
+    // A standing head's model axis +y points up.
+    expect((standing.bodyMatrices[13] ?? 0) > 5).toBe(true);
+  });
+
+  it('a head hung on its side has a body that stretches along the floor', () => {
+    const { scene } = lit({ pitch_deg: 90 });
+    expect(near(scene.bodyMatrices[13] ?? 0, 5)).toBe(true);
+  });
+
+  it('is empty for no heads', () => {
+    expect(buildScene([]).count).toBe(0);
+  });
+});
+
+describe('moving parts', () => {
+  const parts = (placement: Partial<import('../protocol').StagePlacement>, bytes: number[]) => {
+    const { scene, looks } = lit(placement, bytes);
+    const yokes = new Float32Array(16);
+    const heads = new Float32Array(16);
+    updateParts(looks, scene, yokes, heads);
+    return { scene, yokes, heads };
+  };
+  // Pan and tilt channels: 128 is the center (0°) of a 540° / 270° range.
+  const axisOf = (m: Float32Array) => [m[4] ?? 0, m[5] ?? 0, m[6] ?? 0];
+
+  it('a hung head at the center points its head down, from below its base', () => {
+    const { heads, yokes } = parts({}, [255, 255, 0, 0, 128, 128]);
+    expect(near(axisOf(heads)[1] ?? 0, -1)).toBe(true);
+    expect(near(axisOf(yokes)[1] ?? 0, -1)).toBe(true);
+    // The tilt axis is below the mounting point, along the pan axis.
+    expect((heads[13] ?? 5) < 5).toBe(true);
+    expect(near(yokes[13] ?? 0, 5)).toBe(true);
+  });
+
+  it('a standing head points up, so hung and standing differ', () => {
+    const { heads } = parts({ mount: 'Standing' }, [255, 255, 0, 0, 128, 128]);
+    expect(near(axisOf(heads)[1] ?? 0, 1)).toBe(true);
+    expect((heads[13] ?? 5) > 5).toBe(true);
+  });
+
+  it('the head follows the tilt and the yoke does not', () => {
+    // Tilt +45°: DMX 128 + 45/270*255 ≈ 170.
+    const { heads, yokes } = parts({}, [255, 255, 0, 0, 128, 170]);
+    expect((axisOf(heads)[1] ?? 0) > -0.9).toBe(true);
+    expect(near(Math.hypot(...axisOf(heads)), 1)).toBe(true);
+    expect(near(axisOf(yokes)[1] ?? 0, -1)).toBe(true);
+  });
+
+  it('a fixture that cannot move has no yoke or head, nor has one being dragged', () => {
+    const d = new StageDecoder(show(true, {}, { pan: 0, tilt: 0 }));
+    d.setFrame(1, Uint8Array.from([255, 255, 0, 0, 0, 0]));
+    d.decode();
+    const y = new Float32Array(16).fill(1);
+    const h = new Float32Array(16).fill(1);
+    updateParts(d.looks(), buildScene(d.heads()), y, h);
+    expect(Array.from(y).every((v) => v === 0) && Array.from(h).every((v) => v === 0)).toBe(true);
+    const { scene, looks } = lit();
+    updateParts(looks, scene, y, h, new Set([1]));
+    expect(Array.from(h).every((v) => v === 0)).toBe(true);
+  });
+});
+
+describe('frameUpdater', () => {
+  it('draws a beam down to the floor for a hung head at the center', () => {
+    const { scene, looks } = lit();
+    const m = new Float32Array(16);
+    const c = new Float32Array(3);
+    updateBeams(looks, scene, m, c, 0);
+    // The beam points down: the cone axis (second column) is the length, pointing up (apex to base is -direction).
+    const len = Math.hypot(m[4] ?? 0, m[5] ?? 0, m[6] ?? 0);
+    // It starts at the lens of the head, below the mounting point (5 m up), and ends on the floor.
+    const lens = 5 - (0.24 + 0.1875);
+    expect(near(len, lens, 0.02)).toBe(true);
+    expect(near(m[5] ?? 0, lens, 0.02)).toBe(true);
+    expect(near(m[12] ?? 0, 3, 0.02) && near(m[13] ?? 0, lens, 0.02) && near(m[14] ?? 0, 2, 0.02)).toBe(true);
+    expect((c[0] ?? 0) > 0).toBe(true);
+    expect(near(c[2] ?? 0, 0)).toBe(true);
+  });
+
+  it('the cone axes are perpendicular and the base radius follows the half angle', () => {
+    const { scene, looks } = lit({ pitch_deg: 30, rotation_deg: 40 });
+    const m = new Float32Array(16);
+    updateBeams(looks, scene, m, new Float32Array(3), 0);
+    const col = (i: number) => [m[i * 4] ?? 0, m[i * 4 + 1] ?? 0, m[i * 4 + 2] ?? 0];
+    const dot = (a: number[], b: number[]) => a.reduce((s, v, i) => s + v * (b[i] ?? 0), 0);
+    expect(near(dot(col(0), col(1)), 0)).toBe(true);
+    expect(near(dot(col(1), col(2)), 0)).toBe(true);
+    const length = Math.hypot(...col(1));
+    const radius = Math.hypot(...col(0));
+    const half = Math.atan(radius / length);
+    expect(half > 0.05 && half < 1.4).toBe(true);
+    expect(length <= BEAM_LENGTH_M + 1e-3).toBe(true);
+  });
+
+  it('collapses a dark head and a hidden one, without allocating the arrays', () => {
+    const dark = lit({}, [0, 255, 0, 0, 128, 128]);
+    const m = new Float32Array(16).fill(1);
+    const c = new Float32Array(3).fill(1);
+    updateBeams(dark.looks, dark.scene, m, c, 0);
+    expect(Array.from(m).every((v) => v === 0)).toBe(true);
+    expect(Array.from(c)).toEqual([0, 0, 0]);
+    const on = lit();
+    updateBeams(on.looks, on.scene, m, c, 0, new Set([1]));
+    expect(Array.from(m).every((v) => v === 0)).toBe(true);
+  });
+
+  it('reads the fields of the core by name (the order is shared with the wasm module)', () => {
+    const { looks } = lit();
+    expect(looks.length).toBe(StageDecoder.lookFields().length);
+  });
+});
+
+describe('placementEdit', () => {
+  const start = show(true).stage.fixtures;
+
+  it('moves by a delta in stage axes, snapped, and never under the floor', () => {
+    const [p] = translateEdit(start, [0.27, 0.6, 1], 0.5);
+    expect(p).toMatchObject({ x_m: 3.5, y_m: 2.5, height_m: 6 });
+    const [low] = translateEdit(start, [0, 0, -20], 0);
+    expect(low?.height_m).toBe(0);
+  });
+
+  it('moves along one axis only: the others are not snapped', () => {
+    const off = [{ ...start[0]!, x_m: 3.27, y_m: 2.3, height_m: 5.2 }];
+    const [p] = translateEdit(off, [1, 0, 0], 0.5);
+    expect(p).toMatchObject({ x_m: 4.5, y_m: 2.3, height_m: 5.2 });
+  });
+
+  it('keeps the shape of a group when it is snapped', () => {
+    const two = [...start, { ...start[0]!, fixture: 2, x_m: 4.2 }];
+    const [a, b] = translateEdit(two, [0.3, 0, 0], 0.5);
+    expect(near((b?.x_m ?? 0) - (a?.x_m ?? 0), 1.2)).toBe(true);
+  });
+
+  it('turns a fixture in place through the matrices of the core', () => {
+    // A quarter turn about the vertical (stage z), counter clockwise: yaw +90.
+    const quarter = [0, -1, 0, 1, 0, 0, 0, 0, 1];
+    const [p] = rotateEdit(start, quarter, 0);
+    expect(near(p?.rotation_deg ?? 0, 90, 0.01)).toBe(true);
+    expect(p?.pitch_deg).toBeCloseTo(0, 1);
+    expect([p?.x_m, p?.y_m, p?.height_m]).toEqual([3, 2, 5]);
+    // Then a quarter turn about the right-hand axis x: pitch +90 (from the new yaw it is a mix).
+    const about_x = [1, 0, 0, 0, 0, -1, 0, 1, 0];
+    const [q] = rotateEdit([{ ...start[0]!, rotation_deg: 0 }], about_x, 15);
+    expect(q?.pitch_deg).toBeCloseTo(90, 0);
+  });
+
+  it('two turns and their inverse come back to the same angles', () => {
+    const a = [0, -1, 0, 1, 0, 0, 0, 0, 1];
+    const inv = [0, 1, 0, -1, 0, 0, 0, 0, 1];
+    const [p] = rotateEdit(start, mul9(inv, a), 0);
+    expect(p?.rotation_deg).toBeCloseTo(0, 1);
+  });
+
+  it('says whether anything changed', () => {
+    expect(changed(start, start.map((p) => ({ ...p })))).toBe(false);
+    expect(changed(start, translateEdit(start, [1, 0, 0]))).toBe(true);
+  });
+});
+
+describe('the frame budget', () => {
+  it('writing the beams of 200 fixtures costs well under the 4 ms of the budget', () => {
+    const { d, looks } = lit();
+    const one = d.heads()[0]!;
+    const heads = Array.from({ length: 200 }, (_, i) => ({ ...one, fixture: i + 1 }));
+    const scene = buildScene(heads);
+    const per = looks.length;
+    const many = new Float32Array(per * 200);
+    for (let i = 0; i < 200; i++) many.set(looks, i * per);
+    const m = new Float32Array(200 * 16);
+    const c = new Float32Array(200 * 3);
+    updateBeams(many, scene, m, c, 0); // warm up
+    const runs = 200;
+    const t0 = performance.now();
+    for (let i = 0; i < runs; i++) updateBeams(many, scene, m, c, i);
+    const ms = (performance.now() - t0) / runs;
+    expect(ms).toBeLessThan(4);
+  });
+});
+
+describe('pointing', () => {
+  it('aims a hung head at a point on the floor, with angles from the core', () => {
+    const { d } = lit();
+    // The head is at (3, 2), 5 m up, and turns about its tilt axis just below: a point
+    // 5 m towards the audience is a little more than 45° of tilt, measured from that axis.
+    const m = d.heads()[0]!.model;
+    const tilt = (Math.atan2(5, 5 - m.pivot_m * m.scale) * 180) / Math.PI;
+    const a = d.aim(0, [3, 7, 0]);
+    expect(a && near(a[0], 0) && near(a[1], tilt)).toBe(true);
+    expect(tilt).toBeGreaterThan(46);
+    // Straight below is the center.
+    const below = d.aim(0, [3, 2, 0]);
+    expect(below && near(below[1], 0)).toBe(true);
+  });
+
+  it('builds one programmer_set per selected head that can reach the point', () => {
+    const { d } = lit();
+    const heads = d.heads();
+    const p = pointCommands(heads, new Set([1]), d, [3, 7, 0]);
+    expect(p.unreachable).toBe(0);
+    expect(p.commands).toHaveLength(1);
+    const c = p.commands[0];
+    expect(c?.type === 'programmer_set' && c.target).toEqual({ type: 'fixture', id: 1 });
+    expect(c?.type === 'programmer_set' && c.value.type === 'position' && c.value.tilt > 45 && c.value.tilt < 48).toBe(true);
+    // Nothing selected: nothing sent.
+    expect(pointCommands(heads, new Set(), d, [3, 7, 0]).commands).toHaveLength(0);
+  });
+
+  it('counts a head that cannot reach the point', () => {
+    const { d } = lit();
+    // Straight up from a hung head: past its tilt range.
+    const p = pointCommands(d.heads(), new Set([1]), d, [3, 2, 20]);
+    expect(p.commands).toHaveLength(0);
+    expect(p.unreachable).toBe(1);
+  });
+});
+
+describe('cameraMemory', () => {
+  it('gives back the last camera, and ignores a bad one', () => {
+    forgetCamera();
+    expect(rememberedCamera()).toBeNull();
+    rememberCamera([1, 2, 3], [4, 5, 6]);
+    expect(rememberedCamera()).toEqual({ position: [1, 2, 3], target: [4, 5, 6] });
+    rememberCamera([Number.NaN, 0, 0], [0, 0, 0]);
+    rememberCamera([1, 2], [0, 0, 0]);
+    expect(rememberedCamera()).toEqual({ position: [1, 2, 3], target: [4, 5, 6] });
+    forgetCamera();
+  });
+});
+
+describe('where the beam leaves', () => {
+  it('a moving head: from its lens, not from the mounting point', () => {
+    const { d, scene, looks } = lit({}, [255, 255, 0, 0, 128, 128]);
+    const info = d.heads()[0]!;
+    // The models are drawn for the same numbers the core uses to put the lens.
+    expect(near(info.model.pivot_m, PIVOT_M, 1e-6)).toBe(true);
+    expect(near(info.model.lens_m, LENS_M, 1e-6)).toBe(true);
+    const f = (k: string) => looks[LOOK_FIELDS.indexOf(k as never)] ?? NaN;
+    // Hung, tilt about 0 (the DMX center is a degree off): straight down from the mounting point at (3, 2, 5 m).
+    expect(near(f('origin_x'), 3, 0.02) && near(f('origin_y'), 2, 0.02)).toBe(true);
+    expect(near(f('origin_z'), 5 - (info.model.pivot_m + info.model.lens_m) * info.model.scale, 0.02)).toBe(true);
+    // The head model sits at the tilt axis, the lens end of it where the beam starts.
+    const yokes = new Float32Array(16);
+    const heads = new Float32Array(16);
+    updateParts(looks, scene, yokes, heads);
+    expect(near(heads[13] ?? 0, 5 - info.model.pivot_m * info.model.scale, 0.02)).toBe(true);
+  });
+
+  it('a fixture that cannot move keeps the beam at its mounting point', () => {
+    const d = new StageDecoder(show(true, {}, { pan: 0, tilt: 0 }));
+    d.setFrame(1, Uint8Array.from([255, 255, 0, 0, 0, 0]));
+    d.decode();
+    expect(near(d.looks()[LOOK_FIELDS.indexOf('origin_z')] ?? 0, 5)).toBe(true);
+  });
+});

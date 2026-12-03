@@ -2,7 +2,13 @@
 import type { Command } from "./Command";
 import type { UniverseId } from "./UniverseId";
 
-export type ClientMessage = { "type": "hello", name: string, token: string | null, } | { "type": "command", id: number, command: Command, } | { "type": "request_snapshot" } | { "type": "subscribe_dmx", universes: Array<UniverseId>, } | { "type": "midi_in", device: string, bytes: Array<number>, } | { "type": "key_in", 
+export type ClientMessage = { "type": "hello", name: string, token: string | null, } | { "type": "command", id: number, command: Command, } | { "type": "request_snapshot" } | { "type": "subscribe_dmx", universes: Array<UniverseId>, 
+/**
+ * At most this many frames per second for this connection (the
+ * latest frame always wins); absent, the rate of the engine. For
+ * viewers that cannot use every frame (3D view, remote monitor).
+ */
+max_rate_hz: number | null, } | { "type": "midi_in", device: string, bytes: Array<number>, } | { "type": "key_in", 
 /**
  * The physical key (`KeyboardEvent.code`).
  */

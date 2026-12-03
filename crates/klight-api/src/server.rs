@@ -2,21 +2,23 @@
 //! the published snapshots, so it can never block the tick loop.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::net::SocketAddr;
+use std::hash::{Hash, Hasher};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, Query, State};
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use futures_util::{SinkExt, StreamExt};
 use klight_engine_core::EngineShared;
-use klight_model::{ClientId, CommandEnvelope, CommandResult, CommandSource, UniverseId};
+use klight_model::{ClientId, Command, CommandEnvelope, CommandResult, CommandSource, UniverseId};
+use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::protocol::*;
@@ -35,8 +37,18 @@ pub struct ApiConfig {
     pub tokens: Vec<TokenGrant>,
     /// Permission for loopback clients (the local desktop UI).
     pub local_permission: Permission,
+    /// Number of previous show versions retained on saves.
+    pub keep_backups: usize,
     /// Fixture definitions available for patching.
     pub library: Arc<Library>,
+    /// Path autosaves and runtime state writes currently use.
+    pub show_path: Arc<RwLock<PathBuf>>,
+    /// Serializes filesystem transactions with autosave without blocking status readers.
+    pub transaction_lock: Arc<Mutex<()>>,
+    /// Original path used to derive the supervisor's active-show pointer.
+    pub startup_show_path: PathBuf,
+    /// Visible warning when the active show was recovered from a backup.
+    pub show_recovery: Arc<RwLock<Option<ShowRecovery>>>,
 }
 
 pub type StatusFn = Arc<dyn Fn() -> SystemStatus + Send + Sync>;
@@ -63,22 +75,164 @@ pub struct ApiHooks {
 }
 
 const CLIENT_QUEUE: usize = 1024;
+const ENGINE_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 /// Keys one client may hold at once; a press beyond is ignored.
 const MAX_HELD_KEYS: usize = 32;
+
+/// The DMX frames one connection asked for, and how often (outside the tick
+/// loop: it only decides what the API thread sends).
+#[derive(Default)]
+struct DmxSubscription {
+    universes: Vec<UniverseId>,
+    /// Shortest time between two sends; zero is no limit.
+    min_interval: Duration,
+    last_sent: Option<Instant>,
+}
+
+/// The slowest rate a client can ask for; below it the rate is this one.
+const MIN_DMX_RATE_HZ: f32 = 0.5;
+
+impl DmxSubscription {
+    fn set(&mut self, universes: Vec<UniverseId>, max_rate_hz: Option<f32>) {
+        self.universes = universes.into_iter().take(64).collect();
+        self.min_interval = match max_rate_hz {
+            Some(hz) if hz.is_finite() && hz > 0.0 => {
+                Duration::from_secs_f64(1.0 / f64::from(hz.max(MIN_DMX_RATE_HZ)))
+            }
+            _ => Duration::ZERO,
+        };
+        self.last_sent = None;
+    }
+
+    /// The universes to send now, if the time since the last send allows it.
+    /// What is sent is read at that moment, so the latest frame always wins
+    /// and frames in between are skipped.
+    fn due(&mut self, now: Instant) -> Vec<UniverseId> {
+        if self.universes.is_empty() {
+            return Vec::new();
+        }
+        if let Some(last) = self.last_sent {
+            if now.saturating_duration_since(last) < self.min_interval {
+                return Vec::new();
+            }
+        }
+        self.last_sent = Some(now);
+        self.universes.clone()
+    }
+}
 
 struct ClientHandle {
     tx: mpsc::Sender<ServerMessage>,
     seq: AtomicU64,
     dropped: AtomicU64,
-    dmx: Mutex<Vec<UniverseId>>,
+    dmx: Mutex<DmxSubscription>,
 }
 
 #[derive(Default)]
 struct Hub {
     clients: Mutex<BTreeMap<ClientId, Arc<ClientHandle>>>,
-    pending: Mutex<HashMap<u64, (ClientId, u64)>>,
+    pending: Mutex<HashMap<u64, PendingCommand>>,
+    show_switching: Mutex<bool>,
     next_cmd: AtomicU64,
     next_client: AtomicU32,
+}
+
+enum PendingCommand {
+    Client { client: ClientId, id: u64 },
+    Http(std::sync::mpsc::Sender<CommandResult>),
+}
+
+struct LocalCommandError {
+    status: axum::http::StatusCode,
+    message: String,
+    submitted: bool,
+}
+
+impl LocalCommandError {
+    fn into_pair(self) -> (axum::http::StatusCode, String) {
+        (self.status, self.message)
+    }
+}
+
+struct ShowSwitchGuard(Arc<Hub>);
+
+impl Drop for ShowSwitchGuard {
+    fn drop(&mut self) {
+        match self.0.show_switching.lock() {
+            Ok(mut switching) => *switching = false,
+            Err(error) => tracing::error!("cannot unlock show switching: {error}"),
+        }
+    }
+}
+
+fn begin_show_switch(hub: Arc<Hub>) -> Result<ShowSwitchGuard, String> {
+    let mut switching = hub
+        .show_switching
+        .lock()
+        .map_err(|_| "show switching state is unavailable".to_string())?;
+    if *switching {
+        return Err("another show switch is already in progress".into());
+    }
+    *switching = true;
+    Ok(ShowSwitchGuard(hub.clone()))
+}
+
+fn send_local_command(s: &AppState, command: Command) -> Result<CommandResult, LocalCommandError> {
+    let (result_tx, result_rx) = std::sync::mpsc::channel();
+    let command_id = s.hub.next_cmd.fetch_add(1, Ordering::Relaxed) + 1;
+    if let Ok(mut pending) = s.hub.pending.lock() {
+        pending.insert(command_id, PendingCommand::Http(result_tx));
+    } else {
+        return Err(LocalCommandError {
+            status: axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            message: "cannot queue show command result".into(),
+            submitted: false,
+        });
+    }
+    let envelope = CommandEnvelope {
+        id: command_id,
+        source: CommandSource::LocalUi,
+        command,
+    };
+    if let Err(error) = s.commands.send_timeout(envelope, ENGINE_COMMAND_TIMEOUT) {
+        if let Ok(mut pending) = s.hub.pending.lock() {
+            pending.remove(&command_id);
+        }
+        let (status, message) = match error {
+            crossbeam_channel::SendTimeoutError::Timeout(_) => (
+                axum::http::StatusCode::GATEWAY_TIMEOUT,
+                "engine command queue did not accept the show command before timeout".into(),
+            ),
+            crossbeam_channel::SendTimeoutError::Disconnected(_) => (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "engine is not accepting show commands".into(),
+            ),
+        };
+        return Err(LocalCommandError {
+            status,
+            message,
+            submitted: false,
+        });
+    }
+    result_rx
+        .recv_timeout(ENGINE_COMMAND_TIMEOUT)
+        .map_err(|error| {
+            if let Ok(mut pending) = s.hub.pending.lock() {
+                pending.remove(&command_id);
+            }
+            LocalCommandError {
+                status: axum::http::StatusCode::GATEWAY_TIMEOUT,
+                message: match error {
+                    std::sync::mpsc::RecvTimeoutError::Timeout => {
+                        "engine did not report the show command result before timeout".into()
+                    }
+                    std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                        "engine did not report the show command result".into()
+                    }
+                },
+                submitted: true,
+            }
+        })
 }
 
 impl Hub {
@@ -204,24 +358,31 @@ pub async fn serve(
             .spawn(move || {
                 while let Ok(r) = results.recv() {
                     let target = hub.pending.lock().ok().and_then(|mut p| p.remove(&r.id));
-                    let Some((client, id)) = target else { continue };
-                    let Some(h) = hub.client(client) else {
-                        continue;
-                    };
-                    let msg = match r.result {
-                        Ok(o) => ServerMessage::Ack {
-                            seq: 0,
-                            id,
-                            warnings: o.warnings,
-                            show_seq: o.show_seq,
-                        },
-                        Err(error) => ServerMessage::Error {
-                            seq: 0,
-                            id: Some(id),
-                            error: ApiError::Command { error },
-                        },
-                    };
-                    hub.send(&h, msg);
+                    match target {
+                        Some(PendingCommand::Client { client, id }) => {
+                            let Some(h) = hub.client(client) else {
+                                continue;
+                            };
+                            let msg = match r.result {
+                                Ok(o) => ServerMessage::Ack {
+                                    seq: 0,
+                                    id,
+                                    warnings: o.warnings,
+                                    show_seq: o.show_seq,
+                                },
+                                Err(error) => ServerMessage::Error {
+                                    seq: 0,
+                                    id: Some(id),
+                                    error: ApiError::Command { error },
+                                },
+                            };
+                            hub.send(&h, msg);
+                        }
+                        Some(PendingCommand::Http(reply)) => {
+                            let _ = reply.send(r);
+                        }
+                        None => {}
+                    }
                 }
             })?;
     }
@@ -234,6 +395,14 @@ pub async fn serve(
         .route("/api/library", get(library))
         .route("/api/library/definition", get(library_definition))
         .route("/api/runtime", get(runtime_state))
+        .route("/api/show/backups", get(show_backups))
+        .route("/api/show/open", get(open_show))
+        .route("/api/show/backup", get(open_backup))
+        .route("/api/show/new", post(new_show))
+        .route("/api/show/import", post(import_show))
+        .route("/api/show/restore-copy", post(restore_backup_copy))
+        .route("/api/show/path", put(activate_show_path))
+        .route("/api/show/save-as", post(save_show_as))
         .route("/api/ports", get(ports))
         .route("/api/artnet/nodes", get(artnet_nodes))
         .route("/api/input-profiles", get(input_profiles));
@@ -315,6 +484,846 @@ async fn runtime_state(State(s): State<AppState>) -> impl IntoResponse {
     Json(s.shared.snapshot.load().as_ref().clone())
 }
 
+#[derive(Debug, Serialize)]
+struct BackupInfo {
+    id: String,
+    path: String,
+    modified_ms: Option<u64>,
+    size_bytes: u64,
+    valid: bool,
+    error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct OpenShowResponse {
+    show: klight_model::Show,
+    path: String,
+    recovered_from: Option<ShowRecovery>,
+    problems: Vec<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct ShowPathRequest {
+    path: String,
+    #[serde(default)]
+    overwrite: bool,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct NewShowRequest {
+    name: String,
+    path: String,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct RestoreCopyRequest {
+    id: String,
+    path: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ShowPathResponse {
+    path: String,
+}
+
+fn file_modified_ms(path: &std::path::Path) -> Option<u64> {
+    std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn local_only(addr: SocketAddr, permission: Permission) -> bool {
+    let loopback = match addr.ip() {
+        IpAddr::V4(ip) => ip.is_loopback(),
+        IpAddr::V6(ip) => {
+            ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+    };
+    loopback && permission == Permission::Full
+}
+
+fn forbidden_show_management() -> axum::response::Response {
+    (
+        axum::http::StatusCode::FORBIDDEN,
+        "show file management requires a full-permission local client",
+    )
+        .into_response()
+}
+
+fn backup_fingerprint(path: &std::path::Path) -> Result<String, String> {
+    let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    if metadata.len() <= klight_persist::MAX_FILE_BYTES {
+        std::fs::read(path)
+            .map_err(|error| error.to_string())?
+            .hash(&mut hasher);
+    } else {
+        metadata.len().hash(&mut hasher);
+    }
+    let modified_ns = metadata
+        .modified()
+        .ok()
+        .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |duration| duration.as_nanos());
+    Ok(format!(
+        "{:016x}-{}-{modified_ns}",
+        hasher.finish(),
+        metadata.len()
+    ))
+}
+
+fn current_show_path(s: &AppState) -> PathBuf {
+    s.config
+        .show_path
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+fn save_outgoing_show(
+    s: &AppState,
+    path: &std::path::Path,
+    show: &klight_model::Show,
+) -> Result<(), klight_persist::PersistError> {
+    if !path.exists() {
+        if s.shared.show_seq.load(Ordering::Acquire) == 0 {
+            return Ok(());
+        }
+        return klight_persist::save_show(path, show, s.config.keep_backups);
+    }
+    let changed = match klight_persist::load_show(path) {
+        Ok(loaded) => loaded.show != *show,
+        Err(_) => true,
+    };
+    if changed {
+        klight_persist::save_show(path, show, s.config.keep_backups)?;
+    }
+    Ok(())
+}
+
+fn save_new_show_locked(
+    s: &AppState,
+    path: &std::path::Path,
+    show: &klight_model::Show,
+) -> Result<(), (axum::http::StatusCode, String)> {
+    if path == current_show_path(s) || path.exists() {
+        return Err((
+            axum::http::StatusCode::CONFLICT,
+            "destination must be a new file and cannot be the active show".into(),
+        ));
+    }
+    klight_persist::save_show(path, show, s.config.keep_backups).map_err(|error| {
+        (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            error.to_string(),
+        )
+    })
+}
+
+fn activate_new_show(
+    s: &AppState,
+    path: &std::path::Path,
+    show: &klight_model::Show,
+) -> Result<OpenShowResponse, (axum::http::StatusCode, String)> {
+    if !path.is_absolute() {
+        return Err((
+            axum::http::StatusCode::BAD_REQUEST,
+            "show path must be absolute".into(),
+        ));
+    }
+    {
+        let _transaction = s
+            .config
+            .transaction_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        save_new_show_locked(s, path, show)?;
+    }
+    activate_saved_new_show(s, path)
+}
+
+fn activate_saved_new_show(
+    s: &AppState,
+    path: &std::path::Path,
+) -> Result<OpenShowResponse, (axum::http::StatusCode, String)> {
+    match activate_show_path_blocking(s, path) {
+        Ok(opened) => Ok(opened),
+        Err(error) => {
+            if let Err(remove_error) = std::fs::remove_file(path) {
+                tracing::error!(
+                    "cannot clean up unactivated show {}: {remove_error}",
+                    path.display()
+                );
+            }
+            Err(error)
+        }
+    }
+}
+
+async fn show_backups(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_show_management();
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        let _transaction = s
+            .config
+            .transaction_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let path = current_show_path(&s);
+        let mut backups = Vec::new();
+        for backup in klight_persist::list_backups(&path).iter() {
+            let metadata = std::fs::metadata(backup).map_err(|error| {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("cannot inspect backup {}: {error}", backup.display()),
+                )
+            })?;
+            let parse = if metadata.len() <= klight_persist::MAX_FILE_BYTES {
+                std::fs::read(backup)
+                    .map_err(|error| error.to_string())
+                    .and_then(|bytes| {
+                        klight_persist::parse_show_bytes(&bytes)
+                            .map(|_| ())
+                            .map_err(|error| error.to_string())
+                    })
+            } else {
+                Err(format!("file too large ({} bytes)", metadata.len()))
+            };
+            let id = backup_fingerprint(backup).map_err(|error| {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("cannot fingerprint backup {}: {error}", backup.display()),
+                )
+            })?;
+            backups.push(BackupInfo {
+                id,
+                path: backup.display().to_string(),
+                modified_ms: file_modified_ms(backup),
+                size_bytes: metadata.len(),
+                valid: parse.is_ok(),
+                error: parse.err(),
+            });
+        }
+        Ok::<_, (axum::http::StatusCode, String)>(backups)
+    })
+    .await;
+    match result {
+        Ok(Ok(backups)) => Json(backups).into_response(),
+        Ok(Err((status, error))) => (status, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("backup listing task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn open_show(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Query(query): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_show_management();
+    }
+    let Some(path) = query.get("path").map(PathBuf::from) else {
+        return (axum::http::StatusCode::BAD_REQUEST, "missing show path").into_response();
+    };
+    if !path.is_absolute() {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            "show path must be absolute",
+        )
+            .into_response();
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        let _transaction = s
+            .config
+            .transaction_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        klight_persist::load_show(&path)
+            .map(|loaded| {
+                let recovered_from = loaded.from_backup.as_ref().map(|backup| ShowRecovery {
+                    backup_path: backup.display().to_string(),
+                    modified_ms: file_modified_ms(backup),
+                    reason: loaded
+                        .problems
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "the main show file could not be loaded".into()),
+                });
+                OpenShowResponse {
+                    show: loaded.show,
+                    path: path.display().to_string(),
+                    recovered_from,
+                    problems: loaded.problems,
+                }
+            })
+            .map_err(|error| error.to_string())
+    })
+    .await;
+    match result {
+        Ok(Ok(opened)) => Json(opened).into_response(),
+        Ok(Err(error)) => (axum::http::StatusCode::UNPROCESSABLE_ENTITY, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("show open task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn open_backup(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Query(query): Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_show_management();
+    }
+    let Some(id) = query.get("id") else {
+        return (axum::http::StatusCode::BAD_REQUEST, "invalid backup id").into_response();
+    };
+    let id = id.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let _transaction = s
+            .config
+            .transaction_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let backups = klight_persist::list_backups(&current_show_path(&s));
+        let Some(path) = backups
+            .iter()
+            .find(|path| backup_fingerprint(path).as_ref() == Ok(&id))
+        else {
+            return Err((axum::http::StatusCode::NOT_FOUND, "backup not found".into()));
+        };
+        let size = std::fs::metadata(path)
+            .map_err(|error| {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    error.to_string(),
+                )
+            })?
+            .len();
+        if size > klight_persist::MAX_FILE_BYTES {
+            return Err((
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                format!("file too large ({size} bytes)"),
+            ));
+        }
+        let bytes = std::fs::read(path).map_err(|error| {
+            (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                error.to_string(),
+            )
+        })?;
+        klight_persist::parse_show_bytes(&bytes)
+            .map(Json)
+            .map_err(|error| {
+                (
+                    axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                    error.to_string(),
+                )
+            })
+    })
+    .await;
+    match result {
+        Ok(Ok(show)) => show.into_response(),
+        Ok(Err((status, error))) => (status, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("backup open task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn import_show(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Query(query): Query<HashMap<String, String>>,
+    request: axum::http::Request<axum::body::Body>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_show_management();
+    }
+    let is_json = request
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+    if !is_json {
+        return (
+            axum::http::StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "show imports require application/json",
+        )
+            .into_response();
+    }
+    let body =
+        match axum::body::to_bytes(request.into_body(), klight_persist::MAX_FILE_BYTES as usize)
+            .await
+        {
+            Ok(body) => body,
+            Err(error) => {
+                return (axum::http::StatusCode::PAYLOAD_TOO_LARGE, error.to_string())
+                    .into_response()
+            }
+        };
+    let Some(path) = query.get("path").map(PathBuf::from) else {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            "missing destination path",
+        )
+            .into_response();
+    };
+    if !path.is_absolute() {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            "import destination must be an absolute path",
+        )
+            .into_response();
+    }
+    match tokio::task::spawn_blocking(move || {
+        let show = klight_persist::parse_show_bytes(&body).map_err(|error| {
+            (
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                error.to_string(),
+            )
+        })?;
+        activate_new_show(&s, &path, &show)
+    })
+    .await
+    {
+        Ok(Ok(opened)) => Json(opened).into_response(),
+        Ok(Err((status, error))) => (status, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("import task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn new_show(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Json(request): Json<NewShowRequest>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_show_management();
+    }
+    let path = PathBuf::from(request.path);
+    if request.name.trim().is_empty() || !path.is_absolute() {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            "new show needs a name and an absolute file path",
+        )
+            .into_response();
+    }
+    let mut show = klight_model::Show::new(request.name.trim());
+    show.universes.push(klight_model::Universe {
+        id: klight_model::UniverseId(1),
+        name: "Universe 1".into(),
+        output: None,
+    });
+    match tokio::task::spawn_blocking(move || activate_new_show(&s, &path, &show)).await {
+        Ok(Ok(opened)) => Json(opened).into_response(),
+        Ok(Err((status, error))) => (status, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("new-show task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn restore_backup_copy(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Json(request): Json<RestoreCopyRequest>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_show_management();
+    }
+    let path = PathBuf::from(request.path);
+    if !path.is_absolute() {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            "restore destination must be an absolute file path",
+        )
+            .into_response();
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        let backup_result = {
+            let _transaction = s
+                .config
+                .transaction_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let current = current_show_path(&s);
+            let backups = klight_persist::list_backups(&current);
+            let Some(backup) = backups
+                .iter()
+                .find(|backup| backup_fingerprint(backup).as_ref() == Ok(&request.id))
+            else {
+                return Err((axum::http::StatusCode::NOT_FOUND, "backup not found".into()));
+            };
+            let size = std::fs::metadata(backup)
+                .map_err(|error| {
+                    (
+                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                        error.to_string(),
+                    )
+                })?
+                .len();
+            if size > klight_persist::MAX_FILE_BYTES {
+                return Err((
+                    axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                    format!("file too large ({size} bytes)"),
+                ));
+            }
+            let bytes = std::fs::read(backup).map_err(|error| {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    error.to_string(),
+                )
+            })?;
+            let show = klight_persist::parse_show_bytes(&bytes).map_err(|error| {
+                (
+                    axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                    error.to_string(),
+                )
+            })?;
+            save_new_show_locked(&s, &path, &show)?;
+            Ok(())
+        };
+        backup_result?;
+        activate_saved_new_show(&s, &path)
+    })
+    .await;
+    match result {
+        Ok(Ok(opened)) => Json(opened).into_response(),
+        Ok(Err((status, error))) => (status, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("restore task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn activate_show_path(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Json(request): Json<ShowPathRequest>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_show_management();
+    }
+    let path = PathBuf::from(request.path);
+    if !path.is_absolute() {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            "show path must be absolute",
+        )
+            .into_response();
+    }
+    let result = tokio::task::spawn_blocking(move || activate_show_path_blocking(&s, &path)).await;
+    match result {
+        Ok(Ok(opened)) => Json(opened).into_response(),
+        Ok(Err((status, error))) => (status, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("show switch task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+fn activate_show_path_blocking(
+    s: &AppState,
+    path: &std::path::Path,
+) -> Result<OpenShowResponse, (axum::http::StatusCode, String)> {
+    let _switch_guard = begin_show_switch(s.hub.clone())
+        .map_err(|error| (axum::http::StatusCode::CONFLICT, error))?;
+    let _transaction = s
+        .config
+        .transaction_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let previous_path = current_show_path(s);
+    let previous_mode = s.shared.snapshot.load().state.mode;
+    let mut mode_changed = false;
+    let mut engine_changed = false;
+    let mut previous_show = None;
+    let result = (|| {
+        let barrier = match send_local_command(
+            s,
+            Command::SetMode {
+                mode: klight_model::OperatingMode::Design,
+                pin: None,
+            },
+        ) {
+            Ok(barrier) => {
+                mode_changed = previous_mode == klight_model::OperatingMode::Show;
+                barrier
+            }
+            Err(error) => {
+                mode_changed =
+                    previous_mode == klight_model::OperatingMode::Show && error.submitted;
+                return Err(error.into_pair());
+            }
+        };
+        if let Err(error) = barrier.result {
+            return Err((axum::http::StatusCode::CONFLICT, error.to_string()));
+        }
+        let current_show = s.shared.show.load_full();
+        save_outgoing_show(s, &previous_path, &current_show).map_err(|error| {
+            (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                error.to_string(),
+            )
+        })?;
+        previous_show = Some(current_show.as_ref().clone());
+        let loaded = klight_persist::load_show(path).map_err(|error| {
+            (
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                error.to_string(),
+            )
+        })?;
+        let result = match send_local_command(
+            s,
+            Command::LoadShow {
+                show: Box::new(loaded.show.clone()),
+            },
+        ) {
+            Ok(result) => {
+                engine_changed = true;
+                result
+            }
+            Err(error) => {
+                engine_changed = error.submitted;
+                return Err(error.into_pair());
+            }
+        };
+        if let Err(error) = result.result {
+            return Err((axum::http::StatusCode::CONFLICT, error.to_string()));
+        }
+        let ticks_after_result = s.shared.stats.ticks.load(Ordering::Acquire);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while s.shared.stats.ticks.load(Ordering::Acquire) <= ticks_after_result {
+            if Instant::now() >= deadline {
+                return Err((
+                    axum::http::StatusCode::GATEWAY_TIMEOUT,
+                    "engine did not publish the switched show before timeout".into(),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        klight_persist::save_active_show_path(&s.config.startup_show_path, path).map_err(
+            |error| {
+                (
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                    error.to_string(),
+                )
+            },
+        )?;
+        *s.config
+            .show_path
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = path.to_owned();
+        engine_changed = false;
+        mode_changed = false;
+        let recovered_from = loaded.from_backup.as_ref().map(|backup| ShowRecovery {
+            backup_path: backup.display().to_string(),
+            modified_ms: file_modified_ms(backup),
+            reason: loaded
+                .problems
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "the main show file could not be loaded".into()),
+        });
+        *s.config
+            .show_recovery
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = recovered_from.clone();
+        Ok(OpenShowResponse {
+            show: loaded.show,
+            path: path.display().to_string(),
+            recovered_from,
+            problems: loaded.problems,
+        })
+    })();
+
+    if result.is_err() {
+        if engine_changed {
+            if let Some(show) = previous_show {
+                match send_local_command(
+                    s,
+                    Command::LoadShow {
+                        show: Box::new(show),
+                    },
+                ) {
+                    Ok(result) => {
+                        if let Err(error) = result.result {
+                            tracing::error!(
+                                "failed to restore previous show after switch failure: {error}"
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        tracing::error!(
+                            "failed to restore previous show after switch failure: {}",
+                            error.message
+                        )
+                    }
+                }
+            }
+        }
+        if mode_changed {
+            if let Err(error) = send_local_command(
+                s,
+                Command::SetMode {
+                    mode: previous_mode,
+                    pin: None,
+                },
+            ) {
+                tracing::error!(
+                    "failed to restore operating mode after show switch failure: {}",
+                    error.message
+                );
+            }
+        }
+    }
+    result
+}
+
+async fn save_show_as(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Json(request): Json<ShowPathRequest>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_show_management();
+    }
+    let path = PathBuf::from(request.path);
+    if path.as_os_str().is_empty() || path.is_dir() || !path.is_absolute() {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            "invalid show file path",
+        )
+            .into_response();
+    }
+    let result =
+        tokio::task::spawn_blocking(move || save_show_as_blocking(&s, &path, request.overwrite))
+            .await;
+    match result {
+        Ok(Ok(response)) => Json(response).into_response(),
+        Ok(Err((status, error))) => (status, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("save-as task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+fn save_show_as_blocking(
+    s: &AppState,
+    path: &std::path::Path,
+    overwrite: bool,
+) -> Result<ShowPathResponse, (axum::http::StatusCode, String)> {
+    let _switch_guard = begin_show_switch(s.hub.clone())
+        .map_err(|error| (axum::http::StatusCode::CONFLICT, error))?;
+    let _transaction = s
+        .config
+        .transaction_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let current_path = current_show_path(s);
+    if path.exists() && path != current_path && !overwrite {
+        return Err((
+            axum::http::StatusCode::CONFLICT,
+            "destination exists; explicit overwrite confirmation is required".into(),
+        ));
+    }
+    let previous_mode = s.shared.snapshot.load().state.mode;
+    let existed = path.exists();
+    let existing_contents = if existed {
+        Some(std::fs::read(path).map_err(|error| {
+            (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                format!("cannot read existing destination: {error}"),
+            )
+        })?)
+    } else {
+        None
+    };
+    let result = (|| {
+        let barrier = send_local_command(
+            s,
+            Command::SetMode {
+                mode: previous_mode,
+                pin: None,
+            },
+        )
+        .map_err(LocalCommandError::into_pair)?;
+        if let Err(error) = barrier.result {
+            return Err((axum::http::StatusCode::CONFLICT, error.to_string()));
+        }
+        let show = s.shared.show.load_full();
+        klight_persist::save_show(path, &show, s.config.keep_backups).map_err(|error| {
+            (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                error.to_string(),
+            )
+        })?;
+        if let Err(error) = klight_persist::save_active_show_path(&s.config.startup_show_path, path)
+        {
+            if let Some(contents) = &existing_contents {
+                if let Err(restore_error) = klight_persist::write_atomic(path, contents) {
+                    tracing::error!(
+                        "cannot roll back failed Save As destination {}: {restore_error}",
+                        path.display()
+                    );
+                }
+            } else if let Err(remove_error) = std::fs::remove_file(path) {
+                tracing::error!(
+                    "cannot clean up incomplete Save As file {}: {remove_error}",
+                    path.display()
+                );
+            }
+            return Err((
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                error.to_string(),
+            ));
+        }
+        *s.config
+            .show_path
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = path.to_owned();
+        *s.config
+            .show_recovery
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        Ok(ShowPathResponse {
+            path: path.display().to_string(),
+        })
+    })();
+    result
+}
+
 async fn library(State(s): State<AppState>) -> impl IntoResponse {
     let entries: Vec<LibraryEntry> = s.config.library.iter().map(LibraryEntry::of).collect();
     Json(entries)
@@ -362,7 +1371,272 @@ fn status_with_clients(s: &AppState) -> SystemStatus {
     let mut st = (s.hooks.status)();
     st.clients = s.hub.count();
     st.takeovers = current_takeovers(s);
+    st.show_path = Some(current_show_path(s).display().to_string());
+    st.show_recovery = s
+        .config
+        .show_recovery
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     st
+}
+
+#[cfg(test)]
+mod show_management_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use klight_model::Show;
+    use std::sync::atomic::AtomicBool;
+
+    fn test_state(path: PathBuf) -> AppState {
+        let show = Arc::new(Show::new("running"));
+        let startup_show_path = path.clone();
+        AppState {
+            hub: Arc::new(Hub::default()),
+            shared: Arc::new(EngineShared::new(show)),
+            commands: crossbeam_channel::bounded(1).0,
+            config: Arc::new(ApiConfig {
+                bind: "127.0.0.1:0".parse().unwrap(),
+                static_dir: None,
+                tokens: Vec::new(),
+                local_permission: Permission::Full,
+                keep_backups: 10,
+                library: Arc::new(Vec::new()),
+                show_path: Arc::new(RwLock::new(path)),
+                transaction_lock: Arc::new(Mutex::new(())),
+                startup_show_path,
+                show_recovery: Arc::new(RwLock::new(None)),
+            }),
+            hooks: ApiHooks {
+                status: Arc::new(SystemStatus::default),
+                midi_in: None,
+                key_in: None,
+                learn: None,
+                ports: None,
+                artnet_nodes: None,
+                input_profiles: None,
+                takeovers: None,
+            },
+        }
+    }
+
+    fn test_dir() -> PathBuf {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("klight-api-show-{suffix}"));
+        std::fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn local_show_management_surfaces_recovery_and_restores_to_a_copy() {
+        let dir = test_dir();
+        let path = dir.join("event.json");
+        let mut old = Show::new("older");
+        klight_persist::save_show(&path, &old, 3).unwrap();
+        let mut state = test_state(path.clone());
+        let (command_tx, command_rx) = crossbeam_channel::bounded(3);
+        state.commands = command_tx;
+
+        old.name = "current".into();
+        klight_persist::save_show(&path, &old, 3).unwrap();
+        state.shared.show.store(Arc::new(old));
+
+        std::fs::write(&path, b"{truncated").unwrap();
+        let response = open_show(
+            ConnectInfo("127.0.0.1:1234".parse().unwrap()),
+            State(state.clone()),
+            Query(HashMap::from([("path".into(), path.display().to_string())])),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let opened: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(opened["show"]["name"], "older");
+        assert!(opened["recovered_from"]["modified_ms"].is_number());
+        assert!(opened["recovered_from"]["reason"].as_str().is_some());
+
+        let restored_path = dir.join("restored.json");
+        let backup_id = backup_fingerprint(
+            klight_persist::list_backups(&path)
+                .first()
+                .expect("the older show is retained as a backup"),
+        )
+        .unwrap();
+        let hub = state.hub.clone();
+        let shared = state.shared.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let engine_stop = stop.clone();
+        let engine = std::thread::spawn(move || {
+            while !engine_stop.load(Ordering::Relaxed) {
+                match command_rx.recv_timeout(Duration::from_millis(2)) {
+                    Ok(command) => {
+                        match command.command {
+                            Command::SetShowName { name } => {
+                                let mut show = shared.show.load_full().as_ref().clone();
+                                show.name = name;
+                                shared.show.store(Arc::new(show));
+                                shared.show_seq.fetch_add(1, Ordering::Release);
+                            }
+                            Command::LoadShow { show } => {
+                                shared.show.store(Arc::new(*show));
+                                shared.show_seq.fetch_add(1, Ordering::Release);
+                            }
+                            _ => {}
+                        }
+                        if let Ok(mut pending) = hub.pending.lock() {
+                            if let Some(PendingCommand::Http(reply)) = pending.remove(&command.id) {
+                                let _ = reply.send(CommandResult {
+                                    id: command.id,
+                                    source: command.source,
+                                    result: Ok(klight_model::CommandOutcome {
+                                        warnings: Vec::new(),
+                                        show_seq: shared.show_seq.load(Ordering::Acquire),
+                                    }),
+                                });
+                            }
+                        }
+                    }
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                }
+                shared.stats.ticks.fetch_add(1, Ordering::Release);
+            }
+        });
+        let response = restore_backup_copy(
+            ConnectInfo("127.0.0.1:1234".parse().unwrap()),
+            State(state.clone()),
+            Json(RestoreCopyRequest {
+                id: backup_id,
+                path: restored_path.display().to_string(),
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        let restored = klight_persist::load_show(&restored_path).unwrap();
+        assert_eq!(restored.show.name, "older");
+        assert_eq!(current_show_path(&state), restored_path);
+        state
+            .commands
+            .try_send(CommandEnvelope {
+                id: 900,
+                source: CommandSource::LocalUi,
+                command: Command::SetShowName {
+                    name: "pending outgoing edit".into(),
+                },
+            })
+            .unwrap();
+        let response = activate_show_path(
+            ConnectInfo("127.0.0.1:1234".parse().unwrap()),
+            State(state.clone()),
+            Json(ShowPathRequest {
+                path: path.display().to_string(),
+                overwrite: false,
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        assert_eq!(current_show_path(&state), path);
+        assert_eq!(
+            klight_persist::load_show(&restored_path).unwrap().show.name,
+            "pending outgoing edit"
+        );
+
+        let response = show_backups(
+            ConnectInfo("192.0.2.10:1234".parse().unwrap()),
+            State(state),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
+        stop.store(true, Ordering::Relaxed);
+        engine.join().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn show_management_requires_full_permission_and_recognizes_mapped_loopback() {
+        let localhost = "127.0.0.1:1234".parse().unwrap();
+        let mapped_loopback = "[::ffff:127.0.0.1]:1234".parse().unwrap();
+        let remote = "192.0.2.10:1234".parse().unwrap();
+
+        assert!(local_only(localhost, Permission::Full));
+        assert!(local_only(mapped_loopback, Permission::Full));
+        assert!(!local_only(localhost, Permission::PlaybackOnly));
+        assert!(!local_only(localhost, Permission::ReadOnly));
+        assert!(!local_only(remote, Permission::Full));
+    }
+
+    #[test]
+    fn backup_fingerprint_follows_content_when_backup_order_changes() {
+        let dir = test_dir();
+        let path = dir.join("event.json");
+        let mut show = Show::new("first");
+        klight_persist::save_show(&path, &show, 3).unwrap();
+        show.name = "second".into();
+        klight_persist::save_show(&path, &show, 3).unwrap();
+        let backups = klight_persist::list_backups(&path);
+        let original_id = backup_fingerprint(backups.first().unwrap()).unwrap();
+
+        show.name = "third".into();
+        klight_persist::save_show(&path, &show, 3).unwrap();
+        let backups = klight_persist::list_backups(&path);
+        assert!(backups
+            .iter()
+            .any(|backup| backup_fingerprint(backup).as_ref() == Ok(&original_id)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn identical_backup_contents_still_have_distinct_ids() {
+        let dir = test_dir();
+        let path = dir.join("event.json");
+        let show = Show::new("same");
+        klight_persist::save_show(&path, &show, 3).unwrap();
+        klight_persist::save_show(&path, &show, 3).unwrap();
+        klight_persist::save_show(&path, &show, 3).unwrap();
+
+        let backups = klight_persist::list_backups(&path);
+        assert_eq!(backups.len(), 2);
+        let ids = backups
+            .iter()
+            .map(|backup| backup_fingerprint(backup).unwrap())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(ids.len(), backups.len());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_new_show_activation_removes_the_created_file() {
+        let dir = test_dir();
+        let active = dir.join("active.json");
+        let target = dir.join("new.json");
+        let state = test_state(active);
+
+        assert!(activate_new_show(&state, &target, &Show::new("new")).is_err());
+        assert!(!target.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn disconnected_command_queue_is_not_marked_submitted() {
+        let dir = test_dir();
+        let state = test_state(dir.join("active.json"));
+        let error = send_local_command(
+            &state,
+            Command::SetMode {
+                mode: klight_model::OperatingMode::Design,
+                pin: None,
+            },
+        )
+        .unwrap_err();
+        assert!(!error.submitted);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 async fn send_direct(socket: &mut WebSocket, msg: &ServerMessage) -> bool {
@@ -427,7 +1701,7 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
         tx,
         seq: AtomicU64::new(0),
         dropped: AtomicU64::new(0),
-        dmx: Mutex::new(Vec::new()),
+        dmx: Mutex::new(DmxSubscription::default()),
     });
     if let Ok(mut c) = s.hub.clients.lock() {
         c.insert(id, handle.clone());
@@ -498,9 +1772,40 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                     );
                     continue;
                 }
+                let switching = match s.hub.show_switching.lock() {
+                    Ok(switching) => switching,
+                    Err(_) => {
+                        s.hub.send(
+                            &handle,
+                            ServerMessage::Error {
+                                seq: 0,
+                                id: Some(cmd_id),
+                                error: ApiError::Busy,
+                            },
+                        );
+                        continue;
+                    }
+                };
+                if *switching {
+                    s.hub.send(
+                        &handle,
+                        ServerMessage::Error {
+                            seq: 0,
+                            id: Some(cmd_id),
+                            error: ApiError::Busy,
+                        },
+                    );
+                    continue;
+                }
                 let global = s.hub.next_cmd.fetch_add(1, Ordering::Relaxed) + 1;
                 if let Ok(mut p) = s.hub.pending.lock() {
-                    p.insert(global, (id, cmd_id));
+                    p.insert(
+                        global,
+                        PendingCommand::Client {
+                            client: id,
+                            id: cmd_id,
+                        },
+                    );
                 }
                 let env = CommandEnvelope {
                     id: global,
@@ -524,9 +1829,12 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 }
             }
             Ok(ClientMessage::RequestSnapshot) => s.hub.send(&handle, full_snapshot(&s)),
-            Ok(ClientMessage::SubscribeDmx { universes }) => {
+            Ok(ClientMessage::SubscribeDmx {
+                universes,
+                max_rate_hz,
+            }) => {
                 if let Ok(mut d) = handle.dmx.lock() {
-                    *d = universes.into_iter().take(64).collect();
+                    d.set(universes, max_rate_hz);
                 }
             }
             Ok(ClientMessage::MidiIn { device, bytes }) => {
@@ -601,7 +1909,9 @@ fn unregister(s: &AppState, id: ClientId) {
         c.remove(&id);
     }
     if let Ok(mut p) = s.hub.pending.lock() {
-        p.retain(|_, (c, _)| *c != id);
+        p.retain(
+            |_, pending| !matches!(pending, PendingCommand::Client { client, .. } if *client == id),
+        );
     }
 }
 
@@ -693,7 +2003,11 @@ async fn broadcast_loop(s: AppState) {
             }
             let mut frame = [0u8; 512];
             for (_, h) in &clients {
-                let subs = h.dmx.lock().map(|d| d.clone()).unwrap_or_default();
+                let subs = h
+                    .dmx
+                    .lock()
+                    .map(|mut d| d.due(Instant::now()))
+                    .unwrap_or_default();
                 for u in subs {
                     if let Some(slot) = s.shared.output(u) {
                         slot.read(&mut frame);
@@ -709,5 +2023,63 @@ async fn broadcast_loop(s: AppState) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod dmx_rate_tests {
+    use super::*;
+
+    fn sub(rate: Option<f32>) -> DmxSubscription {
+        let mut s = DmxSubscription::default();
+        s.set(vec![UniverseId(1), UniverseId(2)], rate);
+        s
+    }
+
+    #[test]
+    fn without_a_rate_every_call_sends() {
+        let mut s = sub(None);
+        let t = Instant::now();
+        assert_eq!(s.due(t).len(), 2);
+        assert_eq!(s.due(t).len(), 2);
+    }
+
+    #[test]
+    fn a_rate_skips_the_frames_in_between() {
+        let mut s = sub(Some(20.0));
+        let t = Instant::now();
+        assert_eq!(s.due(t).len(), 2);
+        assert!(s.due(t + Duration::from_millis(20)).is_empty());
+        assert!(s.due(t + Duration::from_millis(49)).is_empty());
+        assert_eq!(s.due(t + Duration::from_millis(50)).len(), 2);
+        // Late: sent at once, and the next interval counts from there.
+        assert_eq!(s.due(t + Duration::from_millis(400)).len(), 2);
+        assert!(s.due(t + Duration::from_millis(420)).is_empty());
+    }
+
+    #[test]
+    fn a_new_subscription_sends_at_once_and_bad_rates_mean_no_limit() {
+        let mut s = sub(Some(1.0));
+        let t = Instant::now();
+        assert_eq!(s.due(t).len(), 2);
+        s.set(vec![UniverseId(3)], Some(1.0));
+        assert_eq!(s.due(t).len(), 1);
+        for bad in [Some(0.0), Some(-3.0), Some(f32::NAN), Some(f32::INFINITY)] {
+            let mut s = sub(bad);
+            assert_eq!(s.due(t).len(), 2);
+            assert_eq!(s.due(t).len(), 2, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_sent_without_universes_and_each_connection_has_its_own_clock() {
+        let mut none = DmxSubscription::default();
+        assert!(none.due(Instant::now()).is_empty());
+        let (mut slow, mut fast) = (sub(Some(1.0)), sub(None));
+        let t = Instant::now();
+        slow.due(t);
+        fast.due(t);
+        assert!(slow.due(t).is_empty());
+        assert_eq!(fast.due(t).len(), 2);
     }
 }

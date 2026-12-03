@@ -27,6 +27,9 @@ pub trait DriverFactory: Send + Sync {
 pub struct SystemFactory {
     /// Recorders used for `OutputKind::Fake` assignments (dry runs).
     pub fakes: FakeFactory,
+    /// Serial connections shared by the two outputs of an Enttec Pro Mk2.
+    #[cfg(feature = "serial")]
+    mk2: Arc<crate::enttec::Mk2Hub>,
 }
 
 impl DriverFactory for SystemFactory {
@@ -48,6 +51,18 @@ impl DriverFactory for SystemFactory {
                 Ok(Box::new(crate::artnet::ArtNetOutput::new(
                     address,
                     port_address,
+                )))
+            }
+            #[cfg(feature = "serial")]
+            OutputKind::EnttecProMk2 => {
+                a.check().map_err(DriverError::Config)?;
+                let output = a.mk2_output();
+                let port = crate::discovery::resolve_port(a)?;
+                Ok(Box::new(crate::enttec::EnttecProMk2::new(
+                    self.mk2.clone(),
+                    &port,
+                    a.serial_number.clone(),
+                    output,
                 )))
             }
             #[cfg(feature = "serial")]
@@ -73,7 +88,7 @@ impl DriverFactory for SystemFactory {
                 })
             }
             #[cfg(not(feature = "serial"))]
-            OutputKind::EnttecPro | OutputKind::OpenDmx => {
+            OutputKind::EnttecPro | OutputKind::EnttecProMk2 | OutputKind::OpenDmx => {
                 Err(DriverError::Unsupported("built without serial support"))
             }
         }

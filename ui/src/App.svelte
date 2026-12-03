@@ -5,6 +5,7 @@
   import MasterBar from './components/MasterBar.svelte';
   import Monitor from './components/Monitor.svelte';
   import Notices from './components/Notices.svelte';
+  import ShowManager from './components/ShowManager.svelte';
   import Fixtures from './screens/Fixtures.svelte';
   import Fx from './screens/Fx.svelte';
   import VirtualConsole from './screens/VirtualConsole.svelte';
@@ -20,6 +21,7 @@
   ] as const;
 
   let monitor = $state(false);
+  let showManager = $state(false);
   let theme = $state(pref<'dark' | 'light'>('theme', 'dark'));
 
   // Changes to the show, whoever made them, can be taken back while editing.
@@ -65,6 +67,7 @@
     <div class="row">
       <button disabled={!editing || !app.s.runtime?.undo_depth} title="Undo the last change to the show" onclick={() => run({ type: 'undo' })}>↶ Undo</button>
       <button disabled={!editing || !app.s.runtime?.redo_depth} title="Redo the change just undone" onclick={() => run({ type: 'redo' })}>↷ Redo</button>
+      <button onclick={() => (showManager = true)}>Show…</button>
       <button onclick={() => (monitor = !monitor)} class:active={monitor} title="DMX channels and the 2D stage view">Monitor</button>
       <button onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')} title="Theme">◐</button>
     </div>
@@ -94,6 +97,9 @@
   </div>
   <StatusBar />
   <Notices />
+  {#if showManager}
+    <ShowManager onclose={() => (showManager = false)} />
+  {/if}
 </div>
 
 <style>

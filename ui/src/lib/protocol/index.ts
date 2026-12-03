@@ -132,6 +132,7 @@ export type { SerialPortInfo } from "./SerialPortInfo";
 export type { ServerMessage } from "./ServerMessage";
 export type { ServiceAction } from "./ServiceAction";
 export type { Show } from "./Show";
+export type { ShowRecovery } from "./ShowRecovery";
 export type { ShowSettings } from "./ShowSettings";
 export type { SliderMode } from "./SliderMode";
 export type { Spread } from "./Spread";

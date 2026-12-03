@@ -992,6 +992,13 @@ impl StageView {
                     "mount": h.mount,
                     "pitch_deg": h.pitch_deg,
                     "roll_deg": h.roll_deg,
+                    "cell_offset_space_m": h.cell_offset_m,
+                    "moving": h.moving,
+                    "model": {
+                        "scale": h.model_scale,
+                        "pivot_m": klight_fixtures::HEAD_PIVOT_M,
+                        "lens_m": klight_fixtures::HEAD_LENS_M,
+                    },
                     "pose": {
                         "position": h.pose.position,
                         "rotation": h.pose.rotation,
@@ -1037,6 +1044,16 @@ impl StageView {
 
     pub fn decode(&mut self) {
         self.decoder.decode();
+    }
+
+    /// `[pan, tilt]` in degrees from the center that make head `head` (its
+    /// index in `heads()`) point at `[x, y, z]` metres, from where it is now.
+    /// Empty when it cannot be aimed there. The only place this is computed.
+    pub fn aim(&self, head: u32, x: f32, y: f32, z: f32) -> Vec<f32> {
+        usize::try_from(head)
+            .ok()
+            .and_then(|h| self.decoder.aim(h, [x, y, z]))
+            .map_or_else(Vec::new, |(pan, tilt)| vec![pan, tilt])
     }
 
     /// One flat run of `look_fields().len()` floats per head, in the order of

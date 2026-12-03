@@ -7,6 +7,7 @@ use klight_api::{Permission, TokenGrant};
 
 pub const USAGE: &str = "usage: klight-engine [options]
   --show <file>         show file (default: show.klight.json)
+  --show-pointer-source <file>  supervisor-managed path for restarts
   --restore             restore the runtime state saved next to the show
   --keep-tempo-source   with --restore, keep the chosen tempo source instead of
                         starting on Tap (used by the supervisor after a crash)
@@ -22,6 +23,7 @@ pub const USAGE: &str = "usage: klight-engine [options]
 #[derive(Debug, Clone)]
 pub struct Args {
     pub show: PathBuf,
+    pub show_pointer_source: Option<PathBuf>,
     pub restore: bool,
     pub keep_tempo_source: bool,
     pub bind: SocketAddr,
@@ -38,6 +40,7 @@ impl Args {
     pub fn parse(mut it: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut a = Args {
             show: PathBuf::from("show.klight.json"),
+            show_pointer_source: None,
             restore: false,
             keep_tempo_source: false,
             bind: SocketAddr::from(([0, 0, 0, 0], 9400)),
@@ -53,6 +56,9 @@ impl Args {
             let mut value = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
             match flag.as_str() {
                 "--show" => a.show = PathBuf::from(value("--show")?),
+                "--show-pointer-source" => {
+                    a.show_pointer_source = Some(PathBuf::from(value("--show-pointer-source")?))
+                }
                 "--restore" => a.restore = true,
                 "--keep-tempo-source" => a.keep_tempo_source = true,
                 "--exit-on-stdin-close" => a.exit_on_stdin_close = true,

@@ -16,13 +16,16 @@ use std::collections::BTreeMap;
 
 use klight_model::{DefinitionKey, FixtureDefinition};
 
-pub use beam::{beam_in_space, Beam, FloorPool, PlanBeam};
+pub use beam::{beam_in_space, solve_pan_tilt, Beam, FloorPool, PlanBeam};
 pub use convert::{
     apply_calibration, limits_to_dmx, nearest_wheel_value, orient_pan_tilt, unorient_pan_tilt,
     Converter, Ignored, Resolved,
 };
 pub use decode::{decode_head, HeadLook};
-pub use pose::{angles_to_matrix, fixture_pose, layout_line, matrix_to_angles, Mat3, Pose};
+pub use pose::{
+    angles_to_matrix, fixture_pose, head_frames, layout_line, lens_offset, matrix_to_angles,
+    model_scale, Mat3, Pose, CELL_SPACING_M, HEAD_LENS_M, HEAD_PIVOT_M, MODEL_HEIGHT_M,
+};
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};

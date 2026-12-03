@@ -66,6 +66,40 @@ fn scene_fades_out_on_stop() {
 }
 
 #[test]
+fn loading_another_show_stops_a_function_that_is_not_in_it() {
+    let mut e = engine(test_show());
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0),
+        },
+    );
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(1) });
+    e.tick(1);
+    assert_eq!(e.snapshot().state.active.len(), 1);
+
+    let mut other = Show::new("other event");
+    other.universes.push(Universe {
+        id: U1,
+        name: "U1".into(),
+        output: None,
+    });
+    ok(
+        &mut e,
+        2,
+        Command::LoadShow {
+            show: Box::new(other),
+        },
+    );
+    e.tick(3);
+
+    assert_eq!(e.show().name, "other event");
+    assert!(e.snapshot().state.active.is_empty());
+    assert!(e.frame(U1).unwrap().iter().all(|&value| value == 0));
+}
+
+#[test]
 fn htp_between_scenes_and_ltp_programmer() {
     let mut e = engine(test_show());
     ok(
@@ -1698,6 +1732,7 @@ fn artnet_output(address: Option<&str>, universe: Option<u16>) -> Option<OutputA
         address: address.map(str::to_owned),
         artnet_universe: universe,
         refresh_hz: None,
+        device_port: None,
     })
 }
 
@@ -1786,6 +1821,83 @@ fn artnet_output_of_a_new_universe_is_validated() {
     );
 }
 
+fn mk2_output(serial: &str, device_port: Option<u8>) -> Option<OutputAssignment> {
+    Some(OutputAssignment {
+        kind: OutputKind::EnttecProMk2,
+        serial_number: Some(serial.to_owned()),
+        port_hint: None,
+        address: None,
+        artnet_universe: None,
+        refresh_hz: None,
+        device_port,
+    })
+}
+
+#[test]
+fn mk2_output_is_validated_and_never_shared() {
+    let mut e = engine(test_show());
+    let universe = |id: u32, output| Universe {
+        id: UniverseId(id),
+        name: format!("U{id}"),
+        output,
+    };
+    // Output 3 does not exist.
+    assert!(matches!(
+        err(
+            &mut e,
+            0,
+            Command::SetUniverseOutput {
+                id: U1,
+                output: mk2_output("A", Some(3))
+            }
+        ),
+        CommandError::InvalidValue { .. }
+    ));
+    ok(
+        &mut e,
+        0,
+        Command::SetUniverseOutput {
+            id: U1,
+            output: mk2_output("A", None),
+        },
+    );
+    // Output 1 of the same device (None is 1) is taken.
+    assert!(matches!(
+        err(
+            &mut e,
+            0,
+            Command::AddUniverse {
+                universe: universe(90, mk2_output("A", Some(1)))
+            }
+        ),
+        CommandError::InvalidValue { .. }
+    ));
+    // The other output, and the same output of another device, are free.
+    ok(
+        &mut e,
+        0,
+        Command::AddUniverse {
+            universe: universe(91, mk2_output("A", Some(2))),
+        },
+    );
+    ok(
+        &mut e,
+        0,
+        Command::AddUniverse {
+            universe: universe(92, mk2_output("B", Some(1))),
+        },
+    );
+    // Setting a universe's own output again is not a conflict.
+    ok(
+        &mut e,
+        0,
+        Command::SetUniverseOutput {
+            id: U1,
+            output: mk2_output("A", Some(1)),
+        },
+    );
+}
+
 fn open_dmx_output(refresh_hz: Option<u16>) -> Option<OutputAssignment> {
     Some(OutputAssignment {
         kind: OutputKind::OpenDmx,
@@ -1794,6 +1906,7 @@ fn open_dmx_output(refresh_hz: Option<u16>) -> Option<OutputAssignment> {
         address: None,
         artnet_universe: None,
         refresh_hz,
+        device_port: None,
     })
 }
 

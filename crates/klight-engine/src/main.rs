@@ -112,17 +112,34 @@ fn load_library(dirs: &[PathBuf]) -> Vec<klight_model::FixtureDefinition> {
     defs
 }
 
-fn initial_show(path: &Path) -> Show {
+fn initial_show(path: &Path) -> (Show, Option<klight_api::ShowRecovery>) {
     if path.exists() {
         match klight_persist::load_show(path) {
             Ok(loaded) => {
-                if let Some(b) = &loaded.from_backup {
-                    tracing::warn!("show file damaged; loaded backup {}", b.display());
+                let recovery = loaded.from_backup.as_ref().map(|backup| {
+                    tracing::warn!("show file damaged; loaded backup {}", backup.display());
                     for p in &loaded.problems {
                         tracing::warn!("{p}");
                     }
-                }
-                return loaded.show;
+                    klight_api::ShowRecovery {
+                        backup_path: backup.display().to_string(),
+                        modified_ms: std::fs::metadata(backup)
+                            .and_then(|metadata| metadata.modified())
+                            .ok()
+                            .and_then(|modified| {
+                                modified.duration_since(std::time::UNIX_EPOCH).ok()
+                            })
+                            .map(|duration| {
+                                u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+                            }),
+                        reason: loaded
+                            .problems
+                            .first()
+                            .cloned()
+                            .unwrap_or_else(|| "the main show file could not be loaded".into()),
+                    }
+                });
+                return (loaded.show, recovery);
             }
             Err(e) => {
                 // Never start dark because of a broken file: start empty and say so.
@@ -136,12 +153,19 @@ fn initial_show(path: &Path) -> Show {
         name: "Universe 1".into(),
         output: None,
     });
-    show
+    (show, None)
 }
 
 fn run(args: Args) -> Result<(), String> {
     let clock: Arc<dyn Clock> = Arc::new(MonotonicClock::new());
-    let show = initial_show(&args.show);
+    let startup_show_path = args
+        .show_pointer_source
+        .as_ref()
+        .unwrap_or(&args.show)
+        .clone();
+    let (show, recovery) = initial_show(&args.show);
+    let show_path = Arc::new(std::sync::RwLock::new(args.show.clone()));
+    let show_recovery = Arc::new(std::sync::RwLock::new(recovery));
     let library = Arc::new(load_library(&args.fixture_dirs));
 
     let config = EngineConfig {
@@ -193,9 +217,17 @@ fn run(args: Args) -> Result<(), String> {
     let artnet_discovery = Arc::new(klight_io::NodeDiscovery::default());
 
     // Persistence.
+    let autosave_config = AutosaveConfig::new(args.show.clone());
+    let keep_backups = autosave_config.keep_backups;
+    let transaction_lock = Arc::new(Mutex::new(()));
     let autosave = Arc::new(
-        Autosaver::spawn(shared.clone(), AutosaveConfig::new(args.show.clone()))
-            .map_err(|e| e.to_string())?,
+        Autosaver::spawn_with_path_and_lock(
+            shared.clone(),
+            autosave_config,
+            show_path.clone(),
+            transaction_lock.clone(),
+        )
+        .map_err(|e| e.to_string())?,
     );
 
     // Inputs.
@@ -252,12 +284,13 @@ fn run(args: Args) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
 
     let status_fn = {
-        let (shared, devices, inputs, autosave, show_path) = (
+        let (shared, devices, inputs, autosave, show_path, show_recovery) = (
             shared.clone(),
             devices.clone(),
             inputs.clone(),
             autosave.clone(),
-            args.show.display().to_string(),
+            show_path.clone(),
+            show_recovery.clone(),
         );
         Arc::new(move || {
             let s = shared.stats.snapshot();
@@ -307,7 +340,17 @@ fn run(args: Args) -> Result<(), String> {
                 clients: 0,
                 beat: shared.beat.load(Ordering::Relaxed) as f64
                     / klight_engine_core::music::BEAT as f64,
-                show_path: Some(show_path.clone()),
+                show_path: Some(
+                    show_path
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .display()
+                        .to_string(),
+                ),
+                show_recovery: show_recovery
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone(),
                 link: inputs.link_status().map(|l| LinkInfo {
                     enabled: l.enabled,
                     peers: l.peers,
@@ -430,7 +473,12 @@ fn run(args: Args) -> Result<(), String> {
         static_dir: args.ui_dir.clone(),
         tokens: args.tokens.clone(),
         local_permission: klight_api::Permission::Full,
+        keep_backups,
+        transaction_lock,
         library,
+        show_path,
+        startup_show_path,
+        show_recovery,
     };
     let server = runtime
         .block_on(klight_api::serve(
