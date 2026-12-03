@@ -374,3 +374,45 @@ fn qxf_writer_round_trips_a_definition_made_in_the_editor() {
     let text = write_qxf(&d);
     assert_eq!(parse_qxf(&text).unwrap(), d);
 }
+
+#[test]
+fn removing_and_moving_channels_keeps_modes_and_heads_consistent() {
+    let mut d = good();
+    d.modes[0].heads = vec![
+        HeadDef {
+            channels: vec![0, 2],
+        },
+        HeadDef { channels: vec![1] },
+    ];
+    // Move Blue (position 2) to the front: the heads keep their channels.
+    move_mode_channel(&mut d, 0, 2, 0).unwrap();
+    assert_eq!(d.modes[0].channels, vec![2, 0, 1]);
+    assert_eq!(d.modes[0].heads[0].channels, vec![1, 0]);
+    assert_eq!(d.modes[0].heads[1].channels, vec![2]);
+    assert_eq!(
+        move_mode_channel(&mut d, 0, 5, 0),
+        Err(EditError::NoPosition(5))
+    );
+
+    // Taking Blue out of the mode leaves it in the definition.
+    remove_mode_channel(&mut d, 0, 0).unwrap();
+    assert_eq!(d.modes[0].channels, vec![0, 1]);
+    assert_eq!(d.modes[0].heads[0].channels, vec![0]);
+    assert_eq!(d.channels.len(), 3);
+
+    // Removing a channel renumbers the ones after it, in every mode.
+    d.modes.push(mode("other", &[2, 1, 0]));
+    remove_channel(&mut d, 0).unwrap();
+    assert_eq!(
+        d.channels
+            .iter()
+            .map(|c| c.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Green", "Blue"]
+    );
+    assert_eq!(d.modes[0].channels, vec![0]);
+    assert_eq!(d.modes[0].heads[0].channels, Vec::<u16>::new());
+    assert_eq!(d.modes[1].channels, vec![1, 0]);
+    assert_eq!(remove_channel(&mut d, 9), Err(EditError::NoChannel(9)));
+    assert!(!has_errors(&check_definition(&d)));
+}

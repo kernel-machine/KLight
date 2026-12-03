@@ -27,7 +27,10 @@ pub use convert::{
     Converter, Ignored, Resolved,
 };
 pub use decode::{decode_head, HeadLook};
-pub use edit::{add_fine_channel, capability_presets, repeat_channels_as_heads, EditError};
+pub use edit::{
+    add_fine_channel, capability_presets, move_mode_channel, remove_channel, remove_mode_channel,
+    repeat_channels_as_heads, EditError,
+};
 pub use pose::{
     angles_to_matrix, fixture_pose, head_frames, layout_line, lens_offset, matrix_to_angles,
     model_scale, Mat3, Pose, CELL_SPACING_M, HEAD_LENS_M, HEAD_PIVOT_M, MODEL_HEIGHT_M,

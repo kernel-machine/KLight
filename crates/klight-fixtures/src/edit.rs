@@ -4,7 +4,7 @@
 use klight_model::fixture_def::ServiceAction;
 use klight_model::{
     Attribute, Capability, CapabilityKind, CapabilityPreset, ChannelByte, ChannelDef,
-    FixtureDefinition, HeadDef, Rgb8, UNIVERSE_SIZE,
+    FixtureDefinition, HeadDef, ModeDef, Rgb8, UNIVERSE_SIZE,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -21,6 +21,8 @@ pub enum EditError {
     ModeTooLong,
     #[error("at least one channel and one copy are needed")]
     Empty,
+    #[error("position {0} is outside the mode")]
+    NoPosition(usize),
 }
 
 fn next_index(def: &FixtureDefinition) -> Result<u16, EditError> {
@@ -139,6 +141,92 @@ pub fn repeat_channels_as_heads(
     if let Some(m) = def.modes.get_mut(mode) {
         m.channels.extend(new_channels);
         m.heads.extend(new_heads);
+    }
+    Ok(())
+}
+
+/// Drops position `pos` of a mode and moves the head positions after it.
+fn remove_position(mode: &mut ModeDef, pos: usize) {
+    if pos >= mode.channels.len() {
+        return;
+    }
+    mode.channels.remove(pos);
+    let pos = u16::try_from(pos).unwrap_or(u16::MAX);
+    for head in &mut mode.heads {
+        head.channels.retain(|p| *p != pos);
+        for p in &mut head.channels {
+            if *p > pos {
+                *p -= 1;
+            }
+        }
+    }
+}
+
+/// Removes a channel from the definition, from every mode (heads follow) and
+/// renumbers the channels after it.
+pub fn remove_channel(def: &mut FixtureDefinition, channel: u16) -> Result<(), EditError> {
+    if usize::from(channel) >= def.channels.len() {
+        return Err(EditError::NoChannel(channel));
+    }
+    def.channels.remove(usize::from(channel));
+    for mode in &mut def.modes {
+        while let Some(pos) = mode.channels.iter().position(|&c| c == channel) {
+            remove_position(mode, pos);
+        }
+        for c in &mut mode.channels {
+            if *c > channel {
+                *c -= 1;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Takes the channel at position `pos` out of a mode (the channel stays in the
+/// definition).
+pub fn remove_mode_channel(
+    def: &mut FixtureDefinition,
+    mode: usize,
+    pos: usize,
+) -> Result<(), EditError> {
+    let m = def.modes.get_mut(mode).ok_or(EditError::NoMode(mode))?;
+    if pos >= m.channels.len() {
+        return Err(EditError::NoPosition(pos));
+    }
+    remove_position(m, pos);
+    Ok(())
+}
+
+/// Moves the channel at position `from` to position `to` in a mode; the heads
+/// keep pointing at the same channels.
+pub fn move_mode_channel(
+    def: &mut FixtureDefinition,
+    mode: usize,
+    from: usize,
+    to: usize,
+) -> Result<(), EditError> {
+    let m = def.modes.get_mut(mode).ok_or(EditError::NoMode(mode))?;
+    let len = m.channels.len();
+    if from >= len {
+        return Err(EditError::NoPosition(from));
+    }
+    if to >= len {
+        return Err(EditError::NoPosition(to));
+    }
+    // order[new position] = old position
+    let mut order: Vec<usize> = (0..len).collect();
+    let moved = order.remove(from);
+    order.insert(to, moved);
+    m.channels = order
+        .iter()
+        .filter_map(|&old| m.channels.get(old).copied())
+        .collect();
+    for head in &mut m.heads {
+        for p in &mut head.channels {
+            if let Some(new) = order.iter().position(|&old| old == usize::from(*p)) {
+                *p = u16::try_from(new).unwrap_or(u16::MAX);
+            }
+        }
     }
     Ok(())
 }

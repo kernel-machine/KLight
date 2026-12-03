@@ -1323,6 +1323,45 @@ pub fn repeat_channels_as_heads(
     repeat_channels_as_heads_json(definition, mode, group, copies).map_err(|e| JsError::new(&e))
 }
 
+pub fn edit_json(
+    definition: &str,
+    edit: impl FnOnce(&mut klight_model::FixtureDefinition) -> Result<(), klight_fixtures::EditError>,
+) -> Result<String, String> {
+    let mut def: klight_model::FixtureDefinition = parse(definition, "fixture definition")?;
+    edit(&mut def).map_err(|e| e.to_string())?;
+    Ok(to_json(&def))
+}
+
+/// The definition without `channel` (modes and heads follow).
+#[wasm_bindgen]
+pub fn remove_definition_channel(definition: &str, channel: u16) -> Result<String, JsError> {
+    edit_json(definition, |d| klight_fixtures::remove_channel(d, channel))
+        .map_err(|e| JsError::new(&e))
+}
+
+/// The definition with the channel at `pos` taken out of `mode`.
+#[wasm_bindgen]
+pub fn remove_mode_channel(definition: &str, mode: u32, pos: u32) -> Result<String, JsError> {
+    edit_json(definition, |d| {
+        klight_fixtures::remove_mode_channel(d, mode as usize, pos as usize)
+    })
+    .map_err(|e| JsError::new(&e))
+}
+
+/// The definition with the channel at `from` moved to `to` in `mode`.
+#[wasm_bindgen]
+pub fn move_mode_channel(
+    definition: &str,
+    mode: u32,
+    from: u32,
+    to: u32,
+) -> Result<String, JsError> {
+    edit_json(definition, |d| {
+        klight_fixtures::move_mode_channel(d, mode as usize, from as usize, to as usize)
+    })
+    .map_err(|e| JsError::new(&e))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
