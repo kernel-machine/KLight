@@ -1081,6 +1081,10 @@ trait OutputDriver: Send {
   1 to 64 characters of `a-z`, `0-9` and `-`, never a path. Only the local
   full-permission client may save or delete (the profiles are files of the
   machine, like show management); every client may read.
+- `POST /api/input-profiles/preview` gives the bytes a profile under
+  construction sends for a control, state (`active`, `inactive`, `dark`) and
+  color, with the same code that feeds the controllers: the UI never parses a
+  SysEx template or scales a color itself.
 - **Probing** (the wizard needs to see what a value does on the real LED): the
   WebSocket messages `profile_probe { device, bytes }` and
   `profile_probe_end { device }` (full permission) send the bytes to the
@@ -1090,6 +1094,14 @@ trait OutputDriver: Send {
   probed its normal feedback pauses, so the test is not overwritten; it
   resumes, with a full resync, on `profile_probe_end`, when the client
   disconnects, or after 60 s without a probe.
+- **Profile wizard** (Devices, settings of a connected controller): the user
+  presses a pad, says whether the pads show colors, turn on and off, or take a
+  SysEx template, then sees values sent to the pad one by one and answers what
+  it shows (a color, "same as before", "dark"; a scan stops where the user
+  says). A palette keeps the lowest value of each color, and a dark LED becomes
+  a black entry (so "off" can be found). Controls with a plain LED can be added,
+  and the dim level is chosen on the live pad. The UI only collects the answers;
+  the engine builds, checks and saves the profile.
 - Per configured controller the user picks the LED behaviour for **widget on**
   (it is lit, §7.6; default: the profile's own "on" channel) and for
   **widget off** (default: LED off). A third state (armed / next) with its own

@@ -70,9 +70,13 @@ pub type DeleteProfileFn = Arc<dyn Fn(&str) -> Result<bool, String> + Send + Syn
 /// The TOML text of a profile of any origin.
 pub type ProfileTomlFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
+/// The bytes a profile under construction sends; `Err` is a reason to show.
+pub type PreviewFn = Arc<dyn Fn(ProfilePreviewRequest) -> Result<Vec<u8>, String> + Send + Sync>;
+
 /// What the engine does for the profile editor of the UI.
 #[derive(Clone)]
 pub struct UserProfileHooks {
+    pub preview: PreviewFn,
     pub save: SaveProfileFn,
     pub delete: DeleteProfileFn,
     pub toml: ProfileTomlFn,
@@ -435,7 +439,8 @@ pub async fn serve(
             "/api/input-profiles/user/{id}",
             put(save_user_profile).delete(delete_user_profile),
         )
-        .route("/api/input-profiles/{id}/toml", get(profile_toml));
+        .route("/api/input-profiles/{id}/toml", get(profile_toml))
+        .route("/api/input-profiles/preview", post(preview_profile));
     if let Some(dir) = &config.static_dir {
         let index = dir.join("index.html");
         app = app.fallback_service(
@@ -561,6 +566,19 @@ async fn delete_user_profile(
             format!("profile task failed: {error}"),
         )
             .into_response(),
+    }
+}
+
+async fn preview_profile(
+    State(s): State<AppState>,
+    Json(request): Json<ProfilePreviewRequest>,
+) -> axum::response::Response {
+    let Some(hooks) = s.hooks.user_profiles.clone() else {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    };
+    match (hooks.preview)(request) {
+        Ok(bytes) => Json(ProfilePreviewReply { bytes }).into_response(),
+        Err(error) => (axum::http::StatusCode::BAD_REQUEST, error).into_response(),
     }
 }
 
@@ -1811,6 +1829,13 @@ mod show_management_tests {
                 })
             },
             toml: Arc::new(|id| (id == "known").then(|| "name = \"Known\"\n".to_owned())),
+            preview: Arc::new(|r| {
+                if r.color == "bad" {
+                    Err("invalid color".into())
+                } else {
+                    Ok(vec![0x90, 1, 2])
+                }
+            }),
         });
         (state, saved)
     }
@@ -1895,6 +1920,29 @@ mod show_management_tests {
             put_profile(&readonly, LOCAL, "mine").await,
             axum::http::StatusCode::FORBIDDEN
         );
+    }
+
+    #[tokio::test]
+    async fn a_preview_gives_bytes_or_a_reason() {
+        let (state, _) = profile_state();
+        let request = |color: &str| ProfilePreviewRequest {
+            draft: draft(),
+            message: klight_model::input_map::InputMessage::MidiNote {
+                channel: 0,
+                note: 11,
+            },
+            state: ProfilePreviewState::Active,
+            color: color.into(),
+        };
+        let ok = preview_profile(State(state.clone()), Json(request("#ff0000"))).await;
+        assert_eq!(ok.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(ok.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let reply: ProfilePreviewReply = serde_json::from_slice(&body).unwrap();
+        assert_eq!(reply.bytes, vec![0x90, 1, 2]);
+        let bad = preview_profile(State(state), Json(request("bad"))).await;
+        assert_eq!(bad.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

@@ -2,6 +2,9 @@
   // The settings of one configured controller, in a dialog: the feedback
   // profile and the LED looks (or, for OS2L, how to reach KLight).
   import Dialog from '../Dialog.svelte';
+  import ProfileWizard from './ProfileWizard.svelte';
+  import { app, notify } from '../../lib/app.svelte';
+  import { deleteUserProfile, profileToml } from '../../lib/profilesApi';
   import type { ControllerRow } from '../../lib/inputs';
   import type { InputDeviceConfig, InputProfileInfo, LedBehavior } from '../../lib/protocol';
 
@@ -12,6 +15,7 @@
     last,
     subtitle,
     save,
+    reloadProfiles,
     onclose,
   }: {
     row: ControllerRow;
@@ -20,6 +24,8 @@
     last: { text: string; mapped: boolean } | null;
     subtitle: string;
     save: (devices: InputDeviceConfig[]) => void;
+    /** Reads the list of profiles again (after one was made, changed or deleted). */
+    reloadProfiles: () => Promise<void> | void;
     onclose: () => void;
   } = $props();
 
@@ -34,6 +40,32 @@
   const patch = (change: Partial<InputDeviceConfig>) => {
     if (cfg) save(devices.map((x, j) => (j === cfg.index ? { ...x, ...change } : x)));
   };
+  // ---- The profiles of the user
+  let wizardOpen = $state(false);
+  let exported = $state<string | null>(null);
+  const canMake = $derived(!os2l && app.s.permission === 'full' && !!row.detected?.connected);
+  async function made(info: InputProfileInfo) {
+    await reloadProfiles();
+    patch({ profile: info.id, feedback_active: null, feedback_inactive: null });
+  }
+  async function exportProfile() {
+    if (!cfg?.device.profile) return;
+    try {
+      exported = await profileToml(cfg.device.profile);
+    } catch (e) {
+      notify(`Could not export the profile: ${e instanceof Error ? e.message : e}`, 'warning');
+    }
+  }
+  async function deleteProfile() {
+    const p = prof;
+    if (!p || !window.confirm(`Delete your profile "${p.name}"? Controllers that use it lose their LED feedback.`)) return;
+    try {
+      await deleteUserProfile(p.id);
+      await reloadProfiles();
+    } catch (e) {
+      notify(`Could not delete the profile: ${e instanceof Error ? e.message : e}`, 'warning');
+    }
+  }
   function remove() {
     if (!cfg) return;
     save(devices.filter((_, j) => j !== cfg.index));
@@ -52,6 +84,31 @@
         {#if cfg.device.profile && !prof}<option value={cfg.device.profile}>{cfg.device.profile} (not found)</option>{/if}
       </select>
     </label>
+    {#if prof}
+      <div class="note muted" aria-label="Profile source">
+        {prof.origin === 'user' ? 'Your profile' : prof.origin === 'qlcplus' ? 'From the QLC+ profiles' : 'Included with KLight'}{prof.source ? ` · ${prof.source}` : ''} · {prof.tested_on_hardware ? 'tested on the controller' : 'not tested on the controller'}
+      </div>
+      <div class="row">
+        <button onclick={exportProfile}>Export…</button>
+        {#if prof.origin === 'user' && app.s.permission === 'full'}<button class="danger-outline" onclick={deleteProfile}>Delete this profile</button>{/if}
+      </div>
+    {/if}
+    {#if canMake}
+      <div class="row">
+        <button onclick={() => (wizardOpen = true)} title="Teach KLight the LEDs of this controller">Create a profile for this controller…</button>
+        <span class="muted small">Use it when your controller is not in the list, or its colors are wrong.</span>
+      </div>
+    {/if}
+    {#if exported !== null}
+      <label class="field">Profile file (TOML)
+        <textarea readonly rows="8" onfocus={(e) => e.currentTarget.select()}>{exported}</textarea>
+      </label>
+      <div class="row">
+        <button onclick={() => navigator.clipboard?.writeText(exported ?? '').then(() => notify('Copied', 'info'))}>Copy</button>
+        <button onclick={() => (exported = null)}>Close</button>
+        <span class="muted small">To share it, send the file to the KLight project (docs/controller-profiles.md).</span>
+      </div>
+    {/if}
     {#if prof && prof.behaviors.length}
       <div class="looks">
         <label class="field">When on (function running)
@@ -80,6 +137,10 @@
   {/snippet}
 </Dialog>
 
+{#if wizardOpen}
+  <ProfileWizard device={row.name} {profiles} saved={made} onclose={() => (wizardOpen = false)} />
+{/if}
+
 <style>
   .field { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; }
   .field select { color: var(--text); }
@@ -87,5 +148,8 @@
   .note { background: var(--panel-2); border-radius: var(--radius); padding: 8px 10px; font-size: 13px; }
   .note .text { color: var(--text); }
   .grow { flex: 1; font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .small { font-size: 12px; }
+  textarea { font-family: monospace; font-size: 12px; color: var(--text); }
   .danger-outline { background: none; border-color: var(--danger); color: var(--danger); }
 </style>

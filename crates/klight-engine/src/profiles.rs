@@ -6,10 +6,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use klight_api::{
-    InputProfileDraft, InputProfileInfo, InputProfileOrigin, LedBehaviorInfo, UserProfileHooks,
+    InputProfileDraft, InputProfileInfo, InputProfileOrigin, LedBehaviorInfo,
+    ProfilePreviewRequest, ProfilePreviewState, UserProfileHooks,
 };
+use klight_input::feedback::WidgetState;
 use klight_input::user::{delete_user_profile, save_user_profile};
 use klight_input::{ControllerProfile, InputManager, ProfileOrigin, ProfileSet};
+use klight_model::Rgb8;
 
 /// Where the profiles are read from.
 #[derive(Clone)]
@@ -48,12 +51,31 @@ pub fn profile_info(id: String, p: ControllerProfile, origin: ProfileOrigin) -> 
     }
 }
 
+/// The bytes a draft sends to light `request.message`, or why it cannot.
+pub fn preview(request: ProfilePreviewRequest) -> Result<Vec<u8>, String> {
+    let color = Rgb8::parse_hex(&request.color)
+        .ok_or_else(|| format!("invalid color {:?}, expected #rrggbb", request.color))?;
+    let value = serde_json::to_value(&request.draft).map_err(|e| e.to_string())?;
+    let profile = ControllerProfile::from_json(value).map_err(|e| e.to_string())?;
+    let bytes = match request.state {
+        ProfilePreviewState::Active => {
+            profile.render(&request.message, WidgetState::Active, color, true)
+        }
+        ProfilePreviewState::Inactive => {
+            profile.render(&request.message, WidgetState::Inactive, color, true)
+        }
+        ProfilePreviewState::Dark => profile.render_dark(&request.message),
+    };
+    bytes.ok_or_else(|| "this profile sends nothing for that control".to_owned())
+}
+
 /// The hooks behind `PUT`/`DELETE /api/input-profiles/user/{id}` and
 /// `GET /api/input-profiles/{id}/toml`.
 pub fn user_profile_hooks(dirs: ProfileDirs, inputs: Arc<InputManager>) -> UserProfileHooks {
     // One change at a time: write, reload, swap.
     let lock = Arc::new(Mutex::new(()));
     UserProfileHooks {
+        preview: Arc::new(preview),
         save: {
             let (dirs, inputs, lock) = (dirs.clone(), inputs.clone(), lock.clone());
             Arc::new(move |id: &str, draft: InputProfileDraft| {
@@ -105,6 +127,45 @@ mod tests {
             }],
             inactive_brightness: 0.25,
         }
+    }
+
+    #[test]
+    fn a_sysex_draft_previews_the_bytes_it_would_send() {
+        use klight_model::input_map::InputMessage;
+        let request = |state, color: &str| ProfilePreviewRequest {
+            draft: draft(ProfileKindDraft::RgbSysex {
+                template: "F0 7D {index} {r} {g} {b} F7".into(),
+                max: 127,
+            }),
+            message: InputMessage::MidiNote {
+                channel: 0,
+                note: 11,
+            },
+            state,
+            color: color.into(),
+        };
+        assert_eq!(
+            preview(request(ProfilePreviewState::Active, "#ff8000")).unwrap(),
+            vec![0xF0, 0x7D, 11, 127, 63, 0, 0xF7]
+        );
+        // Inactive is dimmed by the profile's own factor (0.25).
+        assert_eq!(
+            preview(request(ProfilePreviewState::Inactive, "#ff0000")).unwrap(),
+            vec![0xF0, 0x7D, 11, 31, 0, 0, 0xF7]
+        );
+        assert_eq!(
+            preview(request(ProfilePreviewState::Dark, "#ffffff")).unwrap(),
+            vec![0xF0, 0x7D, 11, 0, 0, 0, 0xF7]
+        );
+        assert!(preview(request(ProfilePreviewState::Active, "red")).is_err());
+        let broken = ProfilePreviewRequest {
+            draft: draft(ProfileKindDraft::RgbSysex {
+                template: "90 {r}".into(),
+                max: 127,
+            }),
+            ..request(ProfilePreviewState::Active, "#ff0000")
+        };
+        assert!(preview(broken).is_err());
     }
 
     /// The protocol's draft must stay readable as a controller profile.

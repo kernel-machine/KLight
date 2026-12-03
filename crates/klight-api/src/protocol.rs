@@ -260,6 +260,38 @@ pub struct InputProfileDraft {
     pub inactive_brightness: f32,
 }
 
+/// What a preview shows on the LED.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ProfilePreviewState {
+    /// A widget that is on: the color at full brightness.
+    Active,
+    /// A widget that is off: the color dimmed by `inactive_brightness`.
+    Inactive,
+    /// Fully off.
+    Dark,
+}
+
+/// Asks which bytes a profile under construction sends
+/// (`POST /api/input-profiles/preview`); the UI then probes them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ProfilePreviewRequest {
+    pub draft: InputProfileDraft,
+    /// The control to light (a note or a controller).
+    pub message: klight_model::input_map::InputMessage,
+    pub state: ProfilePreviewState,
+    /// `#rrggbb`.
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ProfilePreviewReply {
+    pub bytes: Vec<u8>,
+}
+
 /// A serial port that may be a DMX interface (`GET /api/ports`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]

@@ -192,6 +192,16 @@ export class EngineClient {
     this.raw({ type: 'key_in', code, ...mods, down });
   }
 
+  /** Profile wizard: sends these exact bytes to a controller and pauses its normal LED feedback. */
+  profileProbe(device: string, bytes: number[]) {
+    this.raw({ type: 'profile_probe', device, bytes });
+  }
+
+  /** The wizard is done with the controller: its LEDs are brought up to date. */
+  profileProbeEnd(device: string) {
+    this.raw({ type: 'profile_probe_end', device });
+  }
+
   private raw(m: ClientMessage) {
     this.socket?.send(JSON.stringify(m));
   }
