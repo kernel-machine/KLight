@@ -698,6 +698,7 @@ and every rule below is computed by the core (§3).
 
 **Design / Show** mode at core level: in Show mode commands that modify the
 structure are rejected. Switching to Design from remote clients requires a PIN.
+The **sandbox** (§8.5) edits like Design mode while the live stays in Show mode.
 
 ### 7.7 Commands
 Exhaustive, serialisable `enum Command`, with a `CommandSource` (local UI,
@@ -844,6 +845,7 @@ A plan of the venue seen from above, used only to draw the output (§13
    the layers below give those channels. It is not part of the show or of the
    saved state, only exists in Design mode, and ends by itself unless sent again
    within 3 s, so that an editor that goes away leaves nothing on the lights.
+   In the sandbox (§8.5) it reaches only the sandbox engine.
 6. Grand master and blackout
 
 Raw channels, set in the Simple Desk or held by console channel faders (§7.6),
@@ -904,6 +906,67 @@ value to what the layers below give (a 16-bit channel as one value).
 - Chasers and effects with times in beats stay locked to the phase.
 - Test: with a virtual clock, a chaser at 1 step per beat at 120 BPM changes
   step exactly every 500 ms; a BPM change causes no phase jump.
+
+### 8.5 Sandbox
+Editing during a live show without touching the lights (what other consoles
+call *blind*). The output stays the show's: running chasers, effects and
+movements go on; meanwhile the user creates and edits functions, widgets and
+mappings as in Design mode, and sees the result only in the visualizers.
+
+- **One sandbox**, global. Entering it needs the same permission as Design mode
+  (full permission; PIN from remote clients). While it is open the live engine
+  stays in **Show mode** (its structure is frozen, §7.6), Design mode cannot be
+  entered, and only the client that opened it works in it; the other clients
+  stay on the live and see in the status bar that a sandbox is open. A client
+  with full permission can discard a sandbox whose owner went away.
+- **A second engine.** The sandbox is another instance of `engine-core` on a
+  copy of the show and of the runtime state, taken on entering. It runs on its
+  own thread at a lower priority than the live tick, with its own panic
+  handler; its output goes only to the visualizers and the channel monitor,
+  **never to the output drivers**. It may skip ticks when late. A failure of
+  the sandbox engine never reaches the live engine: the supervisor restarts it
+  from a new copy of the live plus the sandbox command log. The live code path
+  does not change while a sandbox is open.
+- **Mirror of the live.** After entering, every command applied by the live
+  engine is applied to the sandbox engine too, with the same musical clock, so
+  what runs on stage runs in the sandbox, in step. The user's work goes on top.
+- **What the commit could not change is read-only.** The commit never changes
+  what is playing on stage: in the sandbox, the functions active on the live
+  and everything they use (steps, scenes, palettes, groups, fixtures) cannot be
+  edited, deleted, started or stopped; they can be duplicated. The patch and
+  the universes are read-only. Console widgets bound to a function active on
+  the live are disabled in the sandbox. If the live starts a function the
+  sandbox has changed, the commit is refused while it runs, naming it.
+- **Preview and highlight** (§8.2, §13) reach only the sandbox engine, never the
+  stage.
+- **Virtual console on screen** acts on the sandbox: its buttons and faders
+  test the new functions there.
+- **Controllers stay on the live.** MIDI, OS2L and keys keep driving the live
+  engine through the live show's mappings; mappings learned in the sandbox act
+  only after the commit (soft takeover applies, §10). **Learn** in the sandbox
+  holds back every message of the control being learned from the live until
+  the learn is confirmed or cancelled, so moving a mapped fader to learn it
+  does not move the live. Learning a control already mapped on the live warns
+  as usual.
+- **Undo** inside the sandbox has its own history.
+- **Commit** replays the sandbox commands on the live engine as **one undo
+  step**, all or nothing, through the normal validation: no other path writes
+  into the live show. Since the live structure was frozen, the replay is
+  deterministic. After the commit the sandbox closes and the live returns to
+  Show mode. **Discard** (with confirmation) closes it leaving the live as it
+  was.
+- **Visualizers** (2D, 3D, channel monitor) show the sandbox by default, with
+  a per-client switch to **Live** to see what goes on stage. The status bar
+  shows *Sandbox* in place of Design/Show.
+- **Persistence**: the sandbox command log is saved in its own file (atomic
+  writes, §12), never in the show file. After a crash or a restart the live is
+  restored as usual, in Show mode, and the UI offers to reopen the sandbox by
+  replaying the log on a copy of the live; a log that no longer applies is
+  dropped with a message.
+- **Tests**: a golden test with a sandbox open and in use (new functions
+  started, learn, preview, highlight) gives DMX frames identical to the same
+  run without it; the allocation test also covers a tick with a sandbox open;
+  the soak runs with a sandbox open.
 
 ---
 
@@ -1009,7 +1072,8 @@ trait OutputDriver: Send {
   it is ignored while the fader is not visible. Its LED is on while the fader
   is taken, so there is something to release, and off otherwise.
 - **MIDI learn**: the client asks the core for learn mode; the core answers
-  with the first message received.
+  with the first message received. In the sandbox (§8.5) the learned control
+  is held back from the live until the learn ends.
 - **Last message**: each input device reports the last message it received
   (clock excluded) in `SystemStatus.inputs`, pushed as soon as it changes, so
   clients can show which control was just moved, mapped or not.
@@ -1187,6 +1251,7 @@ same press and release.
   frequently, used by the supervisor to restore after a restart.
 - Tolerant loading: a damaged file must not cause a panic; the last valid
   backup is offered.
+- **Sandbox command log** (§8.5) in its own file, never in the show file.
 
 ---
 
@@ -1243,7 +1308,7 @@ Main screens:
 
 Always visible:
 - **Status bar**: output interface status, connected controllers, tick
-  jitter, last autosave, connected remote clients, Design/Show mode, BPM and
+  jitter, last autosave, connected remote clients, Design/Show/Sandbox mode, BPM and
   the state of the chosen tempo source (§8.4: waiting, following, lost,
   suspended; Link peers).
 - **Blackout** and **grand master** always reachable.
