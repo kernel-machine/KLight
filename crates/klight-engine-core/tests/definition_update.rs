@@ -35,7 +35,13 @@ fn updating_the_embedded_copy_is_one_undo_step_and_moves_nothing() {
         },
     );
     let show = e.shared().show.load_full();
-    assert_eq!(show.definitions.iter().filter(|d| d.key() == original.key()).count(), 1);
+    assert_eq!(
+        show.definitions
+            .iter()
+            .filter(|d| d.key() == original.key())
+            .count(),
+        1
+    );
     let copy = show.definition(&original.key()).unwrap();
     assert_eq!(copy.modes[0].channels.len(), footprint);
     assert_eq!(show.fixtures, before, "nothing is moved or repatched");
