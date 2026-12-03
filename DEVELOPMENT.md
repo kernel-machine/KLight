@@ -108,9 +108,57 @@ access; remote clients need a token: `--token secret123:playback`
 
 UI development: run the engine, then `cd ui && npm run dev` (Vite proxies the API).
 
-Desktop app: `cd src-tauri && cargo tauri build` (requires `cargo install tauri-cli`
-and the Tauri system libraries above; icons for Windows/macOS can be generated
-with `cargo tauri icon src-tauri/icons/icon.png`).
+## Desktop app (Tauri)
+
+The desktop app is one program that starts the UI, the supervisor and the
+engine together. It lives in `src-tauri/` and is built separately from the
+workspace.
+
+Requirements: the toolchain and system libraries above (on Windows, Visual
+Studio Build Tools and WebView2), Node.js, a POSIX `sh` (Git Bash on Windows)
+and the Tauri CLI:
+
+```
+cargo install tauri-cli --version "^2" --locked
+```
+
+Build (from the repository root or from `src-tauri/`):
+
+```
+cd src-tauri && cargo tauri build
+```
+
+`beforeBuildCommand` in `tauri.conf.json` does the rest: it downloads the QLC+
+fixture library if missing, builds the UI, builds `klight-engine` and
+`klight-supervisor` in release mode and copies them to `src-tauri/binaries/`
+with the target-triple suffix Tauri expects. Tauri runs it from the repository
+root, so the paths in it are relative to the root, not to `src-tauri/`.
+
+Output, in `src-tauri/target/release/`:
+
+| Platform | Files |
+|---|---|
+| Windows | `bundle/msi/KLight_<version>_x64_en-US.msi`, `bundle/nsis/KLight_<version>_x64-setup.exe` |
+| macOS | `bundle/dmg/`, `bundle/macos/KLight.app` |
+| Linux | `bundle/deb/`, `bundle/appimage/`, `bundle/rpm/` |
+
+`klight-desktop.exe` (or `klight-desktop`) in the same folder is the bare app;
+it needs the bundled sidecars and resources, so run the installer instead.
+The first Windows build downloads WiX and NSIS.
+
+The app icons come from `logo/icon.svg`. To regenerate them (Windows needs
+`icons/icon.ico`, or the build fails with "Couldn't find a .ico icon"):
+
+```
+cd src-tauri && cargo tauri icon ../logo/icon.svg -o /tmp/icons
+```
+
+The command also generates Android and iOS icons, which the project does not use:
+output to a temporary folder and copy only `32x32.png`, `128x128.png`, `icon.png`
+and `icon.ico` to `src-tauri/icons/`.
+
+The build contains the code of the checked-out branch: switch to the branch or
+commit you want to ship before building.
 
 ## Fixture library
 

@@ -35,7 +35,9 @@ use klight_io::{DeviceManager, FakeFactory, ManagerConfig};
 use klight_model::function::{Direction, MovementShape, RunMode};
 use klight_model::*;
 use klight_sim::scenario::*;
-use klight_sim::soak::{thread_probe, tick_faults, Fault, Histogram, Interval, Witness};
+use klight_sim::soak::{
+    thread_probe, tick_cpu_us, tick_faults, Fault, Histogram, Interval, Witness,
+};
 
 /// Limits; all in microseconds.
 struct Limits {
@@ -118,6 +120,7 @@ fn main() {
         port_hint: None,
         address: None,
         artnet_universe: None,
+        device_port: None,
     });
     show.functions.push(scene(
         1,
@@ -305,8 +308,8 @@ fn main() {
             }
             r.late.record(t.start_us.saturating_sub(t.due_us));
             r.work.record(t.work_us);
-            if let Some(p) = t.probe {
-                r.cpu.record(p.cpu_us);
+            if let Some(cpu) = tick_cpu_us(&t) {
+                r.cpu.record(cpu);
             }
             for f in tick_faults(&t, lim.tick_cpu, lim.work) {
                 r.faults.push((t.start_us, f));
