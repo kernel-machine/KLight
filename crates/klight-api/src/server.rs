@@ -1421,14 +1421,34 @@ mod show_management_tests {
         }
     }
 
+    /// A directory no other test (nor another run) uses. The time alone is not
+    /// enough: its resolution is a microsecond on macOS, so tests started
+    /// together got the same name.
     fn test_dir() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let suffix = std::time::SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("klight-api-show-{suffix}"));
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "klight-api-show-{}-{suffix}-{n}",
+            std::process::id()
+        ));
         std::fs::create_dir(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn test_dirs_never_collide_when_the_clock_is_coarse() {
+        // Many in a row get the same timestamp on a coarse clock: the names
+        // must still differ.
+        let dirs: Vec<PathBuf> = (0..200).map(|_| test_dir()).collect();
+        let names: std::collections::HashSet<_> = dirs.iter().collect();
+        assert_eq!(names.len(), dirs.len());
+        for d in dirs {
+            let _ = std::fs::remove_dir(d);
+        }
     }
 
     #[tokio::test]
