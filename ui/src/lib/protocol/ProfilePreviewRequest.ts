@@ -4,8 +4,7 @@ import type { InputProfileDraft } from "./InputProfileDraft";
 import type { ProfilePreviewState } from "./ProfilePreviewState";
 
 /**
- * Asks which bytes a profile under construction sends
- * (`POST /api/input-profiles/preview`); the UI then probes them.
+ * What a profile under construction shows on a control, in a state and color.
  */
 export type ProfilePreviewRequest = { draft: InputProfileDraft, 
 /**

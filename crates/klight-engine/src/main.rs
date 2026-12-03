@@ -432,7 +432,7 @@ fn run(args: Args) -> Result<(), String> {
     let api_hooks = ApiHooks {
         probe: Some({
             let inputs = inputs.clone();
-            Arc::new(move |device: &str, bytes| inputs.probe(device, bytes))
+            Arc::new(move |device: &str, probe| inputs.probe(device, profiles::probe_bytes(probe)?))
         }),
         probe_end: Some({
             let inputs = inputs.clone();

@@ -5,9 +5,9 @@
   import { untrack } from 'svelte';
   import Dialog from '../Dialog.svelte';
   import { client, notify } from '../../lib/app.svelte';
-  import { LearnCancelled } from '../../lib/client';
+  import { CommandFailed, LearnCancelled } from '../../lib/client';
   import { describeInputMessage } from '../../lib/show';
-  import { previewProfile, saveUserProfile } from '../../lib/profilesApi';
+  import { saveUserProfile } from '../../lib/profilesApi';
   import {
     answer,
     buildDraft,
@@ -15,17 +15,19 @@
     newWizardData,
     onReturnTo,
     paletteOf,
-    probeFrame,
     ProbeSession,
     simpleLed,
+    simpleLedMessage,
     stop,
     SWATCHES,
     TEST_COLORS,
+    testable,
+    valueProbe,
     wizardProfileId,
     type WizardKind,
     type WizardStep,
   } from '../../lib/profileWizard';
-  import type { InputMessage, InputProfileInfo } from '../../lib/protocol';
+  import type { InputMessage, InputProfileInfo, ProfilePreviewState, ProfileProbe } from '../../lib/protocol';
 
   let {
     device,
@@ -42,7 +44,7 @@
 
   type Step = WizardStep;
 
-  const session = new ProbeSession({ probe: (d, b) => client.profileProbe(d, b), probeEnd: (d) => client.profileProbeEnd(d) }, untrack(() => device));
+  const session = new ProbeSession({ probe: (d, p) => client.profileProbe(d, p), probeEnd: (d) => client.profileProbeEnd(d) }, untrack(() => device));
   let step = $state<Step>('pad');
   let history = $state<Step[]>([]);
   let data = $state(newWizardData());
@@ -92,7 +94,7 @@
         error = `That was ${l.device}. Use ${device}.`;
         return null;
       }
-      if (!probeFrame(l.message, 0)) {
+      if (!testable(l.message)) {
         error = 'Use a pad or button that sends a note or a controller value.';
         return null;
       }
@@ -116,8 +118,22 @@
     }
   }
 
+  // ---- What the pad shows. The engine builds the bytes; a refusal (a bad
+  // template, say) is shown under the step.
+  async function show(probe: ProfileProbe) {
+    error = '';
+    try {
+      await session.send(probe);
+    } catch (e) {
+      error = e instanceof CommandFailed && e.error.kind === 'malformed' ? e.error.reason : e instanceof Error ? e.message : String(e);
+    }
+  }
+  /** `message` as the profile being made would light it. */
+  const preview = (message: InputMessage, state: ProfilePreviewState, color = '#ffffff') =>
+    show({ type: 'preview', request: { draft, message, state, color } });
+
   // ---- Palette scan
-  const probeValue = (value: number) => pad && session.send(probeFrame(pad, value));
+  const probeValue = (value: number) => pad && show(valueProbe(pad, value));
   function choose(kind: WizardKind) {
     data.kind = kind;
     if (kind === 'palette') {
@@ -149,15 +165,7 @@
   }
 
   // ---- SysEx
-  async function tryColor(hex: string, state: 'active' | 'inactive' | 'dark' = 'active') {
-    if (!pad) return;
-    error = '';
-    try {
-      session.send(await previewProfile({ draft, message: pad, state, color: hex }));
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    }
-  }
+  const tryColor = (hex: string, state: ProfilePreviewState = 'active') => pad && preview(pad, state, hex);
 
   // ---- Single-color buttons
   async function addButton() {
@@ -171,9 +179,7 @@
   const tryButton = (i: number, on: boolean) => {
     const s = data.simple[i];
     const channel = pad?.type === 'midi_note' || pad?.type === 'midi_cc' ? pad.channel : 0;
-    if (!s) return;
-    const message: InputMessage = s.note ? { type: 'midi_note', channel, note: s.index } : { type: 'midi_cc', channel, controller: s.index };
-    session.send(probeFrame(message, on ? s.on : 0));
+    if (s) preview(simpleLedMessage(s, channel), on ? 'active' : 'dark');
   };
 
   // ---- Dim level
@@ -247,9 +253,9 @@
     <p>Which value turns the LED on, and which turns it off?</p>
     <div class="row">
       <label class="num">On <input type="number" min="0" max="127" bind:value={data.on} /></label>
-      <button onclick={() => pad && session.send(probeFrame(pad, data.on))}>Try on</button>
+      <button onclick={() => tryColor('#ffffff', 'active')}>Try on</button>
       <label class="num">Off <input type="number" min="0" max="127" bind:value={data.off} /></label>
-      <button onclick={() => pad && session.send(probeFrame(pad, data.off))}>Try off</button>
+      <button onclick={() => tryColor('#ffffff', 'dark')}>Try off</button>
     </div>
   {:else if step === 'sysex'}
     <label class="field">Template

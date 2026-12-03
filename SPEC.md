@@ -1086,16 +1086,19 @@ trait OutputDriver: Send {
   1 to 64 characters of `a-z`, `0-9` and `-`, never a path. Only the local
   full-permission client may save or delete (the profiles are files of the
   machine, like show management); every client may read.
-- `POST /api/input-profiles/preview` gives the bytes a profile under
-  construction sends for a control, state (`active`, `inactive`, `dark`) and
-  color, with the same code that feeds the controllers: the UI never parses a
-  SysEx template or scales a color itself.
 - **Probing** (the wizard needs to see what a value does on the real LED): the
-  WebSocket messages `profile_probe { device, bytes }` and
-  `profile_probe_end { device }` (full permission) send the bytes to the
-  device as they are, through the same path as feedback (so a controller on a
-  remote client works too). Only one note-on, one controller change or one
-  SysEx of at most 64 bytes with 7-bit data is accepted. While a device is
+  WebSocket messages `profile_probe { id, device, probe }` and
+  `profile_probe_end { device }` (full permission). The client never sends
+  bytes: `probe` is either `value { message, value }` (a note-on or controller
+  change of that control, for the palette scan) or `preview { request }` (what
+  a profile under construction sends for a control, state `active`,
+  `inactive` or `dark`, and color). The engine builds the bytes with the same
+  code that feeds the controllers, so the UI never makes a MIDI message,
+  parses a SysEx template or scales a color itself, and answers `ack` or
+  `error` with the `id` (a refused draft gives its reason). The bytes go to
+  the device through the same path as feedback (so a controller on a remote
+  client works too); as a last check, only one note-on, one controller change
+  or one SysEx of at most 64 bytes with 7-bit data is sent. While a device is
   probed its normal feedback pauses, so the test is not overwritten; it
   resumes, with a full resync, on `profile_probe_end`, when the client
   disconnects, or after 60 s without a probe.

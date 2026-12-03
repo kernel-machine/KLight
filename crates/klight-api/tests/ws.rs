@@ -548,13 +548,11 @@ async fn probes_are_forwarded_and_ended_when_the_client_goes() {
         user_profiles: None,
         probe: Some({
             let log = log.clone();
-            Arc::new(move |device: &str, bytes: Vec<u8>| {
-                if bytes.first() == Some(&0xC0) {
-                    return Err("not a note".to_owned());
-                }
-                log.lock()
-                    .unwrap()
-                    .push(format!("probe {device} {bytes:?}"));
+            Arc::new(move |device: &str, probe: ProfileProbe| {
+                let ProfileProbe::Value { value, .. } = probe else {
+                    return Err("not a value".to_owned());
+                };
+                log.lock().unwrap().push(format!("probe {device} {value}"));
                 Ok(())
             })
         }),
@@ -571,26 +569,32 @@ async fn probes_are_forwarded_and_ended_when_the_client_goes() {
         .await
         .unwrap();
     ws.send(Message::Text(
-        r#"{"type":"profile_probe","device":"Pad","bytes":[144,11,127]}"#.into(),
+        r#"{"type":"profile_probe","id":1,"device":"Pad","probe":{"type":"value","message":{"type":"midi_note","channel":0,"note":11},"value":127}}"#.into(),
     ))
     .await
     .unwrap();
     // A refusal of the hook comes back as an error.
     ws.send(Message::Text(
-        r#"{"type":"profile_probe","device":"Pad","bytes":[192,1]}"#.into(),
+        r##"{"type":"profile_probe","id":2,"device":"Pad","probe":{"type":"preview","request":{"draft":{"name":"","source":null,"tested_on_hardware":false,"kind":"none","simple_leds":[],"inactive_brightness":0.2},"message":{"type":"midi_note","channel":0,"note":11},"state":"active","color":"#ff0000"}}}"##.into(),
     ))
     .await
     .unwrap();
-    let error = tokio::time::timeout(Duration::from_secs(5), async {
+    // Each probe is answered with its id: an ack, or the refusal of the hook.
+    let (acked, error) = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut acked = None;
         loop {
-            if let ServerMessage::Error { error, .. } = next_msg(&mut ws).await {
-                return error;
+            match next_msg(&mut ws).await {
+                ServerMessage::Ack { id, .. } => acked = Some(id),
+                ServerMessage::Error { id, error, .. } => return (acked, (id, error)),
+                _ => {}
             }
         }
     })
     .await
     .expect("no error");
-    assert!(matches!(error, ApiError::Malformed { .. }), "{error:?}");
+    assert_eq!(acked, Some(1));
+    assert_eq!(error.0, Some(2));
+    assert!(matches!(error.1, ApiError::Malformed { .. }), "{error:?}");
     // An explicit end is passed on once; the disconnect has nothing left to end.
     ws.send(Message::Text(
         r#"{"type":"profile_probe_end","device":"Pad"}"#.into(),
@@ -598,7 +602,7 @@ async fn probes_are_forwarded_and_ended_when_the_client_goes() {
     .await
     .unwrap();
     ws.send(Message::Text(
-        r#"{"type":"profile_probe","device":"Other","bytes":[144,1,1]}"#.into(),
+        r#"{"type":"profile_probe","id":3,"device":"Other","probe":{"type":"value","message":{"type":"midi_note","channel":0,"note":11},"value":1}}"#.into(),
     ))
     .await
     .unwrap();
@@ -613,9 +617,9 @@ async fn probes_are_forwarded_and_ended_when_the_client_goes() {
     assert_eq!(
         *log.lock().unwrap(),
         vec![
-            "probe Pad [144, 11, 127]".to_owned(),
+            "probe Pad 127".to_owned(),
             "end Pad".to_owned(),
-            "probe Other [144, 1, 1]".to_owned(),
+            "probe Other 1".to_owned(),
             "end Other".to_owned(),
         ]
     );

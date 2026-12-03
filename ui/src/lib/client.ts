@@ -11,6 +11,7 @@ import type {
   SystemStatus,
   ApiError,
   InputMessage,
+  ProfileProbe,
 } from './protocol';
 
 export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
@@ -192,9 +193,18 @@ export class EngineClient {
     this.raw({ type: 'key_in', code, ...mods, down });
   }
 
-  /** Profile wizard: sends these exact bytes to a controller and pauses its normal LED feedback. */
-  profileProbe(device: string, bytes: number[]) {
-    this.raw({ type: 'profile_probe', device, bytes });
+  /** Profile wizard: shows `probe` on a controller and pauses its normal LED
+   * feedback. The engine builds the bytes; rejects with the reason it refused. */
+  profileProbe(device: string, probe: ProfileProbe): Promise<void> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      if (!this.socket || this.state.connection !== 'connected') {
+        reject(new CommandFailed({ kind: 'busy' }));
+        return;
+      }
+      this.pending.set(id, { resolve: () => resolve(), reject });
+      this.raw({ type: 'profile_probe', id, device, probe });
+    });
   }
 
   /** The wizard is done with the controller: its LEDs are brought up to date. */

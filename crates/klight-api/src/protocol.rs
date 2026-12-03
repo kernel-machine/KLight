@@ -129,13 +129,15 @@ pub enum ClientMessage {
     },
     /// MIDI learn: the next input message received by the core is reported back.
     MidiLearn,
-    /// Profile wizard: send these exact bytes to a controller (one note-on,
-    /// one controller change or one short SysEx). The device's normal LED
-    /// feedback pauses until `ProfileProbeEnd`, the client goes away, or a
+    /// Profile wizard: show something on a controller. The engine builds the
+    /// bytes and answers `Ack` or `Error` with this `id`. The device's normal
+    /// LED feedback pauses until `ProfileProbeEnd`, the client goes away, or a
     /// minute passes without another probe. Needs full permission.
     ProfileProbe {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
         device: String,
-        bytes: Vec<u8>,
+        probe: ProfileProbe,
     },
     /// The wizard is done with the device.
     ProfileProbeEnd {
@@ -273,8 +275,7 @@ pub enum ProfilePreviewState {
     Dark,
 }
 
-/// Asks which bytes a profile under construction sends
-/// (`POST /api/input-profiles/preview`); the UI then probes them.
+/// What a profile under construction shows on a control, in a state and color.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ProfilePreviewRequest {
@@ -286,10 +287,21 @@ pub struct ProfilePreviewRequest {
     pub color: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What the profile wizard shows on a controller (`profile_probe`). The client
+/// never sends bytes: the engine builds them with the code that feeds the
+/// controllers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub struct ProfilePreviewReply {
-    pub bytes: Vec<u8>,
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ProfileProbe {
+    /// `value` (0–127) as the note-on or controller change of `message`: the
+    /// palette scan, before there is a profile.
+    Value {
+        message: klight_model::input_map::InputMessage,
+        value: u8,
+    },
+    /// What a profile under construction sends for a control.
+    Preview { request: ProfilePreviewRequest },
 }
 
 /// A serial port that may be a DMX interface (`GET /api/ports`).

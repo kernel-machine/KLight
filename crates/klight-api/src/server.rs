@@ -58,7 +58,8 @@ pub type LearnFn = Arc<dyn Fn(ClientId) + Send + Sync>;
 pub type PortsFn = Arc<dyn Fn() -> Vec<SerialPortInfo> + Send + Sync>;
 pub type ArtNetNodesFn = Arc<dyn Fn() -> Vec<ArtNetNodeInfo> + Send + Sync>;
 pub type TakeoversFn = Arc<dyn Fn() -> Vec<TakeoverInfo> + Send + Sync>;
-pub type ProbeFn = Arc<dyn Fn(&str, Vec<u8>) -> Result<(), String> + Send + Sync>;
+/// Shows a probe on a device; `Err` is a reason to show the user.
+pub type ProbeFn = Arc<dyn Fn(&str, ProfileProbe) -> Result<(), String> + Send + Sync>;
 pub type ProbeEndFn = Arc<dyn Fn(&str) + Send + Sync>;
 pub type InputProfilesFn = Arc<dyn Fn() -> Vec<InputProfileInfo> + Send + Sync>;
 
@@ -70,13 +71,9 @@ pub type DeleteProfileFn = Arc<dyn Fn(&str) -> Result<bool, String> + Send + Syn
 /// The TOML text of a profile of any origin.
 pub type ProfileTomlFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
-/// The bytes a profile under construction sends; `Err` is a reason to show.
-pub type PreviewFn = Arc<dyn Fn(ProfilePreviewRequest) -> Result<Vec<u8>, String> + Send + Sync>;
-
 /// What the engine does for the profile editor of the UI.
 #[derive(Clone)]
 pub struct UserProfileHooks {
-    pub preview: PreviewFn,
     pub save: SaveProfileFn,
     pub delete: DeleteProfileFn,
     pub toml: ProfileTomlFn,
@@ -439,8 +436,7 @@ pub async fn serve(
             "/api/input-profiles/user/{id}",
             put(save_user_profile).delete(delete_user_profile),
         )
-        .route("/api/input-profiles/{id}/toml", get(profile_toml))
-        .route("/api/input-profiles/preview", post(preview_profile));
+        .route("/api/input-profiles/{id}/toml", get(profile_toml));
     if let Some(dir) = &config.static_dir {
         let index = dir.join("index.html");
         app = app.fallback_service(
@@ -566,19 +562,6 @@ async fn delete_user_profile(
             format!("profile task failed: {error}"),
         )
             .into_response(),
-    }
-}
-
-async fn preview_profile(
-    State(s): State<AppState>,
-    Json(request): Json<ProfilePreviewRequest>,
-) -> axum::response::Response {
-    let Some(hooks) = s.hooks.user_profiles.clone() else {
-        return axum::http::StatusCode::NOT_FOUND.into_response();
-    };
-    match (hooks.preview)(request) {
-        Ok(bytes) => Json(ProfilePreviewReply { bytes }).into_response(),
-        Err(error) => (axum::http::StatusCode::BAD_REQUEST, error).into_response(),
     }
 }
 
@@ -1829,13 +1812,6 @@ mod show_management_tests {
                 })
             },
             toml: Arc::new(|id| (id == "known").then(|| "name = \"Known\"\n".to_owned())),
-            preview: Arc::new(|r| {
-                if r.color == "bad" {
-                    Err("invalid color".into())
-                } else {
-                    Ok(vec![0x90, 1, 2])
-                }
-            }),
         });
         (state, saved)
     }
@@ -1920,29 +1896,6 @@ mod show_management_tests {
             put_profile(&readonly, LOCAL, "mine").await,
             axum::http::StatusCode::FORBIDDEN
         );
-    }
-
-    #[tokio::test]
-    async fn a_preview_gives_bytes_or_a_reason() {
-        let (state, _) = profile_state();
-        let request = |color: &str| ProfilePreviewRequest {
-            draft: draft(),
-            message: klight_model::input_map::InputMessage::MidiNote {
-                channel: 0,
-                note: 11,
-            },
-            state: ProfilePreviewState::Active,
-            color: color.into(),
-        };
-        let ok = preview_profile(State(state.clone()), Json(request("#ff0000"))).await;
-        assert_eq!(ok.status(), axum::http::StatusCode::OK);
-        let body = axum::body::to_bytes(ok.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let reply: ProfilePreviewReply = serde_json::from_slice(&body).unwrap();
-        assert_eq!(reply.bytes, vec![0x90, 1, 2]);
-        let bad = preview_profile(State(state), Json(request("bad"))).await;
-        assert_eq!(bad.status(), axum::http::StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]
@@ -2213,7 +2166,7 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                     f(id);
                 }
             }
-            Ok(ClientMessage::ProfileProbe { device, bytes }) => {
+            Ok(ClientMessage::ProfileProbe { id, device, probe }) => {
                 let error = if permission != Permission::Full {
                     Some(ApiError::Forbidden)
                 } else if probed.len() >= MAX_PROBED_DEVICES && !probed.contains(&device) {
@@ -2222,26 +2175,32 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                     })
                 } else {
                     match &s.hooks.probe {
-                        Some(f) => match f(&device, bytes) {
+                        Some(f) => match f(&device, probe) {
                             Ok(()) => {
                                 probed.insert(device);
                                 None
                             }
                             Err(reason) => Some(ApiError::Malformed { reason }),
                         },
-                        None => None,
+                        None => Some(ApiError::Malformed {
+                            reason: "this engine cannot test controller LEDs".into(),
+                        }),
                     }
                 };
-                if let Some(error) = error {
-                    s.hub.send(
-                        &handle,
-                        ServerMessage::Error {
-                            seq: 0,
-                            id: None,
-                            error,
-                        },
-                    );
-                }
+                let reply = match error {
+                    Some(error) => ServerMessage::Error {
+                        seq: 0,
+                        id: Some(id),
+                        error,
+                    },
+                    None => ServerMessage::Ack {
+                        seq: 0,
+                        id,
+                        warnings: Vec::new(),
+                        show_seq: 0,
+                    },
+                };
+                s.hub.send(&handle, reply);
             }
             Ok(ClientMessage::ProfileProbeEnd { device }) => {
                 if probed.remove(&device) {

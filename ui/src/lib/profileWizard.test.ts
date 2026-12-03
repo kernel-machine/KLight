@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { answer, buildDraft, newScan, newWizardData, onReturnTo, paletteOf, probeFrame, ProbeSession, profileId, simpleLed, stop, WIZARD_SOURCE, wizardProfileId, type Reply, type WizardData } from './profileWizard';
-import type { InputProfileInfo } from './protocol';
+import { answer, buildDraft, newScan, newWizardData, onReturnTo, paletteOf, ProbeSession, simpleLedMessage, testable, valueProbe, profileId, simpleLed, stop, WIZARD_SOURCE, wizardProfileId, type Reply, type WizardData } from './profileWizard';
+import type { InputProfileInfo, ProfileProbe } from './protocol';
 
 const scanOf = (...replies: Reply[]) => replies.reduce((s, r) => answer(s, r), newScan());
 const color = (hex: string): Reply => ({ type: 'color', hex });
@@ -47,12 +47,18 @@ describe('palette scan', () => {
   });
 });
 
-describe('probe frames', () => {
-  it('is a note-on or a controller change on the channel of the control', () => {
-    expect(probeFrame({ type: 'midi_note', channel: 0, note: 11 }, 127)).toEqual([0x90, 11, 127]);
-    expect(probeFrame({ type: 'midi_note', channel: 6, note: 82 }, 5)).toEqual([0x96, 82, 5]);
-    expect(probeFrame({ type: 'midi_cc', channel: 1, controller: 7 }, 64)).toEqual([0xb1, 7, 64]);
-    expect(probeFrame({ type: 'os2l_cmd', id: 1 }, 1)).toBeNull();
+describe('what is shown on the device', () => {
+  it('asks the engine for a value of the control, and tests only notes and controllers', () => {
+    const note = { type: 'midi_note', channel: 6, note: 82 } as const;
+    expect(valueProbe(note, 5)).toEqual({ type: 'value', message: note, value: 5 });
+    expect(testable(note)).toBe(true);
+    expect(testable({ type: 'midi_cc', channel: 1, controller: 7 })).toBe(true);
+    expect(testable({ type: 'os2l_cmd', id: 1 })).toBe(false);
+  });
+
+  it('lights a plain LED on the channel of the pad', () => {
+    expect(simpleLedMessage({ note: true, index: 82, on: 1 }, 2)).toEqual({ type: 'midi_note', channel: 2, note: 82 });
+    expect(simpleLedMessage({ note: false, index: 3, on: 1 }, 0)).toEqual({ type: 'midi_cc', channel: 0, controller: 3 });
   });
 
   it('describes a plain LED of a note or a controller', () => {
@@ -126,35 +132,45 @@ describe('going back', () => {
 });
 
 describe('the test in progress', () => {
+  const note = { type: 'midi_note', channel: 0, note: 1 } as const;
   const link = () => {
     const log: string[] = [];
-    return { log, probe: (d: string, b: number[]) => log.push(`probe ${d} ${b}`), probeEnd: (d: string) => log.push(`end ${d}`) };
+    return {
+      log,
+      probe: async (d: string, p: ProfileProbe) => {
+        log.push(`probe ${d} ${p.type === 'value' ? p.value : 'preview'}`);
+      },
+      probeEnd: (d: string) => log.push(`end ${d}`),
+    };
   };
 
-  it('ends a test once, however often the wizard says so', () => {
+  it('ends a test once, however often the wizard says so', async () => {
     const l = link();
     const s = new ProbeSession(l, 'Pad');
-    s.send([0x90, 1, 2]);
+    await s.send(valueProbe(note, 2));
     s.end();
     s.end();
-    expect(l.log).toEqual(['probe Pad 144,1,2', 'end Pad']);
+    expect(l.log).toEqual(['probe Pad 2', 'end Pad']);
   });
 
-  it('has nothing to end before the first probe, and sends nothing for no bytes', () => {
+  it('has nothing to end before the first probe', () => {
     const l = link();
-    const s = new ProbeSession(l, 'Pad');
-    s.send(null);
-    s.end();
+    new ProbeSession(l, 'Pad').end();
     expect(l.log).toEqual([]);
   });
 
-  it('can be used again after it ended', () => {
+  it('can be used again after it ended', async () => {
     const l = link();
     const s = new ProbeSession(l, 'Pad');
-    s.send([0x90, 1, 2]);
+    await s.send(valueProbe(note, 2));
     s.end();
-    s.send([0x90, 1, 3]);
+    await s.send(valueProbe(note, 3));
     s.end();
     expect(l.log.filter((x) => x.startsWith('end'))).toHaveLength(2);
+  });
+
+  it('passes on what the engine refused, and still ends the test', async () => {
+    const s = new ProbeSession({ probe: () => Promise.reject(new Error('bad template')), probeEnd: () => {} }, 'Pad');
+    await expect(s.send(valueProbe(note, 1))).rejects.toThrow('bad template');
   });
 });

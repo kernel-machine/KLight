@@ -2,7 +2,7 @@
 // answers make. The wizard only collects answers and sends them to the engine,
 // which builds and checks the profile and renders the bytes (SPEC §10.1): there
 // is no profile logic here.
-import type { InputMessage, InputProfileDraft, InputProfileInfo, ProfileColorDraft, SimpleLedDraft } from './protocol';
+import type { InputMessage, InputProfileDraft, InputProfileInfo, ProfileColorDraft, ProfileProbe, SimpleLedDraft } from './protocol';
 
 export type WizardKind = 'palette' | 'on_off' | 'sysex';
 
@@ -74,13 +74,17 @@ export function paletteOf(scan: Scan): ProfileColorDraft[] {
   return colors;
 }
 
-// ---- Bytes sent to the device.
+// ---- What is shown on the device. The engine builds every byte (SPEC §10.1).
 
-/** A note-on or controller change of `message` with `value`; null for anything else. */
-export function probeFrame(message: InputMessage, value: number): number[] | null {
-  if (message.type === 'midi_note') return [0x90 | (message.channel & 0x0f), message.note, value];
-  if (message.type === 'midi_cc') return [0xb0 | (message.channel & 0x0f), message.controller, value];
-  return null;
+/** `value` as the note or controller of `message` (the palette scan). */
+export const valueProbe = (message: InputMessage, value: number): ProfileProbe => ({ type: 'value', message, value });
+
+/** A note or a controller: the only controls whose LED the wizard can test. */
+export const testable = (message: InputMessage): boolean => message.type === 'midi_note' || message.type === 'midi_cc';
+
+/** The control of a plain LED, on the MIDI channel of the pad. */
+export function simpleLedMessage(led: SimpleLedDraft, channel: number): InputMessage {
+  return led.note ? { type: 'midi_note', channel, note: led.index } : { type: 'midi_cc', channel, controller: led.index };
 }
 
 /** The plain on/off LED of a control (a round button around the pads). */
@@ -165,7 +169,7 @@ export function onReturnTo(step: WizardStep): 'restart-scan' | 'show-dim' | 'end
 // ---- The test in progress.
 
 export interface ProbeLink {
-  probe(device: string, bytes: number[]): void;
+  probe(device: string, probe: ProfileProbe): Promise<void>;
   probeEnd(device: string): void;
 }
 
@@ -177,10 +181,10 @@ export class ProbeSession {
     readonly device: string,
   ) {}
 
-  send(bytes: number[] | null) {
-    if (!bytes) return;
-    this.link.probe(this.device, bytes);
+  /** Shows `probe`; rejects with the engine's reason when it cannot. */
+  send(probe: ProfileProbe): Promise<void> {
     this.active = true;
+    return this.link.probe(this.device, probe);
   }
 
   /** Gives the LEDs back to normal feedback (also on cancel and when the dialog goes away). */

@@ -1,5 +1,5 @@
 // The HTTP calls of the controller profile editor (SPEC §10.1).
-import type { InputProfileDraft, InputProfileInfo, ProfilePreviewReply, ProfilePreviewRequest } from './protocol';
+import type { InputProfileDraft, InputProfileInfo } from './protocol';
 
 async function failure(r: Response): Promise<Error> {
   const text = (await r.text().catch(() => '')).trim();
@@ -20,17 +20,6 @@ export async function saveUserProfile(id: string, draft: InputProfileDraft): Pro
 export async function deleteUserProfile(id: string): Promise<void> {
   const r = await fetch(`/api/input-profiles/user/${encodeURIComponent(id)}`, { method: 'DELETE' });
   if (!r.ok && r.status !== 404) throw await failure(r);
-}
-
-/** The bytes a profile under construction sends. */
-export async function previewProfile(request: ProfilePreviewRequest): Promise<number[]> {
-  const r = await fetch('/api/input-profiles/preview', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(request),
-  });
-  if (!r.ok) throw await failure(r);
-  return ((await r.json()) as ProfilePreviewReply).bytes;
 }
 
 /** The TOML text of a profile (to export it, or to send it to the project). */
