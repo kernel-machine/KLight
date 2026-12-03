@@ -295,7 +295,8 @@ consoles (grandMA, MagicQ), with a simple interface.
   A step's hold (start to start of the next) and fade (into it, at its start)
   are its own or, if it has none, the chaser's. `ChaserGoTo` jumps a chaser to
   a step (its place in the show's list, as the runtime position), starting it if
-  needed: the step fades in with its own fade and lasts its full hold from then.
+  needed: the step fades in with its own fade and lasts its full hold from then
+  (a hold in beats counts from the beat grid, §8.4).
 - `CueList` — cues with times, Go/Back/Pause, current cue. Cues play in
   list order; their numbers are labels that stay increasing: a cue inserted
   between two takes the roundest number between them (a whole number if there
@@ -465,7 +466,8 @@ like any button, allowed in Show mode, not undoable, not saved):
   cue list, without the cue list widget. A chaser steps through its list in
   order and wraps only when it loops (a single shot or a ping-pong chaser stays
   on the first and the last step); the step fades in with its own fade and
-  lasts its full hold. On a paused chaser it resumes: from the step it goes to,
+  lasts its full hold (a hold in beats counts from the beat grid, §8.4). On a
+  paused chaser it resumes: from the step it goes to,
   or from where it was on the first or last step it stays on; the step it
   leaves fades out from where it was frozen. A cue list does what its Go and
   Back do (Next on a stopped one starts it; Previous on the first cue stays
@@ -904,6 +906,19 @@ value to what the layers below give (a 16-bit channel as one value).
 - If the chosen source is lost, the clock **keeps running at the last known
   BPM** (freewheel) and reports it in the status bar; it never stops.
 - Chasers and effects with times in beats stay locked to the phase.
+- **On the beat grid.** A chaser step or an effect cycle timed in beats starts
+  counting on the grid: when the function starts or restarts, when a step is
+  entered by hand (Next, Previous, `ChaserGoTo`) and when it follows a step in
+  milliseconds, its count begins on the nearest beat (the nearest multiple of
+  its time, if that is shorter than a beat). The first step or cycle so lasts
+  between half and one and a half of its time, and the steps and cycles fall
+  on the beats of the clock. A tap is a beat (the clock is aligned so that it
+  falls on one), so the steps of every chaser and the cycles of every effect in
+  beats that is running fall on the taps, and on the beats of an external
+  source. A step in milliseconds lasts its full time from when it starts; an
+  effect played as a chaser step counts from the start of its step. A
+  function running at a speed other than 1, or resumed from a pause, counts on
+  its own clock and is not realigned until it restarts.
 - Test: with a virtual clock, a chaser at 1 step per beat at 120 BPM changes
   step exactly every 500 ms; a BPM change causes no phase jump.
 

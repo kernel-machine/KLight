@@ -10,7 +10,7 @@ use crate::compile::{
     CompiledScene, LogicalChannel, Merge, StepContent, NO_CHANNEL,
 };
 use crate::effects::cycle_turns;
-use crate::music::{beats_to_fixed, MusicClock};
+use crate::music::{beats_to_fixed, on_grid, MusicClock};
 
 /// Values set by one layer, indexed by logical channel.
 #[derive(Debug, Clone, Default)]
@@ -301,6 +301,15 @@ pub struct Playback {
     pub groups: u64,
     /// A movement or matrix effect stopped with a fade out: when it ends.
     pub effect_until: Option<u64>,
+}
+
+/// Where a step or a cycle that begins on `beat` starts counting: on the
+/// beat grid if it is timed in beats (SPEC §8.4), right there otherwise.
+fn beat_origin(time: TimeValue, beat: u64) -> u64 {
+    match time {
+        TimeValue::Beats(b) => on_grid(beat, beats_to_fixed(b)),
+        TimeValue::Ms(_) => beat,
+    }
 }
 
 /// Speed 1 of a function clock, in fixed point: powers of two are exact.
@@ -626,15 +635,22 @@ impl Playback {
                 state.step = first;
                 state.forward = state.chaser.direction == Direction::Forward;
                 state.step_start_us = ctx.now_us;
-                state.step_start_beat = ctx.beat_at(ctx.now_us);
-                if let Some(content) = state.chaser.steps.get(first).map(|s| s.content.clone()) {
+                let beat = ctx.beat_at(ctx.now_us);
+                state.step_start_beat = beat;
+                if let Some(step) = state.chaser.steps.get(first) {
+                    state.step_start_beat = beat_origin(step.hold, beat);
+                    let content = step.content.clone();
                     self.enter_step(pool, &content, ctx);
                 }
             }
             PlaybackKind::CueList(_) => {
                 self.cue_go(pool, ctx);
             }
-            PlaybackKind::Movement(_) | PlaybackKind::Matrix(_) => {}
+            PlaybackKind::Movement(_) | PlaybackKind::Matrix(_) => {
+                if let Some((period, _, _)) = self.effect_timing() {
+                    self.started_beat = beat_origin(period, ctx.beat_at(ctx.now_us));
+                }
+            }
             PlaybackKind::Collection(c) => {
                 let c = c.clone();
                 self.spawn_together(pool, &c.scenes, ctx);
@@ -791,7 +807,7 @@ impl Playback {
         let fade = step.fade.to_micros(ctx.music.bpm());
         state.step = pos;
         state.step_start_us = ctx.now_us;
-        state.step_start_beat = ctx.beat_at(ctx.now_us);
+        state.step_start_beat = beat_origin(step.hold, ctx.beat_at(ctx.now_us));
         self.release_all(ctx, Some(fade));
         self.enter_step(pool, &content, ctx);
         true
@@ -954,8 +970,12 @@ impl Playback {
             if ctx.now_us.saturating_sub(state.step_start_us) > hold {
                 state.step_start_us = ctx.now_us;
             }
-            // The next step may count in beats: from the same boundary.
-            state.step_start_beat = ctx.beat_at(state.step_start_us);
+            // The next step may count in beats: from the same boundary, on
+            // the beat grid.
+            let hold = next
+                .and_then(|nx| state.chaser.steps.get(nx))
+                .map_or(TimeValue::ZERO, |s| s.hold);
+            state.step_start_beat = beat_origin(hold, ctx.beat_at(state.step_start_us));
         }
         match next {
             Some(nx) => {
