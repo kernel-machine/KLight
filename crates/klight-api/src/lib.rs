@@ -6,7 +6,7 @@ pub mod server;
 pub use protocol::*;
 pub use server::{
     serve, ApiConfig, ApiHooks, ApiServer, ClientLink, KeyInFn, LearnFn, MidiInFn, PortsFn,
-    StatusFn, TakeoversFn, TokenGrant,
+    SandboxControl, StatusFn, TakeoversFn, TokenGrant,
 };
 
 /// Writes the TypeScript bindings (`--features ts`).

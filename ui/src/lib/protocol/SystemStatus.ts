@@ -3,6 +3,7 @@ import type { InputInfo } from "./InputInfo";
 import type { JitterInfo } from "./JitterInfo";
 import type { LinkInfo } from "./LinkInfo";
 import type { OutputInfo } from "./OutputInfo";
+import type { SandboxStatus } from "./SandboxStatus";
 import type { TakeoverInfo } from "./TakeoverInfo";
 
 export type SystemStatus = { jitter: JitterInfo, outputs: Array<OutputInfo>, inputs: Array<InputInfo>, 
@@ -17,4 +18,4 @@ beat: number, show_path: string | null,
 /**
  * Ableton Link; `None` when the engine was built without it.
  */
-link: LinkInfo | null, };
+link: LinkInfo | null, sandbox: SandboxStatus, };

@@ -719,6 +719,7 @@ dependencies = [
 name = "klight-engine"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "crossbeam-channel",
  "klight-api",
  "klight-engine-core",
@@ -727,7 +728,9 @@ dependencies = [
  "klight-io",
  "klight-model",
  "klight-persist",
+ "klight-sim",
  "serde_json",
+ "tempfile",
  "thread-priority",
  "tokio",
  "tracing",
