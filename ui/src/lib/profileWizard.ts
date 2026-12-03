@@ -2,7 +2,7 @@
 // answers make. The wizard only collects answers and sends them to the engine,
 // which builds and checks the profile and renders the bytes (SPEC §10.1): there
 // is no profile logic here.
-import type { InputMessage, InputProfileDraft, ProfileColorDraft, SimpleLedDraft } from './protocol';
+import type { InputMessage, InputProfileDraft, InputProfileInfo, ProfileColorDraft, SimpleLedDraft } from './protocol';
 
 export type WizardKind = 'palette' | 'on_off' | 'sysex';
 
@@ -139,6 +139,27 @@ export function profileId(name: string, taken: readonly string[]): string {
     const id = `${base}-${n}`;
     if (!taken.includes(id)) return id;
   }
+}
+
+/** The id the wizard saves `name` under. A user profile wins over a shipped or
+ * QLC+ one with the same id (SPEC §10.1), so those ids are never taken: the
+ * profile would silently change every controller that uses them. One of the
+ * user's own may be replaced. */
+export function wizardProfileId(name: string, profiles: readonly Pick<InputProfileInfo, 'id' | 'origin'>[]): string {
+  return profileId(name, profiles.filter((p) => p.origin !== 'user').map((p) => p.id));
+}
+
+// ---- The steps.
+
+export type WizardStep = 'pad' | 'type' | 'scan' | 'onoff' | 'sysex' | 'buttons' | 'dim' | 'save';
+
+/** What the pad must show again when Back returns to `step`: leaving a step
+ * ended its test. The scan starts over, as it does from the choice of type. */
+export function onReturnTo(step: WizardStep): 'restart-scan' | 'show-dim' | 'end-test' | null {
+  if (step === 'scan') return 'restart-scan';
+  if (step === 'dim') return 'show-dim';
+  if (step === 'pad' || step === 'type') return 'end-test';
+  return null;
 }
 
 // ---- The test in progress.

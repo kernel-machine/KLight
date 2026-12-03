@@ -13,15 +13,17 @@
     buildDraft,
     LAST_VALUE,
     newWizardData,
+    onReturnTo,
     paletteOf,
     probeFrame,
     ProbeSession,
-    profileId,
     simpleLed,
     stop,
     SWATCHES,
     TEST_COLORS,
+    wizardProfileId,
     type WizardKind,
+    type WizardStep,
   } from '../../lib/profileWizard';
   import type { InputMessage, InputProfileInfo } from '../../lib/protocol';
 
@@ -38,7 +40,7 @@
     onclose: () => void;
   } = $props();
 
-  type Step = 'pad' | 'type' | 'scan' | 'onoff' | 'sysex' | 'buttons' | 'dim' | 'save';
+  type Step = WizardStep;
 
   const session = new ProbeSession({ probe: (d, b) => client.profileProbe(d, b), probeEnd: (d) => client.profileProbeEnd(d) }, untrack(() => device));
   let step = $state<Step>('pad');
@@ -50,9 +52,8 @@
   let error = $state('');
   let learnAbort: AbortController | null = null;
 
-  const taken = $derived(profiles.filter((p) => p.origin === 'user').map((p) => p.id));
-  const id = $derived(profileId(data.name, []));
-  const replaces = $derived(taken.includes(id));
+  const id = $derived(wizardProfileId(data.name, profiles));
+  const replaces = $derived(profiles.some((p) => p.origin === 'user' && p.id === id));
   const draft = $derived(buildDraft(data));
 
   function go(next: Step) {
@@ -64,9 +65,14 @@
     const previous = history.at(-1);
     if (!previous) return;
     history = history.slice(0, -1);
-    if (step === 'scan') data.scan = newWizardData().scan;
     step = previous;
     error = '';
+    const action = onReturnTo(previous);
+    if (action === 'restart-scan') {
+      data.scan = newWizardData().scan;
+      probeValue(0);
+    } else if (action === 'show-dim') tryColor('#ffffff', 'inactive');
+    else if (action === 'end-test') session.end();
   }
   function close() {
     learnAbort?.abort();

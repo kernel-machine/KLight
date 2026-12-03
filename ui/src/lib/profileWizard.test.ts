@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { answer, buildDraft, newScan, newWizardData, paletteOf, probeFrame, ProbeSession, profileId, simpleLed, stop, WIZARD_SOURCE, type Reply, type WizardData } from './profileWizard';
+import { answer, buildDraft, newScan, newWizardData, onReturnTo, paletteOf, probeFrame, ProbeSession, profileId, simpleLed, stop, WIZARD_SOURCE, wizardProfileId, type Reply, type WizardData } from './profileWizard';
+import type { InputProfileInfo } from './protocol';
 
 const scanOf = (...replies: Reply[]) => replies.reduce((s, r) => answer(s, r), newScan());
 const color = (hex: string): Reply => ({ type: 'color', hex });
@@ -102,6 +103,25 @@ describe('profile ids', () => {
   it('is unique among the taken ones', () => {
     expect(profileId('Pad', ['pad'])).toBe('pad-2');
     expect(profileId('Pad', ['pad', 'pad-2'])).toBe('pad-3');
+  });
+
+  it('never takes the id of a shipped or QLC+ profile, but may replace one of the user', () => {
+    const p = (id: string, origin: InputProfileInfo['origin']) => ({ id, origin }) as InputProfileInfo;
+    const profiles = [p('novation-launchpad-x', 'builtin'), p('akai-apc40', 'qlcplus'), p('mine', 'user')];
+    expect(wizardProfileId('Novation Launchpad X', profiles)).toBe('novation-launchpad-x-2');
+    expect(wizardProfileId('Akai APC40', profiles)).toBe('akai-apc40-2');
+    expect(wizardProfileId('Mine', profiles)).toBe('mine');
+  });
+});
+
+describe('going back', () => {
+  it('starts the scan over and shows the pad again', () => {
+    // A finished scan kept on Back jumped forward on any answer, at "value 128 of 127".
+    expect(onReturnTo('scan')).toBe('restart-scan');
+    expect(onReturnTo('dim')).toBe('show-dim');
+    expect(onReturnTo('type')).toBe('end-test');
+    expect(onReturnTo('pad')).toBe('end-test');
+    expect(onReturnTo('buttons')).toBeNull();
   });
 });
 
