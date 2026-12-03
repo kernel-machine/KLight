@@ -203,11 +203,18 @@ fn run(args: Args) -> Result<(), String> {
         TickLoop::spawn(engine, clock.clone(), cmd_rx, res_tx, hooks).map_err(|e| e.to_string())?;
 
     // Outputs.
-    let devices = Arc::new(Mutex::new(DeviceManager::new(
-        Arc::new(SystemFactory::default()),
-        shared.clone(),
-        ManagerConfig::default(),
-    )));
+    // Open DMX makes its timing on the computer: its thread gets a high
+    // priority, like the tick (SPEC §9.2).
+    let devices = Arc::new(Mutex::new(
+        DeviceManager::new(
+            Arc::new(SystemFactory::default()),
+            shared.clone(),
+            ManagerConfig::default(),
+        )
+        .with_realtime_hook(Arc::new(|u| {
+            raise_priority(&format!("Open DMX output (universe {})", u.0));
+        })),
+    ));
     if let Ok(mut d) = devices.lock() {
         d.sync(&shared.show.load());
     }

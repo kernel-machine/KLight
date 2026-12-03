@@ -183,11 +183,17 @@ impl Worker {
     }
 }
 
+/// Run first on the thread of an output whose timing the computer makes
+/// (Open DMX), e.g. to raise its priority (SPEC §9.2); OS calls stay out of
+/// this crate.
+pub type RealtimeHook = Arc<dyn Fn(UniverseId) + Send + Sync>;
+
 pub struct DeviceManager {
     factory: Arc<dyn DriverFactory>,
     shared: Arc<EngineShared>,
     config: ManagerConfig,
     workers: BTreeMap<UniverseId, Worker>,
+    realtime: Option<RealtimeHook>,
 }
 
 impl DeviceManager {
@@ -201,7 +207,14 @@ impl DeviceManager {
             shared,
             config,
             workers: BTreeMap::new(),
+            realtime: None,
         }
+    }
+
+    /// Sets what runs first on the thread of an Open DMX output.
+    pub fn with_realtime_hook(mut self, hook: RealtimeHook) -> Self {
+        self.realtime = Some(hook);
+        self
     }
 
     /// Starts/stops workers so that every universe with an output
@@ -258,9 +271,21 @@ impl DeviceManager {
             stop: stop.clone(),
             status: status.clone(),
         };
+        // Only Open DMX: the computer makes its break, MAB and frame timing.
+        let realtime = self
+            .realtime
+            .clone()
+            .filter(|_| assignment.kind == OutputKind::OpenDmx);
         let handle = std::thread::Builder::new()
             .name(format!("klight-out-{}", universe.0))
-            .spawn(move || ctx.run())?;
+            .spawn(move || {
+                if let Some(hook) = realtime {
+                    if catch_unwind(AssertUnwindSafe(|| hook(universe))).is_err() {
+                        tracing::error!(universe = universe.0, "output start hook panicked");
+                    }
+                }
+                ctx.run()
+            })?;
         Ok(Worker {
             assignment,
             stop,
