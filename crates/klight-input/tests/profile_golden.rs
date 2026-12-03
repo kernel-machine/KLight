@@ -98,7 +98,8 @@ fn shipped_profiles_send_the_bytes_of_their_golden_table() {
             continue;
         }
         let expected = std::fs::read_to_string(&path).unwrap();
-        if expected != actual {
+        // Compared by lines: a Windows checkout may have turned `\n` into `\r\n`.
+        if !expected.lines().eq(actual.lines()) {
             let diff = expected
                 .lines()
                 .zip(actual.lines())
