@@ -145,6 +145,8 @@ struct Shared {
     /// The last message of each device (clock pulses excluded).
     last_messages: Mutex<BTreeMap<String, InputMessage>>,
     learn: Mutex<Option<LearnReply>>,
+    /// Learn in the sandbox: the control caught is held back from the live.
+    hold: Mutex<crate::hold::LearnHold>,
     /// Shared so the feedback loop can use it without copying every profile.
     profiles: Mutex<Arc<BTreeMap<String, ControllerProfile>>>,
     #[cfg(feature = "midi")]
@@ -241,6 +243,29 @@ impl InputManager {
     pub fn learn(&self, reply: LearnReply) {
         if let Ok(mut l) = self.shared.learn.lock() {
             *l = Some(reply);
+        }
+    }
+
+    /// Learn for the sandbox (SPEC §8.5): like [`Self::learn`], and once a
+    /// control is caught every message of it is held back from the live until
+    /// [`Self::end_learn_hold`] (the learn confirmed or cancelled).
+    pub fn learn_held(&self, reply: LearnReply) {
+        if let Ok(mut h) = self.shared.hold.lock() {
+            h.begin();
+        }
+        self.learn(reply);
+    }
+
+    /// The sandbox learn ended: the control is let go to the live, and a
+    /// learn still waiting for a message is cancelled.
+    pub fn end_learn_hold(&self) {
+        if let Ok(mut h) = self.shared.hold.lock() {
+            if h.is_active() {
+                if let Ok(mut l) = self.shared.learn.lock() {
+                    *l = None;
+                }
+            }
+            h.end();
         }
     }
 
@@ -558,7 +583,8 @@ fn mapper_loop<H: InputHost + ?Sized>(
                     {
                         continue;
                     }
-                    if let Some(message) = note_event(shared, &device, &ev) {
+                    let message = note_event(shared, &device, &ev);
+                    if let Some(message) = message.clone() {
                         // Keys are learned in the browser (`learnKey`): they
                         // never answer a pending MIDI learn.
                         let reply = if matches!(ev, InputEvent::Key { .. }) {
@@ -573,10 +599,20 @@ fn mapper_loop<H: InputHost + ?Sized>(
                             {
                                 learned = Some((device.clone(), message.clone(), Instant::now()));
                             }
+                            if let Ok(mut h) = shared.hold.lock() {
+                                h.caught(&device, &message);
+                            }
                             reply(Learned {
                                 device: device.clone(),
                                 message,
                             });
+                            continue;
+                        }
+                    }
+                    // The control being learned in the sandbox does not move
+                    // the live while the user works on it.
+                    if let Some(message) = &message {
+                        if shared.hold.lock().is_ok_and(|h| h.holds(&device, message)) {
                             continue;
                         }
                     }
