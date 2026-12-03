@@ -12,6 +12,8 @@ use std::sync::Mutex;
 
 use tauri::Manager;
 
+mod show_dialog;
+
 /// The window of the monitor (the main one is "main").
 const MONITOR: &str = "monitor";
 /// The same address as `loader/index.html` and the `--bind` below.
@@ -94,11 +96,37 @@ fn set_monitor_always_on_top(app: tauri::AppHandle, on: bool) -> Result<(), Stri
     w.set_always_on_top(on).map_err(|e| e.to_string())
 }
 
+/// Asks, with the system's file dialog, which show file to open.
+/// `directory` is where the dialog starts (the current show's folder).
+#[tauri::command]
+async fn pick_show_to_open(
+    window: tauri::WebviewWindow,
+    directory: Option<String>,
+) -> Result<Option<String>, String> {
+    show_dialog::pick_to_open(window, directory).await
+}
+
+/// Asks, with the system's file dialog, where to save a show file.
+#[tauri::command]
+async fn pick_show_to_save(
+    window: tauri::WebviewWindow,
+    title: String,
+    directory: Option<String>,
+    file_name: Option<String>,
+) -> Result<Option<show_dialog::SaveTarget>, String> {
+    show_dialog::pick_to_save(window, title, directory, file_name).await
+}
+
 fn main() {
     let app = tauri::Builder::default()
+        // Only its Rust side is used, by the two commands above; none of the
+        // plugin's own commands is granted to the page (`capabilities/`).
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             open_monitor_window,
-            set_monitor_always_on_top
+            set_monitor_always_on_top,
+            pick_show_to_open,
+            pick_show_to_save
         ])
         .on_window_event(|window, event| {
             // The monitor window must not keep the app (and the engine) alive.

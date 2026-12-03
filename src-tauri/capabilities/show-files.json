@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "show-files",
+  "description": "The main window may ask the shell for the system's file dialog to choose a show file to open or save. The shell returns only the chosen path; the engine opens and writes the file. Only the local engine's address may ask.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:9400/*"] },
+  "permissions": ["allow-pick-show-to-open", "allow-pick-show-to-save"]
+}

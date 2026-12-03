@@ -1252,9 +1252,15 @@ Always visible:
 - **DMX monitor** (channels per universe) that can be opened from any screen.
   In the desktop app it opens in a window of its own (to move to a second
   screen), with an **Always on top** switch that keeps it above every other
-  window; in a browser it is the floating panel. The shell gives the UI
-  nothing else: two commands (open the monitor window, keep it on top),
-  reachable only from the local engine's address.
+  window; in a browser it is the floating panel.
+
+The desktop shell gives the UI four commands, reachable only from the local
+engine's address: open the monitor window, keep it on top, and ask the
+**system's file dialog** for a show file to open or a path to save one to
+(main window only). The shell returns the chosen path and nothing more; the
+engine opens, checks and writes the file through its show API, as for a path
+typed in a browser on the engine's computer. A name chosen without a JSON
+extension gets `.klight.json`.
 
 The scene editor is laid out in the order of the work: a header (name; a
 **test** group with Start/Stop and the live preview; the rarely used actions —

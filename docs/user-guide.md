@@ -130,6 +130,12 @@ migrated to the current schema and saved as a new copy; **Export current
 show** downloads a portable JSON file. The recent list is local to this
 browser. The status bar shows the active show name and file path.
 
+In the desktop app, **Open…**, **New…**, **Save As…**, the destination of an
+import and **Restore as copy** use the system's file dialog, starting in the
+folder of the current show; the save dialog asks itself before replacing a
+file. A name typed without an extension gets `.klight.json`. In a browser on
+the engine's computer the full path is typed instead.
+
 Switching shows asks for confirmation if Show mode is active, a function is
 running, or an output is live. A confirmed switch returns the console to
 Design mode before loading the new show. File and permission errors are

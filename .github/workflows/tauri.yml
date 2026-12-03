@@ -85,6 +85,11 @@ jobs:
         shell: bash
         run: cargo tauri build --bundles ${{ matrix.bundles }}
         working-directory: src-tauri
+      # The shell's own unit tests (show file names): one platform is enough.
+      - name: Test the desktop shell
+        if: runner.os == 'Linux'
+        run: cargo test --locked
+        working-directory: src-tauri
       # A .app is a folder of ~1800 files: upload it as one archive.
       - name: Archive the macOS app
         if: runner.os == 'macOS'

@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { inDesktop, isMonitorWindow, openMonitorWindow, setMonitorAlwaysOnTop } from './desktop';
+import {
+  dialogStart,
+  inDesktop,
+  isMonitorWindow,
+  openMonitorWindow,
+  pickShowToOpen,
+  pickShowToSave,
+  setMonitorAlwaysOnTop,
+} from './desktop';
 
 type Internals = { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> };
 // The tests run in Node: the page's `window` is stubbed.
@@ -45,5 +53,49 @@ describe('desktop shell bridge', () => {
     expect(isMonitorWindow('/monitor/')).toBe(true);
     expect(isMonitorWindow('/')).toBe(false);
     expect(isMonitorWindow('/monitors')).toBe(false);
+  });
+
+  it('starts the file dialogs in the folder of the current show', () => {
+    expect(dialogStart('/home/me/shows/club.klight.json', 'copy.klight.json')).toEqual({
+      directory: '/home/me/shows',
+      fileName: 'copy.klight.json',
+    });
+    expect(dialogStart('C:\\Shows\\club.klight.json').directory).toBe('C:\\Shows');
+    expect(dialogStart('C:\\club.klight.json').directory).toBe('C:\\');
+    expect(dialogStart('/club.klight.json').directory).toBe('/');
+    expect(dialogStart('')).toEqual({ directory: null, fileName: null });
+  });
+
+  it('asks the shell which show to open', async () => {
+    const invoke = vi.fn().mockResolvedValue('/shows/club.klight.json');
+    shell({ invoke });
+    expect(await pickShowToOpen('/shows/old.klight.json')).toBe('/shows/club.klight.json');
+    expect(invoke).toHaveBeenCalledWith('pick_show_to_open', { directory: '/shows' });
+  });
+
+  it('asks the shell where to save, and whether the dialog confirmed the replace', async () => {
+    const invoke = vi.fn().mockResolvedValue({ path: '/shows/new.klight.json', replace_confirmed: true });
+    shell({ invoke });
+    expect(await pickShowToSave('Save show as', '/shows/old.klight.json', 'old.klight.json')).toEqual({
+      path: '/shows/new.klight.json',
+      replaceConfirmed: true,
+    });
+    expect(invoke).toHaveBeenCalledWith('pick_show_to_save', {
+      title: 'Save show as',
+      directory: '/shows',
+      fileName: 'old.klight.json',
+    });
+  });
+
+  it('reads a cancelled dialog as no choice', async () => {
+    shell({ invoke: vi.fn().mockResolvedValue(null) });
+    expect(await pickShowToOpen('/shows/a.klight.json')).toBeNull();
+    expect(await pickShowToSave('New show', '/shows/a.klight.json', 'b.klight.json')).toBeNull();
+  });
+
+  it('refuses the file dialogs outside the desktop app', async () => {
+    shell();
+    await expect(pickShowToOpen('/shows/a.klight.json')).rejects.toThrow('desktop app');
+    await expect(pickShowToSave('New show', '', 'b.klight.json')).rejects.toThrow('desktop app');
   });
 });

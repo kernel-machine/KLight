@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, client, notify, setPref, pref } from '../lib/app.svelte';
   import { enterDesignMode } from '../lib/designMode';
+  import { inDesktop, pickShowToOpen, pickShowToSave, type SaveTarget } from '../lib/desktop';
   import Dialog from './Dialog.svelte';
   import type { Show } from '../lib/protocol/Show';
 
@@ -30,6 +31,9 @@
       location.hostname.endsWith('.localhost') ||
       location.protocol === 'tauri:' ||
       location.protocol === 'file:');
+  // In the desktop app show files are chosen with the system's file dialogs;
+  // in a browser the full path is typed (the engine runs on this computer).
+  const desktop = inDesktop();
 
   async function request<T>(url: string, init?: RequestInit): Promise<T> {
     const response = await fetch(url, init);
@@ -47,6 +51,36 @@
     const current = app.s.status?.show_path ?? '';
     const slash = Math.max(current.lastIndexOf('/'), current.lastIndexOf('\\'));
     return slash >= 0 ? `${current.slice(0, slash + 1)}${fileName}` : fileName;
+  }
+
+  function baseName(filePath: string): string {
+    return filePath.slice(Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\')) + 1);
+  }
+
+  /** Asks where to write a show file: the system's save dialog in the desktop
+   * app, a typed full path elsewhere. Null when the user cancels. */
+  async function askSavePath(dialogTitle: string, promptText: string, fileName: string): Promise<SaveTarget | null> {
+    if (desktop) {
+      try {
+        return await pickShowToSave(dialogTitle, app.s.status?.show_path ?? '', fileName);
+      } catch (error) {
+        notify(String(error), 'error');
+        return null;
+      }
+    }
+    const typed = window.prompt(promptText, siblingPath(fileName))?.trim();
+    return typed ? { path: typed, replaceConfirmed: false } : null;
+  }
+
+  async function browse() {
+    let picked: string | null;
+    try {
+      picked = await pickShowToOpen(app.s.status?.show_path ?? '');
+    } catch (error) {
+      notify(String(error), 'error');
+      return;
+    }
+    if (picked) await openPath(picked);
   }
 
   function confirmSwitch(): boolean {
@@ -143,11 +177,9 @@
     const name = window.prompt('Name for the new show', 'New show')?.trim();
     if (!name) return;
     const safeName = name.replace(/[\\/:*?"<>|]/g, '_');
-    const filePath = window.prompt(
-      'Full path for the new show file',
-      siblingPath(`${safeName}.klight.json`),
-    )?.trim();
-    if (!filePath) return;
+    const target = await askSavePath('New show', 'Full path for the new show file', `${safeName}.klight.json`);
+    if (!target) return;
+    const filePath = target.path;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
     busy = true;
@@ -168,8 +200,9 @@
   }
 
   async function saveAs() {
-    const filePath = window.prompt('Full path to save this show as', path)?.trim();
-    if (!filePath) return;
+    const target = await askSavePath('Save show as', 'Full path to save this show as', baseName(path) || 'show.klight.json');
+    if (!target) return;
+    const filePath = target.path;
     busy = true;
     try {
       const save = async (overwrite: boolean) =>
@@ -183,7 +216,8 @@
         result = await save(false);
       } catch (error) {
         if (!String(error).includes('explicit overwrite confirmation')) throw error;
-        if (!window.confirm(`"${filePath}" already exists. Save a new backup and replace it?`)) return;
+        // The system's save dialog has already asked about replacing this file.
+        if (!target.replaceConfirmed && !window.confirm(`"${filePath}" already exists. Save a new backup and replace it?`)) return;
         result = await save(true);
       }
       path = result.path;
@@ -214,11 +248,13 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    const filePath = window.prompt(
+    const target = await askSavePath(
+      'Save the imported show as',
       'Full path for the imported show copy',
-      siblingPath(file.name.replace(/\.klight\.json$|\.json$/i, '.klight.json')),
-    )?.trim();
-    if (!filePath) return;
+      file.name.replace(/\.klight\.json$|\.json$/i, '.klight.json'),
+    );
+    if (!target) return;
+    const filePath = target.path;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
     busy = true;
@@ -248,11 +284,13 @@
   }
 
   async function restoreCopy(backup: Backup) {
-    const filePath = window.prompt(
+    const target = await askSavePath(
+      'Save the restored copy as',
       'Full path for a restored copy (the current show will not be overwritten)',
-      siblingPath(`restored-${backup.id}.klight.json`),
-    )?.trim();
-    if (!filePath) return;
+      `restored-${backup.id}.klight.json`,
+    );
+    if (!target) return;
+    const filePath = target.path;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
     busy = true;
@@ -282,14 +320,19 @@
     <label for="show-path">Current file</label>
     <div class="path">{app.s.status?.show_path ?? 'Not available'}</div>
     {#if localClient}
-      <label for="open-path">Open show by full path</label>
-      <div class="row">
-        <input id="open-path" bind:value={path} placeholder="/path/to/event.klight.json" />
-        <button disabled={busy} onclick={() => openPath()}>Open</button>
-      </div>
+      {#if !desktop}
+        <label for="open-path">Open show by full path</label>
+        <div class="row">
+          <input id="open-path" bind:value={path} placeholder="/path/to/event.klight.json" />
+          <button disabled={busy} onclick={() => openPath()}>Open</button>
+        </div>
+      {/if}
       <div class="row actions">
-        <button disabled={busy} onclick={createShow}>New</button>
-        <button disabled={busy} onclick={saveAs}>Save As</button>
+        {#if desktop}
+          <button disabled={busy} onclick={browse}>Open…</button>
+        {/if}
+        <button disabled={busy} onclick={createShow}>{desktop ? 'New…' : 'New'}</button>
+        <button disabled={busy} onclick={saveAs}>{desktop ? 'Save As…' : 'Save As'}</button>
         <button disabled={busy} onclick={() => fileInput?.click()}>Import file…</button>
         <input
           bind:this={fileInput}
