@@ -3,17 +3,22 @@ import type { InputInfo } from "./InputInfo";
 import type { JitterInfo } from "./JitterInfo";
 import type { LinkInfo } from "./LinkInfo";
 import type { OutputInfo } from "./OutputInfo";
+import type { ShowRecovery } from "./ShowRecovery";
 import type { TakeoverInfo } from "./TakeoverInfo";
 
-export type SystemStatus = { jitter: JitterInfo, outputs: Array<OutputInfo>, inputs: Array<InputInfo>, 
+export type SystemStatus = { jitter: JitterInfo, outputs: Array<OutputInfo>, inputs: Array<InputInfo>,
 /**
  * Controls still travelling to the value of their widget (soft takeover).
  */
-takeovers: Array<TakeoverInfo>, last_autosave_ms: number | null, autosave_error: string | null, clients: number, 
+takeovers: Array<TakeoverInfo>, last_autosave_ms: number | null, autosave_error: string | null, clients: number,
 /**
  * Current musical beat position.
  */
-beat: number, show_path: string | null, 
+beat: number, show_path: string | null,
+/**
+ * Set when startup recovered the active show from a backup.
+ */
+show_recovery: ShowRecovery | null,
 /**
  * Ableton Link; `None` when the engine was built without it.
  */

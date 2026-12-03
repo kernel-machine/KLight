@@ -261,9 +261,21 @@ pub struct SystemStatus {
     /// Current musical beat position.
     pub beat: f64,
     pub show_path: Option<String>,
+    /// Set when startup recovered the active show from a backup.
+    #[serde(default)]
+    pub show_recovery: Option<ShowRecovery>,
     /// Ableton Link; `None` when the engine was built without it.
     #[serde(default)]
     pub link: Option<LinkInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ShowRecovery {
+    pub backup_path: String,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub modified_ms: Option<u64>,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -375,7 +387,7 @@ pub enum ApiError {
     Unauthorized,
     #[error("not permitted for this client")]
     Forbidden,
-    #[error("engine queue full, retry")]
+    #[error("engine is busy, retry")]
     Busy,
 }
 

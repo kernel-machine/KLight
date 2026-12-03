@@ -66,6 +66,40 @@ fn scene_fades_out_on_stop() {
 }
 
 #[test]
+fn loading_another_show_stops_a_function_that_is_not_in_it() {
+    let mut e = engine(test_show());
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0),
+        },
+    );
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(1) });
+    e.tick(1);
+    assert_eq!(e.snapshot().state.active.len(), 1);
+
+    let mut other = Show::new("other event");
+    other.universes.push(Universe {
+        id: U1,
+        name: "U1".into(),
+        output: None,
+    });
+    ok(
+        &mut e,
+        2,
+        Command::LoadShow {
+            show: Box::new(other),
+        },
+    );
+    e.tick(3);
+
+    assert_eq!(e.show().name, "other event");
+    assert!(e.snapshot().state.active.is_empty());
+    assert!(e.frame(U1).unwrap().iter().all(|&value| value == 0));
+}
+
+#[test]
 fn htp_between_scenes_and_ltp_programmer() {
     let mut e = engine(test_show());
     ok(

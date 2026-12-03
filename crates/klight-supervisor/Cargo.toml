@@ -12,6 +12,7 @@ name = "klight-supervisor"
 path = "src/main.rs"
 
 [dependencies]
+klight-persist.workspace = true
 
 [dev-dependencies]
 klight-model.workspace = true

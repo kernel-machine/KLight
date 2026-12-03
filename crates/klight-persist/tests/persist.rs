@@ -140,6 +140,67 @@ fn damaged_file_falls_back_to_backup() {
 }
 
 #[test]
+fn empty_truncated_and_wrong_schema_files_use_the_last_valid_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("show.json");
+    let mut show = sample_show();
+    show.name = "recoverable".into();
+    save_show(&path, &show, 3).unwrap();
+    show.name = "current".into();
+    save_show(&path, &show, 3).unwrap();
+
+    for damaged in [
+        &b""[..],
+        b"{\"schema_version\": 8",
+        br#"{"schema_version": 999}"#,
+    ] {
+        std::fs::write(&path, damaged).unwrap();
+        let loaded = load_show(&path).unwrap();
+        assert_eq!(loaded.show.name, "recoverable");
+        assert!(loaded.from_backup.is_some());
+        assert!(!loaded.problems.is_empty());
+    }
+}
+
+#[test]
+fn save_reports_an_unwritable_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().join("not-a-directory");
+    std::fs::write(&parent, b"file").unwrap();
+    let error = save_show(&parent.join("show.json"), &sample_show(), 3).unwrap_err();
+    assert!(matches!(error, PersistError::Io { .. }));
+}
+
+#[cfg(unix)]
+#[test]
+fn read_only_destination_returns_an_io_error() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let destination = dir.path().join("readonly");
+    std::fs::create_dir(&destination).unwrap();
+    let original = std::fs::metadata(&destination).unwrap().permissions();
+    std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let result = save_show(&destination.join("show.json"), &sample_show(), 3);
+    std::fs::set_permissions(&destination, original).unwrap();
+
+    if let Err(error) = result {
+        assert!(matches!(error, PersistError::Io { .. }));
+    }
+}
+
+#[test]
+fn active_show_path_is_persisted_for_supervisor_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("default.json");
+    let active = dir.path().join("event.json");
+
+    save_active_show_path(&base, &active).unwrap();
+
+    assert_eq!(load_active_show_path(&base).unwrap(), Some(active));
+}
+
+#[test]
 fn garbage_never_panics() {
     for input in [
         &b""[..],

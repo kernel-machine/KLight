@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -78,6 +78,15 @@ fn unix_ms() -> u64 {
 
 impl Autosaver {
     pub fn spawn(shared: Arc<EngineShared>, config: AutosaveConfig) -> std::io::Result<Self> {
+        let show_path = Arc::new(RwLock::new(config.show_path.clone()));
+        Self::spawn_with_path(shared, config, show_path)
+    }
+
+    pub fn spawn_with_path(
+        shared: Arc<EngineShared>,
+        config: AutosaveConfig,
+        show_path: Arc<RwLock<PathBuf>>,
+    ) -> std::io::Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let status = Arc::new(Status::default());
         let (s2, st2) = (stop.clone(), status.clone());
@@ -85,7 +94,7 @@ impl Autosaver {
         let baseline = shared.show_seq.load(Ordering::SeqCst);
         let handle = std::thread::Builder::new()
             .name("klight-autosave".into())
-            .spawn(move || run(shared, config, baseline, s2, st2))?;
+            .spawn(move || run(shared, config, show_path, baseline, s2, st2))?;
         Ok(Self {
             stop,
             status,
@@ -119,11 +128,11 @@ impl Drop for Autosaver {
 fn run(
     shared: Arc<EngineShared>,
     cfg: AutosaveConfig,
+    show_path: Arc<RwLock<PathBuf>>,
     baseline: u64,
     stop: Arc<AtomicBool>,
     status: Arc<Status>,
 ) {
-    let runtime_path = crate::runtime_path(&cfg.show_path);
     let mut saved_show_seq = baseline;
     let mut saved_state_seq = 0u64;
     let mut first_change: Option<Instant> = None;
@@ -132,8 +141,11 @@ fn run(
     let mut last_runtime = Instant::now() - cfg.runtime_interval;
 
     let save_show = |status: &Status| -> bool {
+        let path = show_path
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let show = shared.show.load_full();
-        match crate::save_show(&cfg.show_path, &show, cfg.keep_backups) {
+        match crate::save_show(&path, &show, cfg.keep_backups) {
             Ok(()) => {
                 status.update(|s| {
                     s.last_show_save_ms = Some(unix_ms());
@@ -168,11 +180,15 @@ fn run(
             }
         }
 
-        let snap = shared.snapshot.load();
-        if snap.seq != saved_state_seq
+        let candidate = shared.snapshot.load();
+        if candidate.seq != saved_state_seq
             && (last_runtime.elapsed() >= cfg.runtime_interval || stopping)
         {
-            match crate::save_runtime(&runtime_path, &snap.state) {
+            let path = show_path
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let snap = shared.snapshot.load();
+            match crate::save_runtime(&crate::runtime_path(&path), &snap.state) {
                 Ok(()) => {
                     saved_state_seq = snap.seq;
                     status.update(|s| s.last_runtime_save_ms = Some(unix_ms()));

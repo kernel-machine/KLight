@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -51,6 +51,9 @@ async fn connect_command_ack_and_updates() {
         tokens: vec![],
         local_permission: Permission::Full,
         library: Arc::new(vec![]),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
@@ -199,6 +202,9 @@ async fn the_levels_below_channel_faders_are_sent_to_clients() {
         tokens: vec![],
         local_permission: Permission::Full,
         library: Arc::new(vec![]),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
@@ -259,6 +265,9 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
         tokens: vec![],
         local_permission: Permission::Full,
         library: Arc::new(vec![]),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
     };
     let waiting = Arc::new(AtomicBool::new(false));
     let hooks = ApiHooks {
@@ -341,6 +350,9 @@ async fn keys_held_by_a_client_are_released_when_it_disconnects() {
         tokens: vec![],
         local_permission: Permission::Full,
         library: Arc::new(vec![]),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
     };
     type Seen = Vec<(String, [bool; 3], bool)>;
     let seen: Arc<Mutex<Seen>> = Arc::default();
@@ -411,6 +423,9 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
         tokens: vec![],
         local_permission: Permission::Full,
         library: Arc::new(vec![]),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
     };
     type Seen = Vec<(String, [bool; 3], bool)>;
     let seen: Arc<Mutex<Seen>> = Arc::default();
