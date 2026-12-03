@@ -1,0 +1,10 @@
+# Novation Launchpad Mini [MK3]: exact RGB through SysEx. The controller must be in Programmer mode
+# (the LED indices are those of Programmer mode); KLight does not switch it yet.
+name = "Novation Launchpad Mini [MK3]"
+source = "Launchpad Mini [MK3] Programmer's Reference Manual, \"LED lighting SysEx message\" (RGB colour, lighting type 3)"
+tested_on_hardware = false
+kind = "rgb_sysex"
+# F0 00 20 29 02 0D 03 <type 3 = RGB> <LED index> R G B F7, 7-bit colors.
+template = "F0 00 20 29 02 0D 03 03 {index} {r} {g} {b} F7"
+max = 127
+inactive_brightness = 0.15

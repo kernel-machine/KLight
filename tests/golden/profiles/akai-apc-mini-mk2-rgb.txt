@@ -1,0 +1,50 @@
+pad red active: F0 47 7F 4F 24 00 08 0B 0B 01 7F 00 00 00 00 F7
+pad red inactive: F0 47 7F 4F 24 00 08 0B 0B 00 33 00 00 00 00 F7
+pad red armed-on: F0 47 7F 4F 24 00 08 0B 0B 01 7F 00 00 00 00 F7
+pad red armed-off: F0 47 7F 4F 24 00 08 0B 0B 00 33 00 00 00 00 F7
+pad green active: F0 47 7F 4F 24 00 08 0B 0B 00 00 01 7F 00 00 F7
+pad green inactive: F0 47 7F 4F 24 00 08 0B 0B 00 00 00 33 00 00 F7
+pad green armed-on: F0 47 7F 4F 24 00 08 0B 0B 00 00 01 7F 00 00 F7
+pad green armed-off: F0 47 7F 4F 24 00 08 0B 0B 00 00 00 33 00 00 F7
+pad blue active: F0 47 7F 4F 24 00 08 0B 0B 00 00 00 00 01 7F F7
+pad blue inactive: F0 47 7F 4F 24 00 08 0B 0B 00 00 00 00 00 33 F7
+pad blue armed-on: F0 47 7F 4F 24 00 08 0B 0B 00 00 00 00 01 7F F7
+pad blue armed-off: F0 47 7F 4F 24 00 08 0B 0B 00 00 00 00 00 33 F7
+pad white active: F0 47 7F 4F 24 00 08 0B 0B 01 7F 01 7F 01 7F F7
+pad white inactive: F0 47 7F 4F 24 00 08 0B 0B 00 33 00 33 00 33 F7
+pad white armed-on: F0 47 7F 4F 24 00 08 0B 0B 01 7F 01 7F 01 7F F7
+pad white armed-off: F0 47 7F 4F 24 00 08 0B 0B 00 33 00 33 00 33 F7
+pad orange active: F0 47 7F 4F 24 00 08 0B 0B 01 7F 01 00 00 00 F7
+pad orange inactive: F0 47 7F 4F 24 00 08 0B 0B 00 33 00 1A 00 00 F7
+pad orange armed-on: F0 47 7F 4F 24 00 08 0B 0B 01 7F 01 00 00 00 F7
+pad orange armed-off: F0 47 7F 4F 24 00 08 0B 0B 00 33 00 1A 00 00 F7
+pad purple active: F0 47 7F 4F 24 00 08 0B 0B 01 00 00 00 01 7F F7
+pad purple inactive: F0 47 7F 4F 24 00 08 0B 0B 00 1A 00 00 00 33 F7
+pad purple armed-on: F0 47 7F 4F 24 00 08 0B 0B 01 00 00 00 01 7F F7
+pad purple armed-off: F0 47 7F 4F 24 00 08 0B 0B 00 1A 00 00 00 33 F7
+pad dark: F0 47 7F 4F 24 00 08 0B 0B 00 00 00 00 00 00 F7
+simple red active: 90 64 01
+simple red inactive: 90 64 00
+simple red armed-on: 90 64 01
+simple red armed-off: 90 64 00
+simple green active: 90 64 01
+simple green inactive: 90 64 00
+simple green armed-on: 90 64 01
+simple green armed-off: 90 64 00
+simple blue active: 90 64 01
+simple blue inactive: 90 64 00
+simple blue armed-on: 90 64 01
+simple blue armed-off: 90 64 00
+simple white active: 90 64 01
+simple white inactive: 90 64 00
+simple white armed-on: 90 64 01
+simple white armed-off: 90 64 00
+simple orange active: 90 64 01
+simple orange inactive: 90 64 00
+simple orange armed-on: 90 64 01
+simple orange armed-off: 90 64 00
+simple purple active: 90 64 01
+simple purple inactive: 90 64 00
+simple purple armed-on: 90 64 01
+simple purple armed-off: 90 64 00
+simple dark: 90 64 00
