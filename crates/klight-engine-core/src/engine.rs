@@ -80,6 +80,8 @@ pub const PREVIEW_HOLD_US: u64 = 3_000_000;
 #[derive(Debug)]
 struct Runtime {
     mode: OperatingMode,
+    /// A sandbox is open (SPEC §8.5): Design mode cannot be entered.
+    sandbox_open: bool,
     grand_master: f32,
     blackout: bool,
     playbacks: Vec<Playback>,
@@ -247,6 +249,14 @@ fn operator_only(source: &CommandSource) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// Refuses everything but the host itself (the sandbox hand-over, SPEC §8.5).
+fn internal_only(source: &CommandSource) -> Result<(), CommandError> {
+    match source {
+        CommandSource::Internal => Ok(()),
+        _ => Err(CommandError::NotPermitted),
+    }
+}
+
 /// Refuses time reports from anything but the inputs that measure the time:
 /// they drive the clock without the operator's take over.
 fn time_source_only(source: &CommandSource) -> Result<(), CommandError> {
@@ -273,6 +283,7 @@ impl Engine {
             redo: Vec::new(),
             rt: Runtime {
                 mode: OperatingMode::Design,
+                sandbox_open: false,
                 grand_master: 1.0,
                 blackout: false,
                 playbacks: Vec::with_capacity(256),
@@ -1119,6 +1130,70 @@ impl Engine {
         }
         self.redo.clear();
         self.recompile();
+    }
+
+    /// The functions playing now (SPEC §8.5 freezes them and what they use).
+    pub fn active_functions(&self) -> Vec<FunctionId> {
+        let mut ids: Vec<FunctionId> = self.rt.playbacks.iter().map(|p| p.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// Replays the edits of a sandbox as one undo step, all or nothing
+    /// (SPEC §8.5). Refused, naming them, while what the edits change is
+    /// playing: the commit never changes what is on stage.
+    fn commit_sandbox(&mut self, commands: Vec<Command>) -> EditResult {
+        let active = self.active_functions();
+        let blocked = crate::sandbox::commit_blockers(&self.show, &active, &commands);
+        if !blocked.is_empty() {
+            let functions = blocked
+                .iter()
+                .map(|id| {
+                    self.show
+                        .function(*id)
+                        .map_or_else(|| format!("function {}", id.0), |f| f.name.clone())
+                })
+                .collect();
+            return Err(CommandError::SandboxBlocked { functions });
+        }
+        let before = Arc::clone(&self.show);
+        let undo_len = self.undo.len();
+        let redo = std::mem::take(&mut self.redo);
+        let mut warnings = Vec::new();
+        for cmd in commands {
+            // Only plain edits travel: no undo, no loading, no hand-over.
+            let plain = cmd.is_edit()
+                && !matches!(
+                    cmd,
+                    Command::Undo | Command::Redo | Command::LoadShow { .. }
+                );
+            let r = if plain {
+                self.apply_edit(cmd)
+            } else {
+                Err(CommandError::invalid("not an edit a sandbox can commit"))
+            };
+            match r {
+                Ok(w) => warnings.extend(w),
+                Err(e) => {
+                    self.show = before;
+                    self.undo.truncate(undo_len);
+                    self.redo = redo;
+                    self.recompile();
+                    return Err(e);
+                }
+            }
+        }
+        // One step for the whole replay.
+        self.undo.truncate(undo_len);
+        if !Arc::ptr_eq(&before, &self.show) {
+            self.undo.push(before);
+            if self.undo.len() > self.config.undo_limit {
+                self.undo.remove(0);
+            }
+        }
+        self.redo.clear();
+        Ok(warnings)
     }
 
     fn edit(&mut self, f: impl FnOnce(&mut Show) -> EditResult) -> EditResult {
@@ -2682,7 +2757,18 @@ impl Engine {
             | Command::WidgetSetPosition { .. }) => {
                 return self.apply_widget(source, cmd);
             }
+            Command::SetSandboxOpen { open } => {
+                internal_only(source)?;
+                self.rt.sandbox_open = open;
+            }
+            Command::CommitSandbox { commands } => {
+                internal_only(source)?;
+                return self.commit_sandbox(commands);
+            }
             Command::SetMode { mode, pin } => {
+                if mode == OperatingMode::Design && self.rt.sandbox_open {
+                    return Err(CommandError::SandboxOpen);
+                }
                 if mode == OperatingMode::Design && source.is_remote() {
                     if let Some(required) = &self.show.settings.design_pin {
                         if pin.as_deref() != Some(required.as_str()) {

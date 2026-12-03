@@ -5,4 +5,4 @@ import type { PatchError } from "./PatchError";
 /**
  * Typed command failure. Never a panic.
  */
-export type CommandError = { "type": "show_mode_locked" } | { "type": "bad_pin" } | { "type": "not_permitted" } | { "type": "not_found", what: string, } | { "type": "invalid_value", reason: string, } | { "type": "patch", error: PatchError, } | { "type": "address_conflicts", conflicts: Array<AddressConflict>, } | { "type": "overridden" } | { "type": "nothing_to_undo" } | { "type": "queue_full" };
+export type CommandError = { "type": "show_mode_locked" } | { "type": "bad_pin" } | { "type": "not_permitted" } | { "type": "not_found", what: string, } | { "type": "invalid_value", reason: string, } | { "type": "patch", error: PatchError, } | { "type": "address_conflicts", conflicts: Array<AddressConflict>, } | { "type": "overridden" } | { "type": "nothing_to_undo" } | { "type": "queue_full" } | { "type": "sandbox_open" } | { "type": "sandbox_read_only", what: string, } | { "type": "sandbox_unavailable", what: string, } | { "type": "sandbox_blocked", functions: Array<string>, };

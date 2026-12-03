@@ -1,0 +1,688 @@
+//! The sandbox (SPEC §8.5): a second engine that follows the live, edits like
+//! Design mode, keeps what plays on stage read-only and hands its edits over
+//! as one undo step.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+mod common;
+
+use common::*;
+use klight_engine_core::sandbox::{commit_blockers, frozen, Sandbox};
+use klight_engine_core::Engine;
+use klight_model::function::{Direction, RunMode};
+use klight_model::vc::{ButtonAction, VirtualConsole, Widget, WidgetKind, WidgetProps};
+use klight_model::*;
+
+const CHASE: FunctionId = FunctionId(3);
+const STEP_A: FunctionId = FunctionId(1);
+const STEP_B: FunctionId = FunctionId(2);
+const FREE: FunctionId = FunctionId(5);
+const PLAYING_BTN: WidgetId = WidgetId(1);
+const FREE_BTN: WidgetId = WidgetId(2);
+
+fn internal(id: u64, command: Command) -> CommandEnvelope {
+    CommandEnvelope {
+        id,
+        source: CommandSource::Internal,
+        command,
+    }
+}
+
+fn button(id: WidgetId, function: FunctionId) -> Widget {
+    Widget {
+        id,
+        kind: WidgetKind::Button {
+            action: ButtonAction::Toggle,
+        },
+        props: WidgetProps::default(),
+        function: Some(function),
+        children: Vec::new(),
+    }
+}
+
+/// A live in Show mode: a chaser playing two scenes, one more scene that is
+/// not playing, and two buttons.
+fn live() -> Engine {
+    let mut e = engine(test_show());
+    let chase = Function {
+        id: CHASE,
+        folder: None,
+        name: "chase".into(),
+        kind: FunctionKind::Chaser(Chaser {
+            steps: [STEP_A, STEP_B]
+                .into_iter()
+                .map(|scene| ChaserStep {
+                    scene,
+                    hold: None,
+                    fade: None,
+                })
+                .collect(),
+            hold: TimeValue::Beats(1.0),
+            fade: TimeValue::Ms(100),
+            direction: Direction::Forward,
+            run_mode: RunMode::Loop,
+        }),
+    };
+    for f in [
+        scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0),
+        scene(2, vec![explicit(fixture(DIM2), intensity(1.0))], 0),
+        chase,
+        scene(
+            5,
+            vec![explicit(
+                fixture(RGB),
+                AttributeValue::Color {
+                    color: Color::new(1.0, 0.0, 0.0),
+                },
+            )],
+            0,
+        ),
+    ] {
+        ok(&mut e, 0, Command::SetFunction { function: f });
+    }
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole {
+                widgets: vec![button(PLAYING_BTN, CHASE), button(FREE_BTN, FREE)],
+            },
+        },
+    );
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    ok(
+        &mut e,
+        0,
+        Command::SetMode {
+            mode: OperatingMode::Show,
+            pin: None,
+        },
+    );
+    e.tick(0);
+    e
+}
+
+/// A command only the host sends.
+fn host(e: &mut Engine, command: Command) -> Result<CommandOutcome, CommandError> {
+    e.apply(0, internal(1, command)).result
+}
+
+/// The addresses (1-based) of universe 1 that are lit.
+fn lit(e: &Engine) -> Vec<usize> {
+    e.frame(U1)
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| **v != 0)
+        .map(|(i, _)| i + 1)
+        .collect()
+}
+
+fn user(sb: &mut Sandbox, live: &Engine, id: u64, command: Command) -> CommandResult {
+    sb.apply(
+        0,
+        &live.active_functions(),
+        CommandEnvelope {
+            id,
+            source: CommandSource::LocalUi,
+            command,
+        },
+    )
+}
+
+fn user_ok(sb: &mut Sandbox, live: &Engine, command: Command) {
+    let r = user(sb, live, 1, command.clone());
+    assert!(r.result.is_ok(), "{command:?}: {:?}", r.result);
+}
+
+fn user_err(sb: &mut Sandbox, live: &Engine, command: Command) -> CommandError {
+    user(sb, live, 1, command).result.unwrap_err()
+}
+
+fn live_apply(live: &mut Engine, sb: &mut Sandbox, now: u64, command: Command) {
+    let env = internal(77, command);
+    let r = live.apply(now, env.clone());
+    assert!(r.result.is_ok(), "{r:?}");
+    sb.mirror(now, &env);
+}
+
+fn commit(live: &mut Engine, sb: &Sandbox) -> Result<CommandOutcome, CommandError> {
+    live.apply(0, internal(99, sb.commit_command())).result
+}
+
+#[test]
+fn design_mode_cannot_be_entered_while_a_sandbox_is_open() {
+    let mut e = live();
+    host(&mut e, Command::SetSandboxOpen { open: true }).unwrap();
+    let design = Command::SetMode {
+        mode: OperatingMode::Design,
+        pin: None,
+    };
+    assert_eq!(err(&mut e, 0, design.clone()), CommandError::SandboxOpen);
+    host(&mut e, Command::SetSandboxOpen { open: false }).unwrap();
+    ok(&mut e, 0, design);
+}
+
+#[test]
+fn only_the_host_opens_a_sandbox_or_commits_one() {
+    let mut e = live();
+    for command in [
+        Command::SetSandboxOpen { open: true },
+        Command::CommitSandbox {
+            commands: Vec::new(),
+        },
+    ] {
+        let r = e
+            .apply(
+                0,
+                CommandEnvelope {
+                    id: 1,
+                    source: CommandSource::Remote {
+                        client: ClientId(1),
+                    },
+                    command,
+                },
+            )
+            .result;
+        assert_eq!(r.unwrap_err(), CommandError::NotPermitted);
+    }
+}
+
+#[test]
+fn the_sandbox_starts_as_the_live_is_and_follows_it() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    // The chaser plays in both.
+    for t in [0, 100_000] {
+        e.tick(t);
+        sb.tick(t);
+    }
+    assert_eq!(lit(sb.engine()), lit(&e));
+    assert_eq!(lit(&e), vec![1]);
+    // A function the live starts later is started in the sandbox too.
+    live_apply(
+        &mut e,
+        &mut sb,
+        200_000,
+        Command::StartFunction { id: FREE },
+    );
+    for t in [200_000, 300_000] {
+        e.tick(t);
+        sb.tick(t);
+    }
+    assert!(lit(&e).len() == 2, "{:?}", lit(&e));
+    assert_eq!(lit(sb.engine()), lit(&e));
+    live_apply(&mut e, &mut sb, 400_000, Command::SetBlackout { on: true });
+    for t in [400_000, 500_000] {
+        e.tick(t);
+        sb.tick(t);
+    }
+    assert!(lit(&e).is_empty());
+    assert!(lit(sb.engine()).is_empty());
+}
+
+#[test]
+fn what_the_sandbox_does_never_reaches_the_live() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetFunction {
+            function: scene(10, vec![explicit(fixture(RGBW), intensity(1.0))], 0),
+        },
+    );
+    user_ok(&mut sb, &e, Command::StartFunction { id: FunctionId(10) });
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetPreview {
+            values: vec![explicit(fixture(SPOT1), intensity(1.0))],
+            members: vec![fixture(SPOT1)],
+        },
+    );
+    e.tick(50_000);
+    sb.tick(50_000);
+    assert!(
+        lit(sb.engine()).len() > lit(&e).len(),
+        "the sandbox shows its work"
+    );
+    assert_eq!(lit(&e), vec![1], "the stage does not");
+    assert!(e.show().function(FunctionId(10)).is_none());
+    assert_eq!(e.active_functions(), vec![CHASE]);
+}
+
+#[test]
+fn what_plays_on_the_live_and_what_it_uses_is_read_only() {
+    let e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    let playing = |what: &CommandError| matches!(what, CommandError::SandboxReadOnly { .. });
+    // The chaser and the scenes of its steps cannot be edited or removed.
+    for id in [CHASE, STEP_A, STEP_B] {
+        let f = e.show().function(id).unwrap().clone();
+        assert!(playing(&user_err(
+            &mut sb,
+            &e,
+            Command::SetFunction { function: f }
+        )));
+        assert!(playing(&user_err(
+            &mut sb,
+            &e,
+            Command::RemoveFunction { id }
+        )));
+        assert!(playing(&user_err(
+            &mut sb,
+            &e,
+            Command::StopFunction { id }
+        )));
+        assert!(playing(&user_err(
+            &mut sb,
+            &e,
+            Command::SetFunctionLevel { id, level: 0.5 }
+        )));
+    }
+    // They can be duplicated; what does not play is free.
+    let mut copy = e.show().function(CHASE).unwrap().clone();
+    copy.id = FunctionId(30);
+    copy.name = "chase copy".into();
+    user_ok(&mut sb, &e, Command::SetFunction { function: copy });
+    let mut free = e.show().function(FREE).unwrap().clone();
+    free.name = "renamed".into();
+    user_ok(&mut sb, &e, Command::SetFunction { function: free });
+    user_ok(&mut sb, &e, Command::StartFunction { id: FREE });
+    user_ok(&mut sb, &e, Command::StopFunction { id: FREE });
+}
+
+#[test]
+fn the_palettes_and_groups_a_playing_function_uses_are_read_only() {
+    let mut e = engine(test_show());
+    let palette = Palette {
+        id: PaletteId(1),
+        name: "warm".into(),
+        kind: PaletteKind::Color,
+        generic: vec![AttributeValue::Color {
+            color: Color::new(1.0, 0.5, 0.0),
+        }],
+        per_fixture: Vec::new(),
+    };
+    ok(
+        &mut e,
+        0,
+        Command::SetPalette {
+            palette: palette.clone(),
+        },
+    );
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: scene(
+                1,
+                vec![
+                    SceneValue {
+                        target: group(G_DIMMERS),
+                        value: ValueSource::Palette { id: PaletteId(1) },
+                    },
+                    explicit(group(G_DIMMERS), intensity(1.0)),
+                ],
+                0,
+            ),
+        },
+    );
+    ok(&mut e, 0, Command::StartFunction { id: STEP_A });
+    ok(
+        &mut e,
+        0,
+        Command::SetMode {
+            mode: OperatingMode::Show,
+            pin: None,
+        },
+    );
+    let mut sb = Sandbox::open(&e, 0);
+    let mut changed = palette.clone();
+    changed.name = "cold".into();
+    assert!(matches!(
+        user_err(&mut sb, &e, Command::SetPalette { palette: changed }),
+        CommandError::SandboxReadOnly { .. }
+    ));
+    assert!(matches!(
+        user_err(&mut sb, &e, Command::RemovePalette { id: PaletteId(1) }),
+        CommandError::SandboxReadOnly { .. }
+    ));
+    assert!(matches!(
+        user_err(&mut sb, &e, Command::RemoveGroup { id: G_DIMMERS }),
+        CommandError::SandboxReadOnly { .. }
+    ));
+    // A group nothing playing uses is free.
+    user_ok(&mut sb, &e, Command::RemoveGroup { id: G_PIXELS });
+}
+
+#[test]
+fn the_patch_the_universes_and_the_clock_belong_to_the_live() {
+    let e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    let unavailable = |what: &CommandError| matches!(what, CommandError::SandboxUnavailable { .. });
+    for command in [
+        Command::UnpatchFixture { id: DIM1 },
+        Command::RemoveUniverse { id: U1 },
+        Command::AddUniverse {
+            universe: Universe {
+                id: UniverseId(2),
+                name: "U2".into(),
+                output: None,
+            },
+        },
+        Command::SetShowSettings {
+            settings: e.show().settings.clone(),
+        },
+        Command::SetBpm { bpm: 90.0 },
+        Command::TapTempo,
+        Command::StopAll,
+        Command::SetMode {
+            mode: OperatingMode::Show,
+            pin: None,
+        },
+        Command::LoadShow {
+            show: Box::new(Show::new("other")),
+        },
+    ] {
+        let r = user_err(&mut sb, &e, command.clone());
+        assert!(unavailable(&r), "{command:?}: {r:?}");
+    }
+    assert_eq!(sb.log().commands.len(), 0);
+}
+
+#[test]
+fn console_widgets_bound_to_a_playing_function_are_disabled() {
+    let e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    let disabled = |what: &CommandError| matches!(what, CommandError::SandboxReadOnly { .. });
+    assert!(disabled(&user_err(
+        &mut sb,
+        &e,
+        Command::WidgetPress { id: PLAYING_BTN }
+    )));
+    assert!(disabled(&user_err(
+        &mut sb,
+        &e,
+        Command::MoveWidgets {
+            ids: vec![PLAYING_BTN],
+            dx: 10,
+            dy: 0
+        }
+    )));
+    // A console that drops or changes it is refused; one that keeps it is not.
+    let mut console = e.show().virtual_console.clone();
+    console.widgets.retain(|w| w.id != PLAYING_BTN);
+    assert!(disabled(&user_err(
+        &mut sb,
+        &e,
+        Command::SetVirtualConsole { console }
+    )));
+    // The widget of a function that does not play works, and can be copied.
+    user_ok(&mut sb, &e, Command::WidgetPress { id: FREE_BTN });
+    user_ok(&mut sb, &e, Command::WidgetRelease { id: PLAYING_BTN });
+    user_ok(
+        &mut sb,
+        &e,
+        Command::MoveWidgets {
+            ids: vec![FREE_BTN],
+            dx: 10,
+            dy: 0,
+        },
+    );
+    user_ok(
+        &mut sb,
+        &e,
+        Command::DuplicateWidgets {
+            ids: vec![PLAYING_BTN],
+            count: 1,
+            dx: 120,
+            dy: 0,
+            step: Default::default(),
+        },
+    );
+}
+
+fn new_scene(id: u32) -> Command {
+    Command::SetFunction {
+        function: scene(id, vec![explicit(fixture(RGB), intensity(0.5))], 0),
+    }
+}
+
+#[test]
+fn the_commit_is_one_undo_step_and_returns_the_live_to_how_it_was() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    for id in [10, 11, 12] {
+        user_ok(&mut sb, &e, new_scene(id));
+    }
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetShowName {
+            name: "after".into(),
+        },
+    );
+    let before = e.show().clone();
+    let depth = e.snapshot().undo_depth;
+    commit(&mut e, &sb).unwrap();
+    for id in [10, 11, 12] {
+        assert!(e.show().function(FunctionId(id)).is_some());
+    }
+    assert_eq!(e.show().name, "after");
+    assert_eq!(e.snapshot().undo_depth, depth + 1, "one step, not four");
+    // The live is in Show mode: undo is an edit, the host switches the mode
+    // around it; here we only look at the history through the engine.
+    host(&mut e, Command::SetSandboxOpen { open: false }).unwrap();
+    ok(
+        &mut e,
+        0,
+        Command::SetMode {
+            mode: OperatingMode::Design,
+            pin: None,
+        },
+    );
+    ok(&mut e, 0, Command::Undo);
+    assert_eq!(e.show(), &before);
+    ok(&mut e, 0, Command::Redo);
+    assert!(e.show().function(FunctionId(12)).is_some());
+}
+
+#[test]
+fn the_commit_is_all_or_nothing() {
+    let mut e = live();
+    let before = e.show().clone();
+    let depth = e.snapshot().undo_depth;
+    let r = e
+        .apply(
+            0,
+            internal(
+                1,
+                Command::CommitSandbox {
+                    commands: vec![
+                        new_scene(10),
+                        Command::RemoveFunction {
+                            id: FunctionId(999),
+                        },
+                        new_scene(11),
+                    ],
+                },
+            ),
+        )
+        .result;
+    assert!(matches!(r, Err(CommandError::NotFound { .. })), "{r:?}");
+    assert_eq!(e.show(), &before, "the first edit was undone with the rest");
+    assert_eq!(e.snapshot().undo_depth, depth);
+    // Plain edits only: no undo, no loading a show.
+    for command in [
+        Command::Undo,
+        Command::LoadShow {
+            show: Box::new(Show::new("x")),
+        },
+    ] {
+        let r = e
+            .apply(
+                0,
+                internal(
+                    2,
+                    Command::CommitSandbox {
+                        commands: vec![command],
+                    },
+                ),
+            )
+            .result;
+        assert!(matches!(r, Err(CommandError::InvalidValue { .. })), "{r:?}");
+    }
+    assert_eq!(e.show(), &before);
+}
+
+#[test]
+fn the_commit_waits_while_a_function_it_changes_runs_on_the_live() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    // Free in the sandbox: nothing plays it now.
+    let mut edited = e.show().function(FREE).unwrap().clone();
+    edited.name = "edited".into();
+    user_ok(&mut sb, &e, Command::SetFunction { function: edited });
+    // The live starts it meanwhile.
+    live_apply(&mut e, &mut sb, 10, Command::StartFunction { id: FREE });
+    let err = commit(&mut e, &sb).unwrap_err();
+    match err {
+        CommandError::SandboxBlocked { functions } => {
+            assert_eq!(
+                functions,
+                vec![e.show().function(FREE).unwrap().name.clone()]
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_ne!(e.show().function(FREE).unwrap().name, "edited");
+    // Once it stops, the commit goes through.
+    live_apply(&mut e, &mut sb, 20, Command::StopFunction { id: FREE });
+    e.tick(30);
+    commit(&mut e, &sb).unwrap();
+    assert_eq!(e.show().function(FREE).unwrap().name, "edited");
+}
+
+#[test]
+fn a_change_to_what_a_playing_function_uses_blocks_the_commit_and_names_it() {
+    let e = live();
+    // The scene a playing chaser uses.
+    let edit = Command::SetFunction {
+        function: scene(1, vec![explicit(fixture(DIM1), intensity(0.1))], 0),
+    };
+    let blocked = commit_blockers(e.show(), &e.active_functions(), &[edit]);
+    assert_eq!(blocked, vec![CHASE]);
+    // Nothing a playing function uses: free.
+    let free = commit_blockers(e.show(), &e.active_functions(), &[new_scene(10)]);
+    assert!(free.is_empty());
+    let f = frozen(e.show(), &[CHASE]);
+    assert!(f.functions.contains(&STEP_A) && f.functions.contains(&STEP_B));
+    assert!(f.fixtures.contains(&DIM1) && f.fixtures.contains(&DIM2));
+    assert!(!f.functions.contains(&FREE));
+}
+
+#[test]
+fn the_sandbox_has_its_own_undo_and_the_log_follows_it() {
+    let e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(&mut sb, &e, new_scene(10));
+    user_ok(&mut sb, &e, new_scene(11));
+    assert_eq!(sb.log().commands.len(), 2);
+    user_ok(&mut sb, &e, Command::Undo);
+    assert!(sb.engine().show().function(FunctionId(11)).is_none());
+    assert_eq!(sb.log().commands, vec![new_scene(10)]);
+    user_ok(&mut sb, &e, Command::Redo);
+    assert_eq!(sb.log().commands, vec![new_scene(10), new_scene(11)]);
+    // A new edit after an undo drops what could have been redone.
+    user_ok(&mut sb, &e, Command::Undo);
+    user_ok(&mut sb, &e, new_scene(12));
+    assert_eq!(sb.log().commands, vec![new_scene(10), new_scene(12)]);
+    assert_eq!(
+        user_err(&mut sb, &e, Command::Redo),
+        CommandError::NothingToUndo
+    );
+    // The live has none of it, and the sandbox cannot undo what is the live's.
+    assert!(e.show().function(FunctionId(10)).is_none());
+    user_ok(&mut sb, &e, Command::Undo);
+    user_ok(&mut sb, &e, Command::Undo);
+    assert_eq!(
+        user_err(&mut sb, &e, Command::Undo),
+        CommandError::NothingToUndo
+    );
+    assert!(sb.log().commands.is_empty());
+}
+
+#[test]
+fn what_is_stored_from_the_programmer_is_logged_as_what_it_made() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(
+        &mut sb,
+        &e,
+        Command::ProgrammerSet {
+            target: fixture(RGB),
+            value: intensity(0.7),
+        },
+    );
+    user_ok(
+        &mut sb,
+        &e,
+        Command::StoreProgrammerAsScene {
+            id: None,
+            name: "from programmer".into(),
+        },
+    );
+    let log = sb.log();
+    assert_eq!(log.commands.len(), 1);
+    assert!(
+        matches!(&log.commands[0], Command::SetFunction { function } if function.name == "from programmer"),
+        "{:?}",
+        log.commands
+    );
+    // The live has no such programmer; the commit still makes the same scene.
+    commit(&mut e, &sb).unwrap();
+    assert_eq!(
+        e.show()
+            .functions
+            .iter()
+            .find(|f| f.name == "from programmer"),
+        sb.engine()
+            .show()
+            .functions
+            .iter()
+            .find(|f| f.name == "from programmer")
+    );
+}
+
+#[test]
+fn a_saved_log_reopens_the_sandbox_and_a_stale_one_is_refused() {
+    let e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(&mut sb, &e, new_scene(10));
+    user_ok(&mut sb, &e, new_scene(11));
+    let log = sb.log();
+    let json = serde_json::to_string(&log).unwrap();
+    let log: SandboxLog = serde_json::from_str(&json).unwrap();
+    let again = Sandbox::reopen(&e, 0, &log).ok().unwrap();
+    assert_eq!(again.engine().show(), sb.engine().show());
+    assert_eq!(again.log(), log);
+    // A log that no longer fits: a function of the live now plays what the
+    // log would change (here, the log meets another live).
+    let other = engine(test_show());
+    let stale = SandboxLog {
+        commands: vec![
+            new_scene(10),
+            Command::RemoveFunction {
+                id: FunctionId(404),
+            },
+        ],
+    };
+    let (at, _) = Sandbox::reopen(&other, 0, &stale).err().unwrap();
+    assert_eq!(at, 1);
+}

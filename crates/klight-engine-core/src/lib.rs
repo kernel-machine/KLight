@@ -17,6 +17,7 @@ pub mod playback;
 pub mod preview;
 pub mod raw;
 pub mod runner;
+pub mod sandbox;
 pub mod scene_edit;
 pub mod shared;
 pub mod stats;
@@ -27,4 +28,5 @@ pub use frame::{DmxFrame, FrameSlot};
 pub use runner::{
     LoopHooks, ProbeDelta, ThreadProbe, ThreadSample, TickLoop, TickTiming, TimingHook,
 };
+pub use sandbox::{Frozen, Sandbox};
 pub use shared::{EngineShared, FaderMeter, TickStatsSnapshot, UniverseOutput};
