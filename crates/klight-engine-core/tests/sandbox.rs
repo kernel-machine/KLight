@@ -147,7 +147,7 @@ fn live_apply(live: &mut Engine, sb: &mut Sandbox, now: u64, command: Command) {
     let env = internal(77, command);
     let r = live.apply(now, env.clone());
     assert!(r.result.is_ok(), "{r:?}");
-    sb.mirror(now, &env);
+    sb.mirror(now, &env).unwrap();
 }
 
 fn commit(live: &mut Engine, sb: &Sandbox) -> Result<CommandOutcome, CommandError> {
@@ -717,4 +717,329 @@ fn the_sandbox_switches_between_editing_and_testing_without_touching_the_live() 
     user_ok(&mut sb, &e, new_scene(11));
     assert_eq!(sb.log().commands, vec![new_scene(10), new_scene(11)]);
     assert_eq!(e.snapshot().state.mode, OperatingMode::Show);
+}
+
+// ---- review of PR #47: the commit touches the live runtime once, and only
+// ---- when it can go through.
+
+fn channel_fader(id: WidgetId, fixture: FixtureId) -> Widget {
+    Widget {
+        id,
+        kind: WidgetKind::Slider {
+            mode: klight_model::vc::SliderMode::Channel,
+        },
+        props: WidgetProps {
+            channel: Some(klight_model::vc::ChannelBinding::FixtureChannel {
+                fixture,
+                channel: 0,
+            }),
+            ..WidgetProps::default()
+        },
+        function: None,
+        children: Vec::new(),
+    }
+}
+
+fn console_command(widgets: Vec<Widget>) -> Command {
+    Command::SetVirtualConsole {
+        console: VirtualConsole { widgets },
+    }
+}
+
+#[test]
+fn a_full_undo_history_keeps_the_commit_as_one_step() {
+    let mut e = Engine::new(
+        test_show(),
+        klight_engine_core::EngineConfig {
+            undo_limit: 3,
+            ..Default::default()
+        },
+    );
+    host(&mut e, Command::SetSandboxOpen { open: true }).unwrap();
+    // Fill the history: three commits of one scene each.
+    for id in [10, 11, 12] {
+        let r = e.apply(
+            0,
+            internal(
+                1,
+                Command::CommitSandbox {
+                    commands: vec![new_scene(id)],
+                },
+            ),
+        );
+        r.result.unwrap();
+    }
+    let after_three = e.show().clone();
+    e.apply(
+        0,
+        internal(
+            2,
+            Command::CommitSandbox {
+                commands: vec![new_scene(20), new_scene(21), new_scene(22)],
+            },
+        ),
+    )
+    .result
+    .unwrap();
+    host(&mut e, Command::SetSandboxOpen { open: false }).unwrap();
+    ok(
+        &mut e,
+        0,
+        Command::SetMode {
+            mode: OperatingMode::Design,
+            pin: None,
+        },
+    );
+    // The first undo takes back the whole commit...
+    ok(&mut e, 0, Command::Undo);
+    assert_eq!(e.show(), &after_three);
+    // ...and the second goes to the state before the last of the others,
+    // never to the middle of the commit.
+    ok(&mut e, 0, Command::Undo);
+    for id in [20, 21, 22] {
+        assert!(e.show().function(FunctionId(id)).is_none());
+    }
+    assert!(e.show().function(FunctionId(12)).is_none());
+    assert!(e.show().function(FunctionId(11)).is_some());
+}
+
+#[test]
+fn a_changed_fader_that_holds_channels_on_the_live_blocks_the_commit() {
+    let mut e = live();
+    const FADER: WidgetId = WidgetId(30);
+    ok_design(&mut e, |e| {
+        let mut widgets = e.show().virtual_console.widgets.clone();
+        widgets.push(channel_fader(FADER, DIM1));
+        ok(e, 0, console_command(widgets));
+    });
+    // The operator holds channels with it on the live.
+    ok(
+        &mut e,
+        1,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 0.7,
+        },
+    );
+    e.tick(2);
+    let held = e.snapshot().state.channels;
+    assert!(!held.is_empty(), "the fader holds channels");
+    let before = e.show().clone();
+    let depth = e.snapshot().undo_depth;
+
+    // In the sandbox its target changes: at the commit the live would let go
+    // of the channels it holds, on stage.
+    let mut sb = Sandbox::open(&e, 0);
+    let mut widgets = sb.engine().show().virtual_console.widgets.clone();
+    for w in &mut widgets {
+        if w.id == FADER {
+            *w = channel_fader(FADER, DIM2);
+        }
+    }
+    user_ok(&mut sb, &e, console_command(widgets));
+    let err = commit(&mut e, &sb).unwrap_err();
+    assert!(
+        matches!(&err, CommandError::SandboxBlocked { functions } if functions.iter().any(|f| f.contains("30"))),
+        "{err:?}"
+    );
+    assert_eq!(e.show(), &before);
+    assert_eq!(e.snapshot().undo_depth, depth);
+    e.tick(3);
+    assert_eq!(
+        e.snapshot().state.channels,
+        held,
+        "the stage did not change"
+    );
+}
+
+#[test]
+fn a_widget_bound_to_a_function_that_plays_cannot_vanish_at_the_commit() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    // The sandbox drops the whole console, button of the playing chaser included:
+    // the sandbox itself refuses that (the widget is disabled there), so the
+    // commit is handed a log the sandbox would not have made.
+    let before = e.show().clone();
+    let err = e
+        .apply(
+            0,
+            internal(
+                9,
+                Command::CommitSandbox {
+                    commands: vec![console_command(vec![button(FREE_BTN, FREE)])],
+                },
+            ),
+        )
+        .result
+        .unwrap_err();
+    assert!(
+        matches!(err, CommandError::SandboxBlocked { .. }),
+        "{err:?}"
+    );
+    assert_eq!(e.show(), &before);
+    // The sandbox's own check says the same on its side.
+    let r = user(
+        &mut sb,
+        &e,
+        1,
+        console_command(vec![button(FREE_BTN, FREE)]),
+    );
+    assert!(r.result.is_err());
+}
+
+#[test]
+fn a_refused_commit_leaves_the_runtime_as_it_was() {
+    let mut e = live();
+    const FADER: WidgetId = WidgetId(30);
+    ok_design(&mut e, |e| {
+        let mut widgets = e.show().virtual_console.widgets.clone();
+        widgets.push(channel_fader(FADER, DIM1));
+        ok(e, 0, console_command(widgets));
+    });
+    ok(
+        &mut e,
+        1,
+        Command::WidgetSetValue {
+            id: FADER,
+            value: 0.7,
+        },
+    );
+    e.tick(2);
+    let held = e.snapshot().state.channels;
+    let depth = e.snapshot().undo_depth;
+    // The first edit would move the fader's channels; the second is refused.
+    let mut widgets = e.show().virtual_console.widgets.clone();
+    for w in &mut widgets {
+        if w.id == FADER {
+            *w = channel_fader(FADER, DIM2);
+        }
+    }
+    let r = e
+        .apply(
+            3,
+            internal(
+                3,
+                Command::CommitSandbox {
+                    commands: vec![
+                        console_command(widgets),
+                        Command::RemoveFunction {
+                            id: FunctionId(999),
+                        },
+                    ],
+                },
+            ),
+        )
+        .result;
+    assert!(matches!(r, Err(CommandError::NotFound { .. })), "{r:?}");
+    e.tick(4);
+    assert_eq!(e.snapshot().state.channels, held);
+    assert_eq!(e.snapshot().undo_depth, depth);
+}
+
+#[test]
+fn a_large_commit_is_cheap_on_the_live_tick() {
+    let mut e = live();
+    let commands: Vec<Command> = (0..1000u32)
+        .map(|i| Command::SetFunction {
+            function: scene(
+                500 + i % 200,
+                vec![explicit(
+                    fixture(DIM1),
+                    intensity(f32::from(u16::try_from(i % 100).unwrap()) / 100.0),
+                )],
+                0,
+            ),
+        })
+        .collect();
+    let depth = e.snapshot().undo_depth;
+    let started = std::time::Instant::now();
+    e.apply(0, internal(1, Command::CommitSandbox { commands }))
+        .result
+        .unwrap();
+    // One recompile, not one per command: well within a few ticks' budget.
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(500),
+        "the commit took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(e.snapshot().undo_depth, depth + 1);
+}
+
+#[test]
+fn an_undo_takes_back_everything_one_step_made_and_a_step_that_stored_nothing() {
+    let e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(&mut sb, &e, new_scene(10));
+    // Programmer with a value, stored twice as the same scene: the second
+    // store makes an engine undo step with nothing new in the log.
+    user_ok(
+        &mut sb,
+        &e,
+        Command::ProgrammerSet {
+            target: fixture(DIM1),
+            value: intensity(0.5),
+        },
+    );
+    user_ok(
+        &mut sb,
+        &e,
+        Command::StoreProgrammerAsScene {
+            id: Some(FunctionId(11)),
+            name: "stored".into(),
+        },
+    );
+    user_ok(
+        &mut sb,
+        &e,
+        Command::StoreProgrammerAsScene {
+            id: Some(FunctionId(11)),
+            name: "stored".into(),
+        },
+    );
+    // The last store left no entry: undoing it must not take back the first.
+    user_ok(&mut sb, &e, Command::Undo);
+    assert!(sb.engine().show().function(FunctionId(11)).is_some());
+    assert!(sb
+        .log()
+        .commands
+        .iter()
+        .any(|c| matches!(c, Command::SetFunction { function } if function.id == FunctionId(11))));
+    user_ok(&mut sb, &e, Command::Undo);
+    assert!(sb.engine().show().function(FunctionId(11)).is_none());
+    assert_eq!(sb.log().commands, vec![new_scene(10)]);
+}
+
+#[test]
+fn a_command_the_live_took_and_the_sandbox_refuses_is_reported() {
+    let e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    // Starting a function that does not exist in the sandbox.
+    let env = internal(
+        5,
+        Command::StartFunction {
+            id: FunctionId(404),
+        },
+    );
+    assert!(sb.mirror(0, &env).is_err());
+}
+
+/// Runs `f` with the live in Design mode, then back in Show mode.
+fn ok_design(e: &mut Engine, f: impl FnOnce(&mut Engine)) {
+    ok(
+        e,
+        0,
+        Command::SetMode {
+            mode: OperatingMode::Design,
+            pin: None,
+        },
+    );
+    f(e);
+    ok(
+        e,
+        0,
+        Command::SetMode {
+            mode: OperatingMode::Show,
+            pin: None,
+        },
+    );
 }

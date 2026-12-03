@@ -16,7 +16,7 @@ use axum::{Json, Router};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use futures_util::{SinkExt, StreamExt};
 use klight_engine_core::EngineShared;
-use klight_model::{ClientId, CommandEnvelope, CommandResult, CommandSource, UniverseId};
+use klight_model::{ClientId, Command, CommandEnvelope, CommandResult, CommandSource, UniverseId};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::protocol::*;
@@ -66,6 +66,9 @@ pub trait SandboxControl: Send + Sync {
     /// The command that hands the sandbox over to the live, to be queued
     /// there with `id`; its result comes back to [`Self::result`].
     fn commit(&self, client: ClientId, id: u64) -> Result<CommandEnvelope, ApiError>;
+    /// The commit could not be queued on the live: the sandbox is usable
+    /// again instead of waiting for an answer that will never come.
+    fn abort_commit(&self, client: ClientId);
     /// Closes the sandbox without a commit. Only its owner, or anyone with
     /// full permission when the owner went away.
     fn discard(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError>;
@@ -608,12 +611,14 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                     source: source.clone(),
                     command,
                 };
-                // The owner of a sandbox works in it (SPEC §8.5).
+                // The owner of a sandbox works in it (SPEC §8.5), except for
+                // the master controls, which always reach the live (§13).
+                let master = is_master_command(&env.command);
                 let sandbox = s
                     .hooks
                     .sandbox
                     .as_ref()
-                    .filter(|c| c.owner_view().is_some_and(|(o, _)| o == id));
+                    .filter(|c| !master && c.owner_view().is_some_and(|(o, _)| o == id));
                 let sent = match sandbox {
                     Some(c) => c.submit(env),
                     None => match s.commands.try_send(env) {
@@ -724,7 +729,11 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
             Ok(ClientMessage::SandboxEnter { pin, id: req }) => {
                 let r = match (&s.hooks.sandbox, permission) {
                     (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
-                    (Some(c), _) => c.enter(id, !local, pin.as_deref()),
+                    (Some(c), _) => {
+                        let c = c.clone();
+                        let remote = !local;
+                        blocking_sandbox(move || c.enter(id, remote, pin.as_deref())).await
+                    }
                     (None, _) => Err(sandbox_error("this engine has no sandbox")),
                 };
                 sandbox_reply(&s, &handle, req, r);
@@ -733,7 +742,10 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 let global = s.hub.next_cmd.fetch_add(1, Ordering::Relaxed) + 1;
                 let r = match (&s.hooks.sandbox, permission) {
                     (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
-                    (Some(c), _) => c.commit(id, global),
+                    (Some(c), _) => {
+                        let c = c.clone();
+                        blocking_sandbox(move || c.commit(id, global)).await
+                    }
                     (None, _) => Err(sandbox_error("this engine has no sandbox")),
                 };
                 match r {
@@ -744,6 +756,11 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                         if s.commands.try_send(env).is_err() {
                             if let Ok(mut p) = s.hub.pending.lock() {
                                 p.remove(&global);
+                            }
+                            // Nothing will answer: the sandbox is not "on its
+                            // way" to the live any more.
+                            if let Some(c) = &s.hooks.sandbox {
+                                c.abort_commit(id);
                             }
                             sandbox_reply(&s, &handle, Some(cmd_id), Err(ApiError::Busy));
                         }
@@ -758,7 +775,8 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                         let orphaned = c
                             .owner_view()
                             .is_none_or(|(o, _)| s.hub.client(o).is_none());
-                        c.discard(id, orphaned)
+                        let c = c.clone();
+                        blocking_sandbox(move || c.discard(id, orphaned)).await
                     }
                     (None, _) => Err(sandbox_error("this engine has no sandbox")),
                 };
@@ -780,7 +798,10 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
             Ok(ClientMessage::SandboxRestore { id: req }) => {
                 let r = match (&s.hooks.sandbox, permission) {
                     (_, p) if p != Permission::Full => Err(ApiError::Forbidden),
-                    (Some(c), _) => c.restore(id),
+                    (Some(c), _) => {
+                        let c = c.clone();
+                        blocking_sandbox(move || c.restore(id)).await
+                    }
                     (None, _) => Err(sandbox_error("this engine has no sandbox")),
                 };
                 sandbox_reply(&s, &handle, req, r);
@@ -803,6 +824,32 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
     unregister(&s, id);
     writer.abort();
     tracing::info!(client = id.0, "client disconnected");
+}
+
+/// The controls an operator must always reach on the live, also while working
+/// in a sandbox (SPEC §8.5, §13): blackout, grand master, stop all and tempo.
+fn is_master_command(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::SetBlackout { .. }
+            | Command::ToggleBlackout
+            | Command::SetGrandMaster { .. }
+            | Command::StopAll
+            | Command::TapTempo
+            | Command::SetBpm { .. }
+            | Command::SetTempoSource { .. }
+            | Command::ResumeSync
+    )
+}
+
+/// Runs a sandbox call that may wait (for the live, for a thread to stop)
+/// off the async workers.
+async fn blocking_sandbox<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .unwrap_or_else(|_| Err(sandbox_error("the sandbox call failed")))
 }
 
 fn sandbox_error(reason: &str) -> ApiError {

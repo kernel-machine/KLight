@@ -941,9 +941,14 @@ mappings as in Design mode, and sees the result only in the visualizers.
 - **Not in the sandbox**: the show settings, areas and their calibrations and
   loading another show (all of the patch's kind) are refused like the patch;
   the musical clock (tempo source, tap, BPM) follows the live and *Stop all*
-  would stop what the live plays, so they are refused too. The sandbox has its
-  own Design/Show switch: Design to edit, Show to test (the live is not
-  touched either way).
+  would stop what the live plays, so the sandbox itself refuses them. The
+  sandbox has its own Design/Show switch: Design to edit, Show to test (the
+  live is not touched either way).
+- **Master controls stay on the live.** *Blackout*, *grand master*, *Stop all*
+  and the tempo controls (tap, BPM, source) sent by the owner of a sandbox
+  always reach the live, never the sandbox (§13: they are always reachable);
+  the sandbox follows them like any other command of the live, so the master
+  bar shows what is on stage.
 - **Preview and highlight** (§8.2, §13) reach only the sandbox engine, never the
   stage.
 - **Virtual console on screen** acts on the sandbox: its buttons and faders
@@ -952,14 +957,24 @@ mappings as in Design mode, and sees the result only in the visualizers.
   engine through the live show's mappings; mappings learned in the sandbox act
   only after the commit (soft takeover applies, §10). **Learn** in the sandbox
   holds back every message of the control being learned from the live until
-  the learn is confirmed or cancelled, so moving a mapped fader to learn it
-  does not move the live. Learning a control already mapped on the live warns
+  the learn is confirmed or cancelled **and the control has been still for
+  about a second**, so moving a mapped fader to learn it does not move the
+  live; once let go, the control has to catch the live value (soft takeover)
+  before it moves anything. A learn that is never ended releases its control
+  after a minute without messages. Learning a control already mapped on the live warns
   as usual.
 - **Undo** inside the sandbox has its own history.
 - **Commit** replays the sandbox commands on the live engine as **one undo
   step**, all or nothing, through the normal validation: no other path writes
   into the live show. Since the live structure was frozen, the replay is
-  deterministic. After the commit the sandbox closes and the live returns to
+  deterministic. The replay applies every command to one copy of the show,
+  with no recompile in between, and the live engine takes the result once, in
+  a single step, only if all of them passed: a refused commit leaves the
+  runtime (held channels, applied palettes, overrides) untouched, and its cost
+  on the live tick does not grow with the number of commands. The commit is
+  also refused, naming them, while a console widget holds channels or an
+  applied palette on the live, or is bound to a function that plays, and the
+  commit would change or remove it. After the commit the sandbox closes and the live returns to
   Show mode. **Discard** (with confirmation) closes it leaving the live as it
   was.
 - **Visualizers** (2D, 3D, channel monitor) show the sandbox by default, with

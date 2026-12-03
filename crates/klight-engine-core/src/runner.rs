@@ -156,6 +156,9 @@ impl Drop for TickLoop {
     }
 }
 
+/// The least time between two copies of the live given to a sandbox.
+const TAP_EVERY_US: u64 = 250_000;
+
 fn run(
     engine: &mut Engine,
     clock: &dyn Clock,
@@ -169,6 +172,8 @@ fn run(
     let mut next = clock.now_us();
     let mut panics: u32 = 0;
     let mut mirror: Option<Sender<MirrorMsg>> = None;
+    // When a sandbox was last given a copy of the live (see `TAP_EVERY_US`).
+    let mut last_tap_us: Option<u64> = None;
     while !stop.load(Ordering::Relaxed) {
         let hz = u64::from(engine.show().settings.tick_hz.clamp(1, 1000));
         let period = 1_000_000 / hz;
@@ -202,6 +207,14 @@ fn run(
             }
             if let Some(taps) = &hooks.tap {
                 while let Ok(req) = taps.try_recv() {
+                    // A copy costs the live tick: never more often than
+                    // every TAP_EVERY_US, whatever the sandbox thread does.
+                    // The request is dropped, which tells the asker at once.
+                    if last_tap_us.is_some_and(|at| now.saturating_sub(at) < TAP_EVERY_US) {
+                        tracing::warn!("sandbox copy refused: asked too often");
+                        continue;
+                    }
+                    last_tap_us = Some(now);
                     let copy = TapCopy {
                         show: Arc::clone(engine.show()),
                         state: engine.runtime_state(),

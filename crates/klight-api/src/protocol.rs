@@ -317,6 +317,10 @@ pub struct SandboxStatus {
     pub edits: u32,
     /// The commit is on its way to the live.
     pub committing: bool,
+    /// Times the sandbox engine started again from a new copy of the live
+    /// (it fell behind it, or stopped following it).
+    #[serde(default)]
+    pub restarts: u32,
     /// A sandbox left open when the engine stopped can be reopened: the
     /// number of edits saved.
     #[serde(default)]

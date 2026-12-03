@@ -260,7 +260,8 @@ impl InputManager {
     /// learn still waiting for a message is cancelled.
     pub fn end_learn_hold(&self) {
         if let Ok(mut h) = self.shared.hold.lock() {
-            if h.is_active() {
+            // A learn still waiting for a message is cancelled.
+            if h.is_learning() {
                 if let Ok(mut l) = self.shared.learn.lock() {
                     *l = None;
                 }
@@ -600,7 +601,7 @@ fn mapper_loop<H: InputHost + ?Sized>(
                                 learned = Some((device.clone(), message.clone(), Instant::now()));
                             }
                             if let Ok(mut h) = shared.hold.lock() {
-                                h.caught(&device, &message);
+                                h.caught(&device, &message, host.now_us());
                             }
                             reply(Learned {
                                 device: device.clone(),
@@ -612,7 +613,14 @@ fn mapper_loop<H: InputHost + ?Sized>(
                     // The control being learned in the sandbox does not move
                     // the live while the user works on it.
                     if let Some(message) = &message {
-                        if shared.hold.lock().is_ok_and(|h| h.holds(&device, message)) {
+                        let now = host.now_us();
+                        let (released, held) = shared.hold.lock().map_or((None, false), |mut h| {
+                            (h.poll(now), h.holds(&device, message, now))
+                        });
+                        if let Some((d, m)) = released {
+                            mapper.let_go_control(&d, &m);
+                        }
+                        if held {
                             continue;
                         }
                     }
@@ -634,6 +642,16 @@ fn mapper_loop<H: InputHost + ?Sized>(
         // Feedback every 20 ms, only differences.
         if last_feedback.elapsed() >= Duration::from_millis(20) {
             last_feedback = Instant::now();
+            // A control of a sandbox learn that has been still is let go: its
+            // next message catches the live value instead of moving it.
+            let released = shared
+                .hold
+                .lock()
+                .ok()
+                .and_then(|mut h| h.poll(host.now_us()));
+            if let Some((d, m)) = released {
+                mapper.let_go_control(&d, &m);
+            }
             let show = host.show();
             let rt = host.runtime();
             let blink_on = (start.elapsed().as_millis() / 250).is_multiple_of(2);

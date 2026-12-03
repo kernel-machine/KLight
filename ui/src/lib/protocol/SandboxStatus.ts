@@ -27,6 +27,11 @@ edits: number,
  */
 committing: boolean, 
 /**
+ * Times the sandbox engine started again from a new copy of the live
+ * (it fell behind it, or stopped following it).
+ */
+restarts: number, 
+/**
  * A sandbox left open when the engine stopped can be reopened: the
  * number of edits saved.
  */

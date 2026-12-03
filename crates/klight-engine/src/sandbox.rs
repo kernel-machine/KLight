@@ -8,12 +8,12 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use arc_swap::ArcSwap;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use klight_api::{ApiError, SandboxControl, SandboxReadOnly, SandboxStatus};
 use klight_engine_core::sandbox::{disabled_widgets, frozen, Sandbox};
@@ -28,6 +28,17 @@ const TAP_TIMEOUT: Duration = Duration::from_secs(2);
 /// The sandbox log is saved at most this often.
 const SAVE_EVERY: Duration = Duration::from_millis(250);
 const QUEUE: usize = 4096;
+/// A commit that has had no answer after this long is given up: the sandbox
+/// is usable again instead of stuck "on its way" (the queue was full, or the
+/// answer was dropped).
+const COMMIT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The sandbox thread gives up after this many restarts in `RESTART_WINDOW`
+/// (a deterministic panic, or a machine too loaded to follow the live).
+const MAX_RESTARTS: usize = 5;
+const RESTART_WINDOW: Duration = Duration::from_secs(60);
+/// First wait before a restart; it doubles up to `MAX_BACKOFF`.
+const FIRST_BACKOFF: Duration = Duration::from_millis(250);
+const MAX_BACKOFF: Duration = Duration::from_secs(8);
 
 /// What the owner sends to the sandbox thread.
 enum Msg {
@@ -51,7 +62,12 @@ struct Running {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     log: Arc<ArcSwap<SandboxLog>>,
-    committing: bool,
+    /// Since when the commit is in flight (`None`: it is not).
+    committing: Option<Instant>,
+    /// Why the sandbox thread gave up, if it did.
+    failed: Arc<Mutex<Option<String>>>,
+    /// Times the sandbox engine started again.
+    restarts: Arc<AtomicU32>,
     /// What is read-only, kept until what it depends on changes.
     read_only: Mutex<Option<ReadOnlyCache>>,
 }
@@ -64,19 +80,43 @@ struct ReadOnlyCache {
     value: SandboxReadOnly,
 }
 
+/// The state is only ever held for a moment: whatever waits (the live
+/// answering, a thread stopping) happens with it in one of the transitional
+/// states, never with the lock.
 enum State {
     Closed {
         /// A sandbox left open when the engine stopped, to offer.
         restore: Option<SandboxLog>,
         notice: Option<String>,
     },
+    /// Being opened: the live is asked for a copy.
+    Opening,
     Open(Running),
+    /// Being closed: its thread is stopping.
+    Closing,
+}
+
+/// What was on offer when a sandbox started to open.
+struct Offer {
+    restore: Option<SandboxLog>,
+    notice: Option<String>,
+}
+
+/// Who works in the open sandbox, readable without the state lock: every
+/// command of every client asks for it.
+struct OwnerView {
+    owner: ClientId,
+    shared: Arc<ArcSwap<EngineShared>>,
 }
 
 pub struct SandboxHost {
     state: Mutex<State>,
+    owner: ArcSwapOption<OwnerView>,
     /// The id of the commit in flight (0: none).
     commit_id: AtomicU64,
+    /// The live still has to be told the sandbox is closed (its queue was
+    /// full): tried again until it takes it.
+    release_pending: AtomicBool,
     live: Arc<EngineShared>,
     live_commands: Sender<CommandEnvelope>,
     taps: Sender<TapRequest>,
@@ -84,6 +124,7 @@ pub struct SandboxHost {
     clock: Arc<dyn Clock>,
     log_path: PathBuf,
     learn: LearnPort,
+    me: Weak<SandboxHost>,
 }
 
 fn internal(command: Command) -> CommandEnvelope {
@@ -113,14 +154,22 @@ fn live_active(live: &EngineShared) -> Vec<FunctionId> {
 
 /// Asks the live for a copy of itself and the stream of what it accepts.
 fn follow(taps: &Sender<TapRequest>) -> Result<(TapCopy, Receiver<MirrorMsg>), String> {
-    let (reply, copy_rx) = crossbeam_channel::bounded(1);
-    let (mirror, mirror_rx) = crossbeam_channel::bounded(QUEUE);
-    taps.try_send(TapRequest { reply, mirror })
-        .map_err(|_| "the live engine is busy".to_string())?;
-    let copy = copy_rx
-        .recv_timeout(TAP_TIMEOUT)
-        .map_err(|_| "the live engine did not answer".to_string())?;
-    Ok((copy, mirror_rx))
+    // The live gives a copy only so often; one that was refused for that is
+    // asked again once, a moment later.
+    for attempt in 0..2 {
+        let (reply, copy_rx) = crossbeam_channel::bounded(1);
+        let (mirror, mirror_rx) = crossbeam_channel::bounded(QUEUE);
+        taps.try_send(TapRequest { reply, mirror })
+            .map_err(|_| "the live engine is busy".to_string())?;
+        match copy_rx.recv_timeout(TAP_TIMEOUT) {
+            Ok(copy) => return Ok((copy, mirror_rx)),
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) if attempt == 0 => {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            Err(_) => break,
+        }
+    }
+    Err("the live engine did not answer".to_string())
 }
 
 impl SandboxHost {
@@ -146,9 +195,11 @@ impl SandboxHost {
                 )
             }
         };
-        Arc::new(Self {
+        Arc::new_cyclic(|me| Self {
             state: Mutex::new(State::Closed { restore, notice }),
+            owner: ArcSwapOption::empty(),
             commit_id: AtomicU64::new(0),
+            release_pending: AtomicBool::new(false),
             live,
             live_commands,
             taps,
@@ -156,6 +207,7 @@ impl SandboxHost {
             clock,
             log_path,
             learn,
+            me: me.clone(),
         })
     }
 
@@ -165,16 +217,59 @@ impl SandboxHost {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Tells the live the sandbox is closed, so it takes Design mode again.
+    /// If its queue is full the telling is left for later.
+    fn release_live(&self) -> bool {
+        match self
+            .live_commands
+            .try_send(internal(Command::SetSandboxOpen { open: false }))
+        {
+            Ok(()) | Err(TrySendError::Disconnected(_)) => {
+                self.release_pending.store(false, Ordering::SeqCst);
+                true
+            }
+            Err(TrySendError::Full(_)) => {
+                self.release_pending.store(true, Ordering::SeqCst);
+                false
+            }
+        }
+    }
+
+    /// Takes the state `Opening` if nothing is open or going on: the caller
+    /// then opens with no lock held. A pending release of the live goes first.
+    /// Returns what was offered to restore, which `restoring` needs.
+    fn begin_open(&self, restoring: bool) -> Result<Offer, ApiError> {
+        let mut state = self.lock();
+        match &*state {
+            State::Closed { restore, .. } => {
+                if restoring && restore.is_none() {
+                    return Err(refuse("there is no saved sandbox"));
+                }
+            }
+            State::Open(_) => return Err(refuse("a sandbox is already open")),
+            State::Opening | State::Closing => return Err(refuse("a sandbox is busy")),
+        }
+        if self.release_pending.load(Ordering::SeqCst) && !self.release_live() {
+            return Err(ApiError::Busy);
+        }
+        match std::mem::replace(&mut *state, State::Opening) {
+            State::Closed { restore, notice } => Ok(Offer { restore, notice }),
+            other => {
+                *state = other;
+                Err(refuse("a sandbox is busy"))
+            }
+        }
+    }
+
     /// Opens a sandbox for `owner`, replaying `log` on the copy of the live.
-    fn open(&self, state: &mut State, owner: ClientId, log: SandboxLog) -> Result<(), ApiError> {
+    /// Called in the state `Opening`, with no lock held: it waits for the live.
+    fn open(&self, owner: ClientId, log: SandboxLog) -> Result<Running, ApiError> {
         // The live stops accepting Design mode before it is copied.
         self.live_commands
             .try_send(internal(Command::SetSandboxOpen { open: true }))
             .map_err(|_| ApiError::Busy)?;
         let closed = |e: String| {
-            let _ = self
-                .live_commands
-                .try_send(internal(Command::SetSandboxOpen { open: false }));
+            self.release_live();
             refuse(e)
         };
         let (copy, mirror_rx) = follow(&self.taps).map_err(closed)?;
@@ -194,6 +289,8 @@ impl SandboxHost {
         let (tx, rx) = crossbeam_channel::bounded(QUEUE);
         let stop = Arc::new(AtomicBool::new(false));
         let log_now = Arc::new(ArcSwap::from_pointee(sandbox.log()));
+        let failed = Arc::new(Mutex::new(None));
+        let restarts = Arc::new(AtomicU32::new(0));
         let worker = Worker {
             sandbox,
             mirror_rx,
@@ -207,22 +304,68 @@ impl SandboxHost {
             clock: self.clock.clone(),
             log_path: self.log_path.clone(),
             saved: None,
+            failed: failed.clone(),
+            restarts: restarts.clone(),
+            recent_restarts: Vec::new(),
         };
         let thread = std::thread::Builder::new()
             .name("klight-sandbox".into())
             .spawn(move || worker.run())
             .map_err(|e| closed(e.to_string()))?;
-        *state = State::Open(Running {
+        Ok(Running {
             owner,
             shared,
             tx,
             stop,
             thread: Some(thread),
             log: log_now,
-            committing: false,
+            committing: None,
+            failed,
+            restarts,
             read_only: Mutex::new(None),
-        });
-        Ok(())
+        })
+    }
+
+    /// `open` and the state that follows it, with no lock held while the live
+    /// is waited for. `offer` is put back if it fails, unless it was the
+    /// offer that was being restored.
+    fn open_for(
+        &self,
+        owner: ClientId,
+        log: SandboxLog,
+        offer: Offer,
+        restoring: bool,
+    ) -> Result<(), ApiError> {
+        let r = self.open(owner, log);
+        let mut state = self.lock();
+        match r {
+            Ok(running) => {
+                self.owner.store(Some(Arc::new(OwnerView {
+                    owner,
+                    shared: running.shared.clone(),
+                })));
+                *state = State::Open(running);
+                Ok(())
+            }
+            Err(e) => {
+                *state = if restoring {
+                    // The saved sandbox is spent; the user is told why.
+                    State::Closed {
+                        restore: None,
+                        notice: match &e {
+                            ApiError::Sandbox { reason } => Some(reason.clone()),
+                            _ => None,
+                        },
+                    }
+                } else {
+                    State::Closed {
+                        restore: offer.restore,
+                        notice: offer.notice,
+                    }
+                };
+                Err(e)
+            }
+        }
     }
 
     /// What the live plays, and what that freezes in the sandbox: the core
@@ -256,40 +399,100 @@ impl SandboxHost {
         value
     }
 
-    /// Closes the sandbox; the live goes back to being editable.
-    fn close(&self, state: &mut State) {
-        let State::Open(r) = std::mem::replace(
-            state,
-            State::Closed {
-                restore: None,
-                notice: None,
-            },
-        ) else {
-            return;
-        };
-        r.stop.store(true, Ordering::SeqCst);
-        if let Some(t) = r.thread {
-            let _ = t.join();
-        }
-        klight_persist::remove_sandbox_log(&self.log_path);
-        self.commit_id.store(0, Ordering::SeqCst);
-        // The queue may be full for a moment: the lock on Design must not stay.
-        for _ in 0..50 {
-            match self
-                .live_commands
-                .try_send(internal(Command::SetSandboxOpen { open: false }))
-            {
-                Err(TrySendError::Full(_)) => std::thread::sleep(Duration::from_millis(20)),
-                _ => break,
+    /// Takes the open sandbox out of the state, leaving `Closing`; the caller
+    /// finishes with [`Self::finish_close`], with no lock held.
+    fn begin_close(&self, state: &mut State) -> Option<Running> {
+        match std::mem::replace(state, State::Closing) {
+            State::Open(r) => {
+                self.owner.store(None);
+                Some(r)
+            }
+            other => {
+                *state = other;
+                None
             }
         }
+    }
+
+    /// Stops the thread and lets the live go back to Design. `keep_log` keeps
+    /// the saved edits to be offered again (the thread gave up).
+    fn finish_close(&self, mut r: Running, keep_log: Option<String>) {
+        r.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = r.thread.take() {
+            let _ = t.join();
+        }
+        let restore = match &keep_log {
+            Some(_) => klight_persist::load_sandbox_log(&self.log_path)
+                .ok()
+                .flatten()
+                .filter(|l| !l.commands.is_empty()),
+            None => {
+                klight_persist::remove_sandbox_log(&self.log_path);
+                None
+            }
+        };
+        self.commit_id.store(0, Ordering::SeqCst);
+        self.release_live();
         (self.learn.end)();
+        *self.lock() = State::Closed {
+            restore,
+            notice: keep_log,
+        };
+    }
+
+    /// Closes the sandbox on a thread of its own: for callers that must not
+    /// wait (the results of the live are read by one thread).
+    fn close_in_background(&self, keep_log: Option<String>) {
+        let r = {
+            let mut state = self.lock();
+            match self.begin_close(&mut state) {
+                Some(r) => r,
+                None => return,
+            }
+        };
+        match self.me.upgrade() {
+            Some(host) => {
+                let spawned = std::thread::Builder::new()
+                    .name("klight-sandbox-close".into())
+                    .spawn(move || host.finish_close(r, keep_log));
+                if let Err(e) = spawned {
+                    tracing::error!("cannot close the sandbox in the background: {e}");
+                }
+            }
+            None => self.finish_close(r, keep_log),
+        }
+    }
+
+    /// Gives up a commit that never got an answer.
+    fn expire_commit(&self, r: &mut Running) {
+        if r.committing.is_some_and(|at| at.elapsed() > COMMIT_TIMEOUT) {
+            tracing::warn!("sandbox commit got no answer: given up");
+            r.committing = None;
+            self.commit_id.store(0, Ordering::SeqCst);
+        }
     }
 }
 
 impl SandboxControl for SandboxHost {
     fn status(&self) -> SandboxStatus {
-        match &*self.lock() {
+        let mut state = self.lock();
+        // The live was not told yet that the sandbox is closed.
+        if matches!(&*state, State::Closed { .. }) && self.release_pending.load(Ordering::SeqCst) {
+            self.release_live();
+        }
+        // The sandbox thread gave up: close it, keeping the edits to offer.
+        let failure = match &*state {
+            State::Open(r) => r.failed.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            _ => None,
+        };
+        if let Some(why) = failure {
+            drop(state);
+            self.close_in_background(Some(format!(
+                "the sandbox stopped ({why}); its edits were kept, reopen it to go on"
+            )));
+            return SandboxStatus::default();
+        }
+        match &mut *state {
             State::Closed { restore, notice } => SandboxStatus {
                 restore: restore
                     .as_ref()
@@ -297,31 +500,30 @@ impl SandboxControl for SandboxHost {
                 notice: notice.clone(),
                 ..SandboxStatus::default()
             },
-            State::Open(r) => SandboxStatus {
-                open: true,
-                read_only: self.read_only(r),
-                owner: Some(r.owner),
-                orphaned: false,
-                edits: u32::try_from(r.log.load().commands.len()).unwrap_or(u32::MAX),
-                committing: r.committing,
-                restore: None,
-                notice: None,
-            },
+            State::Opening | State::Closing => SandboxStatus::default(),
+            State::Open(r) => {
+                self.expire_commit(r);
+                SandboxStatus {
+                    open: true,
+                    read_only: self.read_only(r),
+                    owner: Some(r.owner),
+                    orphaned: false,
+                    edits: u32::try_from(r.log.load().commands.len()).unwrap_or(u32::MAX),
+                    committing: r.committing.is_some(),
+                    restarts: r.restarts.load(Ordering::Relaxed),
+                    restore: None,
+                    notice: None,
+                }
+            }
         }
     }
 
     fn owner_view(&self) -> Option<(ClientId, Arc<EngineShared>)> {
-        match &*self.lock() {
-            State::Open(r) => Some((r.owner, r.shared.load_full())),
-            State::Closed { .. } => None,
-        }
+        let view = self.owner.load();
+        view.as_ref().map(|v| (v.owner, v.shared.load_full()))
     }
 
     fn enter(&self, client: ClientId, remote: bool, pin: Option<&str>) -> Result<(), ApiError> {
-        let mut state = self.lock();
-        if matches!(*state, State::Open(_)) {
-            return Err(refuse("a sandbox is already open"));
-        }
         if remote {
             if let Some(required) = &self.live.show.load().settings.design_pin {
                 if pin != Some(required.as_str()) {
@@ -331,62 +533,94 @@ impl SandboxControl for SandboxHost {
                 }
             }
         }
-        // A new sandbox replaces the one that was offered.
-        klight_persist::remove_sandbox_log(&self.log_path);
-        self.open(&mut state, client, SandboxLog::default())
+        // A new sandbox replaces the one that was offered (its log file is
+        // overwritten as soon as the new one is saved).
+        let offer = self.begin_open(false)?;
+        self.open_for(client, SandboxLog::default(), offer, false)
     }
 
     fn submit(&self, env: CommandEnvelope) -> Result<(), ApiError> {
-        let state = self.lock();
-        let State::Open(r) = &*state else {
-            return Err(refuse("no sandbox is open"));
+        let tx = {
+            let mut state = self.lock();
+            let State::Open(r) = &mut *state else {
+                return Err(refuse("no sandbox is open"));
+            };
+            self.expire_commit(r);
+            if r.committing.is_some() {
+                return Err(refuse("the commit is on its way"));
+            }
+            r.tx.clone()
         };
-        if r.committing {
-            return Err(refuse("the commit is on its way"));
-        }
-        r.tx.try_send(Msg::User(Box::new(env)))
+        tx.try_send(Msg::User(Box::new(env)))
             .map_err(|_| ApiError::Busy)
     }
 
     fn commit(&self, client: ClientId, id: u64) -> Result<CommandEnvelope, ApiError> {
-        let mut state = self.lock();
-        let State::Open(r) = &mut *state else {
-            return Err(refuse("no sandbox is open"));
+        let tx = {
+            let mut state = self.lock();
+            let State::Open(r) = &mut *state else {
+                return Err(refuse("no sandbox is open"));
+            };
+            if r.owner != client {
+                return Err(ApiError::Forbidden);
+            }
+            self.expire_commit(r);
+            if r.committing.is_some() {
+                return Err(refuse("the commit is already on its way"));
+            }
+            // From here nothing more is accepted from the owner.
+            r.committing = Some(Instant::now());
+            self.commit_id.store(id, Ordering::SeqCst);
+            r.tx.clone()
         };
-        if r.owner != client {
-            return Err(ApiError::Forbidden);
+        // What the owner sent before is part of the commit. The wait is with
+        // no lock held.
+        let (reply, rx) = crossbeam_channel::bounded(1);
+        let log = tx
+            .send_timeout(Msg::Flush(reply), TAP_TIMEOUT)
+            .map_err(|_| ApiError::Busy)
+            .and_then(|()| {
+                rx.recv_timeout(TAP_TIMEOUT)
+                    .map_err(|_| refuse("the sandbox did not answer"))
+            });
+        match log {
+            Ok(log) => Ok(CommandEnvelope {
+                id,
+                source: CommandSource::Internal,
+                command: Command::CommitSandbox {
+                    commands: log.commands,
+                },
+            }),
+            Err(e) => {
+                self.abort_commit(client);
+                Err(e)
+            }
         }
-        if r.committing {
-            return Err(refuse("the commit is already on its way"));
+    }
+
+    fn abort_commit(&self, client: ClientId) {
+        if let State::Open(r) = &mut *self.lock() {
+            if r.owner == client {
+                r.committing = None;
+                self.commit_id.store(0, Ordering::SeqCst);
+            }
         }
-        // What the owner sent before is part of the commit.
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        r.tx.send_timeout(Msg::Flush(tx), TAP_TIMEOUT)
-            .map_err(|_| ApiError::Busy)?;
-        let log = rx
-            .recv_timeout(TAP_TIMEOUT)
-            .map_err(|_| refuse("the sandbox did not answer"))?;
-        r.committing = true;
-        self.commit_id.store(id, Ordering::SeqCst);
-        Ok(CommandEnvelope {
-            id,
-            source: CommandSource::Internal,
-            command: Command::CommitSandbox {
-                commands: log.commands,
-            },
-        })
     }
 
     fn discard(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError> {
-        let mut state = self.lock();
-        match &*state {
-            State::Open(r) if r.owner == client || orphaned => {
-                self.close(&mut state);
-                Ok(())
+        let r = {
+            let mut state = self.lock();
+            match &*state {
+                State::Open(r) if r.owner == client || orphaned => {}
+                State::Open(_) => return Err(ApiError::Forbidden),
+                _ => return Err(refuse("no sandbox is open")),
             }
-            State::Open(_) => Err(ApiError::Forbidden),
-            State::Closed { .. } => Err(refuse("no sandbox is open")),
+            self.begin_close(&mut state)
+        };
+        if let Some(r) = r {
+            self.finish_close(r, None);
         }
+        Ok(())
     }
 
     fn take_over(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError> {
@@ -396,29 +630,21 @@ impl SandboxControl for SandboxHost {
                 // Whatever the old owner was learning is let go.
                 (self.learn.end)();
                 r.owner = client;
+                self.owner.store(Some(Arc::new(OwnerView {
+                    owner: client,
+                    shared: r.shared.clone(),
+                })));
                 Ok(())
             }
             State::Open(_) => Err(refuse("its owner is still there")),
-            State::Closed { .. } => Err(refuse("no sandbox is open")),
+            _ => Err(refuse("no sandbox is open")),
         }
     }
 
     fn restore(&self, client: ClientId) -> Result<(), ApiError> {
-        let mut state = self.lock();
-        let log = match &mut *state {
-            State::Closed { restore, .. } => restore.take(),
-            State::Open(_) => return Err(refuse("a sandbox is already open")),
-        };
-        let Some(log) = log else {
-            return Err(refuse("there is no saved sandbox"));
-        };
-        let r = self.open(&mut state, client, log);
-        if let Err(ApiError::Sandbox { reason }) = &r {
-            if let State::Closed { notice, .. } = &mut *state {
-                *notice = Some(reason.clone());
-            }
-        }
-        r
+        let mut offer = self.begin_open(true)?;
+        let log = offer.restore.take().unwrap_or_default();
+        self.open_for(client, log, offer, true)
     }
 
     fn dismiss_restore(&self) {
@@ -434,14 +660,14 @@ impl SandboxControl for SandboxHost {
         if id == 0 || result.id != id {
             return;
         }
-        let mut state = self.lock();
         match &result.result {
-            // The live took the edits: the sandbox has done its work.
-            Ok(_) => self.close(&mut state),
+            // The live took the edits: the sandbox has done its work. The
+            // thread that reads the results must not wait for it to stop.
+            Ok(_) => self.close_in_background(None),
             Err(_) => {
                 self.commit_id.store(0, Ordering::SeqCst);
-                if let State::Open(r) = &mut *state {
-                    r.committing = false;
+                if let State::Open(r) = &mut *self.lock() {
+                    r.committing = None;
                 }
             }
         }
@@ -456,7 +682,11 @@ impl SandboxControl for SandboxHost {
     }
 
     fn client_gone(&self, client: ClientId) {
-        let mine = matches!(&*self.lock(), State::Open(r) if r.owner == client);
+        let mine = self
+            .owner
+            .load()
+            .as_ref()
+            .is_some_and(|v| v.owner == client);
         if mine {
             // Nobody is left to confirm the learn.
             (self.learn.end)();
@@ -492,33 +722,49 @@ struct Worker {
     log_path: PathBuf,
     /// When the log was last saved, and what was saved.
     saved: Option<(std::time::Instant, SandboxLog)>,
+    /// Why the thread gave up (read by the host).
+    failed: Arc<Mutex<Option<String>>>,
+    /// Restarts so far, for the status.
+    restarts: Arc<AtomicU32>,
+    /// When it restarted lately: too many in a short time is giving up.
+    recent_restarts: Vec<Instant>,
 }
 
 /// What a pass of the sandbox thread found.
 enum Pass {
     Ok,
-    /// It fell behind the live, or the live went away: start again.
-    Behind,
+    /// It fell behind the live, the live went away or it stopped following
+    /// it: start again.
+    Behind(String),
 }
 
 impl Worker {
     fn run(mut self) {
         raise_lower_priority();
         self.save(true);
-        let mut panics = 0u32;
+        // Why the next pass must be a restart.
+        let mut restart: Option<String> = None;
         while !self.stop.load(Ordering::Relaxed) {
             let started = std::time::Instant::now();
-            let outcome = catch_unwind(AssertUnwindSafe(|| self.pass()));
+            // The whole body, the restart included: nothing here may kill
+            // the thread (last line of defence).
+            let outcome = catch_unwind(AssertUnwindSafe(|| match restart.take() {
+                Some(why) => self.restart(&why),
+                None => match self.pass() {
+                    Pass::Ok => None,
+                    Pass::Behind(why) => Some(why),
+                },
+            }));
             match outcome {
-                Ok(Pass::Ok) => {}
-                Ok(Pass::Behind) => self.restart("it fell behind the live"),
+                Ok(next) => restart = next,
                 Err(_) => {
-                    // Last line of defence: the live never sees it, and the
-                    // sandbox starts again from a new copy and its log.
-                    panics = panics.saturating_add(1);
-                    tracing::error!(panics, "panic in the sandbox thread caught");
-                    self.restart("it panicked");
+                    tracing::error!("panic in the sandbox thread caught");
+                    restart = Some("it panicked".into());
                 }
+            }
+            if restart.is_some() && !self.backoff() {
+                self.give_up("it keeps failing");
+                return;
             }
             let hz = u64::from(self.sandbox.engine().show().settings.tick_hz.clamp(1, 1000));
             let period = Duration::from_micros(1_000_000 / hz);
@@ -528,22 +774,68 @@ impl Worker {
         }
     }
 
+    /// Notes a restart and works out how long to wait before it, longer each
+    /// time. `None`: too many lately, give up.
+    fn next_wait(&mut self, now: Instant) -> Option<Duration> {
+        self.recent_restarts
+            .retain(|at| now.duration_since(*at) < RESTART_WINDOW);
+        if self.recent_restarts.len() >= MAX_RESTARTS {
+            return None;
+        }
+        let n = u32::try_from(self.recent_restarts.len()).unwrap_or(u32::MAX);
+        self.recent_restarts.push(now);
+        self.restarts.fetch_add(1, Ordering::Relaxed);
+        Some((FIRST_BACKOFF * 2u32.saturating_pow(n)).min(MAX_BACKOFF))
+    }
+
+    /// Waits before a restart. `false`: give up.
+    fn backoff(&mut self) -> bool {
+        let now = Instant::now();
+        let Some(wait) = self.next_wait(now) else {
+            return false;
+        };
+        // In slices, so that stopping is not kept waiting.
+        let until = now + wait;
+        while Instant::now() < until && !self.stop.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        true
+    }
+
+    /// The thread ends: the host closes the sandbox, keeping its edits.
+    fn give_up(&mut self, why: &str) {
+        tracing::error!("sandbox gives up: {why}");
+        self.save(true);
+        *self.failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.to_string());
+    }
+
     /// One tick: what the live did, what the user did, then the tick. It may
     /// be late (the live comes first): ticks are skipped, not caught up.
     fn pass(&mut self) -> Pass {
         let now = self.clock.now_us();
+        let mut diverged = None;
         loop {
             match self.mirror_rx.try_recv() {
-                Ok(m) => self.sandbox.mirror(m.now_us, &m.env),
+                Ok(m) => {
+                    // The live took it and the sandbox did not: it no longer
+                    // shows what the live does, so it starts again.
+                    if let Err(e) = self.sandbox.mirror(m.now_us, &m.env) {
+                        tracing::warn!("sandbox refused what the live accepted: {e}");
+                        diverged = Some(format!("it diverged from the live ({e})"));
+                    }
+                }
                 Err(crossbeam_channel::TryRecvError::Empty) => break,
                 Err(crossbeam_channel::TryRecvError::Disconnected) => {
                     return if self.stop.load(Ordering::Relaxed) {
                         Pass::Ok
                     } else {
-                        Pass::Behind
+                        Pass::Behind("it fell behind the live".into())
                     };
                 }
             }
+        }
+        if let Some(why) = diverged {
+            return Pass::Behind(why);
         }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
@@ -587,17 +879,17 @@ impl Worker {
         }
     }
 
-    /// A new copy of the live with the edits so far replayed on it.
-    fn restart(&mut self, why: &str) {
+    /// A new copy of the live with the edits so far replayed on it. If the
+    /// live cannot be followed now it returns why, to try again.
+    fn restart(&mut self, why: &str) -> Option<String> {
         tracing::warn!("sandbox restarts: {why}");
         let log = self.log.load_full();
         let (copy, mirror_rx) = match follow(&self.taps) {
             Ok(x) => x,
             Err(e) => {
                 tracing::error!("sandbox cannot restart: {e}");
-                // Try again on the next pass; the old engine goes on meanwhile.
-                std::thread::sleep(Duration::from_millis(200));
-                return;
+                // The old engine goes on meanwhile.
+                return Some(e);
             }
         };
         let mut sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
@@ -610,6 +902,7 @@ impl Worker {
         self.shared.store(sandbox.engine().shared());
         self.sandbox = sandbox;
         self.mirror_rx = mirror_rx;
+        None
     }
 }
 
@@ -869,6 +1162,18 @@ mod tests {
         assert!(result.result.is_ok(), "{result:?}");
         r.host.result(&result);
         assert!(named(&r.live.show.load(), 10).is_some());
+        // It closes on a thread of its own: the one that reads the results
+        // of the live must not wait for it.
+        for _ in 0..80 {
+            let gone = klight_persist::load_sandbox_log(&klight_persist::sandbox_path(
+                &r.dir.path().join("show.klight"),
+            ))
+            .is_ok_and(|l| l.is_none());
+            if !r.host.status().open && r.host.owner_view().is_none() && gone {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
         assert!(!r.host.status().open);
         assert!(
             klight_persist::load_sandbox_log(&klight_persist::sandbox_path(
@@ -1045,18 +1350,9 @@ mod tests {
         assert!(status.notice.is_some());
     }
 
-    #[test]
-    fn the_sandbox_starts_again_from_a_new_copy_and_its_log() {
-        let r = rig();
-        r.host.enter(OWNER, false, None).unwrap();
-        assert!(r.user(1, new_scene(10)).result.is_ok());
-        let first = r.host.owner_view().unwrap().1;
-        // The thread restarts the way it does after a panic: the stream from
-        // the live is dropped and the edits are replayed on a new copy.
-        let State::Open(running) = &*r.host.lock() else {
-            panic!("closed")
-        };
-        let mut worker = Worker {
+    /// A worker on its own, as the host would start it.
+    fn worker_of(r: &Rig, running: &Running) -> Worker {
+        Worker {
             sandbox: Sandbox::from_copy(
                 r.live.show.load_full(),
                 EngineConfig::default(),
@@ -1074,8 +1370,26 @@ mod tests {
             clock: r.host.clock.clone(),
             log_path: r.host.log_path.clone(),
             saved: None,
+            failed: Arc::default(),
+            restarts: Arc::default(),
+            recent_restarts: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_sandbox_starts_again_from_a_new_copy_and_its_log() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        assert!(r.user(1, new_scene(10)).result.is_ok());
+        let first = r.host.owner_view().unwrap().1;
+        // The thread restarts the way it does after a panic: the stream from
+        // the live is dropped and the edits are replayed on a new copy.
+        let guard = r.host.lock();
+        let State::Open(running) = &*guard else {
+            panic!("closed")
         };
-        worker.restart("test");
+        let mut worker = worker_of(&r, running);
+        assert_eq!(worker.restart("test"), None);
         assert!(named(worker.sandbox.engine().show(), 10).is_some());
         assert!(!Arc::ptr_eq(&first, &running.shared.load_full()));
         // And it follows the live again.
@@ -1086,5 +1400,116 @@ mod tests {
             .recv_timeout(Duration::from_secs(1))
             .unwrap();
         assert!(matches!(m.env.command, Command::SetBlackout { on: true }));
+    }
+
+    #[test]
+    fn a_commit_that_gets_no_answer_does_not_leave_the_sandbox_stuck() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        r.host.commit(OWNER, 900).unwrap();
+        assert!(r.host.status().committing);
+        assert!(matches!(
+            r.host.submit(CommandEnvelope {
+                id: 1,
+                source: CommandSource::LocalUi,
+                command: new_scene(10)
+            }),
+            Err(ApiError::Sandbox { .. })
+        ));
+        // The live queue was full: the API takes the commit back.
+        r.host.abort_commit(OWNER);
+        assert!(!r.host.status().committing);
+        assert!(r.user(2, new_scene(10)).result.is_ok());
+        // And it can be committed again.
+        r.host.commit(OWNER, 901).unwrap();
+    }
+
+    #[test]
+    fn the_owner_is_known_while_the_state_is_busy() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        // Whatever holds the state lock (a client waiting for the live), the
+        // commands of everyone else only ask who the owner is.
+        let _held = r.host.lock();
+        assert_eq!(r.host.owner_view().unwrap().0, OWNER);
+    }
+
+    #[test]
+    fn the_live_gives_copies_only_so_often() {
+        let r = rig();
+        let ask = || {
+            let (reply, copy_rx) = crossbeam_channel::bounded(1);
+            let (mirror, _mirror_rx) = crossbeam_channel::bounded(1);
+            r.host.taps.send(TapRequest { reply, mirror }).unwrap();
+            copy_rx.recv_timeout(Duration::from_secs(1))
+        };
+        assert!(ask().is_ok());
+        assert!(ask().is_err(), "a second copy at once is refused");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(ask().is_ok());
+    }
+
+    #[test]
+    fn the_sandbox_thread_waits_longer_each_time_and_then_gives_up() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        let guard = r.host.lock();
+        let State::Open(running) = &*guard else {
+            panic!("closed")
+        };
+        let mut worker = worker_of(&r, running);
+        let t0 = Instant::now();
+        let waits: Vec<Option<Duration>> =
+            (0..=MAX_RESTARTS).map(|_| worker.next_wait(t0)).collect();
+        assert_eq!(waits[0], Some(FIRST_BACKOFF));
+        assert_eq!(waits[1], Some(FIRST_BACKOFF * 2));
+        assert!(waits[2] > waits[1] && waits[3] > waits[2]);
+        assert_eq!(waits[MAX_RESTARTS], None, "too many in a short time");
+        // A calm minute later it may try again.
+        assert!(worker.next_wait(t0 + RESTART_WINDOW).is_some());
+    }
+
+    #[test]
+    fn a_sandbox_thread_that_gave_up_closes_and_offers_its_edits() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        assert!(r.user(1, new_scene(10)).result.is_ok());
+        for _ in 0..40 {
+            if klight_persist::load_sandbox_log(&r.host.log_path)
+                .ok()
+                .flatten()
+                .is_some_and(|l| !l.commands.is_empty())
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        {
+            let guard = r.host.lock();
+            let State::Open(running) = &*guard else {
+                panic!("closed")
+            };
+            *running.failed.lock().unwrap() = Some("it keeps failing".into());
+        }
+        // The status closes it, off the caller's thread.
+        for _ in 0..80 {
+            r.host.status();
+            if r.host.status().restore.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let status = r.host.status();
+        assert!(!status.open);
+        assert_eq!(status.restore, Some(1), "{status:?}");
+        assert!(status.notice.is_some());
+        // The live is free again.
+        assert!(r
+            .live_command(Command::SetMode {
+                mode: OperatingMode::Design,
+                pin: None
+            })
+            .result
+            .is_ok());
     }
 }

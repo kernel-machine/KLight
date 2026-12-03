@@ -183,7 +183,8 @@ pub fn run_with_sandbox(
         let r = engine.apply(t, env.clone());
         r.result.map_err(|e| format!("live command failed: {e}"))?;
         if let Some(sb) = sandbox.as_mut() {
-            sb.mirror(t, &env);
+            sb.mirror(t, &env)
+                .map_err(|e| format!("the sandbox refused what the live accepted: {e}"))?;
         }
         Ok(())
     };
@@ -238,13 +239,16 @@ pub fn run_with_sandbox(
                     }
                 }
                 SandboxStep::LearnBegin => hold.begin(),
-                SandboxStep::LearnCatch { device, message } => hold.caught(device, message),
+                SandboxStep::LearnCatch { device, message } => hold.caught(device, message, t),
                 SandboxStep::LearnEnd => hold.end(),
                 SandboxStep::Controller { device, event } => {
                     // What the input manager does with a message (SPEC §10).
+                    if let Some((d, m)) = hold.poll(t) {
+                        mapper.let_go_control(&d, &m);
+                    }
                     let held = event
                         .key_value()
-                        .is_some_and(|(m, _)| hold.holds(device, &m));
+                        .is_some_and(|(m, _)| hold.holds(device, &m, t));
                     if held {
                         report.held += 1;
                     } else {

@@ -514,6 +514,7 @@ impl SandboxControl for FakeSandbox {
     fn commit(&self, _: ClientId, _: u64) -> Result<CommandEnvelope, ApiError> {
         Err(ApiError::Forbidden)
     }
+    fn abort_commit(&self, _: ClientId) {}
     fn discard(&self, _: ClientId, _: bool) -> Result<(), ApiError> {
         *self.owner.lock().unwrap() = None;
         Ok(())
@@ -631,7 +632,9 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
         takeovers: None,
         sandbox: Some(fake.clone()),
     };
-    let server = serve(config, live_shared, ctx, rrx, hooks).await.unwrap();
+    let server = serve(config, live_shared.clone(), ctx, rrx, hooks)
+        .await
+        .unwrap();
     let url = format!("ws://{}/ws", server.local_addr);
     let (mut a, _a_id) = connect(&url).await;
     let (mut b, _b_id) = connect(&url).await;
@@ -661,7 +664,7 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
     // The owner's commands go to the sandbox, the others' to the live.
     send_text(
         &mut a,
-        r#"{"type":"command","id":7,"command":{"type":"set_blackout","on":true}}"#,
+        r#"{"type":"command","id":7,"command":{"type":"set_show_name","name":"edited"}}"#,
     )
     .await;
     loop {
@@ -671,7 +674,30 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
     }
     assert_eq!(
         *fake.submitted.lock().unwrap(),
-        vec![Command::SetBlackout { on: true }]
+        vec![Command::SetShowName {
+            name: "edited".into()
+        }]
+    );
+    // The master controls always reach the live, also from the owner (SPEC
+    // §13): the blackout is on the live, and the sandbox never saw it.
+    send_text(
+        &mut a,
+        r#"{"type":"command","id":9,"command":{"type":"set_blackout","on":true}}"#,
+    )
+    .await;
+    loop {
+        if let ServerMessage::Ack { id: 9, .. } = next_msg(&mut a).await {
+            break;
+        }
+    }
+    assert_eq!(
+        fake.submitted.lock().unwrap().len(),
+        1,
+        "not in the sandbox"
+    );
+    assert!(
+        live_shared.snapshot.load().state.blackout,
+        "the live is in blackout"
     );
     send_text(
         &mut b,

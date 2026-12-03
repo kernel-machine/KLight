@@ -369,8 +369,11 @@ pub struct Sandbox {
     /// The live show when the sandbox was opened: the live structure is
     /// frozen while it is open, so this is also the show the commit meets.
     live_show: Arc<Show>,
-    log: Vec<Command>,
-    undone: Vec<Command>,
+    /// One group per undo step of the engine: a step may have made no entry
+    /// (it stored what was already there) or several (a function and its
+    /// palette), and an undo takes back the whole group.
+    log: Vec<Vec<Command>>,
+    undone: Vec<Vec<Command>>,
 }
 
 impl Sandbox {
@@ -405,7 +408,9 @@ impl Sandbox {
                 pin: None,
             },
         };
-        let _ = engine.apply(now_us, design);
+        if let Err(e) = engine.apply(now_us, design).result {
+            tracing::warn!("sandbox cannot enter its Design mode: {e}");
+        }
         engine.tick(now_us);
         Self {
             engine,
@@ -464,7 +469,10 @@ impl Sandbox {
     /// Follows the live: a command the live engine accepted is applied here
     /// too, at the time the live applied it. What only the live can do (mode,
     /// hand-over, previews) is left out.
-    pub fn mirror(&mut self, now_us: u64, env: &CommandEnvelope) {
+    ///
+    /// An error means the sandbox refused what the live accepted: it no
+    /// longer mirrors it, and the host starts it again.
+    pub fn mirror(&mut self, now_us: u64, env: &CommandEnvelope) -> Result<(), CommandError> {
         if matches!(
             env.command,
             Command::SetMode { .. }
@@ -474,9 +482,9 @@ impl Sandbox {
                 | Command::ClearPreview
         ) || env.command.is_edit()
         {
-            return;
+            return Ok(());
         }
-        let _ = self.engine.apply(now_us, env.clone());
+        self.engine.apply(now_us, env.clone()).result.map(|_| ())
     }
 
     /// A command of the sandbox user. `live_active` is what the live is
@@ -506,7 +514,10 @@ impl Sandbox {
                 ..env
             },
         );
-        if r.result.is_ok() && command.is_edit() {
+        // An edit that took no undo step (nothing to move) leaves no entry.
+        let stepped = !Arc::ptr_eq(&before, self.engine.show())
+            || matches!(command, Command::Undo | Command::Redo);
+        if r.result.is_ok() && command.is_edit() && stepped {
             self.record(&before, command);
         }
         done(r.result)
@@ -515,13 +526,13 @@ impl Sandbox {
     fn record(&mut self, before: &Show, command: Command) {
         match command {
             Command::Undo => {
-                if let Some(c) = self.log.pop() {
-                    self.undone.push(c);
+                if let Some(group) = self.log.pop() {
+                    self.undone.push(group);
                 }
             }
             Command::Redo => {
-                if let Some(c) = self.undone.pop() {
-                    self.log.push(c);
+                if let Some(group) = self.undone.pop() {
+                    self.log.push(group);
                 }
             }
             // What these store depends on the programmer, which the live may
@@ -529,22 +540,25 @@ impl Sandbox {
             Command::StoreProgrammerAsScene { .. } | Command::StoreProgrammerInPalette { .. } => {
                 self.undone.clear();
                 let after = Arc::clone(self.engine.show());
+                let mut group = Vec::new();
                 for f in &after.functions {
                     if before.function(f.id) != Some(f) {
-                        self.log.push(Command::SetFunction {
+                        group.push(Command::SetFunction {
                             function: f.clone(),
                         });
                     }
                 }
                 for p in &after.palettes {
                     if before.palette(p.id) != Some(p) {
-                        self.log.push(Command::SetPalette { palette: p.clone() });
+                        group.push(Command::SetPalette { palette: p.clone() });
                     }
                 }
+                // The engine took one undo step whatever it stored.
+                self.log.push(group);
             }
             other => {
                 self.undone.clear();
-                self.log.push(other);
+                self.log.push(vec![other]);
             }
         }
     }
@@ -552,7 +566,7 @@ impl Sandbox {
     /// The edits made so far.
     pub fn log(&self) -> SandboxLog {
         SandboxLog {
-            commands: self.log.clone(),
+            commands: self.log.iter().flatten().cloned().collect(),
         }
     }
 
@@ -560,7 +574,7 @@ impl Sandbox {
     /// live engine as an internal command (SPEC §8.5).
     pub fn commit_command(&self) -> Command {
         Command::CommitSandbox {
-            commands: self.log.clone(),
+            commands: self.log().commands,
         }
     }
 }

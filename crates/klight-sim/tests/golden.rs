@@ -265,9 +265,10 @@ fn live_scenario() -> Scenario {
 #[test]
 fn golden_live_output_is_identical_with_a_sandbox_in_use() {
     let s = live_scenario();
-    // Without a sandbox: the fader moves the grand master at 2.2 s.
+    // Without a sandbox: the fader moves the grand master at 3.4 s and 3.5 s
+    // (the sandbox lets it go a second after it stopped, at 3.2 s).
     let (without, nothing) =
-        run_with_sandbox(&s, &[(2_100_000, pad_cc(127)), (2_200_000, pad_cc(64))]).unwrap();
+        run_with_sandbox(&s, &[(3_400_000, pad_cc(127)), (3_500_000, pad_cc(64))]).unwrap();
     assert_eq!(nothing.logged + nothing.held, 0);
     check_frames_are_pinned(&s, &without);
 
@@ -324,10 +325,14 @@ fn golden_live_output_is_identical_with_a_sandbox_in_use() {
         (1_200_000, pad_cc(127)),
         (1_300_000, pad_cc(20)),
         (1_500_000, pad_cc(100)),
-        (2_000_000, SandboxStep::LearnEnd),
+        (1_600_000, SandboxStep::LearnEnd),
+        // The learn ended but the fader is still travelling: still held.
         (2_100_000, pad_cc(127)),
         (2_200_000, pad_cc(64)),
         (2_400_000, SandboxStep::User(Command::ClearPreview)),
+        // Still for a second: let go, it moves the live again.
+        (3_400_000, pad_cc(127)),
+        (3_500_000, pad_cc(64)),
     ];
     let (with, report) = run_with_sandbox(&s, &steps).unwrap();
     assert_eq!(with, without, "the sandbox changed what is on the stage");
@@ -337,8 +342,14 @@ fn golden_live_output_is_identical_with_a_sandbox_in_use() {
         report.refused, 2,
         "stopping and editing what plays is refused"
     );
-    assert_eq!(report.held, 3, "the learned fader is held back");
-    assert_eq!(report.delivered, 2, "and let go once the learn ends");
+    assert_eq!(
+        report.held, 5,
+        "the learned fader is held back, also while it goes on moving after the learn"
+    );
+    assert_eq!(
+        report.delivered, 2,
+        "and let go once it has been still for a second"
+    );
     assert!(
         report.sandbox_differed > 0,
         "the sandbox shows its own work"

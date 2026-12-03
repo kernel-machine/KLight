@@ -213,6 +213,9 @@ pub struct Engine {
     shared: Arc<EngineShared>,
     undo: Vec<Arc<Show>>,
     redo: Vec<Arc<Show>>,
+    /// While a sandbox commit replays: the one show every edit applies to,
+    /// without recompiling (SPEC §8.5). `None` the rest of the time.
+    batch: Option<Show>,
     rt: Runtime,
     frames: Vec<DmxFrame>,
     outputs: Vec<Arc<FrameSlot>>,
@@ -281,6 +284,7 @@ impl Engine {
             shared,
             undo: Vec::new(),
             redo: Vec::new(),
+            batch: None,
             rt: Runtime {
                 mode: OperatingMode::Design,
                 sandbox_open: false,
@@ -1157,10 +1161,14 @@ impl Engine {
                 .collect();
             return Err(CommandError::SandboxBlocked { functions });
         }
-        let before = Arc::clone(&self.show);
-        let undo_len = self.undo.len();
-        let redo = std::mem::take(&mut self.redo);
+        // One mutable show, cloned once: every command validates against the
+        // result of the previous ones, with no recompile in between. The live
+        // runtime is touched once, and only if the whole replay succeeds.
+        // (The patch is frozen in a sandbox, so the compiled fixtures and
+        // channels the widget helpers read stay valid across the replay.)
+        self.batch = Some((*self.show).clone());
         let mut warnings = Vec::new();
+        let mut failed = None;
         for cmd in commands {
             // Only plain edits travel: no undo, no loading, no hand-over.
             let plain = cmd.is_edit()
@@ -1176,27 +1184,103 @@ impl Engine {
             match r {
                 Ok(w) => warnings.extend(w),
                 Err(e) => {
-                    self.show = before;
-                    self.undo.truncate(undo_len);
-                    self.redo = redo;
-                    self.recompile();
-                    return Err(e);
+                    failed = Some(e);
+                    break;
                 }
             }
         }
-        // One step for the whole replay.
-        self.undo.truncate(undo_len);
-        if !Arc::ptr_eq(&before, &self.show) {
-            self.undo.push(before);
-            if self.undo.len() > self.config.undo_limit {
-                self.undo.remove(0);
-            }
+        let result = self.batch.take();
+        if let Some(e) = failed {
+            return Err(e);
         }
-        self.redo.clear();
+        let Some(result) = result else {
+            return Ok(warnings);
+        };
+        if result == *self.show {
+            return Ok(warnings);
+        }
+        let blocked = self.runtime_blockers(&result);
+        if !blocked.is_empty() {
+            return Err(CommandError::SandboxBlocked { functions: blocked });
+        }
+        // One step, one recompile, for the whole replay.
+        self.commit(result);
         Ok(warnings)
     }
 
+    /// What the live runtime holds that the commit of `new` would change at
+    /// once: console widgets that hold raw channels, a palette applied, a
+    /// fader taken, or a widget bound to a function that plays (SPEC §8.5:
+    /// the commit never changes what is on stage). Named for the message.
+    fn runtime_blockers(&self, new: &Show) -> Vec<String> {
+        let compiled = CompiledShow::build(new);
+        let old = &self.compiled;
+        let mut widgets: Vec<WidgetId> = Vec::new();
+        let fader_targets = |c: &CompiledShow, w: WidgetId| {
+            c.faders
+                .iter()
+                .find(|f| f.widget == w)
+                .map(|f| f.targets.clone())
+        };
+        for c in self.rt.raw.iter().flatten() {
+            if let Some(w) = c.by {
+                if fader_targets(&compiled, w) != fader_targets(old, w) {
+                    widgets.push(w);
+                }
+            }
+        }
+        for f in self.rt.faders.iter().filter(|f| f.taken) {
+            if fader_targets(&compiled, f.widget) != fader_targets(old, f.widget) {
+                widgets.push(f.widget);
+            }
+        }
+        for l in &self.rt.live {
+            let n = compiled.palette_button(l.widget);
+            let ok = n.is_some_and(|b| b.error.is_none())
+                && n.map(|b| b.key) == old.palette_button(l.widget).map(|b| b.key);
+            if !ok {
+                widgets.push(l.widget);
+            }
+        }
+        // A widget bound to a function that plays must stay as it is.
+        let active = self.active_functions();
+        let mut bound = Vec::new();
+        self.show.virtual_console.for_each(&mut |w| {
+            if w.bound_function().is_some_and(|f| active.contains(&f)) {
+                bound.push((w.id, w.bound_function()));
+            }
+        });
+        for (id, function) in bound {
+            let mut same = false;
+            new.virtual_console.for_each(&mut |w| {
+                if w.id == id && w.bound_function() == function {
+                    same = true;
+                }
+            });
+            if !same {
+                widgets.push(id);
+            }
+        }
+        widgets.sort_unstable();
+        widgets.dedup();
+        widgets
+            .into_iter()
+            .map(|id| {
+                let mut label = String::new();
+                self.show.virtual_console.for_each(&mut |w| {
+                    if w.id == id {
+                        label = w.props.label.clone();
+                    }
+                });
+                format!("console widget {} ({label})", id.0)
+            })
+            .collect()
+    }
+
     fn edit(&mut self, f: impl FnOnce(&mut Show) -> EditResult) -> EditResult {
+        if let Some(batch) = self.batch.as_mut() {
+            return f(batch);
+        }
         let mut s = (*self.show).clone();
         let warnings = f(&mut s)?;
         let before = Arc::clone(&self.compiled);
@@ -1784,7 +1868,7 @@ impl Engine {
                 })
             }
             Command::MoveWidgets { ids, dx, dy } => {
-                let plan = plan_move(&self.show, &ids, dx, dy)?;
+                let plan = plan_move(self.batch.as_ref().unwrap_or(&self.show), &ids, dx, dy)?;
                 // Nothing to move (against the edge): not an undo step.
                 if plan.is_empty() {
                     return Ok(Vec::new());
@@ -1808,7 +1892,7 @@ impl Engine {
                 })
             }
             Command::ArrangeWidgets { ids, arrangement } => {
-                let plan = plan_arrange(&self.show, &ids, arrangement)?;
+                let plan = plan_arrange(self.batch.as_ref().unwrap_or(&self.show), &ids, arrangement)?;
                 if plan.is_empty() {
                     return Ok(Vec::new());
                 }

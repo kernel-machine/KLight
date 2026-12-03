@@ -68,6 +68,8 @@ struct SandboxRun {
     edits: u64,
     /// Times it lost the live and started again.
     restarts: u64,
+    /// Commands the sandbox refused that the live had accepted.
+    divergences: u64,
 }
 
 /// A sandbox open and in use (SPEC §8.5), on its own thread: it follows the
@@ -112,7 +114,12 @@ fn spawn_sandbox(
             let now = clock.now_us();
             loop {
                 match mirror_rx.try_recv() {
-                    Ok(m) => sandbox.mirror(m.now_us, &m.env),
+                    Ok(m) => {
+                        if let Err(e) = sandbox.mirror(m.now_us, &m.env) {
+                            eprintln!("sandbox refused what the live accepted: {e}");
+                            run.divergences += 1;
+                        }
+                    }
                     Err(crossbeam_channel::TryRecvError::Empty) => break,
                     Err(crossbeam_channel::TryRecvError::Disconnected) => {
                         // Lost the live: a new copy, the edits replayed.
@@ -495,10 +502,10 @@ fn main() {
                     "sandbox open the whole run: {} passes, {} edits, {} restarts",
                     run.passes, run.edits, run.restarts
                 );
-                if run.edits == 0 || run.restarts > 0 {
+                if run.edits == 0 || run.restarts > 0 || run.divergences > 0 {
                     failures.push(format!(
-                        "sandbox: {} edits and {} restarts (it must follow the live and be used)",
-                        run.edits, run.restarts
+                        "sandbox: {} edits, {} restarts and {} refused mirrors (it must follow the live and be used)",
+                        run.edits, run.restarts, run.divergences
                     ));
                 }
             }
