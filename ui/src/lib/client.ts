@@ -381,7 +381,9 @@ export class EngineClient {
    */
   followSandbox(follow = true) {
     this.followingSandbox = follow;
-    this.raw({ type: 'follow_sandbox', follow });
+    // Before the welcome the socket may still be connecting, and a browser
+    // WebSocket throws on `send` then: the welcome sends it.
+    if (this.state.connection === 'connected') this.raw({ type: 'follow_sandbox', follow });
   }
 
   /** A request about the sandbox, answered by an `ack` or an `error` (SPEC §8.5). */
