@@ -2,7 +2,13 @@ name: Desktop app
 
 # Builds the Tauri desktop app (UI + supervisor + engine in one installer) on
 # every platform, so that a change that breaks the packaging is seen in the PR.
-# It does not sign or publish anything; the installers are kept as artifacts.
+# The installers are kept as artifacts. Nothing is signed.
+#
+# Releases: when a push to main carries a `version` in src-tauri/tauri.conf.json
+# that has no release yet, the same run also creates a *draft* GitHub release
+# `v<version>` with the installers attached. It becomes public (and its tag is
+# created) only when someone presses "Publish release" on GitHub. Running the
+# workflow by hand on main retries a release whose build failed.
 
 on:
   push:
@@ -27,15 +33,51 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    # Draft releases are listed only to a token that can write the repository.
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Is this a new version?
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHOULD_CHECK: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::src-tauri/tauri.conf.json: '$version' is not a version"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          release=false
+          if [ "$SHOULD_CHECK" = true ]; then
+            # A published release has a tag; a draft has no tag yet.
+            if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null \
+              || gh release list --limit 1000 --json tagName --jq '.[].tagName' | grep -qx "v$version"; then
+              echo "v$version already has a release: nothing to publish"
+            else
+              echo "v$version has no release: a draft will be created"
+              release=true
+            fi
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
   tauri:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
-            bundles: msi,nsis
-          - os: macos-latest
-            bundles: app
+            bundles: nsis
+          - os: macos-latest # Apple Silicon only
+            bundles: dmg
           - os: ubuntu-latest
             bundles: deb
     runs-on: ${{ matrix.os }}
@@ -85,17 +127,50 @@ jobs:
         shell: bash
         run: cargo tauri build --bundles ${{ matrix.bundles }}
         working-directory: src-tauri
-      # A .app is a folder of ~1800 files: upload it as one archive.
-      - name: Archive the macOS app
-        if: runner.os == 'macOS'
-        run: tar -czf KLight.app.tar.gz -C src-tauri/target/release/bundle/macos KLight.app
       - uses: actions/upload-artifact@v7
         with:
           name: klight-desktop-${{ runner.os }}
           path: |
-            src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/nsis/*.exe
-            KLight.app.tar.gz
+            src-tauri/target/release/bundle/dmg/*.dmg
             src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    needs: [version, tauri]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: klight-desktop-*
+          path: dist
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          ls -l dist
+          cat > notes.md <<'EOF'
+          ## Downloads
+
+          - **Windows**: `KLight_*_x64-setup.exe`
+          - **macOS** (Apple Silicon): `KLight_*_aarch64.dmg`
+          - **Linux** (Debian/Ubuntu): `KLight_*_amd64.deb`
+
+          The installers are not signed. On Windows, SmartScreen may warn
+          about an unknown publisher: choose "More info" → "Run anyway".
+          On macOS, the first launch is blocked: open System Settings →
+          Privacy & Security and choose "Open Anyway".
+          EOF
+          gh release create "v$VERSION" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "KLight $VERSION" \
+            --notes-file notes.md \
+            --generate-notes

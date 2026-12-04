@@ -160,6 +160,29 @@ and `icon.ico` to `src-tauri/icons/`.
 The build contains the code of the checked-out branch: switch to the branch or
 commit you want to ship before building.
 
+## Releases
+
+Releases are built by the `Desktop app` workflow (`.github/workflows/tauri.yml`).
+A merge to `main` makes a release only when it changes the version:
+
+1. In a pull request, raise `version` in `src-tauri/tauri.conf.json`
+   (e.g. `0.1.0` → `0.2.0`), alone or with other changes, and merge it.
+2. The workflow sees that `v0.2.0` has no release yet, builds the installers
+   and creates a **draft** release `v0.2.0` with them attached and release
+   notes generated from the merged pull requests.
+3. Under Releases on GitHub, check the draft, edit the notes if needed and
+   press **Publish release**. Publishing creates the `v0.2.0` tag.
+
+Every other merge only builds. If the build of a new version fails, fix it in a
+new pull request (the draft is created by the first green run on `main`), or
+for a transient failure run the workflow by hand on `main` (Actions →
+Desktop app → Run workflow). To redo a draft, delete it on GitHub and run the
+workflow again.
+
+Attached files: `KLight_<version>_x64-setup.exe` (Windows),
+`KLight_<version>_aarch64.dmg` (macOS, Apple Silicon only) and
+`KLight_<version>_amd64.deb` (Linux). They are not signed.
+
 ## Fixture library
 
 The QLC+ fixture definitions (about 1800 `.qxf` files) and controller profiles
