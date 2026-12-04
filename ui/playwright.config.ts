@@ -11,6 +11,7 @@ const engines = [
   { name: 'main', spec: 'main.spec.ts', port: 9411 },
   { name: 'stage', spec: 'stage.spec.ts', port: 9412 },
   { name: 'sandbox', spec: 'sandbox.spec.ts', port: 9413 },
+  { name: 'layout', spec: 'layout.spec.ts', port: 9414 },
 ];
 
 export default defineConfig({
