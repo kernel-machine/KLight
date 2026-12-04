@@ -1875,6 +1875,34 @@ impl Engine {
                 s.functions.retain(|f| f.id != id);
                 Ok(Vec::new())
             }),
+            Command::RemoveFunctions { ids } => self.edit(|s| {
+                check_functions(s, &ids)?;
+                s.functions.retain(|f| !ids.contains(&f.id));
+                Ok(Vec::new())
+            }),
+            Command::MoveFunctions { ids, folder } => self.edit(|s| {
+                check_functions(s, &ids)?;
+                if let Some(fid) = folder {
+                    let target = s.folder(fid).ok_or_else(|| CommandError::not_found(fid))?;
+                    let category = target.category;
+                    if let Some(f) = s
+                        .functions
+                        .iter()
+                        .find(|f| ids.contains(&f.id) && f.kind.category() != category)
+                    {
+                        return Err(CommandError::invalid(format!(
+                            "folder \"{}\" holds {category:?} functions, not \"{}\"",
+                            target.name, f.name
+                        )));
+                    }
+                }
+                for f in &mut s.functions {
+                    if ids.contains(&f.id) {
+                        f.folder = folder;
+                    }
+                }
+                Ok(Vec::new())
+            }),
             Command::AddFaderBank {
                 parent,
                 page,
@@ -3512,6 +3540,17 @@ fn check_palette(p: &Palette) -> Result<(), CommandError> {
         }
     }
     Ok(())
+}
+
+/// The functions picked together for one command: at least one, all in the show.
+fn check_functions(show: &Show, ids: &[FunctionId]) -> Result<(), CommandError> {
+    if ids.is_empty() {
+        return Err(CommandError::invalid("no function picked"));
+    }
+    match ids.iter().find(|id| show.function(**id).is_none()) {
+        Some(id) => Err(CommandError::not_found(*id)),
+        None => Ok(()),
+    }
 }
 
 fn check_function(f: &Function) -> Result<(), CommandError> {

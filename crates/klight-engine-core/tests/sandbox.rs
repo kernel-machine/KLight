@@ -274,7 +274,24 @@ fn what_plays_on_the_live_and_what_it_uses_cannot_be_edited() {
             &e,
             Command::RemoveFunction { id }
         )));
+        // Also when picked with others in the FX tree.
+        assert!(playing(&user_err(
+            &mut sb,
+            &e,
+            Command::RemoveFunctions {
+                ids: vec![FREE, id]
+            }
+        )));
+        assert!(playing(&user_err(
+            &mut sb,
+            &e,
+            Command::MoveFunctions {
+                ids: vec![FREE, id],
+                folder: None
+            }
+        )));
     }
+    assert!(sb.engine().show().function(FREE).is_some());
     // They can be duplicated; what does not play is free.
     let mut copy = e.show().function(CHASE).unwrap().clone();
     copy.id = FunctionId(30);
@@ -1425,6 +1442,26 @@ fn what_the_live_does_with_something_deleted_in_the_sandbox_is_not_a_divergence(
     live_apply(&mut e, &mut sb, 0, Command::StartFunction { id: FREE });
     live_apply(&mut e, &mut sb, 0, Command::WidgetPress { id: FREE_BTN });
     assert!(sb.engine().show().function(FREE).is_none());
+}
+
+#[test]
+fn a_commit_waits_for_what_plays_among_several_deleted_or_moved_functions() {
+    for command in [
+        Command::RemoveFunctions { ids: vec![FREE] },
+        Command::MoveFunctions {
+            ids: vec![FREE],
+            folder: None,
+        },
+    ] {
+        let mut e = live();
+        let mut sb = Sandbox::open(&e, 0);
+        user_ok(&mut sb, &e, command);
+        host(&mut e, Command::StartFunction { id: FREE }).unwrap();
+        assert!(matches!(
+            commit(&mut e, &sb),
+            Err(CommandError::SandboxBlocked { .. })
+        ));
+    }
 }
 
 #[test]

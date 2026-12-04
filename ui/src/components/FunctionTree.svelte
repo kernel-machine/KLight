@@ -1,9 +1,13 @@
 <script lang="ts">
   // Functions listed by type, each type with its own nestable folders.
   // Drag functions and folders onto a folder (or a type header) to move them.
+  // Ctrl/⌘-click and Shift-click pick several functions: they are deleted or
+  // moved into a folder together.
+  import { untrack } from 'svelte';
   import { app, pref, run, setPref } from '../lib/app.svelte';
   import { askConfirm, askText } from '../lib/dialogs.svelte';
   import { FUNCTION_CATEGORIES, foldersIn as foldersOf, functionsIn as functionsOf, nextId } from '../lib/show';
+  import { folderPath, movesSomething, moveTargets, pick, pickMode, shownPicks, type PickMode } from '../lib/fxSelection';
   import FunctionIcon from './FunctionIcon.svelte';
   import { functionLocked, isDetached } from '../lib/sandbox';
   import { followLive } from '../lib/sandboxActions';
@@ -67,12 +71,93 @@
     if (await askConfirm(msg, { title: 'Delete folder', okLabel: 'Delete' })) run({ type: 'remove_function_folder', id: folder.id });
   }
 
+  // ---- several functions picked together
+  let picks = $state<Set<number>>(new Set());
+  let anchor = $state<number | null>(null);
+  /** The functions as the tree shows them, top to bottom: a Shift range runs over these. */
+  const shownOrder = $derived.by(() => {
+    const out: number[] = [];
+    const walk = (category: FunctionCategory, folder: number | null) => {
+      for (const sub of foldersIn(category, folder)) if (!collapsed.has(`f:${sub.id}`)) walk(category, sub.id);
+      for (const f of functionsIn(category, folder)) out.push(f.id);
+    };
+    for (const c of visibleCategories) if (!collapsed.has(`c:${c.id}`)) walk(c.id, null);
+    return out;
+  });
+  /**
+   * What is picked: the picked rows the tree shows (a collapsed folder hides
+   * its rows from Delete and Move too), else the function being edited.
+   */
+  const picked = $derived.by(() => {
+    const kept = shownPicks(picks, shownOrder);
+    if (kept.length) return kept;
+    return selectedId !== null && show.functions.some((f) => f.id === selectedId) ? [selectedId] : [];
+  });
+  // A function opened from elsewhere (just created, say) is picked alone.
+  $effect(() => {
+    const id = selectedId;
+    untrack(() => {
+      if (id !== null && !picks.has(id)) {
+        picks = new Set([id]);
+        anchor = id;
+      }
+    });
+  });
+  const pickedSet = $derived(new Set(picked));
+  const pickedFunctions = $derived(show.functions.filter((f) => pickedSet.has(f.id)));
+  const targets = $derived(moveTargets(show.function_folders, pickedFunctions.map(categoryOf)));
+
+  function pickRow(f: Fn, mode: PickMode) {
+    const from = anchor ?? selectedId;
+    picks = pick(new Set(picked), shownOrder, from, f.id, mode);
+    if (mode !== 'range') anchor = f.id;
+    // The editor shows the row clicked, or another picked one if it was taken back.
+    const shown = picks.has(f.id) ? f.id : [...picks][0];
+    if (shown !== undefined) onselect(shown);
+  }
+
+  function clearPicks() {
+    picks = selectedId === null ? new Set() : new Set([selectedId]);
+  }
+
+  async function deletePicked() {
+    const ids = picked;
+    const msg = `Delete ${ids.length} functions? ${pickedFunctions.map((f) => `"${f.name}"`).slice(0, 5).join(', ')}${ids.length > 5 ? '…' : ''}`;
+    if (!(await askConfirm(msg, { title: 'Delete functions', okLabel: 'Delete' }))) return;
+    if (await run({ type: 'remove_functions', ids })) picks = new Set();
+  }
+
+  function movePicked(folder: number | null) {
+    if (movesSomething(pickedFunctions, folder)) void run({ type: 'move_functions', ids: picked, folder });
+  }
+
+  function rowKey(e: KeyboardEvent, f: Fn) {
+    // Keys pressed on the row's own buttons (Start, Stop, ↺) are theirs.
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter') pickRow(f, 'one');
+    else if (e.key === ' ') {
+      // Space picks from the keyboard like Ctrl-click, Shift+Space like Shift-click.
+      e.preventDefault();
+      pickRow(f, e.shiftKey ? 'range' : 'toggle');
+    } else if (e.key === 'Escape' && picked.length > 1) clearPicks();
+  }
+
   // ---- drag & drop
-  type Drag = { kind: 'function'; id: number; category: FunctionCategory } | { kind: 'folder'; id: number; category: FunctionCategory };
+  type Drag =
+    | { kind: 'function'; id: number; category: FunctionCategory }
+    | { kind: 'functions'; ids: number[]; categories: FunctionCategory[] }
+    | { kind: 'folder'; id: number; category: FunctionCategory };
   let drag = $state<Drag | null>(null);
   let over = $state<string | null>(null);
 
+  /** Dragging a picked row takes every picked function along. */
+  function dragOf(f: Fn): Drag {
+    if (picked.length > 1 && pickedSet.has(f.id)) return { kind: 'functions', ids: picked, categories: pickedFunctions.map(categoryOf) };
+    return { kind: 'function', id: f.id, category: categoryOf(f) };
+  }
+
   function canDrop(d: Drag | null, category: FunctionCategory, target: number | null): boolean {
+    if (d?.kind === 'functions') return d.categories.every((c) => c === category);
     if (!d || d.category !== category) return false;
     if (d.kind === 'folder') {
       // Not into itself or one of its descendants.
@@ -90,7 +175,10 @@
     drag = null;
     over = null;
     if (!d || !canDrop(d, category, target)) return;
-    if (d.kind === 'function') {
+    if (d.kind === 'functions') {
+      const moved = show.functions.filter((f) => d.ids.includes(f.id));
+      if (movesSomething(moved, target)) void run({ type: 'move_functions', ids: d.ids, folder: target });
+    } else if (d.kind === 'function') {
       const f = show.functions.find((x) => x.id === d.id);
       if (f && (f.folder ?? null) !== target) run({ type: 'set_function', function: { ...f, folder: target } });
     } else {
@@ -114,16 +202,17 @@
 {#snippet functionRow(f: Fn, depth: number)}
   <div
     class="row-item fn"
-    class:sel={f.id === selectedId}
+    class:sel={pickedSet.has(f.id)}
+    class:current={picked.length > 1 && f.id === selectedId}
     style="--depth:{depth}"
     draggable="true"
     role="treeitem"
-    aria-selected={f.id === selectedId}
+    aria-selected={pickedSet.has(f.id)}
     tabindex="0"
-    ondragstart={(e) => { drag = { kind: 'function', id: f.id, category: categoryOf(f) }; e.dataTransfer?.setData('text/plain', `f${f.id}`); }}
+    ondragstart={(e) => { drag = dragOf(f); e.dataTransfer?.setData('text/plain', `f${f.id}`); }}
     ondragend={() => { drag = null; over = null; }}
-    onclick={() => onselect(f.id)}
-    onkeydown={(e) => { if (e.key === 'Enter') onselect(f.id); }}
+    onclick={(e) => pickRow(f, pickMode(e))}
+    onkeydown={(e) => rowKey(e, f)}
   >
     <span class="dot" class:on={active.has(f.id)}></span>
     <FunctionIcon {f} />
@@ -195,7 +284,28 @@
   </select>
 </div>
 
-<div class="tree" role="tree">
+{#if picked.length > 1}
+  <div class="picked" role="toolbar" aria-label="Picked functions">
+    <b>{picked.length} selected</b>
+    <select
+      class="small"
+      aria-label="Move the selected functions to"
+      value=""
+      onchange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; if (v) movePicked(v === 'top' ? null : Number(v)); }}
+    >
+      <option value="">Move to…</option>
+      <option value="top">Top level</option>
+      {#each targets as folder (folder.id)}<option value={folder.id}>{folderPath(show.function_folders, folder.id)}</option>{/each}
+    </select>
+    <button class="small danger" onclick={deletePicked}>Delete</button>
+    <button class="small" title="Pick only the function being edited (Esc)" onclick={clearPicks}>Clear</button>
+  </div>
+  {#if !targets.length}
+    <p class="muted hint">A folder holds one type of function: pick functions of one type to move them into a folder.</p>
+  {/if}
+{/if}
+
+<div class="tree" role="tree" aria-multiselectable="true">
   {#if !visibleCategories.length}
     <p class="muted empty-all">Nothing yet: create a scene, chaser, cue list, effect or collection above.</p>
   {/if}
@@ -245,6 +355,10 @@
   .head { background: var(--panel-2); border-top: none; }
   .row-item.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
   .fn.sel { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  .fn.current { box-shadow: inset 3px 0 0 var(--accent); }
+  .picked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; padding: 6px 8px; border: 1px solid var(--accent); border-radius: var(--radius); }
+  .picked b { flex: 1; font-size: 13px; }
+  .hint { margin: -4px 0 8px; font-size: 12px; }
   .lock { font-size: 11px; opacity: 0.8; }
   .follow { color: var(--accent); border-color: var(--accent); }
   .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
