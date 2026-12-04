@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The UI is a plain web client of the engine. The desktop shell gives it the monitor window (open it, keep it on top) and the system \"save as\" dialog. Only the local engine's address may ask.",
+  "description": "The UI is a plain web client of the engine. The desktop shell gives it the monitor window (open it, keep it on top) the system \"save as\" dialog and the show a launch asked to open. Only the local engine's address may ask.",
   "windows": ["main", "monitor"],
   "remote": { "urls": ["http://127.0.0.1:9400/*"] },
-  "permissions": ["allow-open-monitor-window", "allow-set-monitor-always-on-top", "allow-pick-save-path"]
+  "permissions": ["allow-open-monitor-window", "allow-set-monitor-always-on-top", "allow-pick-save-path", "allow-take-pending-show"]
 }

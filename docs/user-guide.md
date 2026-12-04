@@ -173,7 +173,13 @@ running, or an output is live. A confirmed switch returns the console to
 Design mode before loading the new show. File and permission errors are
 reported in the interface.
 
-Each save keeps rotating backups beside the show in `<name>.klight.json.backups`.
+Shows are saved as `<name>.klight` (the content is JSON). In the desktop app
+the installer registers that extension: double-clicking a `.klight` file opens
+it in KLight (in the running app if there is one), and the file shows KLight's
+icon. Shows saved as `<name>.klight.json` by earlier versions still open: use
+**Show… → Open** with their path.
+
+Each save keeps rotating backups beside the show in `<name>.klight.backups`.
 The Show… window lists their dates and sizes. **Restore as copy** writes the
 selected version to a new path and leaves the current file untouched. If a
 show file is damaged, KLight loads the newest valid backup and displays a

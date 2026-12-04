@@ -4,7 +4,7 @@
   import StatusBar from './components/StatusBar.svelte';
   import MasterBar from './components/MasterBar.svelte';
   import Monitor from './components/Monitor.svelte';
-  import { inDesktop, openMonitorWindow } from './lib/desktop';
+  import { inDesktop, onShowRequested, openMonitorWindow } from './lib/desktop';
   import Notices from './components/Notices.svelte';
   import SandboxBanner from './components/SandboxBanner.svelte';
   import ShowManager from './components/ShowManager.svelte';
@@ -34,6 +34,14 @@
     monitor = !monitor;
   }
   let showManager = $state(false);
+  // A show file opened with the app: the show manager switches to it.
+  let requestedShow = $state<string | undefined>(undefined);
+  $effect(() =>
+    onShowRequested((path) => {
+      requestedShow = path;
+      showManager = true;
+    }),
+  );
   let theme = $state(pref<'dark' | 'light'>('theme', 'dark'));
 
   // Changes to the show, whoever made them, can be taken back while editing.
@@ -113,7 +121,7 @@
   <StatusBar />
   <Notices />
   {#if showManager}
-    <ShowManager onclose={() => (showManager = false)} />
+    <ShowManager open={requestedShow} onclose={() => { showManager = false; requestedShow = undefined; }} />
   {/if}
   <DialogHost />
 </div>

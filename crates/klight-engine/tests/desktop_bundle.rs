@@ -5,6 +5,8 @@
 
 #[path = "../../../src-tauri/src/engine_args.rs"]
 mod engine_args;
+#[path = "../../../src-tauri/src/show_file.rs"]
+mod show_file;
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -48,4 +50,54 @@ fn the_bundle_contains_the_qlcplus_profiles() {
             .and_then(|v| v.as_str()),
         Some(format!("{}/", engine_args::QLCPLUS_PROFILES_DIR).as_str())
     );
+}
+
+#[test]
+fn the_installer_associates_the_show_extension_with_the_app() {
+    let config = tauri_config();
+    let associations = config["bundle"]["fileAssociations"].as_array().unwrap();
+    assert!(
+        associations
+            .iter()
+            .any(|a| a["ext"] == serde_json::json!([show_file::SHOW_EXTENSION])),
+        "no file association for .{}",
+        show_file::SHOW_EXTENSION
+    );
+}
+
+#[test]
+fn the_page_may_ask_for_the_show_it_was_launched_with() {
+    let capability = include_str!("../../../src-tauri/capabilities/default.json");
+    assert!(capability.contains("allow-take-pending-show"));
+    let build = include_str!("../../../src-tauri/build.rs");
+    assert!(build.contains("\"take_pending_show\""));
+}
+
+#[test]
+fn a_launch_opens_the_klight_file_it_is_given() {
+    let args = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();
+    assert_eq!(
+        show_file::show_in_args(args(&["--flag", "/s/gig.klight"])),
+        Some("/s/gig.klight".into())
+    );
+    assert_eq!(
+        show_file::show_in_args(args(&["C:\\Shows\\GIG.KLIGHT"])),
+        Some("C:\\Shows\\GIG.KLIGHT".into())
+    );
+    assert_eq!(show_file::show_in_args(args(&[])), None);
+    assert_eq!(
+        show_file::show_in_args(args(&["/s/data.json", "x.klight.json"])),
+        None
+    );
+}
+
+#[test]
+fn the_default_show_is_klight_unless_the_old_one_is_what_the_user_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    assert_eq!(show_file::default_show(data), data.join("show.klight"));
+    std::fs::write(data.join("show.klight.json"), "{}").unwrap();
+    assert_eq!(show_file::default_show(data), data.join("show.klight.json"));
+    std::fs::write(data.join("show.klight"), "{}").unwrap();
+    assert_eq!(show_file::default_show(data), data.join("show.klight"));
 }

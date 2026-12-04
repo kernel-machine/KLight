@@ -3,6 +3,8 @@
   import { enterDesignMode } from '../lib/designMode';
   import { isLocalClient } from '../lib/localClient';
   import { pickSavePath } from '../lib/desktop';
+  import { importedShowName, showFileName } from '../lib/showFile';
+  import { onMount } from 'svelte';
   import { askConfirm, askText } from '../lib/dialogs.svelte';
   import Dialog from './Dialog.svelte';
   import type { Show } from '../lib/protocol/Show';
@@ -21,7 +23,8 @@
     recovered_from: { backup_path: string; modified_ms: number | null; reason: string } | null;
   };
 
-  let { onclose }: { onclose: () => void } = $props();
+  /** `open`: a show to switch to as soon as the dialog opens (a file opened with the app). */
+  let { onclose, open }: { onclose: () => void; open?: string } = $props();
   let path = $state(app.s.status?.show_path ?? '');
   let backups = $state<Backup[]>([]);
   let busy = $state(false);
@@ -120,6 +123,12 @@
     }
   }
 
+  // A show asked for from outside (a file opened with the app): switch to it,
+  // and the dialog has nothing more to say if that worked.
+  onMount(() => {
+    if (open) void openPath(open).then(() => onclose());
+  });
+
   async function openPath(filePath = path) {
     if (!filePath.trim()) {
       notify('Enter the full path to a show file.', 'error');
@@ -155,8 +164,7 @@
   async function createShow() {
     const name = (await askText('New show', { label: 'Name for the new show', value: 'New show' }))?.trim();
     if (!name) return;
-    const safeName = name.replace(/[\\/:*?"<>|]/g, '_');
-    const filePath = (await choosePath('Create new show', siblingPath(`${safeName}.klight.json`)))?.path;
+    const filePath = (await choosePath('Create new show', siblingPath(showFileName(name))))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
@@ -215,7 +223,7 @@
     const url = URL.createObjectURL(data);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${show.name.replace(/[\\/:*?"<>|]/g, '_')}.klight.json`;
+    anchor.download = showFileName(show.name);
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -225,7 +233,7 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    const filePath = (await choosePath('Save imported show as', siblingPath(file.name.replace(/\.klight\.json$|\.json$/i, '.klight.json'))))?.path;
+    const filePath = (await choosePath('Save imported show as', siblingPath(importedShowName(file.name))))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
@@ -256,7 +264,7 @@
   }
 
   async function restoreCopy(backup: Backup) {
-    const filePath = (await choosePath('Save restored copy as', siblingPath(`restored-${backup.id}.klight.json`)))?.path;
+    const filePath = (await choosePath('Save restored copy as', siblingPath(showFileName(`restored-${backup.id}`))))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
@@ -289,7 +297,7 @@
     {#if localClient}
       <label for="open-path">Open show by full path</label>
       <div class="row">
-        <input id="open-path" bind:value={path} placeholder="/path/to/event.klight.json" />
+        <input id="open-path" bind:value={path} placeholder="/path/to/event.klight" />
         <button disabled={busy} onclick={() => openPath()}>Open</button>
       </div>
       <div class="row actions">

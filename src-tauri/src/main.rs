@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 mod engine_args;
+mod show_file;
 use engine_args::engine_args;
 
 /// The window of the monitor (the main one is "main").
@@ -21,6 +22,40 @@ const MONITOR: &str = "monitor";
 const MONITOR_URL: &str = "http://127.0.0.1:9400/monitor";
 
 struct Supervisor(Mutex<Option<Child>>);
+
+/// The show a launch asked for (a `.klight` file opened with the app) that the
+/// page has not taken yet.
+#[derive(Default)]
+struct PendingShow(Mutex<Option<String>>);
+
+impl PendingShow {
+    fn set(&self, path: &std::path::Path) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(path.to_string_lossy().into_owned());
+        }
+    }
+}
+
+/// The page takes the show it was asked to open (once).
+#[tauri::command]
+fn take_pending_show(pending: tauri::State<PendingShow>) -> Option<String> {
+    pending.0.lock().ok().and_then(|mut slot| slot.take())
+}
+
+/// A show file was opened while the app runs: remembers it, brings the window
+/// forward and tells the page, which asks for it with `take_pending_show`
+/// (the page may not be loaded yet, then it asks when it is).
+fn show_requested(app: &tauri::AppHandle, path: &std::path::Path) {
+    if let Some(pending) = app.try_state::<PendingShow>() {
+        pending.set(path);
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = w.eval("window.__klightShowRequested && window.__klightShowRequested()");
+    }
+}
 
 fn sidecar(name: &str) -> PathBuf {
     let exe = if cfg!(windows) {
@@ -46,7 +81,7 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
     std::fs::create_dir_all(&data)?;
     let logs = data.join("logs");
     std::fs::create_dir_all(&logs)?;
-    let show = data.join("show.klight.json");
+    let show = show_file::default_show(&data);
     let mut command = Command::new(sidecar("klight-supervisor"));
     command
         .arg("--engine")
@@ -105,7 +140,7 @@ async fn pick_save_path(
 ) -> Result<Option<String>, String> {
     let mut dialog = rfd::AsyncFileDialog::new()
         .set_title(title.as_deref().unwrap_or("Save show as"))
-        .add_filter("KLight show", &["json"]);
+        .add_filter("KLight show", &[show_file::SHOW_EXTENSION, "json"]);
     if let Some(main) = app.get_webview_window("main") {
         dialog = dialog.set_parent(&main);
     }
@@ -126,10 +161,21 @@ async fn pick_save_path(
 
 fn main() {
     let app = tauri::Builder::default()
+        // Opening a second `.klight` file must not start a second app (they
+        // would fight over the engine's port): the running one gets the file.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(path) = show_file::show_in_args(args.into_iter().skip(1).map(Into::into)) {
+                show_requested(app, &path);
+            } else if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .invoke_handler(tauri::generate_handler![
             open_monitor_window,
             set_monitor_always_on_top,
-            pick_save_path
+            pick_save_path,
+            take_pending_show
         ])
         .on_window_event(|window, event| {
             // The monitor window must not keep the app (and the engine) alive.
@@ -142,6 +188,11 @@ fn main() {
         .setup(|app| {
             let child = start_supervisor(app.handle())?;
             app.manage(Supervisor(Mutex::new(Some(child))));
+            let pending = PendingShow::default();
+            if let Some(path) = show_file::show_in_args(std::env::args_os().skip(1)) {
+                pending.set(&path);
+            }
+            app.manage(pending);
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -153,6 +204,14 @@ fn main() {
         }
     };
     app.run(|handle, event| {
+        // macOS hands a file opened with the app over as an event, not an argument.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &event {
+            let shows = urls.iter().filter_map(|u| u.to_file_path().ok());
+            if let Some(path) = show_file::show_in_args(shows.map(Into::into)) {
+                show_requested(handle, &path);
+            }
+        }
         if let tauri::RunEvent::Exit = event {
             if let Some(state) = handle.try_state::<Supervisor>() {
                 if let Ok(mut guard) = state.0.lock() {
