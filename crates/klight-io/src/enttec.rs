@@ -1,5 +1,7 @@
 //! Enttec DMX USB Pro and Open DMX drivers.
 
+use std::time::{Duration, Instant};
+
 use crate::driver::DriverError;
 
 /// Label of the "Output Only Send DMX Packet" request.
@@ -55,6 +57,38 @@ pub fn encode_dmx_packet(label: u8, universe: &[u8; 512], out: &mut [u8; PRO_PAC
     }
 }
 
+pub use klight_model::patch::{open_dmx_period_us, OPEN_DMX_DEFAULT_HZ, OPEN_DMX_MAX_HZ};
+
+/// How long an Open DMX frame is on the wire once its data starts: start
+/// code and 512 slots of 11 bits (8N2) at 250 kbaud.
+pub const OPEN_DMX_WIRE: Duration = Duration::from_micros(513 * 44);
+/// Room for the USB latency between handing the data to the driver and its
+/// first bit on the wire.
+pub const OPEN_DMX_USB_MARGIN: Duration = Duration::from_millis(2);
+
+/// Keeps the break of an Open DMX frame off the end of the previous one
+/// (SPEC §9.2). The end of a write or a flush does not say the frame has
+/// left: the FTDI chip may still be sending bytes from its buffer, and a
+/// break over them shifts the next frame by one or more slots.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OpenDmxWire {
+    /// When the line is free again; `None` before the first frame.
+    free_at: Option<Instant>,
+}
+
+impl OpenDmxWire {
+    /// The data of a frame was handed to the port at `data_at`.
+    pub fn sent(&mut self, data_at: Instant) {
+        self.free_at = data_at.checked_add(OPEN_DMX_WIRE + OPEN_DMX_USB_MARGIN);
+    }
+
+    /// How long to wait, at `now`, before the break of the next frame.
+    pub fn wait(&self, now: Instant) -> Duration {
+        self.free_at
+            .map_or(Duration::ZERO, |at| at.saturating_duration_since(now))
+    }
+}
+
 #[cfg(feature = "serial")]
 pub use serial::{EnttecPro, EnttecProMk2, Mk2Hub, OpenDmx};
 
@@ -69,7 +103,7 @@ mod serial {
     use serialport::{DataBits, Parity, SerialPort, StopBits};
 
     use super::{
-        encode_dmx_packet, encode_message, encode_pro_packet, LABEL_PORT_ASSIGNMENT,
+        encode_dmx_packet, encode_message, encode_pro_packet, OpenDmxWire, LABEL_PORT_ASSIGNMENT,
         LABEL_SEND_DMX, LABEL_SEND_DMX_PORT2, LABEL_SET_API_KEY, MK2_API_KEY, MK2_PORTS_ENABLED,
         PRO_PACKET_LEN,
     };
@@ -280,16 +314,20 @@ mod serial {
         port: Option<Box<dyn SerialPort>>,
         frame: [u8; 513],
         timing: FrameTiming,
+        period_us: u64,
+        wire: OpenDmxWire,
     }
 
     impl OpenDmx {
-        pub fn new(port_name: &str, serial_number: Option<String>) -> Self {
+        pub fn new(port_name: &str, serial_number: Option<String>, period_us: u64) -> Self {
             Self {
                 port_name: port_name.to_owned(),
                 serial_number,
                 port: None,
                 frame: [0; 513],
                 timing: FrameTiming::default(),
+                period_us,
+                wire: OpenDmxWire::default(),
             }
         }
     }
@@ -297,6 +335,18 @@ mod serial {
     fn spin_for(d: Duration) {
         let start = Instant::now();
         while start.elapsed() < d {
+            std::hint::spin_loop();
+        }
+    }
+
+    /// Waits `d`: sleeps most of it, spins the last millisecond.
+    fn wait_for(d: Duration) {
+        let end = Instant::now() + d;
+        let spin = Duration::from_millis(1);
+        if let Some(sleep) = d.checked_sub(spin) {
+            std::thread::sleep(sleep);
+        }
+        while Instant::now() < end {
             std::hint::spin_loop();
         }
     }
@@ -311,11 +361,17 @@ mod serial {
                 .open()
                 .map_err(io_err)?;
             self.port = Some(port);
+            self.wire = OpenDmxWire::default();
             Ok(())
         }
 
         fn send_frame(&mut self, universe: &[u8; 512]) -> Result<(), DriverError> {
             let port = self.port.as_mut().ok_or(DriverError::NotOpen)?;
+            // The previous frame may still be on the wire (SPEC §9.2).
+            let wait = self.wire.wait(Instant::now());
+            if !wait.is_zero() {
+                wait_for(wait);
+            }
             let t0 = Instant::now();
             // Break >= 88 us (we aim for ~110 us; sleep granularity is coarse).
             port.set_break().map_err(io_err)?;
@@ -330,6 +386,7 @@ mod serial {
                 *s = 0x00;
             }
             data.copy_from_slice(universe);
+            self.wire.sent(Instant::now());
             port.write_all(&self.frame).map_err(io_err)?;
             port.flush().map_err(io_err)?;
             let t3 = Instant::now();
@@ -361,8 +418,7 @@ mod serial {
         }
 
         fn min_frame_period_us(&self) -> u64 {
-            // 513 slots at 44 us + break/MAB: ~22.8 ms per frame.
-            23_000
+            self.period_us
         }
     }
 }
@@ -370,6 +426,33 @@ mod serial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bug: at the old default of 23 ms, the break of the next frame
+    /// started while the previous one was still on the wire (its data starts
+    /// after the break, the MAB and the USB transfer), shifting it by one or
+    /// more slots on the fixtures.
+    #[test]
+    fn open_dmx_break_waits_for_the_previous_frame_to_leave_the_wire() {
+        let t0 = Instant::now();
+        let mut wire = OpenDmxWire::default();
+        assert_eq!(wire.wait(t0), Duration::ZERO, "nothing sent yet");
+        // Break, MAB and their control requests before the data.
+        let data_at = t0 + Duration::from_micros(1_100);
+        wire.sent(data_at);
+        let next_break = t0 + Duration::from_micros(23_000);
+        let wait = wire.wait(next_break);
+        assert!(next_break + wait >= data_at + OPEN_DMX_WIRE + OPEN_DMX_USB_MARGIN);
+        assert!(wait > Duration::ZERO);
+    }
+
+    #[test]
+    fn open_dmx_at_the_default_rate_never_waits_for_the_wire() {
+        let t0 = Instant::now();
+        let mut wire = OpenDmxWire::default();
+        wire.sent(t0 + Duration::from_micros(1_100));
+        let period = Duration::from_micros(open_dmx_period_us(None).unwrap_or(0));
+        assert_eq!(wire.wait(t0 + period), Duration::ZERO);
+    }
 
     #[test]
     fn pro_packet_layout() {

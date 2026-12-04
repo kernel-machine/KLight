@@ -14,6 +14,8 @@ pub const USAGE: &str = "usage: klight-engine [options]
   --bind <addr:port>    API address (default: 0.0.0.0:9400)
   --ui <dir>            web UI directory served to remote clients
   --fixtures <dir>      .qxf directory (repeatable; default: fixtures)
+  --user-fixtures <dir> user fixture definitions (JSON), saved by the fixture
+                        editor; wins over --fixtures (default: none, editor off)
   --profiles <dir>      controller profiles (default: profiles/controllers)
   --qlcplus-profiles <dir>  QLC+ input profiles, .qxi (default: profiles/qlcplus)
   --user-profiles <dir> controller profiles made by the user (created if missing;
@@ -33,6 +35,7 @@ pub struct Args {
     pub bind: SocketAddr,
     pub ui_dir: Option<PathBuf>,
     pub fixture_dirs: Vec<PathBuf>,
+    pub user_fixtures_dir: Option<PathBuf>,
     pub profiles_dir: PathBuf,
     pub qlcplus_profiles_dir: PathBuf,
     pub user_profiles_dir: Option<PathBuf>,
@@ -52,6 +55,7 @@ impl Args {
             bind: SocketAddr::from(([0, 0, 0, 0], 9400)),
             ui_dir: None,
             fixture_dirs: Vec::new(),
+            user_fixtures_dir: None,
             profiles_dir: PathBuf::from("profiles/controllers"),
             qlcplus_profiles_dir: PathBuf::from("profiles/qlcplus"),
             user_profiles_dir: None,
@@ -77,6 +81,9 @@ impl Args {
                 }
                 "--ui" => a.ui_dir = Some(PathBuf::from(value("--ui")?)),
                 "--fixtures" => a.fixture_dirs.push(PathBuf::from(value("--fixtures")?)),
+                "--user-fixtures" => {
+                    a.user_fixtures_dir = Some(PathBuf::from(value("--user-fixtures")?))
+                }
                 "--profiles" => a.profiles_dir = PathBuf::from(value("--profiles")?),
                 "--qlcplus-profiles" => {
                     a.qlcplus_profiles_dir = PathBuf::from(value("--qlcplus-profiles")?)

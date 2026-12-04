@@ -28,7 +28,9 @@ pub fn engine_args(resources: &Path, data: &Path, show: &Path, logs: &Path) -> V
         args.push(flag.into());
         args.push(dir.into());
     }
-    // The user's own controller profiles live with the rest of their data.
+    // The user's own fixtures and controller profiles live with the rest of their data.
+    args.push("--user-fixtures".into());
+    args.push(data.join("fixtures").into());
     args.push("--user-profiles".into());
     args.push(data.join("profiles").into());
     args.push("--log-dir".into());

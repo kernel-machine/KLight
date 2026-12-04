@@ -6,8 +6,9 @@
 mod args;
 mod host;
 mod profiles;
+mod sandbox;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -78,51 +79,6 @@ fn init_logging(dir: Option<&Path>) -> Option<tracing_appender::non_blocking::Wo
     }
 }
 
-/// Collects `.qxf` files recursively (QLC+ keeps one folder per manufacturer).
-fn qxf_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        if depth == 0 {
-            tracing::warn!("fixture directory {} not readable", dir.display());
-        }
-        return;
-    };
-    for e in entries.flatten() {
-        let path = e.path();
-        if path.is_dir() && depth < 4 {
-            qxf_files(&path, depth + 1, out);
-        } else if path.extension().is_some_and(|x| x == "qxf") {
-            out.push(path);
-        }
-    }
-}
-
-fn load_library(dirs: &[PathBuf]) -> Vec<klight_model::FixtureDefinition> {
-    let mut lib = klight_fixtures::FixtureLibrary::new();
-    let mut files = Vec::new();
-    for dir in dirs {
-        qxf_files(dir, 0, &mut files);
-    }
-    let mut rejected = 0usize;
-    for path in files {
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                if let Err(r) = lib.add_qxf(&path.display().to_string(), &text) {
-                    rejected += 1;
-                    tracing::warn!("fixture {} rejected: {}", r.source, r.error);
-                }
-            }
-            Err(e) => tracing::warn!("cannot read {}: {e}", path.display()),
-        }
-    }
-    tracing::info!(
-        "fixture library: {} definitions ({rejected} rejected)",
-        lib.len()
-    );
-    let mut defs: Vec<_> = lib.iter().cloned().collect();
-    klight_api::sort_library(&mut defs);
-    defs
-}
-
 fn initial_show(path: &Path) -> (Show, Option<klight_api::ShowRecovery>) {
     if path.exists() {
         match klight_persist::load_show(path) {
@@ -177,7 +133,10 @@ fn run(args: Args) -> Result<(), String> {
     let (show, recovery) = initial_show(&args.show);
     let show_path = Arc::new(std::sync::RwLock::new(args.show.clone()));
     let show_recovery = Arc::new(std::sync::RwLock::new(recovery));
-    let library = Arc::new(load_library(&args.fixture_dirs));
+    let library = Arc::new(klight_api::LiveLibrary::load(
+        &args.fixture_dirs,
+        args.user_fixtures_dir.clone(),
+    ));
 
     let config = EngineConfig {
         link_available: klight_input::LINK_AVAILABLE,
@@ -204,21 +163,32 @@ fn run(args: Args) -> Result<(), String> {
 
     let (cmd_tx, cmd_rx) = crossbeam_channel::bounded::<CommandEnvelope>(4096);
     let (res_tx, res_rx) = crossbeam_channel::bounded::<CommandResult>(4096);
+    // A sandbox follows the live through this (SPEC §8.5); idle without one.
+    let (tap_tx, tap_rx) = crossbeam_channel::bounded(4);
     let hooks = LoopHooks {
         on_start: Some(Box::new(|| raise_priority("tick"))),
         on_tick: None,
         on_timing: None,
         probe: None,
+        tap: Some(tap_rx),
     };
+    let sandbox_results = res_tx.clone();
     let tick =
         TickLoop::spawn(engine, clock.clone(), cmd_rx, res_tx, hooks).map_err(|e| e.to_string())?;
 
     // Outputs.
-    let devices = Arc::new(Mutex::new(DeviceManager::new(
-        Arc::new(SystemFactory::default()),
-        shared.clone(),
-        ManagerConfig::default(),
-    )));
+    // Open DMX makes its timing on the computer: its thread gets a high
+    // priority, like the tick (SPEC §9.2).
+    let devices = Arc::new(Mutex::new(
+        DeviceManager::new(
+            Arc::new(SystemFactory::default()),
+            shared.clone(),
+            ManagerConfig::default(),
+        )
+        .with_realtime_hook(Arc::new(|u| {
+            raise_priority(&format!("Open DMX output (universe {})", u.0));
+        })),
+    ));
     if let Ok(mut d) = devices.lock() {
         d.sync(&shared.show.load());
     }
@@ -263,6 +233,41 @@ fn run(args: Args) -> Result<(), String> {
             .map_err(|e| e.to_string())?,
     );
     inputs.set_profile_set(profile_set);
+
+    // The sandbox (SPEC §8.5): a second engine whose output reaches only the
+    // visualizers. Learn in it holds the control back from the live.
+    let sandbox = sandbox::SandboxHost::new(
+        shared.clone(),
+        cmd_tx.clone(),
+        tap_tx,
+        sandbox_results,
+        clock.clone(),
+        klight_persist::sandbox_path(&args.show),
+        sandbox::LearnPort {
+            begin: {
+                let (inputs, link) = (inputs.clone(), link.clone());
+                Box::new(move |client| {
+                    let link = link.clone();
+                    inputs.learn_held(Box::new(move |learned| {
+                        if let Some(l) = link.get() {
+                            l.send(
+                                client,
+                                ServerMessage::Learned {
+                                    seq: 0,
+                                    device: learned.device,
+                                    message: learned.message,
+                                },
+                            );
+                        }
+                    }));
+                })
+            },
+            end: {
+                let inputs = inputs.clone();
+                Box::new(move || inputs.end_learn_hold())
+            },
+        },
+    );
 
     // Housekeeping: resync outputs when the show changes; heartbeat.
     let stop = Arc::new(AtomicBool::new(false));
@@ -374,6 +379,7 @@ fn run(args: Args) -> Result<(), String> {
                     enabled: l.enabled,
                     peers: l.peers,
                 }),
+                sandbox: Default::default(),
             }
         })
     };
@@ -415,6 +421,7 @@ fn run(args: Args) -> Result<(), String> {
         user_profiles: None,
         probe: None,
         probe_end: None,
+        sandbox: Some(sandbox.clone()),
         takeovers: Some({
             let inputs = inputs.clone();
             Arc::new(move || {
@@ -570,6 +577,8 @@ fn run(args: Args) -> Result<(), String> {
     tracing::info!("shutting down");
 
     runtime.block_on(server.shutdown());
+    // The sandbox thread stops; its log stays to be offered at the next start.
+    drop(sandbox);
     stop.store(true, Ordering::SeqCst);
     let _ = housekeeping.join();
     drop(host);

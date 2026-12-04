@@ -6,6 +6,7 @@
   import Monitor from './components/Monitor.svelte';
   import { inDesktop, openMonitorWindow } from './lib/desktop';
   import Notices from './components/Notices.svelte';
+  import SandboxBanner from './components/SandboxBanner.svelte';
   import ShowManager from './components/ShowManager.svelte';
   import Fixtures from './screens/Fixtures.svelte';
   import Fx from './screens/Fx.svelte';
@@ -82,6 +83,8 @@
       <button onclick={() => (theme = theme === 'dark' ? 'light' : 'dark')} title="Theme">◐</button>
     </div>
   </header>
+  <!-- A grid row of its own, empty (no height) when there is nothing to say. -->
+  <div><SandboxBanner /></div>
   <div class="body">
   <main>
     {#if !app.s.show}
@@ -113,7 +116,7 @@
 </div>
 
 <style>
-  .shell { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+  .shell { display: grid; grid-template-rows: auto auto 1fr auto; height: 100%; }
   .body { display: flex; min-height: 0; }
   header { display: flex; align-items: center; gap: 16px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
   .brand { font-weight: 800; letter-spacing: 0.5px; font-size: 18px; }

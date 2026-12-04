@@ -52,7 +52,7 @@ async fn connect_command_ack_and_updates() {
         local_permission: Permission::Full,
         keep_backups: 10,
         transaction_lock: Arc::new(std::sync::Mutex::new(())),
-        library: Arc::new(vec![]),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
@@ -69,6 +69,7 @@ async fn connect_command_ack_and_updates() {
         probe: None,
         probe_end: None,
         takeovers: None,
+        sandbox: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
     let url = format!("ws://{}/ws", server.local_addr);
@@ -208,7 +209,7 @@ async fn the_levels_below_channel_faders_are_sent_to_clients() {
         local_permission: Permission::Full,
         keep_backups: 10,
         transaction_lock: Arc::new(std::sync::Mutex::new(())),
-        library: Arc::new(vec![]),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
@@ -225,6 +226,7 @@ async fn the_levels_below_channel_faders_are_sent_to_clients() {
         probe: None,
         probe_end: None,
         takeovers: None,
+        sandbox: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
     let url = format!("ws://{}/ws", server.local_addr);
@@ -276,7 +278,7 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
         local_permission: Permission::Full,
         keep_backups: 10,
         transaction_lock: Arc::new(std::sync::Mutex::new(())),
-        library: Arc::new(vec![]),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
@@ -293,6 +295,7 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
         user_profiles: None,
         probe: None,
         probe_end: None,
+        sandbox: None,
         takeovers: Some({
             let waiting = waiting.clone();
             Arc::new(move || {
@@ -366,7 +369,7 @@ async fn keys_held_by_a_client_are_released_when_it_disconnects() {
         local_permission: Permission::Full,
         keep_backups: 10,
         transaction_lock: Arc::new(std::sync::Mutex::new(())),
-        library: Arc::new(vec![]),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
@@ -390,6 +393,7 @@ async fn keys_held_by_a_client_are_released_when_it_disconnects() {
         probe: None,
         probe_end: None,
         takeovers: None,
+        sandbox: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
     let url = format!("ws://{}/ws", server.local_addr);
@@ -444,7 +448,7 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
         local_permission: Permission::Full,
         keep_backups: 10,
         transaction_lock: Arc::new(std::sync::Mutex::new(())),
-        library: Arc::new(vec![]),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
@@ -468,6 +472,7 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
         probe: None,
         probe_end: None,
         takeovers: None,
+        sandbox: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
     let url = format!("ws://{}/ws", server.local_addr);
@@ -531,7 +536,7 @@ async fn probes_are_forwarded_and_ended_when_the_client_goes() {
         local_permission: Permission::Full,
         keep_backups: 10,
         transaction_lock: Arc::new(std::sync::Mutex::new(())),
-        library: Arc::new(vec![]),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
@@ -561,6 +566,7 @@ async fn probes_are_forwarded_and_ended_when_the_client_goes() {
             Arc::new(move |device: &str| log.lock().unwrap().push(format!("end {device}")))
         }),
         takeovers: None,
+        sandbox: None,
     };
     let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
     let url = format!("ws://{}/ws", server.local_addr);
@@ -623,5 +629,374 @@ async fn probes_are_forwarded_and_ended_when_the_client_goes() {
             "end Other".to_owned(),
         ]
     );
+    server.shutdown().await;
+}
+
+/// A stand-in for the host of a sandbox: the second engine is real, what the
+/// server does with it is what is tested.
+struct FakeSandbox {
+    owner: std::sync::Mutex<Option<ClientId>>,
+    shared: Arc<klight_engine_core::EngineShared>,
+    results: crossbeam_channel::Sender<CommandResult>,
+    submitted: std::sync::Mutex<Vec<Command>>,
+}
+
+impl SandboxControl for FakeSandbox {
+    fn status(&self) -> SandboxStatus {
+        let owner = *self.owner.lock().unwrap();
+        SandboxStatus {
+            open: owner.is_some(),
+            owner,
+            ..SandboxStatus::default()
+        }
+    }
+    fn owner_view(&self) -> Option<(ClientId, Arc<klight_engine_core::EngineShared>)> {
+        let owner = (*self.owner.lock().unwrap())?;
+        Some((owner, self.shared.clone()))
+    }
+    fn enter(&self, client: ClientId, _remote: bool, _pin: Option<&str>) -> Result<(), ApiError> {
+        *self.owner.lock().unwrap() = Some(client);
+        Ok(())
+    }
+    fn submit(&self, env: CommandEnvelope) -> Result<(), ApiError> {
+        self.submitted.lock().unwrap().push(env.command);
+        let _ = self.results.send(CommandResult {
+            id: env.id,
+            source: env.source,
+            result: Ok(CommandOutcome {
+                warnings: Vec::new(),
+                show_seq: 0,
+            }),
+        });
+        Ok(())
+    }
+    fn commit(&self, _: ClientId, _: u64) -> Result<CommandEnvelope, ApiError> {
+        Err(ApiError::Forbidden)
+    }
+    fn abort_commit(&self, _: ClientId) {}
+    fn discard(&self, _: ClientId, _: bool) -> Result<(), ApiError> {
+        *self.owner.lock().unwrap() = None;
+        Ok(())
+    }
+    fn take_over(&self, client: ClientId, orphaned: bool) -> Result<(), ApiError> {
+        if !orphaned {
+            return Err(ApiError::Forbidden);
+        }
+        *self.owner.lock().unwrap() = Some(client);
+        Ok(())
+    }
+    fn restore(&self, _: ClientId) -> Result<(), ApiError> {
+        Err(ApiError::Forbidden)
+    }
+    fn dismiss_restore(&self) {}
+    fn result(&self, _: &CommandResult) {}
+    fn learn(&self, _: ClientId) {}
+    fn learn_end(&self) {}
+    fn client_gone(&self, _: ClientId) {}
+}
+
+async fn connect(
+    url: &str,
+) -> (
+    impl StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
+        + SinkExt<Message, Error = tokio_tungstenite::tungstenite::Error>
+        + Unpin,
+    ClientId,
+) {
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    ws.send(Message::Text(r#"{"type":"hello","name":"test"}"#.into()))
+        .await
+        .unwrap();
+    let ServerMessage::Welcome { client, .. } = next_msg(&mut ws).await else {
+        panic!("expected welcome")
+    };
+    assert!(matches!(
+        next_msg(&mut ws).await,
+        ServerMessage::Snapshot { .. }
+    ));
+    (ws, client)
+}
+
+async fn send_text<S: SinkExt<Message> + Unpin>(ws: &mut S, text: &str) {
+    let _ = ws.send(Message::Text(text.to_owned().into())).await;
+}
+
+async fn first_dmx_byte<S>(ws: &mut S) -> u8
+where
+    S: StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+{
+    loop {
+        if let ServerMessage::Dmx { data, .. } = next_msg(ws).await {
+            return data[0];
+        }
+    }
+}
+
+/// SPEC §8.5: the owner of a sandbox works in it, sees its show and its
+/// frames (the stage on request); everyone else stays on the live.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
+    let show = |name: &str| {
+        let mut s = Show::new(name);
+        s.universes.push(Universe {
+            id: UniverseId(1),
+            name: "U1".into(),
+            output: None,
+        });
+        s
+    };
+    let live = Engine::new(show("live"), EngineConfig::default());
+    let sandbox = Engine::new(show("sandbox"), EngineConfig::default());
+    let (live_shared, sandbox_shared) = (live.shared(), sandbox.shared());
+    let (ctx, crx) = crossbeam_channel::bounded(64);
+    let (rtx, rrx) = crossbeam_channel::bounded(64);
+    let (sctx, scrx) = crossbeam_channel::bounded(64);
+    let (srtx, _srrx) = crossbeam_channel::bounded(64);
+    let clock = Arc::new(MonotonicClock::new());
+    let _live_tick =
+        TickLoop::spawn(live, clock.clone(), crx, rtx.clone(), Default::default()).unwrap();
+    let _sandbox_tick = TickLoop::spawn(sandbox, clock, scrx, srtx, Default::default()).unwrap();
+    // The sandbox shows something the live does not.
+    sctx.send(CommandEnvelope {
+        id: 1,
+        source: CommandSource::Internal,
+        command: Command::SetChannel {
+            universe: UniverseId(1),
+            address: 1,
+            value: Some(200),
+        },
+    })
+    .unwrap();
+    let fake = Arc::new(FakeSandbox {
+        owner: Default::default(),
+        shared: sandbox_shared,
+        results: rtx,
+        submitted: Default::default(),
+    });
+    let config = ApiConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        static_dir: None,
+        tokens: vec![],
+        local_permission: Permission::Full,
+        library: Arc::new(klight_api::LiveLibrary::empty()),
+        keep_backups: 10,
+        transaction_lock: Arc::new(std::sync::Mutex::new(())),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
+    };
+    let hooks = ApiHooks {
+        status: Arc::new(SystemStatus::default),
+        midi_in: None,
+        key_in: None,
+        learn: None,
+        ports: None,
+        artnet_nodes: None,
+        input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
+        takeovers: None,
+        sandbox: Some(fake.clone()),
+    };
+    let server = serve(config, live_shared.clone(), ctx, rrx, hooks)
+        .await
+        .unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    let (mut a, _a_id) = connect(&url).await;
+    let (mut b, _b_id) = connect(&url).await;
+
+    send_text(&mut a, r#"{"type":"sandbox_enter","id":5}"#).await;
+    // The request is answered, and the owner is given the sandbox in full; the other client is not.
+    let (mut acked, mut seen) = (false, false);
+    while !(acked && seen) {
+        match next_msg(&mut a).await {
+            ServerMessage::Ack { id: 5, .. } => acked = true,
+            ServerMessage::Snapshot { show, .. } => {
+                assert_eq!(show.name, "sandbox");
+                seen = true;
+            }
+            _ => {}
+        }
+    }
+    // The status tells everyone a sandbox is open.
+    loop {
+        if let ServerMessage::Status { status, .. } = next_msg(&mut b).await {
+            if status.sandbox.open {
+                assert!(!status.sandbox.orphaned);
+                break;
+            }
+        }
+    }
+    // The owner's commands go to the sandbox, the others' to the live.
+    send_text(
+        &mut a,
+        r#"{"type":"command","id":7,"command":{"type":"set_show_name","name":"edited"}}"#,
+    )
+    .await;
+    loop {
+        if let ServerMessage::Ack { id: 7, .. } = next_msg(&mut a).await {
+            break;
+        }
+    }
+    assert_eq!(
+        *fake.submitted.lock().unwrap(),
+        vec![Command::SetShowName {
+            name: "edited".into()
+        }]
+    );
+    // The master controls always reach the live, also from the owner (SPEC
+    // §13): the blackout is on the live, and the sandbox never saw it.
+    send_text(
+        &mut a,
+        r#"{"type":"command","id":9,"command":{"type":"set_blackout","on":true}}"#,
+    )
+    .await;
+    loop {
+        if let ServerMessage::Ack { id: 9, .. } = next_msg(&mut a).await {
+            break;
+        }
+    }
+    assert_eq!(
+        fake.submitted.lock().unwrap().len(),
+        1,
+        "not in the sandbox"
+    );
+    // The ack leaves when the command is applied; the snapshot is published
+    // at the end of that same tick, so it may land a moment later.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !live_shared.snapshot.load().state.blackout {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the live is in blackout");
+    send_text(
+        &mut b,
+        r#"{"type":"command","id":8,"command":{"type":"set_grand_master","level":0.5}}"#,
+    )
+    .await;
+    loop {
+        if let ServerMessage::Ack { id: 8, .. } = next_msg(&mut b).await {
+            break;
+        }
+    }
+    assert_eq!(
+        fake.submitted.lock().unwrap().len(),
+        1,
+        "B stayed on the live"
+    );
+    // *Stop all* of the owner stops the sandbox, never the stage (SPEC §8.5).
+    send_text(
+        &mut a,
+        r#"{"type":"command","id":10,"command":{"type":"stop_all"}}"#,
+    )
+    .await;
+    loop {
+        if let ServerMessage::Ack { id: 10, .. } = next_msg(&mut a).await {
+            break;
+        }
+    }
+    assert_eq!(
+        fake.submitted.lock().unwrap().last(),
+        Some(&Command::StopAll),
+        "in the sandbox"
+    );
+    // Frames: the sandbox for its owner by default, the stage on request.
+    send_text(&mut a, r#"{"type":"subscribe_dmx","universes":[1]}"#).await;
+    send_text(&mut b, r#"{"type":"subscribe_dmx","universes":[1]}"#).await;
+    assert_eq!(first_dmx_byte(&mut a).await, 200);
+    assert_eq!(first_dmx_byte(&mut b).await, 0);
+    send_text(
+        &mut a,
+        r#"{"type":"subscribe_dmx","universes":[1],"live":true}"#,
+    )
+    .await;
+    // Frames of the sandbox may still be on their way.
+    let mut stage = 200;
+    for _ in 0..20 {
+        stage = first_dmx_byte(&mut a).await;
+        if stage == 0 {
+            break;
+        }
+    }
+    assert_eq!(stage, 0);
+
+    // A monitor window of its own follows the sandbox of whoever has it open
+    // (SPEC §8.5): it is given the sandbox in full and its frames.
+    send_text(&mut b, r#"{"type":"follow_sandbox","follow":true}"#).await;
+    loop {
+        if let ServerMessage::Snapshot { show, .. } = next_msg(&mut b).await {
+            assert_eq!(show.name, "sandbox");
+            break;
+        }
+    }
+    let mut seen = 0;
+    for _ in 0..20 {
+        seen = first_dmx_byte(&mut b).await;
+        if seen == 200 {
+            break;
+        }
+    }
+    assert_eq!(seen, 200, "the follower sees the sandbox");
+    // It never edits it, and what it shows is not the live: its commands
+    // (a head pointed in the 3D view) reach neither. The master controls do.
+    send_text(
+        &mut b,
+        r#"{"type":"command","id":11,"command":{"type":"set_show_name","name":"from the follower"}}"#,
+    )
+    .await;
+    loop {
+        match next_msg(&mut b).await {
+            ServerMessage::Error {
+                id: Some(11),
+                error,
+                ..
+            } => {
+                assert!(matches!(error, ApiError::Forbidden), "{error:?}");
+                break;
+            }
+            ServerMessage::Ack { id: 11, .. } => panic!("the follower edited"),
+            _ => {}
+        }
+    }
+    send_text(
+        &mut b,
+        r#"{"type":"command","id":12,"command":{"type":"set_grand_master","level":0.6}}"#,
+    )
+    .await;
+    loop {
+        if let ServerMessage::Ack { id: 12, .. } = next_msg(&mut b).await {
+            break;
+        }
+    }
+    assert_eq!(
+        fake.submitted.lock().unwrap().last(),
+        Some(&Command::StopAll),
+        "nothing from the follower in the sandbox"
+    );
+    assert_ne!(live_shared.show.load().name, "from the follower");
+    send_text(&mut b, r#"{"type":"follow_sandbox","follow":false}"#).await;
+    loop {
+        if let ServerMessage::Snapshot { show, .. } = next_msg(&mut b).await {
+            assert_eq!(show.name, "live");
+            break;
+        }
+    }
+
+    // Discarding gives the owner the live back in full.
+    send_text(&mut a, r#"{"type":"sandbox_discard","id":3}"#).await;
+    let (mut acked, mut seen) = (false, false);
+    while !(acked && seen) {
+        match next_msg(&mut a).await {
+            ServerMessage::Ack { id: 3, .. } => acked = true,
+            ServerMessage::Snapshot { show, .. } => {
+                assert_eq!(show.name, "live");
+                seen = true;
+            }
+            _ => {}
+        }
+    }
+    drop((a, b));
     server.shutdown().await;
 }

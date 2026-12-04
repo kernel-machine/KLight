@@ -7,6 +7,7 @@
   import FloatingPanel from './FloatingPanel.svelte';
   import MonitorTabs from './MonitorTabs.svelte';
   import MonitorContent from './MonitorContent.svelte';
+  import ViewBadge from './ViewBadge.svelte';
   import { MONITOR_VIEW_PREF, validMonitorView, type MonitorViewId } from './monitorView';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -17,6 +18,7 @@
 <FloatingPanel title="Monitor" prefKey="monitor.size" resizeLabel="Resize monitor" {onclose} fill defaults={{ w: 640, h: 440 }}>
   {#snippet controls()}
     <MonitorTabs bind:view />
+    <ViewBadge />
   {/snippet}
   <MonitorContent bind:view />
 </FloatingPanel>

@@ -9,8 +9,17 @@ export type ClientMessage = { "type": "hello", name: string, token: string | nul
  * latest frame always wins); absent, the rate of the engine. For
  * viewers that cannot use every frame (3D view, remote monitor).
  */
-max_rate_hz: number | null, } | { "type": "midi_in", device: string, bytes: Array<number>, } | { "type": "key_in", 
+max_rate_hz: number | null, 
+/**
+ * Show what goes on stage even while this client has a sandbox
+ * open (SPEC §8.5): by default the sandbox is what it sees.
+ */
+live: boolean, } | { "type": "follow_sandbox", follow: boolean, } | { "type": "midi_in", device: string, bytes: Array<number>, } | { "type": "key_in", 
 /**
  * The physical key (`KeyboardEvent.code`).
  */
-code: string, ctrl: boolean, shift: boolean, alt: boolean, down: boolean, } | { "type": "midi_learn" } | { "type": "profile_probe", id: number, device: string, probe: ProfileProbe, } | { "type": "profile_probe_end", device: string, } | { "type": "ping" };
+code: string, ctrl: boolean, shift: boolean, alt: boolean, down: boolean, } | { "type": "midi_learn" } | { "type": "profile_probe", id: number, device: string, probe: ProfileProbe, } | { "type": "profile_probe_end", device: string, } | { "type": "midi_learn_end" } | { "type": "sandbox_enter", pin: string | null, 
+/**
+ * Answered with an `ack` or an `error` carrying it.
+ */
+id: number | null, } | { "type": "sandbox_commit", id: number, } | { "type": "sandbox_discard", id: number | null, } | { "type": "sandbox_take_over", id: number | null, } | { "type": "sandbox_restore", id: number | null, } | { "type": "sandbox_dismiss_restore" } | { "type": "ping" };

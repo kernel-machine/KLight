@@ -226,10 +226,10 @@ fn restart_sends_a_chaser_back_to_its_first_step() {
     e.tick(1_210 * MS);
     assert_eq!(position(&e, CHASE), Some(0));
     assert_eq!(dmx(&e, 1), 255);
-    // It lasts a whole hold from the restart.
-    e.tick(1_650 * MS);
+    // Its hold counts from the nearest beat (2, at 1 s): it ends on beat 3.
+    e.tick(1_490 * MS);
     assert_eq!(position(&e, CHASE), Some(0));
-    e.tick(1_750 * MS);
+    e.tick(1_500 * MS);
     assert_eq!(position(&e, CHASE), Some(1));
 }
 
@@ -576,14 +576,15 @@ fn a_chaser_that_does_not_loop_stays_on_its_first_and_last_step() {
 }
 
 #[test]
-fn a_step_gone_to_lasts_its_full_hold_from_then() {
+fn a_step_gone_to_counts_its_hold_from_the_nearest_beat() {
     let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(300 * MS);
     press(&mut e, 300 * MS);
-    e.tick(700 * MS);
-    assert_eq!(position(&e, CHASE), Some(1), "500 ms from 300");
-    e.tick(820 * MS);
+    // 0.6 beats in: its beat counts from beat 1, so it ends on beat 2.
+    e.tick(990 * MS);
+    assert_eq!(position(&e, CHASE), Some(1), "a beat from beat 1");
+    e.tick(1_000 * MS);
     assert_eq!(position(&e, CHASE), Some(2));
 }
 

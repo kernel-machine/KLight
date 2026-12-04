@@ -10,6 +10,8 @@ license.workspace = true
 [dependencies]
 klight-model.workspace = true
 quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

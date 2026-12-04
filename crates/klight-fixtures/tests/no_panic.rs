@@ -64,3 +64,45 @@ proptest! {
         let _ = klight_fixtures::parse_qxi(&s);
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(500))]
+
+    /// Hostile user files and hostile definitions never panic the check.
+    #[test]
+    fn arbitrary_user_file(s in ".{0,400}") {
+        let _ = klight_fixtures::definition_from_json(&s);
+    }
+
+    #[test]
+    fn mutated_user_file(cut in 0usize..600, insert in "[\\[\\]{}:,\"0-9a-z-]{0,10}", drop in 0usize..20) {
+        let def = klight_fixtures::parse_qxf(VALID).unwrap();
+        let mut s = klight_fixtures::definition_to_json(&def);
+        let cut = (0..=cut.min(s.len())).rev().find(|i| s.is_char_boundary(*i)).unwrap_or(0);
+        let end = (cut + drop).min(s.len());
+        let end = (end..=s.len()).find(|i| s.is_char_boundary(*i)).unwrap_or(s.len());
+        s.replace_range(cut..end, &insert);
+        if let Ok((d, _)) = klight_fixtures::definition_from_json(&s) {
+            let _ = klight_fixtures::check_definition(&d);
+        }
+    }
+}
+
+#[test]
+fn check_survives_scrambled_indices() {
+    let mut def = klight_fixtures::parse_qxf(VALID).unwrap();
+    for m in &mut def.modes {
+        m.channels.push(u16::MAX);
+        m.heads.push(klight_model::HeadDef {
+            channels: vec![u16::MAX, 0],
+        });
+    }
+    def.channels[0].capabilities.push(klight_model::Capability {
+        min: 255,
+        max: 0,
+        name: String::new(),
+        kind: klight_model::CapabilityKind::Generic,
+    });
+    let issues = klight_fixtures::check_definition(&def);
+    assert!(klight_fixtures::has_errors(&issues));
+}

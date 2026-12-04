@@ -25,6 +25,7 @@ klight-input.workspace = true
 klight-persist.workspace = true
 klight-api.workspace = true
 crossbeam-channel.workspace = true
+arc-swap.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -32,6 +33,10 @@ tracing-appender.workspace = true
 serde_json.workspace = true
 # Raises the tick and Open DMX threads to high priority (MIT/Apache-2.0).
 thread-priority = "1"
+
+[dev-dependencies]
+klight-sim.workspace = true
+tempfile.workspace = true
 
 [lints.clippy]
 unwrap_used = "deny"

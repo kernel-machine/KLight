@@ -20,6 +20,11 @@ address: string | null,
  */
 artnet_universe: number | null, 
 /**
+ * Open DMX: frames per second the computer sends. `None` is
+ * [`OPEN_DMX_DEFAULT_HZ`].
+ */
+refresh_hz: number | null, 
+/**
  * Enttec DMX USB Pro Mk2: which of the two DMX outputs of the device
  * (1 or 2). `None` is output 1.
  */

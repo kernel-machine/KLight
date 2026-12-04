@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, pose_matrix, pose_angles, layout_line } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, widget_sandbox_item, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, open_dmx_refresh_from_text, open_dmx_max_hz, pose_matrix, pose_angles, layout_line, open_dmx_default_hz, check_definition, parse_qxf_definition, definition_to_qxf, user_definition_id, capability_presets, add_fine_channel, repeat_channels_as_heads, remove_definition_channel, remove_mode_channel, move_mode_channel } from './wasm/klight_wasm.js';
 import type {
   InputMapping,
   InputMessage,
@@ -19,12 +19,17 @@ import type {
   CoveredValue,
   LightLook,
   ActiveFunction,
+  Attribute,
+  CapabilityPreset,
+  DefinitionIssue,
+  FixtureDefinition,
   SyncState,
   TempoStatus,
   AnimationControl,
   Command,
   EffectOverrides,
   FunctionCategory,
+  SandboxItem,
   Widget,
   WidgetKind,
   ChannelInfo,
@@ -337,6 +342,16 @@ export const artnetUniverseFromText = (text: string): { value: number | null } |
   if (n === -2) return null;
   return { value: n < 0 ? null : n };
 };
+/** A typed Open DMX refresh rate as the engine takes it: `{ value }` (null for blank, the default rate), or null when refused (not a whole number in 1..=max). */
+export const openDmxRefreshFromText = (text: string): { value: number | null } | null => {
+  const n = open_dmx_refresh_from_text(text);
+  if (n === -2) return null;
+  return { value: n < 0 ? null : n };
+};
+/** Highest Open DMX refresh rate in Hz; from the core. */
+export const openDmxMaxHz = (): number => open_dmx_max_hz();
+/** Open DMX refresh rate in Hz of an output that does not set one; from the core. */
+export const openDmxDefaultHz = (): number => open_dmx_default_hz();
 /** Universe to select when a node is picked: the only one it outputs, else the current one. */
 export const artnetUniverseForNode = (outputs: number[], current: number | null): number | null => {
   const n = artnet_universe_for_node(Uint16Array.from(outputs), current ?? -1);
@@ -470,6 +485,12 @@ export const syncState = (tempo: TempoStatus): SyncState => JSON.parse(sync_stat
 /** Whether a widget can be bound to a function (the engine's own rule). */
 export const widgetUsesFunction = (kind: WidgetKind, area: number | null): boolean => widget_uses_function(JSON.stringify(kind), area);
 
+/** What playing the widget acts on in a sandbox (SPEC §8.5): what marks it detached. From the core. */
+export const widgetSandboxItem = (widget: Widget): SandboxItem | null => {
+  const json = widget_sandbox_item(JSON.stringify(widget));
+  return json ? (JSON.parse(json) as SandboxItem) : null;
+};
+
 /** Types of function a chaser step can play. */
 export const chaserStepTypes = (): FunctionCategory[] => JSON.parse(chaser_step_types()) as FunctionCategory[];
 
@@ -590,3 +611,44 @@ export function layoutLine(count: number, start: [number, number, number], end: 
   for (let i = 0; i + 2 < flat.length; i += 3) out.push([flat[i], flat[i + 1], flat[i + 2]]);
   return out;
 }
+
+
+// ---- Fixture editor (SPEC §7.3, §13.1): the checks and helpers are the core's.
+
+/** Errors (refuse the save) and warnings (allowed) of a definition, with the field each one is about. */
+export const checkDefinition = (def: FixtureDefinition): DefinitionIssue[] =>
+  JSON.parse(check_definition(JSON.stringify(def))) as DefinitionIssue[];
+
+/** Reads the text of a `.qxf` file; throws the parser's message when it is not a usable definition. */
+export const definitionFromQxf = (text: string): FixtureDefinition => JSON.parse(parse_qxf_definition(text)) as FixtureDefinition;
+
+/** The text of a `.qxf` file for a definition. */
+export const definitionToQxf = (def: FixtureDefinition): string => definition_to_qxf(JSON.stringify(def));
+
+/** The id a user definition is saved under; null when manufacturer and model leave nothing usable. */
+export const userDefinitionId = (manufacturer: string, model: string): string | null => user_definition_id(manufacturer, model) ?? null;
+
+/** Ready-made capabilities for the channels of an attribute. */
+export const capabilityPresets = (attribute: Attribute): CapabilityPreset[] =>
+  JSON.parse(capability_presets(JSON.stringify(attribute))) as CapabilityPreset[];
+
+/** The definition with the fine channel of `channel` added (right after it in `mode`, if given). */
+export function withFineChannel(def: FixtureDefinition, channel: number, mode: number | null): { definition: FixtureDefinition; channel: number } {
+  return JSON.parse(add_fine_channel(JSON.stringify(def), channel, mode ?? -1)) as { definition: FixtureDefinition; channel: number };
+}
+
+/** The definition with `group` (channel indices) repeated `copies` times as heads of `mode`. */
+export const withRepeatedHeads = (def: FixtureDefinition, mode: number, group: number[], copies: number): FixtureDefinition =>
+  JSON.parse(repeat_channels_as_heads(JSON.stringify(def), mode, JSON.stringify(group), copies)) as FixtureDefinition;
+
+/** The definition without `channel`: the modes and heads that held it follow. */
+export const withoutChannel = (def: FixtureDefinition, channel: number): FixtureDefinition =>
+  JSON.parse(remove_definition_channel(JSON.stringify(def), channel)) as FixtureDefinition;
+
+/** The definition with the channel at `pos` taken out of `mode` (it stays in the definition). */
+export const withoutModeChannel = (def: FixtureDefinition, mode: number, pos: number): FixtureDefinition =>
+  JSON.parse(remove_mode_channel(JSON.stringify(def), mode, pos)) as FixtureDefinition;
+
+/** The definition with the channel at `from` moved to `to` in `mode`; heads keep their channels. */
+export const withMovedModeChannel = (def: FixtureDefinition, mode: number, from: number, to: number): FixtureDefinition =>
+  JSON.parse(move_mode_channel(JSON.stringify(def), mode, from, to)) as FixtureDefinition;

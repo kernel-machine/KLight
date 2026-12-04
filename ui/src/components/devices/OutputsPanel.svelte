@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, run } from '../../lib/app.svelte';
-  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText } from '../../lib/core';
+  import { artnetDefaultUniverse, artnetUniverseForNode, artnetUniverseFromText, openDmxDefaultHz, openDmxMaxHz, openDmxRefreshFromText } from '../../lib/core';
   import type { ArtNetNodeInfo, OutputAssignment, OutputKind, SerialPortInfo, Universe } from '../../lib/protocol';
 
   const show = $derived(app.s.show!);
@@ -40,7 +40,7 @@
     return () => clearInterval(t);
   });
 
-  const BLANK: OutputAssignment = { kind: 'Fake', serial_number: null, port_hint: null, address: null, artnet_universe: null, device_port: null };
+  const BLANK: OutputAssignment = { kind: 'Fake', serial_number: null, port_hint: null, address: null, artnet_universe: null, refresh_hz: null, device_port: null };
 
   function currentOutput(id: number): OutputAssignment | null {
     return app.s.show?.universes.find((u) => u.id === id)?.output ?? null;
@@ -78,6 +78,8 @@
         kind,
         serial_number: serial || null,
         device_port: kind === 'EnttecProMk2' ? (u.output?.device_port ?? 1) : null,
+        // The rate belongs to the interface: switching serial number keeps it.
+        refresh_hz: kind === 'OpenDmx' ? (u.output?.refresh_hz ?? null) : null,
       },
       control,
       restoreValue,
@@ -101,6 +103,17 @@
       return;
     }
     void setOutput(u, { ...u.output, artnet_universe: typed.value }, input, (current) => String(current?.artnet_universe ?? ''));
+  }
+
+  // Blank goes back to the fastest rate; text the engine would refuse is not sent: the field goes back to the current rate.
+  function setRefresh(u: Universe, input: HTMLInputElement) {
+    if (!u.output) return;
+    const typed = input.validity.badInput ? null : openDmxRefreshFromText(input.value);
+    if (!typed) {
+      input.value = String(u.output.refresh_hz ?? '');
+      return;
+    }
+    void setOutput(u, { ...u.output, refresh_hz: typed.value }, input, (current) => String(current?.refresh_hz ?? ''));
   }
 
   function nodeLabel(n: ArtNetNodeInfo) {
@@ -161,6 +174,14 @@
           Art-Net universe
           <input type="number" aria-label="Art-Net universe of universe {u.id}" placeholder={String(artnetDefaultUniverse(u.id))} value={u.output.artnet_universe ?? ''} min="0" max="32767" step="1" disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => setPortAddress(u, e.currentTarget)} />
           {#if u.output.artnet_universe == null}<span>(default: {artnetDefaultUniverse(u.id)})</span>{/if}
+        </label>
+      {/if}
+      {#if u.output?.kind === 'OpenDmx'}
+        <label class="muted detail">
+          Refresh rate
+          <input type="number" aria-label="Refresh rate of universe {u.id}" placeholder={String(openDmxDefaultHz())} value={u.output.refresh_hz ?? ''} min="1" max={openDmxMaxHz()} step="1" disabled={!canEdit} title={!canEdit ? 'Switch to Design mode with full permission to change outputs' : undefined} onchange={(e) => setRefresh(u, e.currentTarget)} />
+          Hz
+          {#if u.output.refresh_hz == null}<span>(default: {openDmxDefaultHz()} Hz, at most {openDmxMaxHz()})</span>{/if}
         </label>
       {/if}
       {#if u.output?.kind === 'EnttecProMk2'}

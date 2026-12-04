@@ -2,14 +2,18 @@
 //! conversions. Pure code: reading files from disk is up to the caller.
 
 pub mod beam;
+pub mod check;
 pub mod color_sequence;
 pub mod convert;
 pub mod decode;
+pub mod edit;
 pub mod pose;
 pub mod profile;
 pub mod qxf;
+pub mod qxf_write;
 pub mod qxi;
 pub mod stage;
+pub mod user_file;
 mod xml;
 
 use std::collections::BTreeMap;
@@ -17,19 +21,29 @@ use std::collections::BTreeMap;
 use klight_model::{DefinitionKey, FixtureDefinition};
 
 pub use beam::{beam_in_space, solve_pan_tilt, Beam, FloorPool, PlanBeam};
+pub use check::{check_definition, has_errors};
 pub use convert::{
     apply_calibration, limits_to_dmx, nearest_wheel_value, orient_pan_tilt, unorient_pan_tilt,
     Converter, Ignored, Resolved,
 };
 pub use decode::{decode_head, HeadLook};
+pub use edit::{
+    add_fine_channel, capability_presets, move_mode_channel, remove_channel, remove_mode_channel,
+    repeat_channels_as_heads, EditError,
+};
 pub use pose::{
     angles_to_matrix, fixture_pose, head_frames, layout_line, lens_offset, matrix_to_angles,
     model_scale, Mat3, Pose, CELL_SPACING_M, HEAD_LENS_M, HEAD_PIVOT_M, MODEL_HEIGHT_M,
 };
 pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
+pub use qxf_write::write_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};
 pub use stage::{StageDecoder, StageHead};
+pub use user_file::{
+    definition_from_json, definition_to_json, is_valid_user_id, user_definition_id, UserFileError,
+    USER_FORMAT_VERSION,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum QxfError {

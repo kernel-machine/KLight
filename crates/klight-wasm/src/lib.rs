@@ -591,6 +591,29 @@ pub fn artnet_universe_from_text(text: &str) -> i32 {
     }
 }
 
+/// A typed Open DMX refresh rate as the engine accepts it: the rate, `-1` for
+/// blank (the default rate) or `-2` for text that is refused.
+#[wasm_bindgen]
+pub fn open_dmx_refresh_from_text(text: &str) -> i32 {
+    match klight_model::patch::parse_refresh_hz(text) {
+        Ok(Some(v)) => i32::from(v),
+        Ok(None) => -1,
+        Err(_) => -2,
+    }
+}
+
+/// Highest Open DMX refresh rate in Hz.
+#[wasm_bindgen]
+pub fn open_dmx_max_hz() -> u16 {
+    klight_model::patch::OPEN_DMX_MAX_HZ
+}
+
+/// Open DMX refresh rate in Hz of an output that does not set one.
+#[wasm_bindgen]
+pub fn open_dmx_default_hz() -> u16 {
+    klight_model::patch::OPEN_DMX_DEFAULT_HZ
+}
+
 /// The Art-Net universe to select when a node is picked: the only one it
 /// outputs, or `current` when it has several. `current` and the result are
 /// `-1` for "none".
@@ -1142,6 +1165,18 @@ pub fn widget_uses_function(kind: &str, area: Option<u32>) -> Result<bool, JsErr
     widget_uses_function_json(kind, area).map_err(|e| JsError::new(&e))
 }
 
+fn widget_sandbox_item_json(widget: &str) -> Result<Option<String>, String> {
+    let widget: klight_model::vc::Widget = parse(widget, "widget")?;
+    Ok(klight_engine_core::sandbox::widget_item(&widget).map(|i| to_json(&i)))
+}
+
+/// JSON `SandboxItem` that playing the widget (JSON `Widget`) acts on in a
+/// sandbox, or undefined (SPEC §8.5): what marks the widget detached.
+#[wasm_bindgen]
+pub fn widget_sandbox_item(widget: &str) -> Result<Option<String>, JsError> {
+    widget_sandbox_item_json(widget).map_err(|e| JsError::new(&e))
+}
+
 /// JSON `FunctionCategory[]`: the types of function a chaser step can play.
 #[wasm_bindgen]
 pub fn chaser_step_types() -> String {
@@ -1183,6 +1218,148 @@ pub fn color_sequence_json(n: u32) -> String {
         })
         .collect();
     to_json(&colors)
+}
+
+// ------------------------------------------------------- fixture editor
+
+/// Issues of a definition (JSON `FixtureDefinition` → JSON `DefinitionIssue[]`).
+pub fn check_definition_json(definition: &str) -> Result<String, String> {
+    let def: klight_model::FixtureDefinition = parse(definition, "fixture definition")?;
+    Ok(to_json(&klight_fixtures::check_definition(&def)))
+}
+
+/// JSON `DefinitionIssue[]` of a JSON `FixtureDefinition`: errors refuse the
+/// save, warnings allow it (SPEC §7.3).
+#[wasm_bindgen]
+pub fn check_definition(definition: &str) -> Result<String, JsError> {
+    check_definition_json(definition).map_err(|e| JsError::new(&e))
+}
+
+/// Reads the text of a `.qxf` file into a JSON `FixtureDefinition`.
+#[wasm_bindgen]
+pub fn parse_qxf_definition(text: &str) -> Result<String, JsError> {
+    klight_fixtures::parse_qxf(text)
+        .map(|d| to_json(&d))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Writes a JSON `FixtureDefinition` as the text of a `.qxf` file.
+#[wasm_bindgen]
+pub fn definition_to_qxf(definition: &str) -> Result<String, JsError> {
+    let def: klight_model::FixtureDefinition =
+        parse(definition, "fixture definition").map_err(|e| JsError::new(&e))?;
+    Ok(klight_fixtures::write_qxf(&def))
+}
+
+/// The id a user definition is saved under, or `undefined` when the
+/// manufacturer and model leave nothing usable.
+#[wasm_bindgen]
+pub fn user_definition_id(manufacturer: &str, model: &str) -> Option<String> {
+    klight_fixtures::user_definition_id(manufacturer, model)
+}
+
+/// JSON `CapabilityPreset[]` for a JSON `Attribute`.
+#[wasm_bindgen]
+pub fn capability_presets(attribute: &str) -> Result<String, JsError> {
+    let attribute: klight_model::Attribute =
+        parse(attribute, "attribute").map_err(|e| JsError::new(&e))?;
+    Ok(to_json(&klight_fixtures::capability_presets(attribute)))
+}
+
+/// Result of an editing helper: the new definition and, when it adds a
+/// channel, the index of the first new one.
+#[derive(serde::Serialize)]
+struct Edited {
+    definition: klight_model::FixtureDefinition,
+    channel: u16,
+}
+
+/// Adds the fine channel of `channel` (`mode` < 0: to no mode).
+pub fn add_fine_channel_json(definition: &str, channel: u16, mode: i32) -> Result<String, String> {
+    let mut def: klight_model::FixtureDefinition = parse(definition, "fixture definition")?;
+    let mode = usize::try_from(mode).ok();
+    let index =
+        klight_fixtures::add_fine_channel(&mut def, channel, mode).map_err(|e| e.to_string())?;
+    Ok(to_json(&Edited {
+        definition: def,
+        channel: index,
+    }))
+}
+
+/// JSON `{ definition, channel }`: the definition with the fine channel of
+/// `channel` added (to `mode`, right after it; `mode` < 0 adds it to none).
+#[wasm_bindgen]
+pub fn add_fine_channel(definition: &str, channel: u16, mode: i32) -> Result<String, JsError> {
+    add_fine_channel_json(definition, channel, mode).map_err(|e| JsError::new(&e))
+}
+
+pub fn repeat_channels_as_heads_json(
+    definition: &str,
+    mode: u32,
+    group: &str,
+    copies: u16,
+) -> Result<String, String> {
+    let mut def: klight_model::FixtureDefinition = parse(definition, "fixture definition")?;
+    let group: Vec<u16> = parse(group, "channel group")?;
+    klight_fixtures::repeat_channels_as_heads(
+        &mut def,
+        usize::try_from(mode).unwrap_or(usize::MAX),
+        &group,
+        copies,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(to_json(&def))
+}
+
+/// JSON `FixtureDefinition` with `group` (JSON `number[]` of channel indices)
+/// repeated `copies` times as heads of `mode` (pixel bars).
+#[wasm_bindgen]
+pub fn repeat_channels_as_heads(
+    definition: &str,
+    mode: u32,
+    group: &str,
+    copies: u16,
+) -> Result<String, JsError> {
+    repeat_channels_as_heads_json(definition, mode, group, copies).map_err(|e| JsError::new(&e))
+}
+
+pub fn edit_json(
+    definition: &str,
+    edit: impl FnOnce(&mut klight_model::FixtureDefinition) -> Result<(), klight_fixtures::EditError>,
+) -> Result<String, String> {
+    let mut def: klight_model::FixtureDefinition = parse(definition, "fixture definition")?;
+    edit(&mut def).map_err(|e| e.to_string())?;
+    Ok(to_json(&def))
+}
+
+/// The definition without `channel` (modes and heads follow).
+#[wasm_bindgen]
+pub fn remove_definition_channel(definition: &str, channel: u16) -> Result<String, JsError> {
+    edit_json(definition, |d| klight_fixtures::remove_channel(d, channel))
+        .map_err(|e| JsError::new(&e))
+}
+
+/// The definition with the channel at `pos` taken out of `mode`.
+#[wasm_bindgen]
+pub fn remove_mode_channel(definition: &str, mode: u32, pos: u32) -> Result<String, JsError> {
+    edit_json(definition, |d| {
+        klight_fixtures::remove_mode_channel(d, mode as usize, pos as usize)
+    })
+    .map_err(|e| JsError::new(&e))
+}
+
+/// The definition with the channel at `from` moved to `to` in `mode`.
+#[wasm_bindgen]
+pub fn move_mode_channel(
+    definition: &str,
+    mode: u32,
+    from: u32,
+    to: u32,
+) -> Result<String, JsError> {
+    edit_json(definition, |d| {
+        klight_fixtures::move_mode_channel(d, mode as usize, from as usize, to as usize)
+    })
+    .map_err(|e| JsError::new(&e))
 }
 
 #[cfg(test)]
@@ -1257,6 +1434,51 @@ mod tests {
         let held = r#"{"bpm":120,"source":"Tap","freewheel":false,"beats_per_bar":4,"sync":"Link","held":true}"#;
         assert_eq!(sync_state_json(held), Ok(r#""Suspended""#.to_owned()));
         assert!(sync_state_json("{").is_err());
+    }
+
+    #[test]
+    fn widget_sandbox_item_json_shape() {
+        use klight_model::vc::{ButtonAction, SliderMode, Widget, WidgetProps};
+        let widget = |id: u32, kind: WidgetKind, function: Option<u32>| {
+            to_json(&Widget {
+                id: WidgetId(id),
+                kind,
+                props: WidgetProps::default(),
+                function: function.map(FunctionId),
+                children: Vec::new(),
+            })
+        };
+        let fader = widget(
+            4,
+            WidgetKind::Slider {
+                mode: SliderMode::Channel,
+            },
+            None,
+        );
+        assert_eq!(
+            widget_sandbox_item_json(&fader),
+            Ok(Some(r#"{"type":"fader","widget":4}"#.into()))
+        );
+        let toggle = widget(
+            5,
+            WidgetKind::Button {
+                action: ButtonAction::Toggle,
+            },
+            Some(7),
+        );
+        assert_eq!(
+            widget_sandbox_item_json(&toggle),
+            Ok(Some(r#"{"type":"function","id":7}"#.into()))
+        );
+        let blackout = widget(
+            6,
+            WidgetKind::Button {
+                action: ButtonAction::Blackout,
+            },
+            None,
+        );
+        assert_eq!(widget_sandbox_item_json(&blackout), Ok(None));
+        assert!(widget_sandbox_item_json("{").is_err());
     }
 
     #[test]
@@ -1483,6 +1705,27 @@ mod tests {
             serde_json::from_str(&show.remove_covered_values_of(scene).unwrap()).unwrap();
         assert_eq!(kept.values.len(), 1);
         assert!(show.covered_values_of("{").is_err());
+    }
+
+    #[test]
+    fn fixture_editor_helpers() {
+        let def = klight_fixtures::parse_qxf(include_str!("../../../fixtures/Generic-RGB-Par.qxf"))
+            .unwrap();
+        let json = to_json(&def);
+        assert_eq!(check_definition_json(&json).unwrap(), "[]");
+        assert!(check_definition_json("{").is_err());
+        let edited = add_fine_channel_json(&json, 0, 0).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&edited).unwrap();
+        assert_eq!(v["channel"], def.channels.len());
+        assert!(add_fine_channel_json(&json, 99, -1).is_err());
+        let heads = repeat_channels_as_heads_json(&json, 0, "[0]", 3).unwrap();
+        let back: klight_model::FixtureDefinition = serde_json::from_str(&heads).unwrap();
+        assert_eq!(back.modes[0].heads.len(), 3);
+        assert!(repeat_channels_as_heads_json(&json, 9, "[0]", 3).is_err());
+        assert_eq!(
+            user_definition_id("Chauvet", "Par 64").as_deref(),
+            Some("chauvet-par-64")
+        );
     }
 
     #[test]

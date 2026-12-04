@@ -67,13 +67,24 @@ impl DriverFactory for SystemFactory {
             }
             #[cfg(feature = "serial")]
             OutputKind::EnttecPro | OutputKind::OpenDmx => {
+                // Checked before the port is looked up, so a bad setting is
+                // reported as such, and only for the kind it belongs to.
+                a.check().map_err(DriverError::Config)?;
                 let port = crate::discovery::resolve_port(a)?;
                 Ok(match a.kind {
                     OutputKind::EnttecPro => Box::new(crate::enttec::EnttecPro::new(
                         &port,
                         a.serial_number.clone(),
                     )),
-                    _ => Box::new(crate::enttec::OpenDmx::new(&port, a.serial_number.clone())),
+                    _ => {
+                        let period_us = crate::enttec::open_dmx_period_us(a.refresh_hz)
+                            .ok_or_else(|| DriverError::Config("bad Open DMX rate".into()))?;
+                        Box::new(crate::enttec::OpenDmx::new(
+                            &port,
+                            a.serial_number.clone(),
+                            period_us,
+                        ))
+                    }
                 })
             }
             #[cfg(not(feature = "serial"))]
@@ -172,11 +183,17 @@ impl Worker {
     }
 }
 
+/// Run first on the thread of an output whose timing the computer makes
+/// (Open DMX), e.g. to raise its priority (SPEC §9.2); OS calls stay out of
+/// this crate.
+pub type RealtimeHook = Arc<dyn Fn(UniverseId) + Send + Sync>;
+
 pub struct DeviceManager {
     factory: Arc<dyn DriverFactory>,
     shared: Arc<EngineShared>,
     config: ManagerConfig,
     workers: BTreeMap<UniverseId, Worker>,
+    realtime: Option<RealtimeHook>,
 }
 
 impl DeviceManager {
@@ -190,7 +207,14 @@ impl DeviceManager {
             shared,
             config,
             workers: BTreeMap::new(),
+            realtime: None,
         }
+    }
+
+    /// Sets what runs first on the thread of an Open DMX output.
+    pub fn with_realtime_hook(mut self, hook: RealtimeHook) -> Self {
+        self.realtime = Some(hook);
+        self
     }
 
     /// Starts/stops workers so that every universe with an output
@@ -247,9 +271,21 @@ impl DeviceManager {
             stop: stop.clone(),
             status: status.clone(),
         };
+        // Only Open DMX: the computer makes its break, MAB and frame timing.
+        let realtime = self
+            .realtime
+            .clone()
+            .filter(|_| assignment.kind == OutputKind::OpenDmx);
         let handle = std::thread::Builder::new()
             .name(format!("klight-out-{}", universe.0))
-            .spawn(move || ctx.run())?;
+            .spawn(move || {
+                if let Some(hook) = realtime {
+                    if catch_unwind(AssertUnwindSafe(|| hook(universe))).is_err() {
+                        tracing::error!(universe = universe.0, "output start hook panicked");
+                    }
+                }
+                ctx.run()
+            })?;
         Ok(Worker {
             assignment,
             stop,

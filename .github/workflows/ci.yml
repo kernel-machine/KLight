@@ -112,8 +112,9 @@ jobs:
               echo "::error::the soak did not catch: $fault"; exit 1
             fi
           done
+      # With a sandbox open and in use (SPEC §8.5).
       - name: Soak (30 min on PRs, 24 h nightly)
-        run: cargo run -p klight-sim --release --bin klight-soak -- --minutes ${{ github.event_name == 'schedule' && '1440' || '30' }}
+        run: cargo run -p klight-sim --release --bin klight-soak -- --sandbox --minutes ${{ github.event_name == 'schedule' && '1440' || '30' }}
         timeout-minutes: 1500
 
   fuzz:

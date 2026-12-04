@@ -15,6 +15,7 @@ pub mod overrides;
 pub mod palette;
 pub mod patch;
 pub mod runtime;
+pub mod sandbox;
 pub mod show;
 pub mod stage;
 pub mod tree;
@@ -27,8 +28,9 @@ pub use command::{
     ControlKey, OperatingMode,
 };
 pub use fixture_def::{
-    Attribute, Capability, CapabilityKind, ChannelByte, ChannelDef, FixtureDefinition, FixtureKind,
-    HeadDef, ModeDef, Physical, Rgb8,
+    Attribute, Capability, CapabilityKind, CapabilityPreset, ChannelByte, ChannelDef,
+    DefinitionIssue, FixtureDefinition, FixtureKind, HeadDef, IssueSeverity, ModeDef, Physical,
+    Rgb8,
 };
 pub use function::{
     ChannelRef, Chaser, ChaserStep, Collection, Cue, CueFollow, CueList, Function,
@@ -49,5 +51,6 @@ pub use runtime::{
     ActiveFunction, AreaFocus, BeatFlash, ChannelFader, ChannelOverride, ProgrammerEntry,
     RuntimeSnapshot, RuntimeState, SyncSource, SyncState, TempoSource, TempoStatus, MIN_FOCUS_ZOOM,
 };
+pub use sandbox::{SandboxItem, SandboxLog};
 pub use show::{Show, ShowSettings, SCHEMA_VERSION};
 pub use stage::{Mount, StageError, StageLayout, StagePlacement};

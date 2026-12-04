@@ -1,8 +1,9 @@
 // Reactive bridge between the engine client and Svelte components.
 
-import { EngineClient, defaultUrl, CommandFailed, type ClientState, type SocketLike } from './client';
+import { EngineClient, defaultUrl, describeError, CommandFailed, type ClientState, type SocketLike } from './client';
 import type { Command } from './protocol';
 import { setBeatAnchor } from './beat';
+import { sandboxView, type SandboxView } from './sandbox';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 
@@ -25,6 +26,11 @@ class AppState {
   mapMode = $state(false);
   /** The widget a pending MIDI learn is for, if any. */
   learningWidget = $state<number | null>(null);
+
+  /** The sandbox, as this client sees it (SPEC §8.5). */
+  get sandbox(): SandboxView {
+    return sandboxView(this.s.status, this.s.clientId);
+  }
 }
 
 export const app = new AppState();
@@ -43,6 +49,9 @@ client.subscribe((s) => {
     setBeatAnchor(tempo ? { beat: s.status.beat, at: performance.now(), bpm: tempo.bpm, beatsPerBar: tempo.beats_per_bar } : null);
   }
 });
+
+// Errors no request is waiting for (a refused sandbox request, a malformed message).
+client.onProblem = (e) => notify(describeError(e), 'error');
 
 let noticeId = 0;
 export function notify(text: string, kind: 'error' | 'warning' | 'info' = 'info') {

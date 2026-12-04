@@ -479,6 +479,23 @@ pub enum Command {
         #[serde(default)]
         pin: Option<String>,
     },
+    /// The host tells the live engine that a sandbox is open (SPEC §8.5):
+    /// Design mode cannot be entered until it closes. Internal source only.
+    SetSandboxOpen {
+        open: bool,
+    },
+    /// Replays the edits made in a sandbox on the live show as one undo
+    /// step, all or nothing, through the normal validation (SPEC §8.5).
+    /// Allowed in Show mode; internal source only.
+    CommitSandbox {
+        commands: Vec<Command>,
+    },
+    /// In a sandbox: a detached item (all of them with `None`) takes at once
+    /// the state it has on the live and follows the live again (SPEC §8.5).
+    /// Refused by the live engine.
+    SandboxFollowLive {
+        item: Option<crate::sandbox::SandboxItem>,
+    },
 }
 
 impl Command {
@@ -533,7 +550,12 @@ impl Command {
         !self.is_edit()
             && !matches!(
                 self,
-                Command::SetMode { .. } | Command::SetPreview { .. } | Command::ClearPreview
+                Command::SetMode { .. }
+                    | Command::SetPreview { .. }
+                    | Command::ClearPreview
+                    | Command::SetSandboxOpen { .. }
+                    | Command::CommitSandbox { .. }
+                    | Command::SandboxFollowLive { .. }
             )
     }
 }
@@ -573,6 +595,18 @@ pub enum CommandError {
     NothingToUndo,
     #[error("command queue is full")]
     QueueFull,
+    /// A sandbox is open: the live show stays in Show mode (SPEC §8.5).
+    #[error("a sandbox is open: Design mode is not available")]
+    SandboxOpen,
+    /// What is playing on stage cannot be edited in the sandbox.
+    #[error("{what} is playing on the lights: it is read-only in the sandbox")]
+    SandboxReadOnly { what: String },
+    /// A command that has no place in the sandbox (patch, clock, mode...).
+    #[error("not available in the sandbox: {what}")]
+    SandboxUnavailable { what: String },
+    /// The commit would change what is playing on stage now.
+    #[error("the sandbox changes what is playing on stage: {}", functions.join(", "))]
+    SandboxBlocked { functions: Vec<String> },
 }
 
 impl CommandError {

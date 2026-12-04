@@ -703,11 +703,13 @@ dependencies = [
  "crossbeam-channel",
  "futures-util",
  "klight-engine-core",
+ "klight-fixtures",
  "klight-model",
  "klight-persist",
  "proptest",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
  "tokio-tungstenite 0.27.0",
@@ -720,6 +722,7 @@ dependencies = [
 name = "klight-engine"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "crossbeam-channel",
  "klight-api",
  "klight-engine-core",
@@ -728,7 +731,9 @@ dependencies = [
  "klight-io",
  "klight-model",
  "klight-persist",
+ "klight-sim",
  "serde_json",
+ "tempfile",
  "thread-priority",
  "tokio",
  "tracing",
@@ -757,6 +762,8 @@ dependencies = [
  "klight-model",
  "proptest",
  "quick-xml",
+ "serde",
+ "serde_json",
  "thiserror",
 ]
 
@@ -834,6 +841,7 @@ dependencies = [
  "crossbeam-channel",
  "klight-engine-core",
  "klight-fixtures",
+ "klight-input",
  "klight-io",
  "klight-model",
  "klight-persist",

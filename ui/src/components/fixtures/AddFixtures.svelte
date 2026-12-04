@@ -4,6 +4,8 @@
   import { conflictsWith, defKey, nextFreeAddress, nextId } from '../../lib/show';
   import type { FixtureDefinition, LibraryEntry, PatchedFixture } from '../../lib/protocol';
   import ChannelIcon from '../ChannelIcon.svelte';
+  import FixtureEditor from './FixtureEditor.svelte';
+  import { sourceLabel } from '../../lib/fixtureEditor';
 
   let { defaultUniverse }: { defaultUniverse: number } = $props();
   const show = $derived(app.s.show!);
@@ -22,12 +24,21 @@
   $effect(() => {
     universe = defaultUniverse;
   });
-  $effect(() => {
+  function reloadLibrary() {
     fetch('/api/library')
       .then((r) => (r.ok ? r.json() : []))
       .then((l: LibraryEntry[]) => (library = l))
       .catch(() => (library = []));
-  });
+  }
+  $effect(reloadLibrary);
+
+  // The fixture editor (SPEC §13.1): a new definition, or a copy of the selected one.
+  let editing = $state<{ start: FixtureDefinition | null } | null>(null);
+  async function editCopy() {
+    const d = await fullDefinition(modelKey);
+    if (d) editing = { start: d };
+    else notify(`Definition ${modelKey} not available`, 'error');
+  }
 
   function entryOf(d: FixtureDefinition): LibraryEntry {
     return {
@@ -36,6 +47,7 @@
       model: d.model,
       kind: d.kind,
       modes: d.modes.map((m) => ({ name: m.name, channels: m.channels.length, heads: Math.max(1, m.heads.length) })),
+      source: library.find((e) => e.key === defKey(d))?.source ?? 'builtin',
     };
   }
   const entries = $derived.by(() => {
@@ -156,6 +168,10 @@
 
 <section class="panel col">
   <h2>Add fixtures</h2>
+  <div class="row">
+    <button onclick={() => (editing = { start: null })}>New fixture…</button>
+    <button disabled={!entry} onclick={editCopy}>Edit a copy…</button>
+  </div>
   <input placeholder="Search manufacturer or model…" bind:value={search} />
   <div class="pickers">
     <label class="col">
@@ -167,14 +183,14 @@
     <label class="col">
       <span class="muted">Model</span>
       <select size="8" bind:value={modelKey} aria-label="Model">
-        {#each models as e (e.key)}<option value={e.key}>{e.model}</option>{/each}
+        {#each models as e (e.key)}<option value={e.key}>{e.model}{e.source === 'user' ? ` (${sourceLabel(e.source)})` : ''}</option>{/each}
       </select>
     </label>
   </div>
   {#if entry}
     <div class="row">
       <label>Mode <select bind:value={modeName}>{#each entry.modes as m (m.name)}<option value={m.name}>{m.name} ({m.channels} ch)</option>{/each}</select></label>
-      <span class="muted">{entry.kind}{mode && mode.heads > 1 ? ` · ${mode.heads} heads` : ''}</span>
+      <span class="muted">{entry.kind} · {sourceLabel(entry.source)}{mode && mode.heads > 1 ? ` · ${mode.heads} heads` : ''}</span>
     </div>
     <div class="channels" aria-label="Mode channels">
       {#if modeDef && selectedDef}
@@ -215,6 +231,10 @@
     <span class="muted">{entries.length ? 'Pick a manufacturer and a model' : 'No fixture library found (put .qxf files in fixtures/)'}</span>
   {/if}
 </section>
+
+{#if editing}
+  <FixtureEditor start={editing.start} onclose={() => (editing = null)} onsaved={reloadLibrary} />
+{/if}
 
 <style>
   .channels { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }

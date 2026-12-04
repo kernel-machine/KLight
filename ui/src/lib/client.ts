@@ -19,6 +19,10 @@ export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
 export interface ClientState {
   connection: ConnectionState;
   permission: Permission | null;
+  /** This client's id (the sandbox names its owner by it). */
+  clientId: number | null;
+  /** Show the stage in the visualizers even with a sandbox open (SPEC §8.5). */
+  liveView: boolean;
   show: Show | null;
   runtime: RuntimeSnapshot | null;
   status: SystemStatus | null;
@@ -65,12 +69,24 @@ export function describeError(e: ApiError): string {
           return 'Show mode: structural edits are locked';
         case 'bad_pin':
           return 'Wrong PIN';
+        case 'sandbox_open':
+          return 'A sandbox is open: Design mode is not available';
+        case 'sandbox_read_only':
+          return `${c.what} is playing on the lights: it is read-only in the sandbox`;
+        case 'sandbox_unavailable':
+          return `Not available in the sandbox: ${c.what}`;
+        case 'sandbox_blocked':
+          return `The sandbox changes what is playing on stage: ${c.functions.join(', ')}. Stop it on the live, then commit.`;
         default:
           return c.type.replace(/_/g, ' ');
       }
     }
     case 'malformed':
       return `Malformed message: ${e.reason}`;
+    case 'sandbox':
+      return `Sandbox: ${e.reason}`;
+    case 'forbidden':
+      return 'Not permitted for this client';
     default:
       return e.kind;
   }
@@ -100,6 +116,8 @@ export class EngineClient {
   state: ClientState = {
     connection: 'disconnected',
     permission: null,
+    clientId: null,
+    liveView: false,
     show: null,
     runtime: null,
     status: null,
@@ -119,6 +137,8 @@ export class EngineClient {
   private awaitingShow: Array<{ seq: number; resolve: () => void }> = [];
   private retryMs = 250;
   private closed = false;
+  /** Told of the errors no request is waiting for. */
+  onProblem: ((e: ApiError) => void) | null = null;
   private dmxSubscription: number[] = [];
   private dmxWatchers = new Map<number, number>();
   /** The rate each watcher asked for (null: every frame). */
@@ -221,7 +241,9 @@ export class EngineClient {
     if (msg.type === 'welcome') {
       this.state.connection = 'connected';
       this.state.permission = msg.permission;
+      this.state.clientId = msg.client;
       if (this.dmxSubscription.length) this.sendDmxSubscription();
+      if (this.followingSandbox) this.raw({ type: 'follow_sandbox', follow: true });
       this.emit();
       return;
     }
@@ -270,6 +292,8 @@ export class EngineClient {
           const p = this.pending.get(msg.id);
           this.pending.delete(msg.id);
           p?.reject(new CommandFailed(msg.error));
+        } else {
+          this.onProblem?.(msg.error);
         }
         return;
       }
@@ -354,7 +378,78 @@ export class EngineClient {
     const rates = [...this.dmxRates];
     const limited = rates.length > 0 && rates.every((r) => r.hz !== null);
     const max_rate_hz = limited ? Math.max(...rates.map((r) => r.hz as number)) : null;
-    this.raw({ type: 'subscribe_dmx', universes: this.dmxSubscription, max_rate_hz });
+    this.raw({ type: 'subscribe_dmx', universes: this.dmxSubscription, max_rate_hz, live: this.state.liveView });
+  }
+
+  /**
+   * Chooses what the visualizers show while this client has a sandbox open:
+   * the sandbox (default) or what goes on stage (SPEC §8.5).
+   */
+  setLiveView(live: boolean) {
+    if (this.state.liveView === live) return;
+    this.state.liveView = live;
+    if (this.dmxSubscription.length) this.sendDmxSubscription();
+    this.emit();
+  }
+
+  private followingSandbox = false;
+
+  /**
+   * For a viewer of its own (the monitor window of the desktop app): see the
+   * sandbox of whoever has one open, as that client does (SPEC §8.5). Kept
+   * across reconnections.
+   */
+  followSandbox(follow = true) {
+    this.followingSandbox = follow;
+    // Before the welcome the socket may still be connecting, and a browser
+    // WebSocket throws on `send` then: the welcome sends it.
+    if (this.state.connection === 'connected') this.raw({ type: 'follow_sandbox', follow });
+  }
+
+  /** A request about the sandbox, answered by an `ack` or an `error` (SPEC §8.5). */
+  private request(make: (id: number) => ClientMessage): Promise<void> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      if (!this.socket || this.state.connection !== 'connected') {
+        reject(new CommandFailed({ kind: 'busy' }));
+        return;
+      }
+      this.pending.set(id, { resolve: () => resolve(), reject });
+      this.raw(make(id));
+    });
+  }
+
+  /** Opens the sandbox; the PIN is needed from a remote client when the show has one. */
+  sandboxEnter(pin: string | null = null): Promise<void> {
+    return this.request((id) => ({ type: 'sandbox_enter', pin, id }));
+  }
+
+  /** Hands the sandbox over to the live as one undo step; refused, naming them, while a changed function plays. */
+  sandboxCommit(): Promise<void> {
+    return this.request((id) => ({ type: 'sandbox_commit', id }));
+  }
+
+  sandboxDiscard(): Promise<void> {
+    return this.request((id) => ({ type: 'sandbox_discard', id }));
+  }
+
+  /** Takes over a sandbox whose owner went away (a reloaded page). */
+  sandboxTakeOver(): Promise<void> {
+    return this.request((id) => ({ type: 'sandbox_take_over', id }));
+  }
+
+  /** Reopens the sandbox that was open when the engine stopped. */
+  sandboxRestore(): Promise<void> {
+    return this.request((id) => ({ type: 'sandbox_restore', id }));
+  }
+
+  sandboxDismissRestore() {
+    this.raw({ type: 'sandbox_dismiss_restore' });
+  }
+
+  /** The learn was confirmed or cancelled: a control the sandbox held back is let go (SPEC §8.5). */
+  learnEnd() {
+    this.raw({ type: 'midi_learn_end' });
   }
 
   /**
