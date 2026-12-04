@@ -37,6 +37,19 @@ export function pick(picked: ReadonlySet<number>, order: readonly number[], anch
 }
 
 /**
+ * The picked functions the tree shows, in its order: rows hidden in a
+ * collapsed folder or type are not deleted or moved out of sight.
+ */
+export function shownPicks(picks: ReadonlySet<number>, order: readonly number[]): number[] {
+  return order.filter((id) => picks.has(id));
+}
+
+/** Whether moving these functions into `folder` changes anything (else no undo step is spent). */
+export function movesSomething(functions: readonly { folder: number | null }[], folder: number | null): boolean {
+  return functions.some((f) => (f.folder ?? null) !== folder);
+}
+
+/**
  * The folders the picked functions can all move into: those of their type,
  * when they are all of one type (a folder holds one type only).
  */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { folderPath, moveTargets, pick, pickMode } from './fxSelection';
+import { folderPath, movesSomething, moveTargets, pick, pickMode, shownPicks } from './fxSelection';
 import type { FunctionFolder } from './protocol';
 
 const ORDER = [10, 11, 12, 20, 21];
@@ -39,6 +39,13 @@ describe('picking functions in the FX tree', () => {
     expect([...pick(new Set(), ORDER, null, 12, 'range')]).toEqual([12]);
     expect([...pick(new Set([99]), ORDER, 99, 12, 'range')]).toEqual([12]);
   });
+
+  // Review of #67: rows picked and then hidden in a collapsed folder were
+  // still deleted or moved by the bar, out of sight.
+  it('acts only on the picked rows the tree shows, in its order', () => {
+    expect(shownPicks(new Set([21, 10, 99]), ORDER)).toEqual([10, 21]);
+    expect(shownPicks(new Set([99]), ORDER)).toEqual([]);
+  });
 });
 
 describe('where picked functions can move', () => {
@@ -52,6 +59,16 @@ describe('where picked functions can move', () => {
   it('into no folder when they are of several types', () => {
     expect(moveTargets(folders, ['scene', 'chaser'])).toEqual([]);
     expect(moveTargets(folders, [])).toEqual([]);
+  });
+
+  // Review of #67: dropping picked functions where they already are took an
+  // undo step that changed nothing.
+  it('only when one of them is elsewhere', () => {
+    const at = (...folders: (number | null)[]) => folders.map((folder) => ({ folder }));
+    expect(movesSomething(at(1, 1), 1)).toBe(false);
+    expect(movesSomething(at(null, null), null)).toBe(false);
+    expect(movesSomething(at(1, null), 1)).toBe(true);
+    expect(movesSomething(at(1), null)).toBe(true);
   });
 
   it('names a folder with its parents', () => {

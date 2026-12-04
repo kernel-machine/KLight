@@ -440,8 +440,9 @@ consoles (grandMA, MagicQ), with a simple interface.
   lights up (can be enabled per cue list and per cue).
 - In the FX screen functions are listed by type, each type with its own
   nestable folders; a folder holds one type only. Several functions can be
-  **picked together** (Ctrl/⌘-click adds one, Shift-click a range of the rows
-  shown) and deleted (`RemoveFunctions`) or moved into a folder of their type
+  **picked together** (Ctrl/⌘-click or Space adds one, Shift-click or
+  Shift+Space a range of the rows shown; rows hidden in a collapsed folder
+  are left out) and deleted (`RemoveFunctions`) or moved into a folder of their type
   or to the top level (`MoveFunctions`) at once: one undo step, and nothing
   changes if one of them cannot go. In a sandbox the functions playing on the
   live are read-only here too (§8.5).

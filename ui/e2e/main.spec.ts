@@ -457,6 +457,23 @@ test('several functions are picked together, moved into a folder and deleted', a
   await expect(folder).toContainText('2');
   await expect(row('B')).toHaveAttribute('style', /--depth: ?1/);
 
+  // Review of #67: a collapsed folder hides its picked rows from the bar too,
+  // so nothing is deleted or moved out of sight.
+  // A and C are in the folder, B is not.
+  await row('B').click({ modifiers: ['ControlOrMeta'] });
+  await expect(bar).toContainText('3 selected');
+  await folder.locator('.caret').click();
+  await expect(bar).toHaveCount(0);
+  await folder.locator('.caret').click();
+  await expect(bar).toContainText('3 selected');
+
+  // From the keyboard Space takes a row back or picks it again.
+  await row('B').press('Space');
+  await expect(bar).toContainText('2 selected');
+  await expect(row('B')).toHaveAttribute('aria-selected', 'false');
+  await row('B').press('Space');
+  await expect(bar).toContainText('3 selected');
+
   // Esc goes back to one; Delete asks once, for all of them.
   await row('A').press('Escape');
   await expect(bar).toHaveCount(0);

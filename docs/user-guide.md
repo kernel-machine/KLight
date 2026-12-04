@@ -22,7 +22,8 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   attribute), chasers (times in ms or beats), cue lists with GO/Back/Pause and
   *move in black*, movement effects and matrix effects, palettes.
   In the list, Ctrl-click (⌘-click on a Mac) picks more functions and
-  Shift-click picks every row between: the bar above the list then moves them
+  Shift-click picks every row between (from the keyboard: Space and
+  Shift+Space; rows of a closed folder are left out): the bar above the list then moves them
   all into a folder (*Move to…*, or *Top level*) or deletes them after asking
   once. Dragging one of them takes the others along. A folder holds one type
   of function, so only functions of one type can go into a folder together.
