@@ -1043,6 +1043,10 @@ mappings as in Design mode, and sees the result only in the visualizers.
 - **Visualizers** (2D, 3D, channel monitor) show the sandbox by default, with
   a per-client switch to **Live** to see what goes on stage. The status bar
   shows *Sandbox* in place of Design/Show.
+  The monitor as a window of its own (desktop app) is a client of its own,
+  so it **follows** the sandbox of whoever has one open (`follow_sandbox`):
+  it is given that sandbox's snapshots and frames, shows the same
+  Sandbox/Live switch, and never edits it.
 - **Persistence**: the sandbox command log is saved in its own file (atomic
   writes, §12), never in the show file. After a crash or a restart the live is
   restored as usual, in Show mode, and the UI offers to reopen the sandbox by
@@ -1424,6 +1428,11 @@ Always visible:
 - **Sync** (§8.4), below *Tap* in the same bar: shown while an external tempo
   source is chosen, enabled while it is suspended.
 - **DMX monitor** (channels per universe) that can be opened from any screen.
+  In the desktop app it opens in a window of its own (to move to a second
+  screen), with an **Always on top** switch that keeps it above every other
+  window; in a browser it is the floating panel. The shell gives the UI
+  nothing else: two commands (open the monitor window, keep it on top),
+  reachable only from the local engine's address.
 
 The scene editor is laid out in the order of the work: a header (name; a
 **test** group with Start/Stop and the live preview; the rarely used actions —

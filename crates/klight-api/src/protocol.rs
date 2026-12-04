@@ -113,6 +113,12 @@ pub enum ClientMessage {
         #[serde(default)]
         live: bool,
     },
+    /// A viewer of its own (the monitor window of the desktop app) asks to
+    /// see the sandbox of whoever has one open, as that client does (SPEC
+    /// §8.5): its snapshots and frames are the sandbox's. It never edits it.
+    FollowSandbox {
+        follow: bool,
+    },
     /// Remote MIDI bridge: raw bytes received by a controller on the client.
     MidiIn {
         device: String,

@@ -13,7 +13,7 @@ max_rate_hz: number | null,
  * Show what goes on stage even while this client has a sandbox
  * open (SPEC §8.5): by default the sandbox is what it sees.
  */
-live: boolean, } | { "type": "midi_in", device: string, bytes: Array<number>, } | { "type": "key_in", 
+live: boolean, } | { "type": "follow_sandbox", follow: boolean, } | { "type": "midi_in", device: string, bytes: Array<number>, } | { "type": "key_in", 
 /**
  * The physical key (`KeyboardEvent.code`).
  */

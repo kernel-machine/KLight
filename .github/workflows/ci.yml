@@ -32,6 +32,8 @@ jobs:
         shell: bash
         run: sh scripts/update-qlcplus-fixtures.sh
       - run: cargo fmt --all --check
+      # The desktop shell is outside the workspace: `--all` does not see it.
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
