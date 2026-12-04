@@ -357,6 +357,8 @@
 </Dialog>
 
 <style>
+  /* The tab bar must never shrink away (it has overflow: hidden) and stays in view while the body scrolls. */
+  :global(.fx-seg[role='tablist']) { flex: none; position: sticky; top: -14px; z-index: 1; background: var(--panel); }
   .section { margin-top: 12px; }
   .two { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 12px; }
   /* flex: none keeps the dialog body (not the list) in charge of shrinking and scrolling. */
