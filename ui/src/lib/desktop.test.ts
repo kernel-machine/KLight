@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { inDesktop, isMonitorWindow, openMonitorWindow, pickSavePath, setMonitorAlwaysOnTop } from './desktop';
+import { inDesktop, isMonitorWindow, onShowRequested, openMonitorWindow, pickSavePath, setMonitorAlwaysOnTop, takePendingShow } from './desktop';
 
 type Internals = { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> };
 // The tests run in Node: the page's `window` is stubbed.
@@ -57,5 +57,31 @@ describe('desktop shell bridge', () => {
     expect(isMonitorWindow('/monitor/')).toBe(true);
     expect(isMonitorWindow('/')).toBe(false);
     expect(isMonitorWindow('/monitors')).toBe(false);
+  });
+});
+
+describe('show files opened with the app', () => {
+  it('takes the pending show from the shell, and nothing in a browser', async () => {
+    shell();
+    expect(await takePendingShow()).toBeNull();
+    const invoke = vi.fn().mockResolvedValueOnce('/shows/a.klight').mockResolvedValueOnce(null);
+    shell({ invoke });
+    expect(await takePendingShow()).toBe('/shows/a.klight');
+    expect(await takePendingShow()).toBeNull();
+    expect(invoke).toHaveBeenCalledWith('take_pending_show');
+  });
+
+  it('hands over the show given at launch and the ones opened later', async () => {
+    const invoke = vi.fn().mockResolvedValueOnce('/shows/a.klight').mockResolvedValueOnce('/shows/b.klight').mockResolvedValue(null);
+    const win: Record<string, unknown> = { __TAURI_INTERNALS__: { invoke } };
+    vi.stubGlobal('window', win);
+    const got: string[] = [];
+    const stop = onShowRequested((p) => got.push(p));
+    await vi.waitFor(() => expect(got).toEqual(['/shows/a.klight']));
+    // The shell calls this when a file is opened while the app runs.
+    (win.__klightShowRequested as () => void)();
+    await vi.waitFor(() => expect(got).toEqual(['/shows/a.klight', '/shows/b.klight']));
+    stop();
+    expect(win.__klightShowRequested).toBeUndefined();
   });
 });

@@ -3,6 +3,8 @@
   import { enterDesignMode } from '../lib/designMode';
   import { isLocalClient } from '../lib/localClient';
   import { pickSavePath } from '../lib/desktop';
+  import { importedShowName, showFileName } from '../lib/showFile';
+  import { untrack } from 'svelte';
   import { askConfirm, askText } from '../lib/dialogs.svelte';
   import Dialog from './Dialog.svelte';
   import type { Show } from '../lib/protocol/Show';
@@ -21,7 +23,11 @@
     recovered_from: { backup_path: string; modified_ms: number | null; reason: string } | null;
   };
 
-  let { onclose }: { onclose: () => void } = $props();
+  /**
+   * `open`: a show to switch to (a file opened with the app). A new object is
+   * a new request, also for the same path or while the dialog is already open.
+   */
+  let { onclose, open }: { onclose: () => void; open?: { path: string } } = $props();
   let path = $state(app.s.status?.show_path ?? '');
   let backups = $state<Backup[]>([]);
   let busy = $state(false);
@@ -120,10 +126,25 @@
     }
   }
 
-  async function openPath(filePath = path) {
+  // A show asked for from outside (a file opened with the app): switch to it,
+  // and the dialog has nothing more to say if that worked. If it did not
+  // (refused, cancelled, unreadable) the dialog stays open with the path.
+  $effect(() => {
+    const asked = open;
+    if (!asked) return;
+    untrack(() => {
+      path = asked.path;
+      void openPath(asked.path).then((ok) => {
+        if (ok) onclose();
+      });
+    });
+  });
+
+  /** Opens and switches to a show; `true` if the switch happened. */
+  async function openPath(filePath = path): Promise<boolean> {
     if (!filePath.trim()) {
       notify('Enter the full path to a show file.', 'error');
-      return;
+      return false;
     }
     busy = true;
     try {
@@ -131,9 +152,12 @@
       if (await loadShow(opened.path, opened.recovered_from)) {
         path = opened.path;
         await refreshBackups();
+        return true;
       }
+      return false;
     } catch (error) {
       notify(String(error), 'error');
+      return false;
     } finally {
       busy = false;
     }
@@ -155,8 +179,7 @@
   async function createShow() {
     const name = (await askText('New show', { label: 'Name for the new show', value: 'New show' }))?.trim();
     if (!name) return;
-    const safeName = name.replace(/[\\/:*?"<>|]/g, '_');
-    const filePath = (await choosePath('Create new show', siblingPath(`${safeName}.klight.json`)))?.path;
+    const filePath = (await choosePath('Create new show', siblingPath(showFileName(name))))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
@@ -215,7 +238,7 @@
     const url = URL.createObjectURL(data);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${show.name.replace(/[\\/:*?"<>|]/g, '_')}.klight.json`;
+    anchor.download = showFileName(show.name);
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -225,7 +248,7 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    const filePath = (await choosePath('Save imported show as', siblingPath(file.name.replace(/\.klight\.json$|\.json$/i, '.klight.json'))))?.path;
+    const filePath = (await choosePath('Save imported show as', siblingPath(importedShowName(file.name))))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
@@ -256,7 +279,7 @@
   }
 
   async function restoreCopy(backup: Backup) {
-    const filePath = (await choosePath('Save restored copy as', siblingPath(`restored-${backup.id}.klight.json`)))?.path;
+    const filePath = (await choosePath('Save restored copy as', siblingPath(showFileName(`restored-${backup.id}`))))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
@@ -289,7 +312,7 @@
     {#if localClient}
       <label for="open-path">Open show by full path</label>
       <div class="row">
-        <input id="open-path" bind:value={path} placeholder="/path/to/event.klight.json" />
+        <input id="open-path" bind:value={path} placeholder="/path/to/event.klight" />
         <button disabled={busy} onclick={() => openPath()}>Open</button>
       </div>
       <div class="row actions">

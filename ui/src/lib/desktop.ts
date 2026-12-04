@@ -1,7 +1,7 @@
 // The desktop shell (Tauri) is optional: the same UI runs in any browser.
-// The shell exposes three commands to this page (`src-tauri/build.rs`,
-// `src-tauri/capabilities/default.json`): two about the monitor window and the
-// system "save as" dialog.
+// The shell exposes four commands to this page (`src-tauri/build.rs`,
+// `src-tauri/capabilities/default.json`): two about the monitor window, the
+// system "save as" dialog, and the show the app was asked to open.
 // Nothing else of Tauri is used, so there is no npm dependency on it.
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -70,4 +70,39 @@ export const MONITOR_PATH = '/monitor';
 /** True when the page was opened as the monitor window. */
 export function isMonitorWindow(pathname: string): boolean {
   return pathname.replace(/\/+$/, '') === MONITOR_PATH;
+}
+
+/**
+ * The show file the app was asked to open (a `.klight` file opened with it),
+ * once: the next call gets nothing until another is asked for.
+ */
+export async function takePendingShow(): Promise<string | null> {
+  const invoke = invoker();
+  if (!invoke) return null;
+  try {
+    const path = await invoke('take_pending_show');
+    return typeof path === 'string' && path ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Calls `handler` with each show file the app is asked to open: one given at
+ * launch, and the ones opened while it runs (the shell tells the page through
+ * `window.__klightShowRequested`). Returns the function that stops listening.
+ */
+export function onShowRequested(handler: (path: string) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const target = window as unknown as { __klightShowRequested?: () => void };
+  const ask = () => {
+    void takePendingShow().then((path) => {
+      if (path) handler(path);
+    });
+  };
+  target.__klightShowRequested = ask;
+  ask();
+  return () => {
+    if (target.__klightShowRequested === ask) delete target.__klightShowRequested;
+  };
 }
