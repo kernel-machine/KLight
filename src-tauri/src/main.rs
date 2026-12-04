@@ -160,6 +160,32 @@ async fn pick_save_path(
         .map(|f| f.path().to_string_lossy().into_owned()))
 }
 
+/// Shows the operating system's "open" dialog for a show file and returns the
+/// chosen path, or `None` if the user cancelled. `default_path` (a file path)
+/// pre-selects the folder it is in.
+#[tauri::command]
+async fn pick_open_path(
+    app: tauri::AppHandle,
+    default_path: Option<String>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title(title.as_deref().unwrap_or("Open show"))
+        .add_filter("KLight show", &[show_file::SHOW_EXTENSION, "json"]);
+    if let Some(main) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&main);
+    }
+    if let Some(default) = default_path.filter(|p| !p.trim().is_empty()) {
+        if let Some(dir) = PathBuf::from(default).parent().filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+    }
+    Ok(dialog
+        .pick_file()
+        .await
+        .map(|f| f.path().to_string_lossy().into_owned()))
+}
+
 fn main() {
     let app = tauri::Builder::default()
         // Opening a second `.klight` file must not start a second app (they
@@ -179,6 +205,7 @@ fn main() {
             open_monitor_window,
             set_monitor_always_on_top,
             pick_save_path,
+            pick_open_path,
             take_pending_show
         ])
         // Managed before anything can ask for a show (macOS may deliver

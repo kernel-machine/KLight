@@ -28,6 +28,10 @@ pub fn engine_args(resources: &Path, data: &Path, show: &Path, logs: &Path) -> V
         args.push(flag.into());
         args.push(dir.into());
     }
+    // What the software keeps about each show (backups, runtime state) lives
+    // with the app's data, so only the show file is left in the user's folder.
+    args.push("--state-dir".into());
+    args.push(data.join("state").into());
     // The user's own fixtures and controller profiles live with the rest of their data.
     args.push("--user-fixtures".into());
     args.push(data.join("fixtures").into());

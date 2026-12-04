@@ -124,6 +124,10 @@ fn initial_show(path: &Path) -> (Show, Option<klight_api::ShowRecovery>) {
 }
 
 fn run(args: Args) -> Result<(), String> {
+    // Before any show is loaded: its backups are looked for there.
+    if let Some(dir) = &args.state_dir {
+        klight_persist::set_state_dir(dir.clone());
+    }
     let clock: Arc<dyn Clock> = Arc::new(MonotonicClock::new());
     let startup_show_path = args
         .show_pointer_source

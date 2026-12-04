@@ -2,8 +2,9 @@
   import { app, client, notify, setPref, pref } from '../lib/app.svelte';
   import { enterDesignMode } from '../lib/designMode';
   import { isLocalClient } from '../lib/localClient';
-  import { pickSavePath } from '../lib/desktop';
+  import { inDesktop, pickOpenPath, pickSavePath } from '../lib/desktop';
   import { importedShowName, showFileName } from '../lib/showFile';
+  import { saveStatus } from '../lib/saveStatus';
   import { untrack } from 'svelte';
   import { askConfirm, askText } from '../lib/dialogs.svelte';
   import Dialog from './Dialog.svelte';
@@ -35,6 +36,8 @@
 
   let recent = $state<string[]>(pref<string[]>('recent-shows', []));
   const localClient = isLocalClient();
+  const save = $derived(saveStatus(app.s.status?.last_autosave_ms, app.s.status?.autosave_error, Date.now()));
+  const desktop = inDesktop();
 
   async function request<T>(url: string, init?: RequestInit): Promise<T> {
     const response = await fetch(url, init);
@@ -176,6 +179,13 @@
     return typed ? { path: typed, native: false } : null;
   }
 
+  /** Lets the user pick the show in the system's file dialog, then opens it. */
+  async function browseAndOpen() {
+    const picked = await pickOpenPath(app.s.status?.show_path || path, 'Open show');
+    if (picked === undefined) notify('The system file dialog is not available.', 'error');
+    else if (picked) await openPath(picked);
+  }
+
   async function createShow() {
     const name = (await askText('New show', { label: 'Name for the new show', value: 'New show' }))?.trim();
     if (!name) return;
@@ -309,13 +319,23 @@
   <div class="section">
     <label for="show-path">Current file</label>
     <div class="path">{app.s.status?.show_path ?? 'Not available'}</div>
+    <div class="muted" role="status">
+      <strong>{save.tone === 'ok' ? '✓ ' : ''}{save.text}.</strong>
+      There is no Save button: KLight saves the show by itself after every change.
+    </div>
     {#if localClient}
-      <label for="open-path">Open show by full path</label>
-      <div class="row">
-        <input id="open-path" bind:value={path} placeholder="/path/to/event.klight" />
-        <button disabled={busy} onclick={() => openPath()}>Open</button>
-      </div>
+      {#if !desktop}
+        <!-- Without the desktop app there is no system file dialog: the path is typed. -->
+        <label for="open-path">Open show by full path</label>
+        <div class="row">
+          <input id="open-path" bind:value={path} placeholder="/path/to/event.klight" />
+          <button disabled={busy} onclick={() => openPath()}>Open</button>
+        </div>
+      {/if}
       <div class="row actions">
+        {#if desktop}
+          <button disabled={busy} onclick={browseAndOpen}>Open…</button>
+        {/if}
         <button disabled={busy} onclick={createShow}>New</button>
         <button disabled={busy} onclick={saveAs}>Save As</button>
         <button disabled={busy} onclick={() => fileInput?.click()}>Import file…</button>

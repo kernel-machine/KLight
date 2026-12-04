@@ -1,7 +1,7 @@
 // The desktop shell (Tauri) is optional: the same UI runs in any browser.
-// The shell exposes four commands to this page (`src-tauri/build.rs`,
+// The shell exposes five commands to this page (`src-tauri/build.rs`,
 // `src-tauri/capabilities/default.json`): two about the monitor window, the
-// system "save as" dialog, and the show the app was asked to open.
+// system "save as" and "open" dialogs, and the show the app was asked to open.
 // Nothing else of Tauri is used, so there is no npm dependency on it.
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -56,6 +56,22 @@ export async function pickSavePath(defaultPath: string, title?: string): Promise
   if (!invoke) return undefined;
   try {
     const picked = await invoke('pick_save_path', { defaultPath, title });
+    return typeof picked === 'string' && picked ? picked : null;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Opens the operating system's "open file" dialog for a show (desktop app only).
+ * Same answers as `pickSavePath`: the chosen path, `null` if the user
+ * cancelled, `undefined` when there is no native dialog.
+ */
+export async function pickOpenPath(defaultPath: string, title?: string): Promise<string | null | undefined> {
+  const invoke = invoker();
+  if (!invoke) return undefined;
+  try {
+    const picked = await invoke('pick_open_path', { defaultPath, title });
     return typeof picked === 'string' && picked ? picked : null;
   } catch {
     return undefined;

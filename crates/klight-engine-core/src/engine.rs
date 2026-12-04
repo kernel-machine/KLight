@@ -20,8 +20,9 @@ use klight_model::vc::{
 use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
     CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
-    Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
-    SyncSource, Target, TimeValue, UniverseId, ValueSource, WidgetId, UNIVERSE_SIZE,
+    Function, FunctionId, FunctionKind, GroupId, OperatingMode, Palette, PaletteId, Scene,
+    SceneValue, Show, SyncSource, Target, TimeValue, UniverseId, ValueSource, WidgetId,
+    UNIVERSE_SIZE,
 };
 use klight_model::{EffectOverride, EffectOverrides};
 
@@ -45,7 +46,7 @@ use crate::playback::{
     SceneInstance,
 };
 use crate::raw::{self, apply_raw_channels, RawChannel, RawUniverse};
-use crate::scene_edit::add_scene_members;
+use crate::scene_edit::{add_scene_members, remove_scene_member};
 use crate::shared::{EngineShared, FaderMeter, UniverseOutput};
 
 #[derive(Debug, Clone)]
@@ -1567,8 +1568,9 @@ impl Engine {
                 if s.group(id).is_none() {
                     return Err(CommandError::not_found(id));
                 }
+                // Before the group goes: its fixtures are looked up in it.
+                leave_scenes_group(s, id);
                 s.groups.retain(|g| g.id != id);
-                leave_scenes(s, |t| *t == Target::Group { id });
                 unbind(&mut s.virtual_console.widgets, &|b| {
                     matches!(*b, ChannelBinding::GroupChannel { group, .. } if group == id)
                 });
@@ -3520,10 +3522,43 @@ fn check_function(f: &Function) -> Result<(), CommandError> {
 }
 
 /// Takes the lights `gone` picks out of every scene.
+/// Takes the lights that `gone` names out of every scene, with the values that
+/// were set on them: a scene keeps nothing about a light that no longer exists.
 fn leave_scenes(show: &mut Show, gone: impl Fn(&Target) -> bool) {
     for f in &mut show.functions {
         if let FunctionKind::Scene(s) = &mut f.kind {
             s.members.retain(|m| !gone(m));
+            // A head stands for its fixture.
+            s.values.retain(|v| match v.target {
+                Target::Head { id, .. } => !gone(&Target::Fixture { id }),
+                target => !gone(&target),
+            });
+        }
+    }
+}
+
+/// Takes a group out of every scene, with the values set on it and on the
+/// fixtures that were in the scene only through it. Call it while the group is
+/// still in the show.
+fn leave_scenes_group(show: &mut Show, id: GroupId) {
+    let light = Target::Group { id };
+    let scenes: Vec<(usize, Scene)> = show
+        .functions
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| match &f.kind {
+            FunctionKind::Scene(scene) => {
+                let mut scene = remove_scene_member(show, scene, light);
+                // Values on the group even if it was not listed as a member.
+                scene.values.retain(|v| v.target != light);
+                Some((i, scene))
+            }
+            _ => None,
+        })
+        .collect();
+    for (i, scene) in scenes {
+        if let Some(f) = show.functions.get_mut(i) {
+            f.kind = FunctionKind::Scene(scene);
         }
     }
 }

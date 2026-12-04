@@ -2,7 +2,9 @@
 //!
 //! * Show files are JSON with a `schema_version` and explicit migrations.
 //! * Writes are atomic: temp file → fsync → rename → fsync of the directory.
-//! * Every save rotates the previous N versions into `<name>.backups/`.
+//! * Every save rotates the previous N versions into a `backups` folder; with a
+//!   state directory (see [`set_state_dir`]) it is kept there, one folder per
+//!   show, otherwise beside the show as `<name>.backups/`.
 //! * Loading never panics; a damaged file falls back to the newest valid backup.
 
 pub mod autosave;
@@ -11,6 +13,7 @@ pub mod migrate;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use klight_model::{RuntimeState, SandboxLog, Show};
 
@@ -120,12 +123,66 @@ fn sync_dir(dir: &Path) {
     }
 }
 
-pub fn backup_dir(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
+static STATE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Keeps what the software writes about a show besides the show file itself
+/// (its backups, runtime state and sandbox log) under `dir`, in one folder per
+/// show, instead of beside the show file. Call it once at startup, before any
+/// show is loaded or saved. Returns `false` if a state directory was already
+/// set (the first one stays).
+///
+/// Without it those files sit beside the show as `<name>.backups/`,
+/// `<name>.runtime.json` and `<name>.sandbox.json`.
+pub fn set_state_dir(dir: PathBuf) -> bool {
+    STATE_DIR.set(dir).is_ok()
+}
+
+fn file_name_of(path: &Path) -> String {
+    path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "show".into());
-    path.with_file_name(format!("{name}.backups"))
+        .unwrap_or_else(|| "show".into())
+}
+
+/// The folder of a show inside the state directory: its file name, to
+/// recognise it, and a hash of its full path, to tell apart two shows with the
+/// same file name. Stable across runs (the hash is FNV-1a, not `std`'s).
+fn show_state_dir(root: &Path, show_path: &Path) -> PathBuf {
+    // Not `canonicalize`: it needs the file to exist, and the folder must not
+    // change when a new show is first saved.
+    let full = std::path::absolute(show_path).unwrap_or_else(|_| show_path.to_owned());
+    let key = full.to_string_lossy();
+    // Windows paths do not tell upper from lower case.
+    #[cfg(windows)]
+    let key = key.to_lowercase();
+    let hash = key.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let name: String = file_name_of(&full)
+        .chars()
+        .take(48)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    root.join(format!("{name}-{hash:016x}"))
+}
+
+/// Where a file of a show that is not the show file lives: in its folder of
+/// the state directory under `inside`, or beside the show with `beside` added
+/// to the show's file name.
+fn sidecar(show_path: &Path, inside: &str, beside: &str) -> PathBuf {
+    match STATE_DIR.get() {
+        Some(root) => show_state_dir(root, show_path).join(inside),
+        None => show_path.with_file_name(format!("{}{beside}", file_name_of(show_path))),
+    }
+}
+
+pub fn backup_dir(path: &Path) -> PathBuf {
+    sidecar(path, "backups", ".backups")
 }
 
 /// Path of the small pointer used by the supervisor to reopen a Save As show
@@ -257,13 +314,9 @@ pub fn load_show(path: &Path) -> Result<LoadedShow, PersistError> {
     Err(PersistError::NothingValid(problems.join("; ")))
 }
 
-/// Path of the runtime state file next to a show.
+/// Path of the runtime state file of a show.
 pub fn runtime_path(show_path: &Path) -> PathBuf {
-    let name = show_path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "show".into());
-    show_path.with_file_name(format!("{name}.runtime.json"))
+    sidecar(show_path, "runtime.json", ".runtime.json")
 }
 
 pub fn save_runtime(path: &Path, state: &RuntimeState) -> Result<(), PersistError> {
@@ -279,14 +332,10 @@ pub fn load_runtime(path: &Path) -> Result<RuntimeState, PersistError> {
     serde_json::from_slice(&bytes).map_err(|e| PersistError::Json(e.to_string()))
 }
 
-/// Where the command log of a sandbox is kept (SPEC §8.5, §12): its own file
-/// next to the show, never in the show file.
+/// Where the command log of a sandbox is kept (SPEC §8.5, §12): its own file,
+/// never in the show file.
 pub fn sandbox_path(show_path: &Path) -> PathBuf {
-    let name = show_path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "show".into());
-    show_path.with_file_name(format!("{name}.sandbox.json"))
+    sidecar(show_path, "sandbox.json", ".sandbox.json")
 }
 
 pub fn save_sandbox_log(path: &Path, log: &SandboxLog) -> Result<(), PersistError> {

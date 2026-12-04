@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { inDesktop, isMonitorWindow, onShowRequested, openMonitorWindow, pickSavePath, setMonitorAlwaysOnTop, takePendingShow } from './desktop';
+import { inDesktop, isMonitorWindow, onShowRequested, openMonitorWindow, pickOpenPath, pickSavePath, setMonitorAlwaysOnTop, takePendingShow } from './desktop';
 
 type Internals = { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> };
 // The tests run in Node: the page's `window` is stubbed.
@@ -48,6 +48,18 @@ describe('desktop shell bridge', () => {
     expect(await pickSavePath('')).toBeNull();
     shell({ invoke: vi.fn().mockRejectedValue('not allowed') });
     expect(await pickSavePath('')).toBeUndefined();
+  });
+
+  it('asks the shell for a show to open and tells cancel from unavailable', async () => {
+    shell();
+    expect(await pickOpenPath('')).toBeUndefined();
+    const invoke = vi.fn().mockResolvedValueOnce('C:\b.klight.json').mockResolvedValueOnce(null);
+    shell({ invoke });
+    expect(await pickOpenPath('C:\a.klight.json', 'Open show')).toBe('C:\b.klight.json');
+    expect(invoke).toHaveBeenCalledWith('pick_open_path', { defaultPath: 'C:\a.klight.json', title: 'Open show' });
+    expect(await pickOpenPath('')).toBeNull();
+    shell({ invoke: vi.fn().mockRejectedValue('not allowed') });
+    expect(await pickOpenPath('')).toBeUndefined();
   });
 
   // A path, not a query: the desktop capability allows `http://127.0.0.1:9400/*`,

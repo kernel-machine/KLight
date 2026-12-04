@@ -1455,7 +1455,9 @@ same press and release.
 - **Atomic write**: temporary file → `fsync` → rename → `fsync` of the
   directory. Never overwrite in place.
 - Periodic **autosave** and after changes (with debounce), plus rotating
-  backups of the last N saves.
+  backups of the last N saves. Backups, runtime state and the sandbox log
+  are kept in the application's data folder (one folder per show), so only
+  the show file itself is left in the folder the user chose.
 - Separate **runtime state** file (active cues, fader values, mode) saved
   frequently, used by the supervisor to restore after a restart.
 - Tolerant loading: a damaged file must not cause a panic; the last valid
