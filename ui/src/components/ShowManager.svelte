@@ -2,6 +2,8 @@
   import { app, client, notify, setPref, pref } from '../lib/app.svelte';
   import { enterDesignMode } from '../lib/designMode';
   import { isLocalClient } from '../lib/localClient';
+  import { pickSavePath } from '../lib/desktop';
+  import { askConfirm, askText } from '../lib/dialogs.svelte';
   import Dialog from './Dialog.svelte';
   import type { Show } from '../lib/protocol/Show';
 
@@ -46,24 +48,25 @@
     return slash >= 0 ? `${current.slice(0, slash + 1)}${fileName}` : fileName;
   }
 
-  function confirmSwitch(): boolean {
+  async function confirmSwitch(): Promise<boolean> {
     const runtime = app.s.runtime?.state;
     const liveOutputs = app.s.status?.outputs.some((output) => output.state === 'ok') ?? false;
     const runningFunctions = (runtime?.active.length ?? 0) > 0;
     if (runtime?.mode !== 'Show' && !liveOutputs && !runningFunctions) return true;
-    return window.confirm(
+    return askConfirm(
       `Switching shows while ${runtime?.mode === 'Show' ? 'Show mode is active' : liveOutputs ? 'outputs are live' : 'a function is running'} can interrupt the current performance. Continue?`,
+      { title: 'Switch show', okLabel: 'Continue' },
     );
   }
 
   async function prepareSwitch(): Promise<boolean | null> {
-    if (!confirmSwitch()) return null;
+    if (!(await confirmSwitch())) return null;
     const wasShow = app.s.runtime?.state.mode === 'Show';
     if (wasShow) {
       try {
         if (!(await enterDesignMode(
           (command) => client.command(command),
-          () => window.prompt('PIN for Design mode'),
+          () => askText('Design mode', { label: 'PIN', secret: true }),
         ))) return null;
       } catch (error) {
         notify(String(error), 'error');
@@ -136,14 +139,24 @@
     }
   }
 
+  /**
+   * Where to write a show file: the system's save dialog in the desktop app,
+   * a text question anywhere else. `native` tells which one answered (the
+   * system dialog has already asked before replacing a file). `null` = cancelled.
+   */
+  async function choosePath(title: string, suggested: string): Promise<{ path: string; native: boolean } | null> {
+    const picked = await pickSavePath(suggested, title);
+    if (picked === null) return null;
+    if (picked !== undefined) return { path: picked, native: true };
+    const typed = (await askText(title, { label: 'Full path of the file', value: suggested }))?.trim();
+    return typed ? { path: typed, native: false } : null;
+  }
+
   async function createShow() {
-    const name = window.prompt('Name for the new show', 'New show')?.trim();
+    const name = (await askText('New show', { label: 'Name for the new show', value: 'New show' }))?.trim();
     if (!name) return;
     const safeName = name.replace(/[\\/:*?"<>|]/g, '_');
-    const filePath = window.prompt(
-      'Full path for the new show file',
-      siblingPath(`${safeName}.klight.json`),
-    )?.trim();
+    const filePath = (await choosePath('Create new show', siblingPath(`${safeName}.klight.json`)))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
@@ -165,8 +178,9 @@
   }
 
   async function saveAs() {
-    const filePath = window.prompt('Full path to save this show as', path)?.trim();
-    if (!filePath) return;
+    const chosen = await choosePath('Save show as', app.s.status?.show_path || path);
+    if (!chosen) return;
+    const filePath = chosen.path;
     busy = true;
     try {
       const save = async (overwrite: boolean) =>
@@ -177,10 +191,10 @@
         });
       let result: { path: string };
       try {
-        result = await save(false);
+        result = await save(chosen.native);
       } catch (error) {
         if (!String(error).includes('explicit overwrite confirmation')) throw error;
-        if (!window.confirm(`"${filePath}" already exists. Save a new backup and replace it?`)) return;
+        if (!(await askConfirm(`"${filePath}" already exists. Save a new backup and replace it?`, { title: 'Replace file', okLabel: 'Replace' }))) return;
         result = await save(true);
       }
       path = result.path;
@@ -211,10 +225,7 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    const filePath = window.prompt(
-      'Full path for the imported show copy',
-      siblingPath(file.name.replace(/\.klight\.json$|\.json$/i, '.klight.json')),
-    )?.trim();
+    const filePath = (await choosePath('Save imported show as', siblingPath(file.name.replace(/\.klight\.json$|\.json$/i, '.klight.json'))))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;
@@ -245,10 +256,7 @@
   }
 
   async function restoreCopy(backup: Backup) {
-    const filePath = window.prompt(
-      'Full path for a restored copy (the current show will not be overwritten)',
-      siblingPath(`restored-${backup.id}.klight.json`),
-    )?.trim();
+    const filePath = (await choosePath('Save restored copy as', siblingPath(`restored-${backup.id}.klight.json`)))?.path;
     if (!filePath) return;
     const wasShow = await prepareSwitch();
     if (wasShow === null) return;

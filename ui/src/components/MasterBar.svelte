@@ -2,6 +2,7 @@
   // Blackout, tempo and grand master: always reachable.
   import { app, client, notify, run } from '../lib/app.svelte';
   import { enterDesignMode } from '../lib/designMode';
+  import { askText } from '../lib/dialogs.svelte';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
   import { syncState } from '../lib/core';
   import { commitSandbox, discardSandbox, enterSandbox, followLive } from '../lib/sandboxActions';
@@ -21,7 +22,7 @@
     if (rt.mode === 'Show') {
       await enterDesignMode(
         (command) => client.command(command),
-        () => window.prompt('PIN for Design mode'),
+        () => askText('Design mode', { label: 'PIN', secret: true }),
       ).catch((e: Error) => notify(e.message, 'error'));
     } else {
       await run({ type: 'set_mode', mode: 'Show', pin: null });

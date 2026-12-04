@@ -9,6 +9,7 @@ description = "KLight desktop shell: starts supervisor + engine and shows the sa
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+rfd = "0.15"
 tauri = { version = "2", features = [] }
 
 [profile.release]

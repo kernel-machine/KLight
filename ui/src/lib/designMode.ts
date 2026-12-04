@@ -4,14 +4,14 @@
 import { CommandFailed } from './client';
 import type { Command } from './protocol';
 
-export async function enterDesignMode(send: (command: Command) => Promise<unknown>, askPin: () => string | null): Promise<boolean> {
+export async function enterDesignMode(send: (command: Command) => Promise<unknown>, askPin: () => string | null | Promise<string | null>): Promise<boolean> {
   try {
     await send({ type: 'set_mode', mode: 'Design', pin: null });
     return true;
   } catch (e) {
     const needsPin = e instanceof CommandFailed && e.error.kind === 'command' && e.error.error.type === 'bad_pin';
     if (!needsPin) throw e;
-    const pin = askPin();
+    const pin = await askPin();
     // Cancelled: the mode stays as it is.
     if (!pin) return false;
     await send({ type: 'set_mode', mode: 'Design', pin });

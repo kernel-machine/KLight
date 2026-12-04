@@ -4,6 +4,7 @@
   import Dialog from '../Dialog.svelte';
   import ProfileWizard from './ProfileWizard.svelte';
   import { app, notify } from '../../lib/app.svelte';
+  import { askConfirm } from '../../lib/dialogs.svelte';
   import { isLocalClient } from '../../lib/localClient';
   import { deleteUserProfile, profileToml } from '../../lib/profilesApi';
   import type { ControllerRow } from '../../lib/inputs';
@@ -61,7 +62,7 @@
   }
   async function deleteProfile() {
     const p = prof;
-    if (!p || !window.confirm(`Delete your profile "${p.name}"? Controllers that use it lose their LED feedback.`)) return;
+    if (!p || !(await askConfirm(`Delete your profile "${p.name}"? Controllers that use it lose their LED feedback.`, { title: 'Delete profile', okLabel: 'Delete' }))) return;
     try {
       await deleteUserProfile(p.id);
       await reloadProfiles();

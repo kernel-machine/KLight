@@ -5,6 +5,7 @@
   // intensity fades). The engine applies them (`timing_for`, spread in
   // playback): the editor only stores them.
   import { formatTime, parseTime } from '../lib/show';
+  import { askText } from '../lib/dialogs.svelte';
   import type { AttributeKind, AttributeTiming, Scene, Spread, TimeValue, Timing } from '../lib/protocol';
 
   let { scene, onchange }: { scene: Scene; onchange: (change: (s: Scene) => Scene) => void } = $props();
@@ -22,8 +23,8 @@
     ['delay', 'Delay'],
   ];
 
-  function ask(current: TimeValue, apply: (t: TimeValue) => void) {
-    const text = window.prompt('Time (e.g. 500, 1.5s, 2 beats)', formatTime(current));
+  async function ask(current: TimeValue, apply: (t: TimeValue) => void) {
+    const text = await askText('Time', { label: 'Time (e.g. 500, 1.5s, 2 beats)', value: formatTime(current) });
     if (text === null) return;
     const t = parseTime(text);
     if (t) apply(t);

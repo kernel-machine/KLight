@@ -2,6 +2,7 @@
   // Functions listed by type, each type with its own nestable folders.
   // Drag functions and folders onto a folder (or a type header) to move them.
   import { app, pref, run, setPref } from '../lib/app.svelte';
+  import { askConfirm, askText } from '../lib/dialogs.svelte';
   import { FUNCTION_CATEGORIES, foldersIn as foldersOf, functionsIn as functionsOf, nextId } from '../lib/show';
   import FunctionIcon from './FunctionIcon.svelte';
   import { functionLocked, isDetached } from '../lib/sandbox';
@@ -48,22 +49,22 @@
   }
 
   async function newFolder(category: FunctionCategory, parent: number | null) {
-    const name = window.prompt('Folder name', 'New folder');
+    const name = await askText('New folder', { label: 'Folder name', value: 'New folder' });
     if (!name) return;
     const folder: FunctionFolder = { id: nextId(show.function_folders), category, name, parent };
     await run({ type: 'set_function_folder', folder });
     collapsed = new Set([...collapsed].filter((k) => k !== `c:${category}` && k !== `f:${parent}`));
   }
 
-  function renameFolder(folder: FunctionFolder) {
-    const name = window.prompt('Folder name', folder.name);
+  async function renameFolder(folder: FunctionFolder) {
+    const name = await askText('Rename folder', { label: 'Folder name', value: folder.name });
     if (name) run({ type: 'set_function_folder', folder: { ...folder, name } });
   }
 
-  function deleteFolder(folder: FunctionFolder) {
+  async function deleteFolder(folder: FunctionFolder) {
     const n = countIn(folder);
     const msg = n ? `Delete folder "${folder.name}"? Its ${n} function${n === 1 ? '' : 's'} move up one level.` : `Delete folder "${folder.name}"?`;
-    if (window.confirm(msg)) run({ type: 'remove_function_folder', id: folder.id });
+    if (await askConfirm(msg, { title: 'Delete folder', okLabel: 'Delete' })) run({ type: 'remove_function_folder', id: folder.id });
   }
 
   // ---- drag & drop

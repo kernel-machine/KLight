@@ -1,6 +1,7 @@
 <script lang="ts">
   // Selection-based programmer: pick groups or fixtures, then an intention.
   import { app, run } from '../lib/app.svelte';
+  import { askText } from '../lib/dialogs.svelte';
   import { capabilityNames, describeTarget, describeValue, groupFixtures, hexToColor } from '../lib/show';
   import type { AttributeValue, FanMode, PaletteKind, Target } from '../lib/protocol';
   import ChannelDesk from '../components/ChannelDesk.svelte';
@@ -67,12 +68,12 @@
   }
 
   async function saveScene() {
-    const name = window.prompt('Scene name', 'New scene');
+    const name = await askText('Save scene', { label: 'Scene name', value: 'New scene' });
     if (name) await run({ type: 'store_programmer_as_scene', id: null, name });
   }
 
   async function savePalette(existing: number | null) {
-    const name = existing === null ? window.prompt('Palette name', `${paletteKind} palette`) : show.palettes.find((p) => p.id === existing)?.name;
+    const name = existing === null ? await askText('Save palette', { label: 'Palette name', value: `${paletteKind} palette` }) : show.palettes.find((p) => p.id === existing)?.name;
     if (name) await run({ type: 'store_programmer_in_palette', id: existing, name, kind: paletteKind });
   }
 </script>

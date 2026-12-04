@@ -66,6 +66,13 @@ async function allLights(page: Page) {
 const attributeOf = (page: Page, name: string) =>
   page.getByRole('radiogroup', { name: 'Scene attribute' }).getByRole('radio', { name, exact: true });
 
+/** Answers the question the app asks in its own dialog (text, then the main button). */
+async function answer(page: Page, text?: string) {
+  const dialog = page.getByRole('dialog').last();
+  if (text !== undefined) await dialog.getByRole('textbox').fill(text);
+  await dialog.locator('footer button.primary').click();
+}
+
 test('patch, program, blackout and grand master', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
@@ -125,8 +132,8 @@ test('patch, program, blackout and grand master', async ({ page }) => {
   await expect.poll(async () => (await runtime(page)).state.programmer.length).toBe(1);
 
   // Save the programmer as a scene: it appears in the FX screen.
-  page.once('dialog', (d) => d.accept('Look 1'));
   await page.getByRole('button', { name: 'Save as scene' }).click();
+  await answer(page, 'Look 1');
   await page.getByRole('button', { name: 'FX', exact: true }).click();
   await expect(page.getByText('Look 1')).toBeVisible();
 
@@ -146,8 +153,8 @@ test('scene editor, movement preview, knob and DMX channel desk', async ({ page 
   await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
   await page.getByLabel('Select Dimmer 1').check();
   await page.getByLabel('Select Dimmer 2').check();
-  page.once('dialog', (d) => d.accept('Front'));
   await page.getByRole('button', { name: 'Create group' }).click();
+  await answer(page, 'Front');
   // The group is a folder of the universe tree holding its fixtures, and
   // opens its editor.
   const front = page.getByRole('treeitem', { name: 'Group Front' });
@@ -169,8 +176,8 @@ test('scene editor, movement preview, knob and DMX channel desk', async ({ page 
   // A second group, of moving heads.
   await page.getByLabel('Select Spot 540 1').check();
   await page.getByLabel('Select Spot 540 2').check();
-  page.once('dialog', (d) => d.accept('Beams'));
   await page.getByRole('button', { name: 'Create group' }).click();
+  await answer(page, 'Beams');
   await expect(page.getByRole('treeitem', { name: 'Group Beams' })).toBeVisible();
 
   // Add a group to a scene from the scene editor.
@@ -345,8 +352,8 @@ test('scene editor, movement preview, knob and DMX channel desk', async ({ page 
   await page.getByPlaceholder('Name (default: model)').fill('Far dimmer');
   await page.getByRole('button', { name: 'Patch', exact: true }).click();
   await expect(page.locator('.tree li', { hasText: 'Far dimmer' })).toBeVisible();
-  page.once('dialog', (d) => d.accept());
   await page.getByLabel('Delete universe Universe 2').click();
+  await answer(page);
   await expect(page.getByText('2: Universe 2')).toHaveCount(0);
   await expect(page.locator('.tree li', { hasText: 'Far dimmer' })).toHaveCount(0);
 });
@@ -361,16 +368,16 @@ test('functions are listed by type with nestable folders', async ({ page }) => {
   await expect(tree.getByText('Chasers', { exact: true })).toHaveCount(0);
   await expect(tree.getByText('Cue lists', { exact: true })).toHaveCount(0);
   // A folder alone makes its type appear.
-  page.once('dialog', (d) => d.accept('Songs'));
   await page.getByLabel('New folder in').selectOption('cue_list');
+  await answer(page, 'Songs');
   await expect(tree.getByText('Cue lists', { exact: true })).toBeVisible();
 
   // A folder in Scenes, a subfolder inside it, and a new scene in the subfolder.
-  page.once('dialog', (d) => d.accept('Act 1'));
   await page.getByRole('button', { name: 'New scene folder' }).click();
+  await answer(page, 'Act 1');
   await expect(page.getByLabel('Folder Act 1', { exact: true })).toBeVisible();
-  page.once('dialog', (d) => d.accept('Song A'));
   await page.getByRole('button', { name: 'New subfolder in Act 1' }).click();
+  await answer(page, 'Song A');
   await expect(page.getByLabel('Folder Song A', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'New function in Song A' }).click();
   await expect(page.getByLabel('Folder Song A', { exact: true })).toContainText('1');
@@ -399,8 +406,8 @@ test('functions are listed by type with nestable folders', async ({ page }) => {
   await expect(look).toHaveAttribute('style', /--depth: ?2/);
 
   // Deleting "Act 1" moves its content up one level.
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Delete folder Act 1' }).click();
+  await answer(page);
   await expect(page.getByLabel('Folder Act 1', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Folder Song A', { exact: true })).toBeVisible();
   await expect(look).toHaveAttribute('style', /--depth: ?1/);
@@ -569,8 +576,8 @@ test('a color wheel fixture offers its wheel colors instead of a free picker', a
   await page.getByRole('button', { name: 'Wheel spot', exact: true }).click();
   await page.getByRole('button', { name: 'Full' }).click();
   await page.locator('select').filter({ has: page.locator('option', { hasText: 'Beam' }) }).selectOption('Intensity');
-  page.once('dialog', (d) => d.accept('Bright'));
   await page.getByRole('button', { name: 'New palette' }).click();
+  await answer(page, 'Bright');
   await page.getByRole('button', { name: 'FX', exact: true }).click();
   await page.getByRole('button', { name: 'New scene', exact: true }).click();
   await addLights(page, 'Wheel spot');
@@ -1046,11 +1053,6 @@ test('the master bar stays still when the mode or the blackout changes', async (
   await expect(button('Design mode')).toBeVisible();
   const before = await layout();
   // This show has no PIN: nothing is ever asked.
-  const dialogs: string[] = [];
-  page.on('dialog', (d) => {
-    dialogs.push(d.message());
-    void d.accept('');
-  });
 
   await button('Blackout').click();
   await expect(button('BLACKOUT ON')).toBeVisible();
@@ -1063,7 +1065,7 @@ test('the master bar stays still when the mode or the blackout changes', async (
   await expect(button('Blackout')).toBeVisible();
   await button('SHOW mode').click();
   await expect(button('Design mode')).toBeVisible();
-  expect(dialogs).toEqual([]);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('output settings are disabled in Show mode', async ({ page }) => {

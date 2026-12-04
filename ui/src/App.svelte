@@ -8,6 +8,7 @@
   import Notices from './components/Notices.svelte';
   import SandboxBanner from './components/SandboxBanner.svelte';
   import ShowManager from './components/ShowManager.svelte';
+  import DialogHost from './components/DialogHost.svelte';
   import Fixtures from './screens/Fixtures.svelte';
   import Fx from './screens/Fx.svelte';
   import VirtualConsole from './screens/VirtualConsole.svelte';
@@ -114,6 +115,7 @@
   {#if showManager}
     <ShowManager onclose={() => (showManager = false)} />
   {/if}
+  <DialogHost />
 </div>
 
 <style>

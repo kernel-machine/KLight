@@ -87,19 +87,17 @@ test('discarding asks first and leaves the live as it was', async ({ page }) => 
   await page.getByRole('button', { name: 'New scene', exact: true }).click();
   await expect.poll(scenes).toBe(before + 1);
 
-  const dialogs: string[] = [];
-  page.once('dialog', (d) => {
-    dialogs.push(d.message());
-    void d.dismiss();
-  });
+  // The app asks in its own dialog, which says how much would be lost.
+  const ask = page.getByRole('dialog', { name: 'Discard sandbox' });
   await page.getByRole('button', { name: 'Discard' }).click();
-  await expect.poll(() => dialogs.length).toBe(1);
-  expect(dialogs[0]).toContain('1 edit');
+  await expect(ask).toContainText('1 edit');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toHaveCount(0);
   // Refused: the sandbox is still there with its work.
   await expect(page.getByLabel('Sandbox', { exact: true })).toContainText('SANDBOX · 1 edit');
 
-  page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Discard' }).click();
+  await ask.getByRole('button', { name: 'Discard' }).click();
   await expect(page.getByLabel('Sandbox', { exact: true })).toHaveCount(0);
   await expect.poll(scenes).toBe(before);
 });

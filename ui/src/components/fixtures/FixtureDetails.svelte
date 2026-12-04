@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings of one fixture: only what applies to its type is shown.
   import { app, run } from '../../lib/app.svelte';
+  import { askConfirm } from '../../lib/dialogs.svelte';
   import { conflictsWith, definitionOf, footprint, groupColor, groupsOf, hasColorMixing, hasPosition, modeOf } from '../../lib/show';
   import type { AreaCalibration, AreaEdge, AreaId, Orientation, PatchedFixture, PositionLimits } from '../../lib/protocol';
   import { calibrationEdges, calibrationWithEdge } from '../../lib/core';
@@ -122,11 +123,11 @@
     if (await run({ type: 'add_area', name })) newArea = '';
   }
 
-  function changeMode(name: string) {
+  async function changeMode(name: string) {
     if (!f || !def) return;
     const size = def.modes.find((m) => m.name === name)?.channels.length ?? 0;
     const clash = conflictsWith(show, f.universe, f.address, size, f.id);
-    if (clash.length && !window.confirm(`The new mode overlaps fixtures ${clash.join(', ')}. Patch anyway?`)) return;
+    if (clash.length && !(await askConfirm(`The new mode overlaps fixtures ${clash.join(', ')}. Patch anyway?`, { okLabel: 'Patch anyway' }))) return;
     patch({ mode: name }, clash.length > 0);
   }
 </script>
