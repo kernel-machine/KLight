@@ -233,8 +233,10 @@ test('in the desktop app the Monitor button opens a window, which can be kept on
 
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
+  // At start the page asks once for a show file the app was launched with.
+  await expect.poll(async () => (await calls()).map((c) => c[0])).toEqual(['take_pending_show']);
   await page.getByRole('button', { name: 'Monitor', exact: true }).click();
-  expect((await calls()).map((c) => c[0])).toEqual(['open_monitor_window']);
+  expect((await calls()).map((c) => c[0])).toEqual(['take_pending_show', 'open_monitor_window']);
   // The window is the shell's: no floating panel in this page.
   await expect(page.getByRole('tab', { name: 'DMX monitor' })).toHaveCount(0);
 
@@ -248,6 +250,23 @@ test('in the desktop app the Monitor button opens a window, which can be kept on
   await expect.poll(async () => (await calls()).at(-1)).toEqual(['set_monitor_always_on_top', { on: true }]);
   await page.getByLabel('Always on top').uncheck();
   await expect.poll(async () => (await calls()).at(-1)).toEqual(['set_monitor_always_on_top', { on: false }]);
+});
+
+test('a show file the desktop app was launched with opens the Show window on it, which stays open if it cannot be read', async ({ page }) => {
+  await page.addInitScript(() => {
+    let pending: string | null = '/nowhere/gig.klight';
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+      invoke: async (command: string) => {
+        if (command !== 'take_pending_show') return null;
+        const path = pending;
+        pending = null;
+        return path;
+      },
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await expect(page.getByLabel('Open show by full path')).toHaveValue('/nowhere/gig.klight');
 });
 
 test('when the system refuses "always on top", the switch goes back off and is not remembered', async ({ page }) => {
