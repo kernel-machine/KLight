@@ -573,11 +573,13 @@
 <style>
   .vc { display: flex; flex-direction: column; gap: 8px; height: 100%; }
   .hint { font-size: 12px; }
-  .body { display: flex; gap: 12px; flex: 1; min-height: 480px; }
-  .canvas { position: relative; flex: 1; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; min-height: 480px; }
+  .body { display: flex; gap: 12px; flex: 1; min-height: 0; }
+  .canvas { position: relative; flex: 1; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; min-height: 240px; }
   .band { position: absolute; border: 1px dashed var(--accent, #4f9dff); background: rgba(79, 157, 255, 0.12); pointer-events: none; }
   .grid { display: flex; align-items: center; gap: 4px; flex-direction: row; }
-  .props { width: 260px; flex-shrink: 0; }
+  /* The inspector scrolls on its own and never outgrows the console frame. */
+  .props { width: 260px; flex-shrink: 0; min-height: 0; overflow-y: auto; }
+  .props > :global(*) { flex-shrink: 0; }
   .midi { gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
   .grow { flex: 1; }
   .function { gap: 4px; }
