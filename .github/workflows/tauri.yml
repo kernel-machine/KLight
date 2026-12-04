@@ -5,8 +5,9 @@ name: Desktop app
 # The installers are kept as artifacts. Nothing is signed.
 #
 # Releases: when a push to main carries a `version` in src-tauri/tauri.conf.json
-# that has no release yet, the same run also creates a *draft* GitHub release
-# `v<version>` with the installers attached. It becomes public (and its tag is
+# that has no published release yet (no `v<version>` tag), the same run also
+# creates a *draft* GitHub release `v<version>` with the installers attached,
+# replacing an earlier draft of that version. It becomes public (and its tag is
 # created) only when someone presses "Publish release" on GitHub. Running the
 # workflow by hand on main retries a release whose build failed.
 
@@ -35,9 +36,6 @@ env:
 jobs:
   version:
     runs-on: ubuntu-latest
-    # Draft releases are listed only to a token that can write the repository.
-    permissions:
-      contents: write
     outputs:
       version: ${{ steps.check.outputs.version }}
       release: ${{ steps.check.outputs.release }}
@@ -47,7 +45,6 @@ jobs:
         id: check
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
           SHOULD_CHECK: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
         run: |
           version=$(node -p "require('./src-tauri/tauri.conf.json').version")
@@ -57,14 +54,15 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           release=false
           if [ "$SHOULD_CHECK" = true ]; then
-            # A published release has a tag; a draft has no tag yet.
-            if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null \
-              || gh release list --limit 1000 --json tagName --jq '.[].tagName' | grep -qx "v$version"; then
-              echo "v$version already has a release: nothing to publish"
-            else
-              echo "v$version has no release: a draft will be created"
-              release=true
-            fi
+            # A published release has a tag; a draft has none yet, and is
+            # replaced. Exit code 2: no such tag; anything else is an error.
+            rc=0
+            git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null || rc=$?
+            case $rc in
+              0) echo "v$version is already published: nothing to release" ;;
+              2) echo "v$version is not published: a draft will be created"; release=true ;;
+              *) echo "::error::cannot list the tags (git ls-remote: $rc)"; exit 1 ;;
+            esac
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
@@ -154,7 +152,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          ls -l dist
+          set -o pipefail
+          # Each artifact keeps its bundle folder: dist/nsis, dist/dmg, dist/deb.
+          ls -lR dist
+          # A draft left by an earlier run (failed, or of an older main) goes.
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id" |
+            while read -r id; do
+              echo "deleting the earlier draft $id"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            done
           cat > notes.md <<'EOF'
           ## Downloads
 
@@ -167,7 +174,7 @@ jobs:
           On macOS, the first launch is blocked: open System Settings →
           Privacy & Security and choose "Open Anyway".
           EOF
-          gh release create "v$VERSION" dist/* \
+          gh release create "v$VERSION" dist/*/* \
             --repo "$GITHUB_REPOSITORY" \
             --draft \
             --target "$GITHUB_SHA" \

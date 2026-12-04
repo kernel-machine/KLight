@@ -173,11 +173,12 @@ A merge to `main` makes a release only when it changes the version:
 3. Under Releases on GitHub, check the draft, edit the notes if needed and
    press **Publish release**. Publishing creates the `v0.2.0` tag.
 
-Every other merge only builds. If the build of a new version fails, fix it in a
-new pull request (the draft is created by the first green run on `main`), or
-for a transient failure run the workflow by hand on `main` (Actions →
-Desktop app → Run workflow). To redo a draft, delete it on GitHub and run the
-workflow again.
+Until the release is published, every green run on `main` replaces the draft
+with one built from the latest `main` (edits made to the draft's notes are
+lost). Once it is published, merges only build until the next version change.
+If the build of a new version fails, fix it in a new pull request, or for a
+transient failure run the workflow by hand on `main` (Actions → Desktop app →
+Run workflow).
 
 Attached files: `KLight_<version>_x64-setup.exe` (Windows),
 `KLight_<version>_aarch64.dmg` (macOS, Apple Silicon only) and
