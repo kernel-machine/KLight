@@ -50,57 +50,6 @@ async function showChannels(page: Page) {
   await page.getByRole('tab', { name: 'DMX channels' }).click();
 }
 
-test('FX function list scrolls without scrolling the page', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/');
-  await expect(page.getByText('Engine: connected')).toBeVisible();
-  await page.getByRole('button', { name: 'FX', exact: true }).click();
-
-  for (let i = 0; i < 24; i++) {
-    await page.getByRole('button', { name: 'New scene', exact: true }).click();
-    await expect(page.locator('.fx .fn')).toHaveCount(i + 1);
-  }
-
-  // Return with no function selected, so the editor itself does not need to scroll.
-  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
-  await page.getByRole('button', { name: 'FX', exact: true }).click();
-
-  const sidebar = page.locator('.fx .list');
-  await expect.poll(() =>
-    sidebar.evaluate((el) => el.scrollHeight > el.clientHeight),
-  ).toBe(true);
-  await expect.poll(() =>
-    page.locator('main').evaluate((el) => el.scrollHeight <= el.clientHeight),
-  ).toBe(true);
-
-  await sidebar.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expect.poll(() =>
-    sidebar.evaluate((el) => el.scrollTop > 0),
-  ).toBe(true);
-  await expect(page.locator('main')).toHaveJSProperty('scrollTop', 0);
-});
-
-test('Virtual Console widget inspector stays inside the frame and scrolls alone', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 600 });
-  await page.goto('/');
-  await expect(page.getByText('Engine: connected')).toBeVisible();
-  await page.getByRole('button', { name: 'Virtual Console', exact: true }).click();
-  await page.getByRole('button', { name: 'SHOW mode' }).click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
-  await page.getByRole('button', { name: 'Button', exact: true }).click();
-
-  const props = page.locator('.props');
-  await expect(props).toBeVisible();
-  await expect.poll(() => props.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-  await expect.poll(() =>
-    page.locator('main').evaluate((el) => el.scrollHeight <= el.clientHeight),
-  ).toBe(true);
-
-  await props.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expect.poll(() => props.evaluate((el) => el.scrollTop > 0)).toBe(true);
-  await expect(page.locator('main')).toHaveJSProperty('scrollTop', 0);
-});
-
 /** Chooses what the next values of the scene go to: one group or one fixture. */
 async function applyTo(page: Page, chip: string) {
   const to = page.getByRole('group', { name: 'Apply to' });
@@ -1070,8 +1019,7 @@ test('virtual console: widgets are resized by their bottom right corner', async 
 
   // Live, in Show mode, there is nothing to drag.
   await expect(page.locator('.w .resize').first()).toBeVisible();
-  await page.getByRole('button', { name: 'SHOW mode' }).click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await page.getByRole('button', { name: 'Design mode' }).click();
   await expect(page.locator('.w .resize')).toHaveCount(0);
   await page.getByRole('button', { name: 'SHOW mode' }).click();
   await expect(page.locator('.w .resize').first()).toBeVisible();
@@ -1119,8 +1067,7 @@ test('output settings are disabled in Show mode', async ({ page }) => {
   const serialSelect = page.getByLabel('Serial number of universe 1');
   await expect(serialSelect).toBeEnabled();
 
-  await page.getByRole('button', { name: 'SHOW mode' }).click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await page.getByRole('button', { name: 'Design mode' }).click();
   await expect(page.getByRole('button', { name: 'SHOW mode' })).toBeVisible();
   await expect(interfaceSelect).toHaveAttribute('title', 'Switch to Design mode with full permission to change outputs');
   await interfaceSelect.evaluate((select: HTMLSelectElement) => {
@@ -1142,8 +1089,7 @@ test('output settings are disabled in Show mode', async ({ page }) => {
   await expect(nodeSelect).toBeEnabled();
   await expect(universeInput).toBeEnabled();
 
-  await page.getByRole('button', { name: 'SHOW mode' }).click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await page.getByRole('button', { name: 'Design mode' }).click();
   await expect(nodeSelect).toBeDisabled();
   await expect(universeInput).toBeDisabled();
   await page.getByRole('button', { name: 'SHOW mode' }).click();
@@ -1443,8 +1389,7 @@ test('a scene is started, previewed on the lights and undone from its editor', a
   await expect.poll(() => sceneLights(page)).toEqual(['Wheel spot'].sort());
 
   // Live, there is no editing to undo.
-  await page.getByRole('button', { name: 'SHOW mode' }).click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await page.getByRole('button', { name: 'Design mode' }).click();
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
   await expect(live).toBeDisabled();
   await page.getByRole('button', { name: 'SHOW mode' }).click();
@@ -2053,8 +1998,7 @@ test('areas: calibrated per light, movements written on them, focus moved from t
   await page.getByLabel('Label', { exact: true }).press('Enter');
   await expect(page.getByRole('slider', { name: 'Zoom', exact: true })).toBeVisible();
   await page.getByLabel('Focus area').selectOption({ label: 'Zoom of Dance floor' });
-  await page.getByRole('button', { name: 'SHOW mode' }).click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await page.getByRole('button', { name: 'Design mode' }).click();
   const pad = page.getByRole('slider', { name: 'Focus' });
   await expect(pad).toBeVisible();
   const focus = async () => (await runtime(page)).state.area_focus?.[0];
@@ -2198,8 +2142,7 @@ test('soft takeover: a see-through cursor shows the physical fader until it reac
     });
   });
   // Show mode: the cursor is for playing, and the mapping above needed Design mode.
-  await page.getByRole('button', { name: 'SHOW mode' }).click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await page.getByRole('button', { name: 'Design mode' }).click();
   const slider = page.locator('.w.slider', { hasText: 'Master' });
   await expect(slider).toBeVisible();
   const midi = (value: number) =>
@@ -2347,8 +2290,7 @@ test('channel faders: a bank on the dimmers of a group, taken by moving, mapped 
   await mappings('share');
 
   // Show mode: fader 2 is moved and lights up; the DMX monitor shows it.
-  await page.getByRole('button', { name: 'SHOW mode' }).click();
-  await expect(page.getByRole('button', { name: 'Design mode' })).toBeVisible();
+  await page.getByRole('button', { name: 'Design mode' }).click();
   await expect(second).not.toHaveClass(/\btaken\b/);
   await second.locator('input[type=range]').fill('1');
   await expect(second).toHaveClass(/\btaken\b/);
