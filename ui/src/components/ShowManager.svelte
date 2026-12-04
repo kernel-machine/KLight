@@ -133,7 +133,8 @@
 
   // A show asked for from outside (a file opened with the app): switch to it,
   // and the dialog has nothing more to say if that worked. If it did not
-  // (refused, cancelled, unreadable) the dialog stays open with the path.
+  // (refused, cancelled, unreadable) the dialog stays open with the path,
+  // shown in the typed-path field also in the desktop app so it can be fixed.
   $effect(() => {
     const asked = open;
     if (!asked) return;
@@ -141,6 +142,7 @@
       path = asked.path;
       void openPath(asked.path).then((ok) => {
         if (ok) onclose();
+        else nativeOpen = false;
       });
     });
   });
@@ -324,7 +326,8 @@
   <div class="section">
     <label for="show-path">Current file</label>
     <div class="path">{app.s.status?.show_path ?? 'Not available'}</div>
-    <div class="muted" role="status">
+    <!-- Not a live region: the time since the last save changes every second. -->
+    <div class="muted">
       <strong>{save.tone === 'ok' ? '✓ ' : ''}{save.text}.</strong>
       There is no Save button: KLight saves the show by itself after every change.
     </div>

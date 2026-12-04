@@ -81,7 +81,6 @@
       class="badge {save.tone === 'danger' ? 'danger' : ''}"
       class:saved={justSaved}
       title={st.autosave_error ?? 'KLight saves the show by itself after every change.'}
-      role="status"
     >{save.tone === 'ok' ? '✓ ' : ''}{save.text}</span>
     <span class="badge">{st.clients} clients</span>
   {/if}
