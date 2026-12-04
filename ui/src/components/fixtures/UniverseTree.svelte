@@ -3,6 +3,7 @@
   // their fixtures or heads) followed by the fixtures that belong to no group.
   // Click a group to edit it; drag fixtures onto a group to add them.
   import { app, run } from '../../lib/app.svelte';
+  import { askConfirm, askText } from '../../lib/dialogs.svelte';
   import type { FixtureGroup, PatchedFixture } from '../../lib/protocol';
   import { FIXTURE_DRAG, footprint, groupColor, groupRows, groupWithFixtures, groupsOf, groupsWithoutFixtures, nextId } from '../../lib/show';
 
@@ -56,11 +57,11 @@
   async function remove(id: number, name: string) {
     const n = fixturesOf(id).length;
     const msg = n ? `Delete "${name}" and its ${n} fixture${n === 1 ? '' : 's'}? (Undo is available)` : `Delete "${name}"?`;
-    if (window.confirm(msg)) await run({ type: 'remove_universe', id });
+    if (await askConfirm(msg, { title: 'Delete universe', okLabel: 'Delete' })) await run({ type: 'remove_universe', id });
   }
 
-  function rename(id: number, current: string) {
-    const name = window.prompt('Universe name', current);
+  async function rename(id: number, current: string) {
+    const name = await askText('Rename universe', { label: 'Universe name', value: current });
     if (name) run({ type: 'rename_universe', id, name });
   }
 

@@ -1,6 +1,7 @@
 // The desktop shell (Tauri) is optional: the same UI runs in any browser.
-// The shell exposes exactly two commands to this page (`src-tauri/build.rs`,
-// `src-tauri/capabilities/default.json`), both about the monitor window.
+// The shell exposes three commands to this page (`src-tauri/build.rs`,
+// `src-tauri/capabilities/default.json`): two about the monitor window and the
+// system "save as" dialog.
 // Nothing else of Tauri is used, so there is no npm dependency on it.
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -41,6 +42,23 @@ export async function setMonitorAlwaysOnTop(on: boolean): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Opens the operating system's "save as" dialog (desktop app only).
+ * Resolves the chosen path, `null` if the user cancelled, or `undefined` when
+ * there is no native dialog (plain browser, or the shell refused), so the
+ * caller can fall back to asking for the path in text.
+ */
+export async function pickSavePath(defaultPath: string, title?: string): Promise<string | null | undefined> {
+  const invoke = invoker();
+  if (!invoke) return undefined;
+  try {
+    const picked = await invoke('pick_save_path', { defaultPath, title });
+    return typeof picked === 'string' && picked ? picked : null;
+  } catch {
+    return undefined;
   }
 }
 

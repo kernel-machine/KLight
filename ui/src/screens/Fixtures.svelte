@@ -1,6 +1,7 @@
 <script lang="ts">
   // Universes and their fixtures on the left; details, patching and groups on the right.
   import { app, run } from '../lib/app.svelte';
+  import { askText } from '../lib/dialogs.svelte';
   import { headCount, nextId } from '../lib/show';
   import type { FixtureGroup } from '../lib/protocol';
   import UniverseTree from '../components/fixtures/UniverseTree.svelte';
@@ -33,7 +34,7 @@
   async function createGroup() {
     const fixtures = show.fixtures.filter((f) => selected.has(f.id)).sort((a, b) => a.universe - b.universe || a.address - b.address);
     if (!fixtures.length) return;
-    const name = window.prompt('Group name', `Group ${nextId(show.groups)}`);
+    const name = await askText('New group', { label: 'Group name', value: `Group ${nextId(show.groups)}` });
     if (!name) return;
     const heads = fixtures.flatMap((f) => Array.from({ length: headCount(show, f) }, (_, head) => ({ fixture: f.id, head })));
     const width = heads.length <= 8 ? heads.length : Math.ceil(Math.sqrt(heads.length));

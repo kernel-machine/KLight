@@ -47,12 +47,21 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
     let logs = data.join("logs");
     std::fs::create_dir_all(&logs)?;
     let show = data.join("show.klight.json");
-    Command::new(sidecar("klight-supervisor"))
+    let mut command = Command::new(sidecar("klight-supervisor"));
+    command
         .arg("--engine")
         .arg(sidecar("klight-engine"))
         .args(engine_args(&resources, &data, &show, &logs))
-        .stdin(Stdio::null())
-        .spawn()
+        .stdin(Stdio::null());
+    // The sidecars are console programs; started from this windowless app they
+    // would each open a console window. Hidden, and the engine inherits it.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.spawn()
 }
 
 /// Opens the monitor in a window of its own, or brings the open one forward.
@@ -85,11 +94,42 @@ fn set_monitor_always_on_top(app: tauri::AppHandle, on: bool) -> Result<(), Stri
     w.set_always_on_top(on).map_err(|e| e.to_string())
 }
 
+/// Shows the operating system's "save as" dialog and returns the chosen path,
+/// or `None` if the user cancelled. The dialog itself asks before replacing
+/// an existing file. `default_path` (a file path) pre-selects folder and name.
+#[tauri::command]
+async fn pick_save_path(
+    app: tauri::AppHandle,
+    default_path: Option<String>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title(title.as_deref().unwrap_or("Save show as"))
+        .add_filter("KLight show", &["json"]);
+    if let Some(main) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&main);
+    }
+    if let Some(default) = default_path.filter(|p| !p.trim().is_empty()) {
+        let default = PathBuf::from(default);
+        if let Some(dir) = default.parent().filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(name) = default.file_name().and_then(|n| n.to_str()) {
+            dialog = dialog.set_file_name(name);
+        }
+    }
+    Ok(dialog
+        .save_file()
+        .await
+        .map(|f| f.path().to_string_lossy().into_owned()))
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             open_monitor_window,
-            set_monitor_always_on_top
+            set_monitor_always_on_top,
+            pick_save_path
         ])
         .on_window_event(|window, event| {
             // The monitor window must not keep the app (and the engine) alive.

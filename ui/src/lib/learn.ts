@@ -1,4 +1,5 @@
 import { app, client, notify, run } from './app.svelte';
+import { askConfirm } from './dialogs.svelte';
 import { LearnCancelled } from './client';
 import { inputMessageRefusal, keyboardDevice } from './core';
 import { keyMessage } from './keyboard';
@@ -75,7 +76,7 @@ async function commitLearned(l: { device: string; message: InputMessage }, targe
   if (clashes.length) {
     const used = clashes.map((m) => describeInputTarget(show, m.target)).join(', ');
     const led = l.device === keyboardDevice() ? '' : ', and its LED shows the first mapping only';
-    const ok = window.confirm(`${describeInputMessage(l.message)} on ${l.device} is already mapped to ${used}.\n\nMap it to ${what} too? The control will drive both${led}.`);
+    const ok = await askConfirm(`${describeInputMessage(l.message)} on ${l.device} is already mapped to ${used}.\n\nMap it to ${what} too? The control will drive both${led}.`, { title: 'Control already mapped', okLabel: 'Map both' });
     if (!ok) return false;
   }
   if (!(await run({ type: 'set_input_mappings', mappings: withLearned(show.input_mappings, l, target, replace) }))) return false;

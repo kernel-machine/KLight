@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { inDesktop, isMonitorWindow, openMonitorWindow, setMonitorAlwaysOnTop } from './desktop';
+import { inDesktop, isMonitorWindow, openMonitorWindow, pickSavePath, setMonitorAlwaysOnTop } from './desktop';
 
 type Internals = { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> };
 // The tests run in Node: the page's `window` is stubbed.
@@ -36,6 +36,18 @@ describe('desktop shell bridge', () => {
     shell({ invoke: vi.fn().mockRejectedValue('not allowed') });
     expect(await openMonitorWindow()).toBe(false);
     expect(await setMonitorAlwaysOnTop(false)).toBe(false);
+  });
+
+  it('asks the shell for a save path and tells cancel from unavailable', async () => {
+    shell();
+    expect(await pickSavePath('C:\a.klight.json')).toBeUndefined();
+    const invoke = vi.fn().mockResolvedValueOnce('C:\b.klight.json').mockResolvedValueOnce(null);
+    shell({ invoke });
+    expect(await pickSavePath('C:\a.klight.json')).toBe('C:\b.klight.json');
+    expect(invoke).toHaveBeenCalledWith('pick_save_path', { defaultPath: 'C:\a.klight.json', title: undefined });
+    expect(await pickSavePath('')).toBeNull();
+    shell({ invoke: vi.fn().mockRejectedValue('not allowed') });
+    expect(await pickSavePath('')).toBeUndefined();
   });
 
   // A path, not a query: the desktop capability allows `http://127.0.0.1:9400/*`,
