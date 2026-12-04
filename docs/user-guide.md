@@ -21,6 +21,12 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
 - **FX**: scenes (fades, delays, delays spread over the group, own times per
   attribute), chasers (times in ms or beats), cue lists with GO/Back/Pause and
   *move in black*, movement effects and matrix effects, palettes.
+  In the list, Ctrl-click (⌘-click on a Mac) picks more functions and
+  Shift-click picks every row between: the bar above the list then moves them
+  all into a folder (*Move to…*, or *Top level*) or deletes them after asking
+  once. Dragging one of them takes the others along. A folder holds one type
+  of function, so only functions of one type can go into a folder together.
+  Esc goes back to the function being edited. One *Undo* brings everything back.
   The scene editor follows the work: *Lights* on the left (the × next to a
   group or a fixture takes it out; each light shows its color and intensity in
   the scene; its bulb lights it at full to find it on stage), *Set* on the right:

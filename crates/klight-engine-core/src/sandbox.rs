@@ -147,6 +147,9 @@ pub fn commit_blockers(
             Command::RemoveFunction { id } => {
                 functions.insert(*id);
             }
+            Command::RemoveFunctions { ids } | Command::MoveFunctions { ids, .. } => {
+                functions.extend(ids.iter().copied());
+            }
             Command::SetGroup { group } => {
                 groups.insert(group.id);
             }
@@ -468,6 +471,14 @@ pub fn check_user_command(
                 return Err(read_only(function_name(show, *id)));
             }
             Ok(())
+        }
+        // Moving a function into a folder edits it, like deleting it.
+        Command::RemoveFunctions { ids } | Command::MoveFunctions { ids, .. } => {
+            let frozen = frozen();
+            match ids.iter().find(|id| frozen.functions.contains(id)) {
+                Some(id) => Err(read_only(function_name(show, *id))),
+                None => Ok(()),
+            }
         }
         Command::SetGroup { group } => {
             if frozen().groups.contains(&group.id) {

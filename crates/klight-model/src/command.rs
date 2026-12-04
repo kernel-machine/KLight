@@ -204,6 +204,18 @@ pub enum Command {
     RemoveFunction {
         id: FunctionId,
     },
+    /// Deletes several functions at once (picked together in the FX tree):
+    /// one undo step; nothing is deleted if one of them does not exist.
+    RemoveFunctions {
+        ids: Vec<FunctionId>,
+    },
+    /// Moves several functions into `folder` (`None`: the top level of their
+    /// type): one undo step. A folder takes only functions of its type;
+    /// nothing moves if one of them cannot.
+    MoveFunctions {
+        ids: Vec<FunctionId>,
+        folder: Option<FolderId>,
+    },
     SetVirtualConsole {
         console: VirtualConsole,
     },
@@ -527,6 +539,8 @@ impl Command {
                 | Command::RemovePalette { .. }
                 | Command::SetFunction { .. }
                 | Command::RemoveFunction { .. }
+                | Command::RemoveFunctions { .. }
+                | Command::MoveFunctions { .. }
                 | Command::SetFunctionFolder { .. }
                 | Command::RemoveFunctionFolder { .. }
                 | Command::SetVirtualConsole { .. }

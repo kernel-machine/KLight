@@ -413,6 +413,65 @@ test('functions are listed by type with nestable folders', async ({ page }) => {
   await expect(look).toHaveAttribute('style', /--depth: ?1/);
 });
 
+test('several functions are picked together, moved into a folder and deleted', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+  const tree = page.getByRole('tree');
+  const name = page.locator('.editor input').first();
+  for (const scene of ['Pick A', 'Pick B', 'Pick C']) {
+    await page.getByRole('button', { name: 'New scene', exact: true }).click();
+    await expect(name).toHaveValue(/^Scene \d+$/);
+    await name.fill(scene);
+    await name.press('Enter');
+    await expect(tree.getByRole('treeitem', { name: new RegExp(scene) })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'New scene folder' }).click();
+  await answer(page, 'Picked');
+  const folder = page.getByLabel('Folder Picked', { exact: true });
+  await expect(folder).toBeVisible();
+  const row = (n: string) => tree.getByRole('treeitem', { name: new RegExp(`Pick ${n}`) });
+  const bar = page.getByRole('toolbar', { name: 'Picked functions' });
+
+  // A click picks one, Ctrl adds one, Shift a range of the rows shown.
+  await row('A').click();
+  await expect(bar).toHaveCount(0);
+  await row('C').click({ modifiers: ['ControlOrMeta'] });
+  await expect(bar).toContainText('2 selected');
+  await expect(row('B')).toHaveAttribute('aria-selected', 'false');
+  await row('A').click();
+  await row('C').click({ modifiers: ['Shift'] });
+  await expect(bar).toContainText('3 selected');
+
+  // Moved into the folder together, and back to the top level.
+  await bar.getByLabel('Move the selected functions to').selectOption({ label: 'Picked' });
+  await expect(folder).toContainText('3');
+  for (const n of ['A', 'B', 'C']) await expect(row(n)).toHaveAttribute('style', /--depth: ?2/);
+  await bar.getByLabel('Move the selected functions to').selectOption({ label: 'Top level' });
+  await expect(folder).toContainText('0');
+
+  // Dragging one picked row takes the others along.
+  await row('B').click({ modifiers: ['ControlOrMeta'] });
+  await expect(bar).toContainText('2 selected');
+  await row('A').dragTo(folder);
+  await expect(folder).toContainText('2');
+  await expect(row('B')).toHaveAttribute('style', /--depth: ?1/);
+
+  // Esc goes back to one; Delete asks once, for all of them.
+  await row('A').press('Escape');
+  await expect(bar).toHaveCount(0);
+  await row('A').click();
+  await row('C').click({ modifiers: ['ControlOrMeta'] });
+  await row('B').click({ modifiers: ['ControlOrMeta'] });
+  await bar.getByRole('button', { name: 'Delete', exact: true }).click();
+  await answer(page);
+  for (const n of ['A', 'B', 'C']) await expect(row(n)).toHaveCount(0);
+  await expect(folder).toContainText('0');
+  await page.getByRole('button', { name: 'Delete folder Picked' }).click();
+  await answer(page);
+  await expect(folder).toHaveCount(0);
+});
+
 
 // Regressions: a dropped widget flashed back to its start for one round trip
 // to the engine, and the clock widget never ticked.
