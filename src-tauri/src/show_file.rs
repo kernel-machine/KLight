@@ -24,6 +24,16 @@ pub fn show_in_args<I: IntoIterator<Item = OsString>>(args: I) -> Option<PathBuf
         .find(|p| is_show_file(p))
 }
 
+/// `path` made absolute against `cwd`, the directory the launch was made from:
+/// the engine runs elsewhere and would resolve a relative path differently.
+pub fn absolute(path: PathBuf, cwd: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path
+    } else {
+        cwd.join(path)
+    }
+}
+
 fn is_show_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())

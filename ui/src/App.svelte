@@ -35,10 +35,11 @@
   }
   let showManager = $state(false);
   // A show file opened with the app: the show manager switches to it.
-  let requestedShow = $state<string | undefined>(undefined);
+  // A new object per request, so the same file opened twice is asked twice.
+  let requestedShow = $state<{ path: string } | undefined>(undefined);
   $effect(() =>
     onShowRequested((path) => {
-      requestedShow = path;
+      requestedShow = { path };
       showManager = true;
     }),
   );

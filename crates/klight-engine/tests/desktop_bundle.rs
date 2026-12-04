@@ -101,3 +101,18 @@ fn the_default_show_is_klight_unless_the_old_one_is_what_the_user_has() {
     std::fs::write(data.join("show.klight"), "{}").unwrap();
     assert_eq!(show_file::default_show(data), data.join("show.klight"));
 }
+
+#[test]
+fn a_relative_show_path_is_taken_from_where_the_launch_was_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path();
+    assert_eq!(
+        show_file::absolute("gig.klight".into(), cwd),
+        cwd.join("gig.klight")
+    );
+    let elsewhere = cwd.join("other").join("gig.klight");
+    assert_eq!(
+        show_file::absolute(elsewhere.clone(), Path::new("/x")),
+        elsewhere
+    );
+}

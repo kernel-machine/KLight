@@ -4,7 +4,7 @@
   import { isLocalClient } from '../lib/localClient';
   import { pickSavePath } from '../lib/desktop';
   import { importedShowName, showFileName } from '../lib/showFile';
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import { askConfirm, askText } from '../lib/dialogs.svelte';
   import Dialog from './Dialog.svelte';
   import type { Show } from '../lib/protocol/Show';
@@ -23,8 +23,11 @@
     recovered_from: { backup_path: string; modified_ms: number | null; reason: string } | null;
   };
 
-  /** `open`: a show to switch to as soon as the dialog opens (a file opened with the app). */
-  let { onclose, open }: { onclose: () => void; open?: string } = $props();
+  /**
+   * `open`: a show to switch to (a file opened with the app). A new object is
+   * a new request, also for the same path or while the dialog is already open.
+   */
+  let { onclose, open }: { onclose: () => void; open?: { path: string } } = $props();
   let path = $state(app.s.status?.show_path ?? '');
   let backups = $state<Backup[]>([]);
   let busy = $state(false);
@@ -124,15 +127,24 @@
   }
 
   // A show asked for from outside (a file opened with the app): switch to it,
-  // and the dialog has nothing more to say if that worked.
-  onMount(() => {
-    if (open) void openPath(open).then(() => onclose());
+  // and the dialog has nothing more to say if that worked. If it did not
+  // (refused, cancelled, unreadable) the dialog stays open with the path.
+  $effect(() => {
+    const asked = open;
+    if (!asked) return;
+    untrack(() => {
+      path = asked.path;
+      void openPath(asked.path).then((ok) => {
+        if (ok) onclose();
+      });
+    });
   });
 
-  async function openPath(filePath = path) {
+  /** Opens and switches to a show; `true` if the switch happened. */
+  async function openPath(filePath = path): Promise<boolean> {
     if (!filePath.trim()) {
       notify('Enter the full path to a show file.', 'error');
-      return;
+      return false;
     }
     busy = true;
     try {
@@ -140,9 +152,12 @@
       if (await loadShow(opened.path, opened.recovered_from)) {
         path = opened.path;
         await refreshBackups();
+        return true;
       }
+      return false;
     } catch (error) {
       notify(String(error), 'error');
+      return false;
     } finally {
       busy = false;
     }

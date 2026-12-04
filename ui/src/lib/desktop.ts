@@ -1,7 +1,7 @@
 // The desktop shell (Tauri) is optional: the same UI runs in any browser.
-// The shell exposes three commands to this page (`src-tauri/build.rs`,
+// The shell exposes four commands to this page (`src-tauri/build.rs`,
 // `src-tauri/capabilities/default.json`): two about the monitor window, the
-// system "save as" dialog and the show the app was asked to open.
+// system "save as" dialog, and the show the app was asked to open.
 // Nothing else of Tauri is used, so there is no npm dependency on it.
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;

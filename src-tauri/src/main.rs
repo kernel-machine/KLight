@@ -163,8 +163,11 @@ fn main() {
     let app = tauri::Builder::default()
         // Opening a second `.klight` file must not start a second app (they
         // would fight over the engine's port): the running one gets the file.
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if let Some(path) = show_file::show_in_args(args.into_iter().skip(1).map(Into::into)) {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            let asked = show_file::show_in_args(args.into_iter().skip(1).map(Into::into));
+            // A relative path is relative to the second launch's directory,
+            // not to the running app's.
+            if let Some(path) = asked.map(|p| show_file::absolute(p, std::path::Path::new(&cwd))) {
                 show_requested(app, &path);
             } else if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
@@ -177,6 +180,9 @@ fn main() {
             pick_save_path,
             take_pending_show
         ])
+        // Managed before anything can ask for a show (macOS may deliver
+        // `RunEvent::Opened` early): a request is never lost for lack of a slot.
+        .manage(PendingShow::default())
         .on_window_event(|window, event| {
             // The monitor window must not keep the app (and the engine) alive.
             if window.label() == "main" {
@@ -188,11 +194,15 @@ fn main() {
         .setup(|app| {
             let child = start_supervisor(app.handle())?;
             app.manage(Supervisor(Mutex::new(Some(child))));
-            let pending = PendingShow::default();
             if let Some(path) = show_file::show_in_args(std::env::args_os().skip(1)) {
-                pending.set(&path);
+                let path = match std::env::current_dir() {
+                    Ok(cwd) => show_file::absolute(path, &cwd),
+                    Err(_) => path,
+                };
+                if let Some(pending) = app.try_state::<PendingShow>() {
+                    pending.set(&path);
+                }
             }
-            app.manage(pending);
             Ok(())
         })
         .build(tauri::generate_context!());
