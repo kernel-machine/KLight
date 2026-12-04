@@ -17,6 +17,7 @@
     groups,
     group,
     chosen,
+    idle = false,
     onall,
     ongroup,
     onfixtures,
@@ -33,6 +34,8 @@
     group: number | null;
     /** The chosen fixtures (none while a group or all lights are). */
     chosen: number[];
+    /** Nothing is chosen yet, not even all lights. */
+    idle?: boolean;
     onall: () => void;
     ongroup: (id: number) => void;
     onfixtures: (ids: number[]) => void;
@@ -49,7 +52,7 @@
 
   const show = $derived(app.s.show!);
   let query = $state('');
-  const all = $derived(group === null && !chosen.length);
+  const all = $derived(group === null && !chosen.length && !idle);
   const shownGroups = $derived(groups.filter((g) => found(g.name, query)));
   const sections = $derived(lightSections(show.fixtures.filter((f) => lights.fixtures.includes(f.id)), query));
   const countOf = (id: number) => lights.members.find((m) => m.target.type === 'group' && m.target.id === id)?.fixtures.length ?? 0;
