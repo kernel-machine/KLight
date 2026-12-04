@@ -57,6 +57,11 @@ async function applyTo(page: Page, chip: string) {
   await to.getByRole('button', { name: chip, exact: true }).click();
 }
 
+/** Chooses all the lights of the scene: step 2 waits for a choice. */
+async function allLights(page: Page) {
+  await page.getByRole('group', { name: 'Apply to' }).getByRole('button', { name: 'All lights', exact: true }).click();
+}
+
 /** A choice among the attributes the scene editor offers. */
 const attributeOf = (page: Page, name: string) =>
   page.getByRole('radiogroup', { name: 'Scene attribute' }).getByRole('radio', { name, exact: true });
@@ -498,6 +503,10 @@ test('a color wheel fixture offers its wheel colors instead of a free picker', a
   await page.getByRole('button', { name: 'FX', exact: true }).click();
   await page.getByRole('button', { name: 'New scene', exact: true }).click();
   await addLights(page, 'Wheel spot');
+  // Step 2 is disabled until a light is chosen.
+  await expect(page.getByRole('region', { name: 'Set a value' })).toHaveAttribute('inert', '');
+  await allLights(page);
+  await expect(page.getByRole('region', { name: 'Set a value' })).not.toHaveAttribute('inert', '');
   // No palette exists yet, so none is offered (it would be an empty list).
   await expect(page.getByRole('radiogroup', { name: 'Scene attribute' }).getByRole('radio')).toHaveText([
     'Intensity', 'Color', 'Position', 'Gobo', 'Prism', 'Zoom', 'Strobe',
@@ -565,6 +574,7 @@ test('a color wheel fixture offers its wheel colors instead of a free picker', a
   await page.getByRole('button', { name: 'FX', exact: true }).click();
   await page.getByRole('button', { name: 'New scene', exact: true }).click();
   await addLights(page, 'Wheel spot');
+  await allLights(page);
   // Regression: with palettes in the show the editor opened on "Palette".
   await expect(attributeOf(page, 'Intensity')).toBeChecked();
   await attributeOf(page, 'Palette').click();
@@ -1130,7 +1140,8 @@ test('a scene has its lights, and values for all of them or for some', async ({ 
   await expect(page.getByRole('button', { name: 'Remove Dimmer 1 from the scene' })).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Apply to' }).getByRole('button', { name: 'Dimmer 1', exact: true })).toBeVisible();
 
-  // A value goes to all lights unless some are chosen.
+  // A value goes to all lights unless some are chosen (step 2 waits for a choice).
+  await allLights(page);
   await quickLevel(page, 100);
   await expect(page.locator('tr', { hasText: 'All lights' })).toContainText('Intensity 100%');
   await showChannels(page);
@@ -1182,7 +1193,9 @@ test('a scene has its lights, and values for all of them or for some', async ({ 
   await model.click();
   await expect(model).toHaveAttribute('aria-pressed', 'true');
   await model.click();
-  await expect(to.getByRole('button', { name: 'All lights' })).toHaveAttribute('aria-pressed', 'true');
+  // Nothing chosen any more: not all lights either, and step 2 waits again.
+  await expect(to.getByRole('button', { name: 'All lights' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('region', { name: 'Set a value' })).toHaveAttribute('inert', '');
   await to.getByLabel('Find a light').fill('wheel');
   await expect(to.getByRole('button', { name: 'Wheel spot', exact: true })).toBeVisible();
   await expect(to.getByRole('button', { name: 'Spot 540 1', exact: true })).toHaveCount(0);
@@ -1221,6 +1234,7 @@ test('lights without degrees or frequencies take plain DMX values', async ({ pag
   await page.getByRole('button', { name: 'FX', exact: true }).click();
   await page.getByRole('button', { name: 'New scene', exact: true }).click();
   await addLights(page, 'Basic Head');
+  await allLights(page);
   const channels = page.getByRole('group', { name: 'Scene channels' });
   const fader = (channel: string) => channels.getByLabel(`Basic Head: ${channel} value`, { exact: true });
 
@@ -1270,6 +1284,7 @@ test('a scene can be duplicated, and the copy changes on its own', async ({ page
   await name.press('Enter');
   await expect(page.getByRole('treeitem', { name: /Original/ })).toBeVisible();
   await addLights(page, 'Wheel spot');
+  await allLights(page);
   await quickLevel(page, 100);
   const values = page.locator('tr', { hasText: 'Intensity 100%' });
   await expect(values).toHaveCount(1);

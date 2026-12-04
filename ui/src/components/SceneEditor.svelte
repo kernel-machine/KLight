@@ -69,9 +69,13 @@
   // A light that left the scene is no longer chosen.
   const group = $derived(memberGroups.some((g) => g.id === toGroup) ? toGroup : null);
   const chosen = $derived(group === null ? toFixtures.filter((id) => lights.fixtures.includes(id)) : []);
+  /** "All lights" was picked on purpose (nothing chosen is not a choice). */
+  let allPicked = $state(false);
   const all = $derived(group === null && !chosen.length);
+  /** Step 2 waits for a choice: some fixtures, a group, or all lights. */
+  const ready = $derived(!all || allPicked);
   const targets = $derived<Target[]>(
-    !lights.members.length
+    !lights.members.length || !ready
       ? []
       : group !== null
         ? [{ type: 'group', id: group }]
@@ -94,6 +98,7 @@
   $effect(() => {
     void sceneId;
     toAll();
+    allPicked = false;
     adding = false;
     dragged = null;
     lit = [];
@@ -104,13 +109,19 @@
     toGroup = null;
     toFixtures = [];
   }
+  function pickAll() {
+    toAll();
+    allPicked = true;
+  }
   function chooseGroup(id: number) {
     toGroup = group === id ? null : id;
     toFixtures = [];
+    allPicked = false;
   }
   function chooseFixtures(ids: number[]) {
     toFixtures = ids;
     toGroup = null;
+    allPicked = false;
   }
   // Only what the selected fixtures can do is offered (a palette always).
   const support = $derived(valueSupport(show, targetFixtures.map((x) => x.id)));
@@ -402,8 +413,10 @@
     panel?.scrollIntoView({ block: 'nearest' });
     const t = sv.target;
     toAll();
+    allPicked = false;
     if (t.type === 'group') toGroup = t.id;
     else if (t.type === 'fixture' || t.type === 'head') toFixtures = [t.id];
+    else allPicked = true;
     kind = k;
     show_(sv);
   }
@@ -550,7 +563,8 @@
           {lit}
           canLight={canPreview}
           onlight={toggleLit}
-          onall={toAll}
+          idle={!ready}
+          onall={pickAll}
           ongroup={chooseGroup}
           onfixtures={chooseFixtures}
           onremove={(light) => update((s, latest) => removeSceneMember(latest, s, light))}
@@ -558,8 +572,8 @@
       {/key}
     </section>
 
-    <section class="card preset" aria-label="Set a value" bind:this={panel}>
-      <h3><span class="step">2</span> Set <span class="target">on <b>{targetName}</b> {#if !chosen.length}<span class="muted">· {targetFixtures.length} fixture{targetFixtures.length === 1 ? '' : 's'}</span>{/if}</span></h3>
+    <section class="card preset" class:waiting={!ready} aria-label="Set a value" inert={!ready} bind:this={panel}>
+      <h3><span class="step">2</span> Set <span class="target">{#if !ready}<span class="muted">· choose at least one light first</span>{:else}on <b>{targetName}</b>{/if} {#if ready && !chosen.length}<span class="muted">· {targetFixtures.length} fixture{targetFixtures.length === 1 ? '' : 's'}</span>{/if}</span></h3>
       <div class="attributes" role="radiogroup" aria-label="Scene attribute">
         {#each ATTRIBUTES.filter(([k]) => allowed.includes(k)) as [k, label] (k)}
           <button role="radio" aria-checked={kind === k} class:on={kind === k} onclick={() => (kind = k)}>{label}</button>
@@ -724,6 +738,7 @@
   .card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; color: var(--text); }
   .step { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; }
   .preset { display: flex; flex-direction: column; gap: 12px; }
+  .preset.waiting { opacity: 0.45; }
   .preset h3, .preset p { margin: 0; }
   .target b { font-size: 15px; color: var(--accent); }
   .pick { display: flex; flex-direction: column; }
