@@ -13,6 +13,11 @@
   <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-orange">
 </p>
 
+> [!WARNING]
+> **KLight is in its very first steps.** It may still have bugs and has not
+> been proven in real shows yet. Use it with care at live events: try your
+> show well in advance and keep a backup plan for the lights.
+
 ---
 
 ## What is KLight
