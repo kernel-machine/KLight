@@ -3,125 +3,206 @@
 
 <p align="center">
   <b>DMX lighting control for live shows, built to never go dark.</b><br>
-  Free software · Linux, Windows and macOS · use it from the desktop or from a tablet
+  Free software · Windows, macOS and Linux
 </p>
 
 <p align="center">
-  <a href="https://github.com/kernel-machine/kLight/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kernel-machine/kLight/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/kernel-machine/KLight/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/kernel-machine/KLight?label=download"></a>
+  <a href="https://github.com/kernel-machine/KLight/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kernel-machine/KLight/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
   <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-orange">
 </p>
 
-> [!WARNING]
-> **KLight is a work in progress.** It is not finished and has not been proven
-> in real shows yet: don't rely on it for an event that matters. There are no
-> releases yet, and the show file format may still change. Feedback, bug
-> reports and ideas are very welcome.
-
 ---
 
-KLight is a lighting console in software, in the spirit of
-[QLC+](https://www.qlcplus.org/), designed first of all for **live use**. You
-patch your fixtures, build scenes, chasers and effects, lay out a virtual
-console and play the show with a mouse, a touch screen or a MIDI controller,
-from the computer connected to the lights or from any browser on the same
-network.
+## What is KLight
+
+KLight is a software lighting console for the computer, made first of all for
+**live shows**. Connect a DMX interface, patch your lights, build scenes,
+chasers and effects, lay out your own console and play the show with the
+mouse, a touch screen, the keyboard or a MIDI controller.
+
+Two ideas guide it:
+
+- **The lights never go dark.** The engine that drives the lights runs on its
+  own, watched over by a supervisor that restarts it if it ever hangs. The
+  interface or an unplugged USB interface can fail without stopping
+  the show, and every change is saved as you make it.
+- **Say what you want, not which channel.** Ask for "the front wash in amber"
+  or "the moving heads on the stage, fanned out", and KLight works out the
+  values for each light. Colors, positions in degrees and strobes in Hz replace
+  raw numbers, and the DMX channels are still there when you need them.
+
+It uses the same fixture definitions as [QLC+](https://www.qlcplus.org/), so
+about 1800 lights are ready to use from the start.
+
+## Features
+
+### Virtual console
+
+Build the console you play the show with: buttons, faders, knobs, cue list
+players, a tempo dial and a position pad for the moving heads, grouped in
+frames and pages. Arrange it in Design mode, then switch to Show mode and it
+is locked, so nothing moves by mistake during the show. Any control can be
+linked to a MIDI controller or a key of the keyboard.
 
 <p align="center">
-  <img src="docs/images/scene-editor.png" width="720" alt="The scene editor: the lights of the scene on the left, the panel that sets a value on the right, the values below">
+  <img src="docs/images/virtual-console.png" alt="The virtual console in Show mode: color buttons, effects, a cue list player, faders, the tempo and a position pad">
 </p>
 
-## Why KLight
+### Scenes made of intentions
 
-**Robustness comes first.** During a show the DMX output must never stop. The
-engine runs in its own process with a watchdog. The interface, a remote
-client or an unplugged USB interface can fail without stopping the lights, and
-the show saves itself after every change. Every part of the engine is
-covered by automated tests, from simulated shows frame by frame to
-long-running soak tests with the real clock.
-
-**Think in intentions, not in channels.** You ask for "the front wash in
-amber" or "the moving heads pointing at the stage, fanned out", and KLight
-works out the DMX values for each fixture: colors, positions in degrees,
-strobes in Hz, palettes by name. The channels are always there when you want
-them.
-
-**Simple to pick up.** The screens follow the work: choose the lights, set a
-value, it's in the scene. Undo is always one click away.
-
-## What it can do today
-
-- **Fixtures**: uses the same `.qxf` fixture definitions as QLC+ (the whole
-  library, about 1800 models). Automatic addressing, conflict warnings,
-  inverted or upside-down heads, groups with order and a grid.
-- **Scenes** with fades, delays spread over a group, times per attribute, a
-  live preview on the lights and the color and intensity of each light at a
-  glance.
-- **Chasers** with a timeline, times per step and jumps to any step;
-  **cue lists** with GO / Back / Pause and *move in black*.
-- **Effects**: movements (circles, eights, fans with distributed phase) and
-  pixel matrix effects, also locked to the tempo in beats; **collections**
-  that play several functions together.
-- **Virtual console** with buttons, faders, knobs, XY pads, speed dials,
-  cue list players and frames. It's designed in *Design mode* and locked in
-  *Show mode*.
-- **Simple Desk** for quick, selection-based control and palettes.
-- **Musical clock**: tap tempo, incoming MIDI clock, **Ableton Link** or the
-  beats of DJ software, chasers and effects that follow the beat.
-- **DJ software**: **VirtualDJ** (OS2L) gives the tempo and drives the virtual
-  console, with its pads lit by the console.
-- **Controllers**: MIDI with *learn*, soft takeover and LED color feedback
-  (QLC+ controller profiles).
-- **Outputs**: Enttec DMX USB Pro (and Mk2, two outputs) and Enttec Open DMX, with hot-plug, and Art-Net with node discovery.
-- **Remote**: open the interface from a tablet or a phone, with permissions
-  (full, playback, read-only).
+Pick the lights, then set what they should do: intensity, color, position,
+gobo, zoom. A scene keeps "Moving heads: fan of 60° from the center", not a
+list of channel values, and KLight turns it into the right DMX values for
+each model. Fades and delays can run one light after the other.
 
 <p align="center">
-  <img src="docs/images/chaser-editor.png" width="720" alt="The chaser editor while running: transport, timeline of the steps and their own times">
+  <img src="docs/images/scene-editor.png" alt="The scene editor: the lights of the scene, the panel that sets a value, and the values">
 </p>
 
-## Not there yet
+### Chasers in time with the music
 
-- Packaged releases and installers: for now KLight is built from source.
-- Testing in real shows and on more hardware.
-- Network outputs (Art-Net, sACN): planned, not in the first version.
-- Further ideas (automatic music sync, a 3D view, tracking cue lists…) are in
-  the roadmap at the end of the [specification](SPEC.md#17-future-developments-after-v1).
+A chaser plays scenes one after the other, with its own hold and fade times,
+in seconds or in beats. The tempo comes from tap tempo, MIDI clock, Ableton
+Link or VirtualDJ, so the lights follow the music.
 
-## Try it
+<p align="center">
+  <img src="docs/images/chaser-editor.png" alt="The chaser editor while running: the timeline of the steps and their times">
+</p>
 
-You need [Rust](https://rustup.rs/), [Node.js](https://nodejs.org/) 20 or
-later and a C++ compiler (for Ableton Link). The full list of system libraries is in
-[DEVELOPMENT.md](DEVELOPMENT.md#system-dependencies).
+### Cue lists for theatre and concerts
 
-```sh
-git clone --recursive https://github.com/kernel-machine/kLight.git && cd kLight
-scripts/update-qlcplus-fixtures.sh            # the QLC+ fixture library (optional)
-cargo install wasm-bindgen-cli --version 0.2.130 --locked
-cargo build --release -p klight-engine -p klight-supervisor
-cd ui && npm ci && npm run build && cd ..
-./target/release/klight-supervisor -- --show my-show.klight.json --ui ui/dist
-```
+Cues with GO, Back and Pause, fade times and automatic follow. With
+*move in black*, the moving heads get into position while they are dark, so
+the audience never sees them move.
 
-Then open <http://localhost:9400/>. No interface plugged in? Everything works
-the same, and the DMX monitor shows what would go out.
+<p align="center">
+  <img src="docs/images/cue-list.png" alt="A cue list while playing: the current and next cue, and the cues with their times">
+</p>
 
-Already cloned without `--recursive`? Run
-`git submodule update --init --recursive`.
+### Movement effects
 
-The [user guide](docs/user-guide.md) walks through the screens.
+Circles, eights, lines and fans for the moving heads, drawn on a plan in
+degrees, with the phase spread over the group so the heads move one after the
+other. The cycle can be set in beats, so the movement follows the music.
+
+<p align="center">
+  <img src="docs/images/movement-editor.png" alt="The movement editor: a circle drawn by four moving heads, with its size and phase">
+</p>
+
+### Matrix effects
+
+Turn LED bars, pixel strips and PARs into a grid and play patterns across it:
+solid colors, chases, waves, gradients, fills, rainbows, twinkles and scrolling
+text, by columns, by rows or from the center. The preview shows the grid live,
+and the cycle can be set in beats.
+
+<p align="center">
+  <img src="docs/images/matrix-editor.png" alt="The matrix effect editor: a rainbow from the center on a 6 by 4 grid of LED pixels">
+</p>
+
+### 2D and 3D stage view
+
+Place the lights on a plan of the venue and see what they do, in 2D or in 3D:
+colors, beams and movements, as they go out. You can prepare a whole show
+with no lights connected.
+
+<p align="center">
+  <img src="docs/images/stage-3d.png" alt="The 3D view of the stage: a blue front wash, moving heads in a fan and two pixel bars">
+</p>
+
+### And also
+
+- **Sandbox**: prepare and try out changes during a show without touching what
+  the audience sees, then apply them in one step.
+- **Simple Desk** for quick hands-on control, and palettes of colors and
+  positions to reuse.
+- **Fixture editor** for the lights that are not in the library.
+- **MIDI controllers** with learn and LED feedback, and profiles for many
+  common controllers.
+- **Ableton Link and OS2L**: follow the tempo and the bar of Ableton Live and
+  the other Link apps on the network, or of DJ software such as VirtualDJ,
+  whose pads can also drive the virtual console.
+- **Undo and redo** for every edit to the show.
+
+## Download
+
+Get the installer for your system from the
+[latest release](https://github.com/kernel-machine/KLight/releases/latest):
+
+| System | File |
+| --- | --- |
+| Windows (64-bit) | `KLight_<version>_x64-setup.exe` |
+| macOS (Apple Silicon) | `KLight_<version>_aarch64.dmg` |
+| Linux (Debian, Ubuntu and derivatives) | `KLight_<version>_amd64.deb` |
+
+The installers are not signed yet, so the system may warn you the first time:
+
+- **Windows**: if SmartScreen says the publisher is unknown, choose
+  *More info* → *Run anyway*.
+- **macOS**: if the app is blocked at the first launch, open *System Settings*
+  → *Privacy & Security* and choose *Open Anyway*.
+- **Linux**: install it with `sudo apt install ./KLight_<version>_amd64.deb`.
+
+No DMX interface at hand? KLight works all the same: the DMX monitor and the
+stage view show what would go out. The [user guide](docs/user-guide.md) walks
+you through the screens.
+
+## Limitations
+
+KLight is young. Before you use it, know what it does not do yet:
+
+- **Not proven in real shows.** It is tested automatically, but it has not run
+  a real event yet: don't rely on it for one that matters. The show file
+  format may still change between versions.
+- **DMX outputs**: only the Enttec DMX USB Pro, DMX USB Pro Mk2 and Open DMX
+  interfaces, and Art-Net. Other USB interfaces and sACN are not supported, and
+  KLight cannot receive DMX.
+- **Fixtures**: definitions come from the QLC+ library (`.qxf`) or from the
+  built-in editor. QLC+ workspaces (`.qxw`) cannot be imported, so a show made
+  in QLC+ must be built again.
+- **MIDI controllers**: LED feedback was tested only on the Akai APC mini mk2.
+  Many QLC+ controller profiles have no LED data, so those controllers get no
+  lights, and faders and knobs are not sent back (no motor faders). The
+  Novation Launchpads must be put in *Programmer mode* by hand.
+- **Music**: the tempo comes from tap, MIDI clock, Ableton Link or OS2L
+  (VirtualDJ). There is no audio analysis, no automatic sync to the music and
+  no timeline with an audio track.
+- **Cue lists** store every value in every cue: tracking cue lists are not
+  there yet.
+- **Tablets and phones**: not supported yet. They need an interface of their
+  own, which will come in a later version.
+- **Stage view**: it shows the output; it is not a venue designer (no truss,
+  haze, shadows or gobo projection).
+- **No backup machine**: a second computer cannot take over if the first one
+  fails.
+- **Installers**: not signed; macOS only on Apple Silicon (no Intel Macs);
+  Linux only as a `.deb` package.
+- The interface is in English only.
 
 ## Contributing
 
-KLight is developed in the open and contributions are welcome: bug reports,
-fixture problems, ideas, code. Start from [DEVELOPMENT.md](DEVELOPMENT.md) for
-how the project is built and tested, and from the [specification](SPEC.md) for
-how it is designed.
+**Every help is welcome, and you don't need to write code.** The most useful
+thing right now is simply to **try KLight** with your lights, your
+interfaces and your controllers, and tell us what happens:
+
+- what works, what doesn't and what is confusing;
+- fixtures that behave strangely, controllers whose buttons or LEDs don't
+  respond;
+- what you miss to use it in your shows.
+
+Open an [issue](https://github.com/kernel-machine/KLight/issues): a short
+description, the fixture or device, and a screenshot are often enough.
+
+If you want to work on the code, [DEVELOPMENT.md](DEVELOPMENT.md) explains how
+the project is built and tested, and the [specification](SPEC.md) how it is
+designed.
 
 ## License
 
 KLight is free software under the [GNU General Public License, version 3 or
-later](LICENSE). The QLC+ fixture definitions and controller profiles it can
-download keep their own license (Apache License 2.0) and are not part of this
-repository. Ableton Link and Asio are included as git submodules under their own
-licenses ([third-party code](THIRD-PARTY.md)).
+later](LICENSE). The QLC+ fixture definitions and controller profiles keep
+their own license (Apache License 2.0) and are not part of this repository.
+Ableton Link and Asio are included under their own licenses
+([third-party code](THIRD-PARTY.md)).
