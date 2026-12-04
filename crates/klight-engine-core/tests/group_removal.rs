@@ -141,6 +141,39 @@ fn a_group_of_a_palette_button_is_not_deleted() {
     ok(&mut e, 0, Command::RemoveGroup { id: G_PIXELS });
 }
 
+// A button that was a palette button and became something else keeps the
+// group in its props, where the editor no longer shows it: it must not hold
+// the group, and loses it when the group goes.
+#[test]
+fn a_button_that_is_no_longer_a_palette_button_does_not_hold_the_group() {
+    let mut e = engine(test_show());
+    let button = Widget {
+        id: WidgetId(7),
+        kind: WidgetKind::Button {
+            action: ButtonAction::Toggle,
+        },
+        props: WidgetProps {
+            label: "Was red pixels".into(),
+            group: Some(G_PIXELS),
+            ..WidgetProps::default()
+        },
+        function: None,
+        children: Vec::new(),
+    };
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole {
+                widgets: vec![button],
+            },
+        },
+    );
+    ok(&mut e, 0, Command::RemoveGroup { id: G_PIXELS });
+    assert!(e.show().group(G_PIXELS).is_none());
+    assert_eq!(e.show().virtual_console.widgets[0].props.group, None);
+}
+
 #[test]
 fn deleting_a_group_takes_its_values_out_of_the_cues() {
     let mut e = engine(test_show());

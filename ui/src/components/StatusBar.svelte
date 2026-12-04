@@ -23,18 +23,24 @@
 
   // A save that has just happened is shown with a green flash, so the user
   // notices that the show was saved without having asked for it.
+  // A new status arrives every second: the effect must follow the save time
+  // only, or each status would cancel the timer that ends the flash. The first
+  // status seen is where the engine already was, not a save.
   let justSaved = $state(false);
+  const lastSave = $derived(st ? (st.last_autosave_ms ?? null) : undefined);
   let lastSeen: number | null | undefined;
+  let flash: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    const at = st?.last_autosave_ms;
-    if (lastSeen !== undefined && at && at !== lastSeen) {
-      justSaved = true;
-      const timer = setTimeout(() => (justSaved = false), 2000);
-      lastSeen = at;
-      return () => clearTimeout(timer);
-    }
-    lastSeen = at ?? null;
+    const at = lastSave;
+    if (at === undefined) return;
+    const seen = lastSeen;
+    lastSeen = at;
+    if (seen === undefined || !at || at === seen) return;
+    justSaved = true;
+    clearTimeout(flash);
+    flash = setTimeout(() => (justSaved = false), 2000);
   });
+  onMount(() => () => clearTimeout(flash));
   // Input activity lamp: lit for a moment whenever a controller sends a message.
   const activity = useActivity(() => st?.inputs ?? []);
 

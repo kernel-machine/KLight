@@ -1588,7 +1588,7 @@ impl Engine {
                 }
                 let mut widgets = Vec::new();
                 s.virtual_console.for_each(&mut |w| {
-                    if w.props.group == Some(id) {
+                    if w.props.group == Some(id) && is_palette_button(w) {
                         widgets.push(format!("{} ({})", w.id.0, w.props.label));
                     }
                 });
@@ -1604,6 +1604,9 @@ impl Engine {
                 unbind(&mut s.virtual_console.widgets, &|b| {
                     matches!(*b, ChannelBinding::GroupChannel { group, .. } if group == id)
                 });
+                // A widget that is no longer a palette button may still name
+                // the group it had (the editor hides it): it goes too.
+                forget_group(&mut s.virtual_console.widgets, id);
                 Ok(Vec::new())
             }),
             Command::SetStageSize { width_m, depth_m } => self.edit(|s| {
@@ -3431,6 +3434,26 @@ impl Engine {
             }
         }
         warnings
+    }
+}
+
+/// A button that applies a palette to its group.
+fn is_palette_button(w: &Widget) -> bool {
+    matches!(
+        w.kind,
+        WidgetKind::Button {
+            action: ButtonAction::Palette | ButtonAction::PaletteFlash
+        }
+    )
+}
+
+/// Takes a deleted group off every widget that still names it.
+fn forget_group(widgets: &mut [Widget], id: GroupId) {
+    for w in widgets {
+        if w.props.group == Some(id) {
+            w.props.group = None;
+        }
+        forget_group(&mut w.children, id);
     }
 }
 
