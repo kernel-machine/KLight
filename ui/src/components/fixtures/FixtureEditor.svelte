@@ -3,6 +3,7 @@
   // Fixture editor (SPEC §13.1). The model, the checks and the helpers are the
   // core's (core.ts); this only edits a definition and asks to save it.
   import Dialog from '../Dialog.svelte';
+  import ChannelIcon from '../ChannelIcon.svelte';
   import { app, run, notify } from '../../lib/app.svelte';
   import { defKey } from '../../lib/show';
   import {
@@ -226,9 +227,9 @@
   {:else if tab === 'channels'}
     <div class="two section">
       <div class="col">
-        <ul class="list" aria-label="Channels">
+        <ul class="list picker" aria-label="Channels">
           {#each def.channels as c, i (i)}
-            <li><button class:active={i === channelIdx} class:invalid={bad(`channels[${i}]`)} onclick={() => (channelIdx = i)}>{c.name || '(no name)'}{c.byte === 'Fine' ? ' (fine)' : ''} <span class="muted">{c.attribute}</span></button></li>
+            <li><button class:active={i === channelIdx} class:invalid={bad(`channels[${i}]`)} onclick={() => (channelIdx = i)}><ChannelIcon attribute={c.attribute} /> {c.name || '(no name)'}{c.byte === 'Fine' ? ' (fine)' : ''} <span class="muted">{c.attribute}</span></button></li>
           {/each}
         </ul>
         <button onclick={addChannel}>Add channel</button>
@@ -287,10 +288,11 @@
       </div>
       {#if mode}
         <label class="fx-field"><span>Name</span><input class:invalid={bad(`modes[${modeIdx}].name`)} bind:value={mode.name} /></label>
-        <ol class="list" aria-label="Channel order">
+        <ol class="list order" aria-label="Channel order">
           {#each mode.channels as c, pos (pos)}
             <li class="row" class:invalid={bad(`modes[${modeIdx}].channels[${pos}]`)}>
               <span class="num">{pos + 1}</span>
+              {#if def.channels[c]}<ChannelIcon attribute={def.channels[c].attribute} />{/if}
               <span class="grow">{def.channels[c]?.name ?? `(missing ${c})`}</span>
               {#if headOf(pos) >= 0}<span class="badge">head {headOf(pos) + 1}</span>{/if}
               <button aria-label="Move up" disabled={pos === 0} onclick={() => move(pos, pos - 1)}>↑</button>
@@ -357,8 +359,13 @@
 <style>
   .section { margin-top: 12px; }
   .two { display: grid; grid-template-columns: minmax(180px, 240px) 1fr; gap: 12px; }
-  .list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
-  .list button { width: 100%; text-align: left; }
+  /* flex: none keeps the dialog body (not the list) in charge of shrinking and scrolling. */
+  .list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; display: flex; flex: none; flex-direction: column; gap: 2px; }
+  .list button { text-align: left; }
+  .picker button { width: 100%; }
+  .order { max-height: none; overflow: visible; }
+  .order .row { flex-wrap: nowrap; align-items: center; }
+  .order .row button { flex: none; width: auto; }
   .list button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
   .invalid, input.invalid { outline: 1px solid var(--danger); }
   .warn { outline: 1px solid var(--warn); }
