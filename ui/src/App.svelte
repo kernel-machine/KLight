@@ -69,7 +69,7 @@
 
 <div class="shell">
   <header>
-    <div class="brand">KLight</div>
+    <img class="brand" src={theme === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'} alt="KLight" />
     <nav>
       {#each tabs as t (t.id)}
         <button class:active={app.tab === t.id} onclick={() => goto(t.id)}>{t.label}</button>
@@ -89,6 +89,7 @@
   <main>
     {#if !app.s.show}
       <div class="panel waiting">
+        <img class="logo" src={theme === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'} alt="KLight" />
         {#if app.s.connection === 'connected'}Loading show…{:else}Connecting to the engine…{/if}
       </div>
     {:else if app.tab === 'fixtures'}
@@ -119,8 +120,9 @@
   .shell { display: grid; grid-template-rows: auto auto 1fr auto; height: 100%; }
   .body { display: flex; min-height: 0; }
   header { display: flex; align-items: center; gap: 16px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-  .brand { font-weight: 800; letter-spacing: 0.5px; font-size: 18px; }
+  .brand { height: 44px; width: auto; margin: -4px 0; }
   nav { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
   main { flex: 1; min-width: 0; overflow: auto; padding: 12px; position: relative; }
+  .logo { display: block; width: min(320px, 70%); height: auto; margin: 0 auto 16px; }
   .waiting { text-align: center; padding: 40px; color: var(--muted); }
 </style>
