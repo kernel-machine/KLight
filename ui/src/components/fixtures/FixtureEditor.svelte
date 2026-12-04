@@ -33,6 +33,10 @@
   const blocked = $derived(hasErrors(issues));
   const key = $derived(defKey(def));
   const id = $derived(userDefinitionId(def.manufacturer, def.model));
+  // "Start from a copy of": the library split by brand, then by model.
+  let copyBrand = $state('');
+  const brands = $derived([...new Set(library.map((e) => e.manufacturer))].sort((a, b) => a.localeCompare(b)));
+  const brandModels = $derived(library.filter((e) => e.manufacturer === copyBrand).sort((a, b) => a.model.localeCompare(b.model)));
   const existing = $derived(library.find((e) => e.key === key));
   const showCopy = $derived(app.s.show?.definitions.find((d) => defKey(d) === key));
   const channel = $derived(def.channels[channelIdx]);
@@ -214,9 +218,13 @@
       <div class="row">
         <span class="muted">Start from</span>
         <button onclick={() => replace(blankDefinition())}>Blank</button>
-        <select aria-label="Copy of a library definition" onchange={(e) => { void copyOf(e.currentTarget.value); e.currentTarget.value = ''; }}>
-          <option value="">A copy of…</option>
-          {#each library as e (e.key)}<option value={e.key}>{e.manufacturer} — {e.model} ({sourceLabel(e.source)})</option>{/each}
+        <select aria-label="Brand to copy from" bind:value={copyBrand}>
+          <option value="">A copy of… (brand)</option>
+          {#each brands as b (b)}<option value={b}>{b}</option>{/each}
+        </select>
+        <select aria-label="Model to copy" disabled={!copyBrand} onchange={(e) => { void copyOf(e.currentTarget.value); e.currentTarget.value = ''; copyBrand = ''; }}>
+          <option value="">Model…</option>
+          {#each brandModels as e (e.key)}<option value={e.key}>{e.model} ({sourceLabel(e.source)})</option>{/each}
         </select>
         <label class="file">Import a .qxf… <input type="file" accept=".qxf,.xml" onchange={importQxf} hidden /></label>
       </div>
