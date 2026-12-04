@@ -1,8 +1,10 @@
 //! Client API: protocol types and the WebSocket server.
 
+pub mod library;
 pub mod protocol;
 pub mod server;
 
+pub use library::{LibraryError, LibrarySource, LiveLibrary};
 pub use protocol::*;
 pub use server::{
     serve, ApiConfig, ApiHooks, ApiServer, ClientLink, KeyInFn, LearnFn, MidiInFn, PortsFn,

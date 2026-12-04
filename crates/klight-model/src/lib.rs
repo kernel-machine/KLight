@@ -28,8 +28,9 @@ pub use command::{
     ControlKey, OperatingMode,
 };
 pub use fixture_def::{
-    Attribute, Capability, CapabilityKind, ChannelByte, ChannelDef, FixtureDefinition, FixtureKind,
-    HeadDef, ModeDef, Physical, Rgb8,
+    Attribute, Capability, CapabilityKind, CapabilityPreset, ChannelByte, ChannelDef,
+    DefinitionIssue, FixtureDefinition, FixtureKind, HeadDef, IssueSeverity, ModeDef, Physical,
+    Rgb8,
 };
 pub use function::{
     ChannelRef, Chaser, ChaserStep, Collection, Cue, CueFollow, CueList, Function,

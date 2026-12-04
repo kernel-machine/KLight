@@ -7,7 +7,7 @@ mod args;
 mod host;
 mod sandbox;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -68,51 +68,6 @@ fn init_logging(dir: Option<&Path>) -> Option<tracing_appender::non_blocking::Wo
     }
 }
 
-/// Collects `.qxf` files recursively (QLC+ keeps one folder per manufacturer).
-fn qxf_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        if depth == 0 {
-            tracing::warn!("fixture directory {} not readable", dir.display());
-        }
-        return;
-    };
-    for e in entries.flatten() {
-        let path = e.path();
-        if path.is_dir() && depth < 4 {
-            qxf_files(&path, depth + 1, out);
-        } else if path.extension().is_some_and(|x| x == "qxf") {
-            out.push(path);
-        }
-    }
-}
-
-fn load_library(dirs: &[PathBuf]) -> Vec<klight_model::FixtureDefinition> {
-    let mut lib = klight_fixtures::FixtureLibrary::new();
-    let mut files = Vec::new();
-    for dir in dirs {
-        qxf_files(dir, 0, &mut files);
-    }
-    let mut rejected = 0usize;
-    for path in files {
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                if let Err(r) = lib.add_qxf(&path.display().to_string(), &text) {
-                    rejected += 1;
-                    tracing::warn!("fixture {} rejected: {}", r.source, r.error);
-                }
-            }
-            Err(e) => tracing::warn!("cannot read {}: {e}", path.display()),
-        }
-    }
-    tracing::info!(
-        "fixture library: {} definitions ({rejected} rejected)",
-        lib.len()
-    );
-    let mut defs: Vec<_> = lib.iter().cloned().collect();
-    klight_api::sort_library(&mut defs);
-    defs
-}
-
 fn initial_show(path: &Path) -> (Show, Option<klight_api::ShowRecovery>) {
     if path.exists() {
         match klight_persist::load_show(path) {
@@ -167,7 +122,10 @@ fn run(args: Args) -> Result<(), String> {
     let (show, recovery) = initial_show(&args.show);
     let show_path = Arc::new(std::sync::RwLock::new(args.show.clone()));
     let show_recovery = Arc::new(std::sync::RwLock::new(recovery));
-    let library = Arc::new(load_library(&args.fixture_dirs));
+    let library = Arc::new(klight_api::LiveLibrary::load(
+        &args.fixture_dirs,
+        args.user_fixtures_dir.clone(),
+    ));
 
     let config = EngineConfig {
         link_available: klight_input::LINK_AVAILABLE,

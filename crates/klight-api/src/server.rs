@@ -21,6 +21,7 @@ use klight_model::{ClientId, Command, CommandEnvelope, CommandResult, CommandSou
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::library::{LibraryError, LiveLibrary};
 use crate::protocol::*;
 
 #[derive(Debug, Clone)]
@@ -40,7 +41,7 @@ pub struct ApiConfig {
     /// Number of previous show versions retained on saves.
     pub keep_backups: usize,
     /// Fixture definitions available for patching.
-    pub library: Arc<Library>,
+    pub library: Arc<LiveLibrary>,
     /// Path autosaves and runtime state writes currently use.
     pub show_path: Arc<RwLock<PathBuf>>,
     /// Serializes filesystem transactions with autosave without blocking status readers.
@@ -449,6 +450,11 @@ pub async fn serve(
         .route("/api/health", get(health))
         .route("/api/library", get(library))
         .route("/api/library/definition", get(library_definition))
+        .route("/api/library/qxf", get(library_qxf))
+        .route(
+            "/api/library/user/{id}",
+            put(library_save_user).delete(library_delete_user),
+        )
         .route("/api/runtime", get(runtime_state))
         .route("/api/show/backups", get(show_backups))
         .route("/api/show/open", get(open_show))
@@ -1380,8 +1386,7 @@ fn save_show_as_blocking(
 }
 
 async fn library(State(s): State<AppState>) -> impl IntoResponse {
-    let entries: Vec<LibraryEntry> = s.config.library.iter().map(LibraryEntry::of).collect();
-    Json(entries)
+    Json(s.config.library.entries())
 }
 
 async fn library_definition(
@@ -1389,11 +1394,98 @@ async fn library_definition(
     axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
 ) -> axum::response::Response {
     let key = q.get("key").map(String::as_str).unwrap_or("");
-    match s.config.library.iter().find(|d| d.key().0 == key) {
-        Some(d) => Json(d.clone()).into_response(),
+    match s.config.library.get(key) {
+        Some((d, _)) => Json(d).into_response(),
         None => (
             axum::http::StatusCode::NOT_FOUND,
             "unknown fixture definition",
+        )
+            .into_response(),
+    }
+}
+
+/// Export of any definition as a QLC+ `.qxf` file.
+async fn library_qxf(
+    State(s): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+) -> axum::response::Response {
+    let key = q.get("key").map(String::as_str).unwrap_or("");
+    match s.config.library.get(key) {
+        Some((d, _)) => (
+            [(axum::http::header::CONTENT_TYPE, "application/xml")],
+            klight_fixtures::write_qxf(&d),
+        )
+            .into_response(),
+        None => (
+            axum::http::StatusCode::NOT_FOUND,
+            "unknown fixture definition",
+        )
+            .into_response(),
+    }
+}
+
+fn forbidden_library_edit() -> axum::response::Response {
+    (
+        axum::http::StatusCode::FORBIDDEN,
+        "saving or deleting fixture definitions requires a full-permission local client",
+    )
+        .into_response()
+}
+
+fn library_error(error: LibraryError) -> axum::response::Response {
+    use axum::http::StatusCode;
+    match error {
+        LibraryError::Invalid(issues) => (StatusCode::BAD_REQUEST, Json(issues)).into_response(),
+        LibraryError::NotFound(_) => (StatusCode::NOT_FOUND, error.to_string()).into_response(),
+        LibraryError::IdTaken(_) => (StatusCode::CONFLICT, error.to_string()).into_response(),
+        LibraryError::NoUserDir => {
+            (StatusCode::SERVICE_UNAVAILABLE, error.to_string()).into_response()
+        }
+        LibraryError::BadId(_) | LibraryError::IdMismatch { .. } => {
+            (StatusCode::BAD_REQUEST, error.to_string()).into_response()
+        }
+        LibraryError::Io(_) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    }
+}
+
+async fn library_save_user(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(definition): Json<klight_model::FixtureDefinition>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_library_edit();
+    }
+    let library = s.config.library.clone();
+    match tokio::task::spawn_blocking(move || library.save_user(&id, definition)).await {
+        Ok(Ok(warnings)) => Json(warnings).into_response(),
+        Ok(Err(error)) => library_error(error),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("save task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn library_delete_user(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_library_edit();
+    }
+    let library = s.config.library.clone();
+    match tokio::task::spawn_blocking(move || library.delete_user(&id)).await {
+        Ok(Ok(())) => axum::http::StatusCode::NO_CONTENT.into_response(),
+        Ok(Err(error)) => library_error(error),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("delete task failed: {error}"),
         )
             .into_response(),
     }
@@ -1480,7 +1572,7 @@ mod show_management_tests {
                 tokens: Vec::new(),
                 local_permission: Permission::Full,
                 keep_backups: 10,
-                library: Arc::new(Vec::new()),
+                library: Arc::new(LiveLibrary::empty()),
                 show_path: Arc::new(RwLock::new(path)),
                 transaction_lock: Arc::new(Mutex::new(())),
                 startup_show_path,

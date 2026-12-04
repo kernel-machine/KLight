@@ -56,6 +56,8 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
         .arg(resources.join("ui"))
         .arg("--fixtures")
         .arg(resources.join("fixtures"))
+        .arg("--user-fixtures")
+        .arg(data.join("fixtures"))
         .arg("--profiles")
         .arg(resources.join("profiles"))
         .arg("--log-dir")

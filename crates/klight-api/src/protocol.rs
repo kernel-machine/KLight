@@ -13,9 +13,6 @@ use klight_model::{
 
 pub const PROTOCOL_VERSION: u32 = 1;
 
-/// Fixture library available for patching (sorted by manufacturer, then model).
-pub type Library = Vec<FixtureDefinition>;
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct LibraryMode {
@@ -34,15 +31,18 @@ pub struct LibraryEntry {
     pub model: String,
     pub kind: klight_model::FixtureKind,
     pub modes: Vec<LibraryMode>,
+    /// Where the winning definition of this key comes from (SPEC §7.3).
+    pub source: crate::library::LibrarySource,
 }
 
 impl LibraryEntry {
-    pub fn of(d: &FixtureDefinition) -> Self {
+    pub fn of(d: &FixtureDefinition, source: crate::library::LibrarySource) -> Self {
         Self {
             key: d.key().0,
             manufacturer: d.manufacturer.clone(),
             model: d.model.clone(),
             kind: d.kind,
+            source,
             modes: d
                 .modes
                 .iter()
@@ -56,10 +56,6 @@ impl LibraryEntry {
     }
 }
 
-/// Sorts definitions by manufacturer, then model (case-insensitive).
-pub fn sort_library(lib: &mut Library) {
-    lib.sort_by_cached_key(|d| (d.manufacturer.to_lowercase(), d.model.to_lowercase()));
-}
 /// Largest accepted client message.
 pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 
