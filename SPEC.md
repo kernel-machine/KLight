@@ -208,6 +208,11 @@ layout (§7.8), project settings. It has a `schema_version` field.
   in the grid): the basis for matrices, fans and effect phase. Scenes,
   palettes and effects refer to the group, not to individual channels: a
   fixture added to the group automatically inherits what is applied to the group.
+  A group cannot be deleted while an effect or a palette button of the
+  console uses it (the error lists them). Deleting it takes it out of the
+  scenes (§7.5), its values out of the cues and unbinds the channel faders
+  bound to it. Deleting a fixture likewise takes its values out of scenes and
+  cues.
 
 ### 7.3 Fixture definitions
 - **QLC+ `.qxf` files** are read.

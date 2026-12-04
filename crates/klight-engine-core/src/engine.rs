@@ -1568,6 +1568,36 @@ impl Engine {
                 if s.group(id).is_none() {
                     return Err(CommandError::not_found(id));
                 }
+                // An effect or a palette button is nothing without its group:
+                // the user deletes or changes it first.
+                let effects: Vec<String> = s
+                    .functions
+                    .iter()
+                    .filter(|f| match &f.kind {
+                        FunctionKind::MovementEffect(m) => m.group == id,
+                        FunctionKind::MatrixEffect(m) => m.group == id,
+                        _ => false,
+                    })
+                    .map(|f| format!("\"{}\"", f.name))
+                    .collect();
+                if !effects.is_empty() {
+                    return Err(CommandError::invalid(format!(
+                        "the group is used by the effects {}",
+                        effects.join(", ")
+                    )));
+                }
+                let mut widgets = Vec::new();
+                s.virtual_console.for_each(&mut |w| {
+                    if w.props.group == Some(id) {
+                        widgets.push(format!("{} ({})", w.id.0, w.props.label));
+                    }
+                });
+                if !widgets.is_empty() {
+                    return Err(CommandError::invalid(format!(
+                        "the group is used by the console buttons {}",
+                        widgets.join(", ")
+                    )));
+                }
                 // Before the group goes: its fixtures are looked up in it.
                 leave_scenes_group(s, id);
                 s.groups.retain(|g| g.id != id);
@@ -3521,27 +3551,44 @@ fn check_function(f: &Function) -> Result<(), CommandError> {
     }
 }
 
-/// Takes the lights `gone` picks out of every scene.
 /// Takes the lights that `gone` names out of every scene, with the values that
-/// were set on them: a scene keeps nothing about a light that no longer exists.
+/// were set on them in scenes and cues: nothing is kept about a light that no
+/// longer exists.
 fn leave_scenes(show: &mut Show, gone: impl Fn(&Target) -> bool) {
+    // A head stands for its fixture.
+    let keep = |v: &SceneValue| match v.target {
+        Target::Head { id, .. } => !gone(&Target::Fixture { id }),
+        target => !gone(&target),
+    };
     for f in &mut show.functions {
-        if let FunctionKind::Scene(s) = &mut f.kind {
-            s.members.retain(|m| !gone(m));
-            // A head stands for its fixture.
-            s.values.retain(|v| match v.target {
-                Target::Head { id, .. } => !gone(&Target::Fixture { id }),
-                target => !gone(&target),
-            });
+        match &mut f.kind {
+            FunctionKind::Scene(s) => {
+                s.members.retain(|m| !gone(m));
+                s.values.retain(keep);
+            }
+            FunctionKind::CueList(c) => {
+                for cue in &mut c.cues {
+                    cue.values.retain(keep);
+                }
+            }
+            _ => {}
         }
     }
 }
 
 /// Takes a group out of every scene, with the values set on it and on the
-/// fixtures that were in the scene only through it. Call it while the group is
-/// still in the show.
+/// fixtures that were in the scene only through it, and its values out of the
+/// cues (a cue has no lights of its own: the values set on single fixtures
+/// stay). Call it while the group is still in the show.
 fn leave_scenes_group(show: &mut Show, id: GroupId) {
     let light = Target::Group { id };
+    for f in &mut show.functions {
+        if let FunctionKind::CueList(c) = &mut f.kind {
+            for cue in &mut c.cues {
+                cue.values.retain(|v| v.target != light);
+            }
+        }
+    }
     let scenes: Vec<(usize, Scene)> = show
         .functions
         .iter()

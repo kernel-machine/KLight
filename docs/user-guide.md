@@ -17,7 +17,9 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   moving heads (*Limit the position*: the lights never point beyond the pan
   and tilt you set, whatever plays, so the beams stay away from the audience
   or the truss; the movement editor shades what is out of reach), groups with
-  order and grid.
+  order and grid. *Delete group* takes the group out of the scenes and cues
+  with what was set on it; while a movement, a matrix or a palette button of
+  the console uses the group it cannot be deleted, and the message names them.
 - **FX**: scenes (fades, delays, delays spread over the group, own times per
   attribute), chasers (times in ms or beats), cue lists with GO/Back/Pause and
   *move in black*, movement effects and matrix effects, palettes.
