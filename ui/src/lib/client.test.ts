@@ -56,6 +56,21 @@ describe('EngineClient', () => {
     await expect(bad).rejects.toThrow('function 9 not found');
   });
 
+  it('sends a probe, never bytes, and hears back whether the engine showed it', async () => {
+    const { c, s } = setup();
+    const message = { type: 'midi_note', channel: 0, note: 11 } as const;
+    const ok = c.profileProbe('Pad', { type: 'value', message, value: 5 });
+    const bad = c.profileProbe('Pad', { type: 'value', message, value: 200 });
+    expect(s.sent.slice(1, 3)).toEqual([
+      { type: 'profile_probe', id: 1, device: 'Pad', probe: { type: 'value', message, value: 5 } },
+      { type: 'profile_probe', id: 2, device: 'Pad', probe: { type: 'value', message, value: 200 } },
+    ]);
+    s.push({ type: 'ack', seq: 1, id: 1, warnings: [], show_seq: 0 });
+    s.push({ type: 'error', seq: 2, id: 2, error: { kind: 'malformed', reason: 'value 200 is over 127' } });
+    await expect(ok).resolves.toBeUndefined();
+    await expect(bad).rejects.toThrow('value 200 is over 127');
+  });
+
   it('keeps the levels the core sends for the channel faders', () => {
     const { c, s } = setup();
     expect(c.state.faderLevels.size).toBe(0);

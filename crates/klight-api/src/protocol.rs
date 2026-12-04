@@ -136,6 +136,20 @@ pub enum ClientMessage {
     /// MIDI learn: the next input message received by the core is reported back.
     /// In the sandbox the control caught is held back from the live (SPEC §8.5).
     MidiLearn,
+    /// Profile wizard: show something on a controller. The engine builds the
+    /// bytes and answers `Ack` or `Error` with this `id`. The device's normal
+    /// LED feedback pauses until `ProfileProbeEnd`, the client goes away, or a
+    /// minute passes without another probe. Needs full permission.
+    ProfileProbe {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: u64,
+        device: String,
+        probe: ProfileProbe,
+    },
+    /// The wizard is done with the device.
+    ProfileProbeEnd {
+        device: String,
+    },
     /// The sandbox learn was confirmed or cancelled: the control is let go.
     MidiLearnEnd,
     /// Opens the sandbox (SPEC §8.5); the PIN is needed from remote clients
@@ -219,6 +233,19 @@ pub struct LedBehaviorInfo {
     pub label: String,
 }
 
+/// Where a controller profile comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum InputProfileOrigin {
+    /// Converted from a QLC+ input profile.
+    Qlcplus,
+    /// Shipped with KLight.
+    Builtin,
+    /// Made by the user; the only kind that can be edited or deleted.
+    User,
+}
+
 /// A controller profile devices can use for LED feedback.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -230,6 +257,97 @@ pub struct InputProfileInfo {
     pub behaviors: Vec<LedBehaviorInfo>,
     /// Channel of the behaviour used for "on" until the user picks another.
     pub default_active: Option<u8>,
+    pub origin: InputProfileOrigin,
+    /// The document or tool the profile comes from.
+    pub source: Option<String>,
+    pub tested_on_hardware: bool,
+}
+
+/// A color of a palette profile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ProfileColorDraft {
+    /// Value the controller takes (note velocity or controller value), 0..=127.
+    pub value: u8,
+    /// `#rrggbb`: what the LED shows for `value`.
+    pub color: String,
+}
+
+/// How a profile sets the color of an LED.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ProfileKindDraft {
+    None,
+    OnOff { on: u8, off: u8 },
+    Palette { colors: Vec<ProfileColorDraft> },
+    RgbSysex { template: String, max: u8 },
+}
+
+/// A control with a plain on/off LED.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SimpleLedDraft {
+    /// `true` for a note, `false` for a controller number.
+    pub note: bool,
+    pub index: u8,
+    pub on: u8,
+}
+
+/// A profile as the UI sends it (`PUT /api/input-profiles/user/{id}`). The
+/// engine checks it exactly like a profile file (SPEC §10.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct InputProfileDraft {
+    pub name: String,
+    pub source: Option<String>,
+    pub tested_on_hardware: bool,
+    #[serde(flatten)]
+    pub kind: ProfileKindDraft,
+    pub simple_leds: Vec<SimpleLedDraft>,
+    pub inactive_brightness: f32,
+}
+
+/// What a preview shows on the LED.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ProfilePreviewState {
+    /// A widget that is on: the color at full brightness.
+    Active,
+    /// A widget that is off: the color dimmed by `inactive_brightness`.
+    Inactive,
+    /// Fully off.
+    Dark,
+}
+
+/// What a profile under construction shows on a control, in a state and color.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ProfilePreviewRequest {
+    pub draft: InputProfileDraft,
+    /// The control to light (a note or a controller).
+    pub message: klight_model::input_map::InputMessage,
+    pub state: ProfilePreviewState,
+    /// `#rrggbb`.
+    pub color: String,
+}
+
+/// What the profile wizard shows on a controller (`profile_probe`). The client
+/// never sends bytes: the engine builds them with the code that feeds the
+/// controllers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ProfileProbe {
+    /// `value` (0–127) as the note-on or controller change of `message`: the
+    /// palette scan, before there is a profile.
+    Value {
+        message: klight_model::input_map::InputMessage,
+        value: u8,
+    },
+    /// What a profile under construction sends for a control.
+    Preview { request: ProfilePreviewRequest },
 }
 
 /// A serial port that may be a DMX interface (`GET /api/ports`).

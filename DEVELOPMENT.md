@@ -46,7 +46,7 @@ The same pure functions are compiled to WebAssembly for the UI (see
 | `fixtures/qlcplus/`, `profiles/qlcplus/` | QLC+ fixture library and controller (`.qxi`) profiles, downloaded by `scripts/update-qlcplus-fixtures.sh` (not versioned) |
 | `fixtures/`, `profiles/controllers/`, `tests/golden/` | Test fixtures, controller profiles, golden frames |
 | `fuzz/` | `cargo-fuzz` targets |
-| `docs/` | User guide and images |
+| `docs/` | User guide, images and the [controller profile guide](docs/controller-profiles.md) |
 
 Dependency rule: `klight-model` depends on nothing in the project;
 `klight-engine-core` only on `klight-model` and `klight-fixtures`. I/O lives

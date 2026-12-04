@@ -12,6 +12,7 @@
     lit,
     last,
     save,
+    reloadProfiles,
   }: {
     row: ControllerRow;
     devices: InputDeviceConfig[];
@@ -20,6 +21,7 @@
     /** Last message heard, described, and whether a mapping uses it. */
     last: { text: string; mapped: boolean } | null;
     save: (devices: InputDeviceConfig[]) => void;
+    reloadProfiles: () => Promise<void> | void;
   } = $props();
 
   let settingsOpen = $state(false);
@@ -59,7 +61,7 @@
 </div>
 
 {#if settingsOpen && cfg}
-  <ControllerSettings {row} {devices} {profiles} {last} subtitle="{kindLabel} · {conn} · {mappings}" {save} onclose={() => (settingsOpen = false)} />
+  <ControllerSettings {row} {devices} {profiles} {last} subtitle="{kindLabel} · {conn} · {mappings}" {save} {reloadProfiles} onclose={() => (settingsOpen = false)} />
 {/if}
 
 <style>

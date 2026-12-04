@@ -8,7 +8,7 @@ pub use library::{LibraryError, LibrarySource, LiveLibrary};
 pub use protocol::*;
 pub use server::{
     serve, ApiConfig, ApiHooks, ApiServer, ClientLink, KeyInFn, LearnFn, MidiInFn, PortsFn,
-    SandboxControl, StatusFn, TakeoversFn, TokenGrant,
+    SandboxControl, StatusFn, TakeoversFn, TokenGrant, UserProfileHooks,
 };
 
 /// Writes the TypeScript bindings (`--features ts`).

@@ -122,6 +122,44 @@ Blackout and grand master are always at the top; the DMX monitor can be opened
 from any screen. The bottom bar shows output status, controllers, jitter, last
 save, connected clients, mode, BPM and the tempo source.
 
+## Controllers and LED feedback
+
+KLight can light the pads of a MIDI controller to show what a widget is doing.
+It needs a **profile** that says which bytes make which color. In
+*Devices*, open the settings (⚙) of a controller and choose its profile:
+
+- **Included with KLight**: Akai APC mini, APC mini mk2 (RGB), Novation
+  Launchpad X, Launchpad Mini MK3 and Pro MK3, and a generic on/off one. The
+  Launchpads must be in *Programmer mode* (a setting of the device).
+- **From the QLC+ profiles**: the controllers of the QLC+ project, converted by
+  KLight. Many offer a color table or several LED behaviours (pulsing, blinking).
+- **Yours**: made with the wizard, below.
+
+Each profile says where it comes from and whether it was tested on the real
+controller; one that was not may need a correction.
+
+### Make a profile for your controller
+
+If your controller is not in the list, or its colors are wrong, connect it and
+choose *Create a profile for this controller…* in its settings.
+
+1. **Pick a pad**: press a pad that has a colored LED.
+2. **Say what the pads do**: they show colors, they only turn on and off, or
+   (advanced) you have the SysEx bytes for an RGB color.
+3. **Colors**: KLight sends the values 0, 1, 2… to the pad, one at a time. For
+   each, click the color you see, *Same as the one before*, or *Dark*. Keys:
+   1–9 are the colors, S is "same", O is "dark". Choose *Stop here* when the
+   colors repeat.
+4. **Single-color buttons**: press the round buttons that have a plain LED, if any.
+5. **Dim level**: how bright a pad is when its widget is off; it shows on the pad.
+6. **Name and save**. The profile is used at once, and selected for the controller.
+
+Your profiles are files in the profiles folder of KLight's data (`profiles/`
+next to the show in the desktop app). They are not part of a show: they stay
+with the computer. *Export…* shows the file; to have your profile included in
+KLight, send it to the project (see `docs/controller-profiles.md`). Only the
+local, full-permission client can make or delete profiles.
+
 ## Shows and recovery
 
 Open **Show…** to create a new show, open one by its full file path, save a

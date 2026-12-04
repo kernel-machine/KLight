@@ -1,0 +1,25 @@
+pad red active: 90 0B 7F
+pad red inactive: 90 0B 00
+pad red armed-on: 90 0B 7F
+pad red armed-off: 90 0B 00
+pad green active: 90 0B 7F
+pad green inactive: 90 0B 00
+pad green armed-on: 90 0B 7F
+pad green armed-off: 90 0B 00
+pad blue active: 90 0B 7F
+pad blue inactive: 90 0B 00
+pad blue armed-on: 90 0B 7F
+pad blue armed-off: 90 0B 00
+pad white active: 90 0B 7F
+pad white inactive: 90 0B 00
+pad white armed-on: 90 0B 7F
+pad white armed-off: 90 0B 00
+pad orange active: 90 0B 7F
+pad orange inactive: 90 0B 00
+pad orange armed-on: 90 0B 7F
+pad orange armed-off: 90 0B 00
+pad purple active: 90 0B 7F
+pad purple inactive: 90 0B 00
+pad purple armed-on: 90 0B 7F
+pad purple armed-off: 90 0B 00
+pad dark: 90 0B 00

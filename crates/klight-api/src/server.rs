@@ -59,7 +59,26 @@ pub type LearnFn = Arc<dyn Fn(ClientId) + Send + Sync>;
 pub type PortsFn = Arc<dyn Fn() -> Vec<SerialPortInfo> + Send + Sync>;
 pub type ArtNetNodesFn = Arc<dyn Fn() -> Vec<ArtNetNodeInfo> + Send + Sync>;
 pub type TakeoversFn = Arc<dyn Fn() -> Vec<TakeoverInfo> + Send + Sync>;
+/// Shows a probe on a device; `Err` is a reason to show the user.
+pub type ProbeFn = Arc<dyn Fn(&str, ProfileProbe) -> Result<(), String> + Send + Sync>;
+pub type ProbeEndFn = Arc<dyn Fn(&str) + Send + Sync>;
 pub type InputProfilesFn = Arc<dyn Fn() -> Vec<InputProfileInfo> + Send + Sync>;
+
+/// Saves a user profile; the id is checked by the hook. `Err` carries what to tell the user.
+pub type SaveProfileFn =
+    Arc<dyn Fn(&str, InputProfileDraft) -> Result<InputProfileInfo, String> + Send + Sync>;
+/// Deletes a user profile; `Ok(false)` when there was none.
+pub type DeleteProfileFn = Arc<dyn Fn(&str) -> Result<bool, String> + Send + Sync>;
+/// The TOML text of a profile of any origin.
+pub type ProfileTomlFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// What the engine does for the profile editor of the UI.
+#[derive(Clone)]
+pub struct UserProfileHooks {
+    pub save: SaveProfileFn,
+    pub delete: DeleteProfileFn,
+    pub toml: ProfileTomlFn,
+}
 
 /// What the API needs of the sandbox (SPEC §8.5), implemented by the host.
 /// The server only routes: the rules are the core's.
@@ -108,6 +127,10 @@ pub struct ApiHooks {
     /// Art-Net nodes seen on the network lately.
     pub artnet_nodes: Option<ArtNetNodesFn>,
     pub input_profiles: Option<InputProfilesFn>,
+    pub user_profiles: Option<UserProfileHooks>,
+    /// Profile wizard: raw bytes to a controller, and the end of the test.
+    pub probe: Option<ProbeFn>,
+    pub probe_end: Option<ProbeEndFn>,
     /// Faders still travelling to the value of their widget (soft takeover).
     pub takeovers: Option<TakeoversFn>,
     /// The sandbox (SPEC §8.5); `None` in engines built without one.
@@ -130,6 +153,9 @@ struct DmxSubscription {
     /// Shows the stage even to the owner of a sandbox.
     live: bool,
 }
+
+/// Devices one client may probe at once.
+const MAX_PROBED_DEVICES: usize = 8;
 
 /// The slowest rate a client can ask for; below it the rate is this one.
 const MIN_DMX_RATE_HZ: f32 = 0.5;
@@ -466,7 +492,12 @@ pub async fn serve(
         .route("/api/show/save-as", post(save_show_as))
         .route("/api/ports", get(ports))
         .route("/api/artnet/nodes", get(artnet_nodes))
-        .route("/api/input-profiles", get(input_profiles));
+        .route("/api/input-profiles", get(input_profiles))
+        .route(
+            "/api/input-profiles/user/{id}",
+            put(save_user_profile).delete(delete_user_profile),
+        )
+        .route("/api/input-profiles/{id}/toml", get(profile_toml));
     if let Some(dir) = &config.static_dir {
         let index = dir.join("index.html");
         app = app.fallback_service(
@@ -539,6 +570,78 @@ async fn input_profiles(State(s): State<AppState>) -> impl IntoResponse {
         .map(|f| f())
         .unwrap_or_default();
     Json(list)
+}
+
+fn forbidden_profile_editing() -> axum::response::Response {
+    (
+        axum::http::StatusCode::FORBIDDEN,
+        "editing controller profiles requires a full-permission local client",
+    )
+        .into_response()
+}
+
+async fn save_user_profile(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Json(draft): Json<InputProfileDraft>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_profile_editing();
+    }
+    let Some(hooks) = s.hooks.user_profiles.clone() else {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::task::spawn_blocking(move || (hooks.save)(&id, draft)).await {
+        Ok(Ok(info)) => Json(info).into_response(),
+        Ok(Err(error)) => (axum::http::StatusCode::BAD_REQUEST, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("profile task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn delete_user_profile(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::response::Response {
+    if !local_only(addr, s.config.local_permission) {
+        return forbidden_profile_editing();
+    }
+    let Some(hooks) = s.hooks.user_profiles.clone() else {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    };
+    match tokio::task::spawn_blocking(move || (hooks.delete)(&id)).await {
+        Ok(Ok(true)) => axum::http::StatusCode::NO_CONTENT.into_response(),
+        Ok(Ok(false)) => axum::http::StatusCode::NOT_FOUND.into_response(),
+        Ok(Err(error)) => (axum::http::StatusCode::BAD_REQUEST, error).into_response(),
+        Err(error) => (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            format!("profile task failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
+async fn profile_toml(
+    State(s): State<AppState>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> axum::response::Response {
+    let text = s.hooks.user_profiles.as_ref().and_then(|h| (h.toml)(&id));
+    match text {
+        Some(text) => (
+            [(
+                axum::http::header::CONTENT_TYPE,
+                "text/plain; charset=utf-8",
+            )],
+            text,
+        )
+            .into_response(),
+        None => axum::http::StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn runtime_state(State(s): State<AppState>) -> impl IntoResponse {
@@ -1586,6 +1689,9 @@ mod show_management_tests {
                 ports: None,
                 artnet_nodes: None,
                 input_profiles: None,
+                user_profiles: None,
+                probe: None,
+                probe_end: None,
                 sandbox: None,
                 takeovers: None,
             },
@@ -1828,6 +1934,153 @@ mod show_management_tests {
         assert!(!error.submitted);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    fn profile_info(id: &str) -> InputProfileInfo {
+        InputProfileInfo {
+            id: id.into(),
+            name: "Mine".into(),
+            behaviors: Vec::new(),
+            default_active: None,
+            origin: InputProfileOrigin::User,
+            source: None,
+            tested_on_hardware: true,
+        }
+    }
+
+    fn draft() -> InputProfileDraft {
+        InputProfileDraft {
+            name: "Mine".into(),
+            source: None,
+            tested_on_hardware: true,
+            kind: ProfileKindDraft::OnOff { on: 127, off: 0 },
+            simple_leds: Vec::new(),
+            inactive_brightness: 0.2,
+        }
+    }
+
+    /// Hooks that keep the saved ids; "bad" is refused with a reason.
+    fn profile_state() -> (AppState, Arc<Mutex<Vec<String>>>) {
+        let saved = Arc::new(Mutex::new(Vec::<String>::new()));
+        let mut state = test_state(test_dir().join("show.json"));
+        state.hooks.user_profiles = Some(UserProfileHooks {
+            save: {
+                let saved = saved.clone();
+                Arc::new(move |id, _| {
+                    if id == "bad" {
+                        return Err("palette needs colors".into());
+                    }
+                    saved.lock().unwrap().push(id.to_owned());
+                    Ok(profile_info(id))
+                })
+            },
+            delete: {
+                let saved = saved.clone();
+                Arc::new(move |id| {
+                    let mut s = saved.lock().unwrap();
+                    let before = s.len();
+                    s.retain(|i| i != id);
+                    Ok(s.len() != before)
+                })
+            },
+            toml: Arc::new(|id| (id == "known").then(|| "name = \"Known\"\n".to_owned())),
+        });
+        (state, saved)
+    }
+
+    const LOCAL: &str = "127.0.0.1:1234";
+    const REMOTE: &str = "192.0.2.10:1234";
+
+    async fn put_profile(state: &AppState, from: &str, id: &str) -> axum::http::StatusCode {
+        save_user_profile(
+            ConnectInfo(from.parse().unwrap()),
+            State(state.clone()),
+            axum::extract::Path(id.into()),
+            Json(draft()),
+        )
+        .await
+        .status()
+    }
+
+    #[tokio::test]
+    async fn a_local_client_saves_and_deletes_user_profiles() {
+        let (state, saved) = profile_state();
+        assert_eq!(
+            put_profile(&state, LOCAL, "mine").await,
+            axum::http::StatusCode::OK
+        );
+        assert_eq!(*saved.lock().unwrap(), vec!["mine".to_owned()]);
+        let delete = |id: &str, from: &str| {
+            delete_user_profile(
+                ConnectInfo(from.parse().unwrap()),
+                State(state.clone()),
+                axum::extract::Path(id.into()),
+            )
+        };
+        assert_eq!(
+            delete("mine", LOCAL).await.status(),
+            axum::http::StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            delete("mine", LOCAL).await.status(),
+            axum::http::StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_profile_is_a_400_with_the_reason() {
+        let (state, saved) = profile_state();
+        let response = save_user_profile(
+            ConnectInfo(LOCAL.parse().unwrap()),
+            State(state),
+            axum::extract::Path("bad".into()),
+            Json(draft()),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"palette needs colors");
+        assert!(saved.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn remote_clients_cannot_change_user_profiles() {
+        let (state, saved) = profile_state();
+        assert_eq!(
+            put_profile(&state, REMOTE, "mine").await,
+            axum::http::StatusCode::FORBIDDEN
+        );
+        let response = delete_user_profile(
+            ConnectInfo(REMOTE.parse().unwrap()),
+            State(state.clone()),
+            axum::extract::Path("mine".into()),
+        )
+        .await;
+        assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
+        assert!(saved.lock().unwrap().is_empty());
+        let mut readonly = state;
+        let mut config = (*readonly.config).clone();
+        config.local_permission = Permission::ReadOnly;
+        readonly.config = Arc::new(config);
+        assert_eq!(
+            put_profile(&readonly, LOCAL, "mine").await,
+            axum::http::StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
+    async fn a_profile_can_be_exported_as_toml() {
+        let (state, _) = profile_state();
+        let ok = profile_toml(State(state.clone()), axum::extract::Path("known".into())).await;
+        assert_eq!(ok.status(), axum::http::StatusCode::OK);
+        let body = axum::body::to_bytes(ok.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(&body[..], b"name = \"Known\"\n");
+        let missing = profile_toml(State(state), axum::extract::Path("nope".into())).await;
+        assert_eq!(missing.status(), axum::http::StatusCode::NOT_FOUND);
+    }
 }
 
 async fn send_direct(socket: &mut WebSocket, msg: &ServerMessage) -> bool {
@@ -1933,6 +2186,8 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
     // (`G` and `Shift+G` are two keys): let go when it leaves, since it can
     // no longer say so itself.
     let mut held_keys: BTreeSet<(String, [bool; 3])> = BTreeSet::new();
+    // Devices this client is probing; each is released when it goes away.
+    let mut probed: BTreeSet<String> = BTreeSet::new();
     while let Some(Ok(msg)) = stream.next().await {
         let text = match msg {
             Message::Text(t) => t,
@@ -2123,6 +2378,49 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                     f(id);
                 }
             }
+            Ok(ClientMessage::ProfileProbe { id, device, probe }) => {
+                let error = if permission != Permission::Full {
+                    Some(ApiError::Forbidden)
+                } else if probed.len() >= MAX_PROBED_DEVICES && !probed.contains(&device) {
+                    Some(ApiError::Malformed {
+                        reason: "too many devices are being probed".into(),
+                    })
+                } else {
+                    match &s.hooks.probe {
+                        Some(f) => match f(&device, probe) {
+                            Ok(()) => {
+                                probed.insert(device);
+                                None
+                            }
+                            Err(reason) => Some(ApiError::Malformed { reason }),
+                        },
+                        None => Some(ApiError::Malformed {
+                            reason: "this engine cannot test controller LEDs".into(),
+                        }),
+                    }
+                };
+                let reply = match error {
+                    Some(error) => ServerMessage::Error {
+                        seq: 0,
+                        id: Some(id),
+                        error,
+                    },
+                    None => ServerMessage::Ack {
+                        seq: 0,
+                        id,
+                        warnings: Vec::new(),
+                        show_seq: 0,
+                    },
+                };
+                s.hub.send(&handle, reply);
+            }
+            Ok(ClientMessage::ProfileProbeEnd { device }) => {
+                if probed.remove(&device) {
+                    if let Some(f) = &s.hooks.probe_end {
+                        f(&device);
+                    }
+                }
+            }
             Ok(ClientMessage::MidiLearnEnd) => {
                 // Only the owner's learn holds a control back.
                 if let Some(c) = s
@@ -2228,6 +2526,11 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                 }
             }
             Ok(ClientMessage::Ping) => s.hub.send(&handle, ServerMessage::Pong { seq: 0 }),
+        }
+    }
+    if let Some(f) = &s.hooks.probe_end {
+        for device in &probed {
+            f(device);
         }
     }
     if let Some(f) = &s.hooks.key_in {

@@ -117,7 +117,7 @@
     <h3>Controllers</h3>
     <div class="list">
       {#each cards as row (row.name)}
-        <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} />
+        <ControllerCard {row} devices={show.input_devices} {profiles} lit={activity.lit(row.name)} last={lastOf(row)} save={saveDevices} reloadProfiles={loadProfiles} />
       {:else}<span class="muted empty">No MIDI or OS2L devices.</span>{/each}
     </div>
     <MappingList {rows} moved={activity.moved} {learningFor} {relearn} cancelLearn={() => learnAbort?.abort()} />

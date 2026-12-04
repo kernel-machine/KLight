@@ -11,6 +11,7 @@ import type {
   SystemStatus,
   ApiError,
   InputMessage,
+  ProfileProbe,
 } from './protocol';
 
 export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
@@ -210,6 +211,25 @@ export class EngineClient {
   /** A key of this keyboard pressed or released: the core maps it (SPEC §10.4). */
   keyIn(code: string, mods: { ctrl: boolean; shift: boolean; alt: boolean }, down: boolean) {
     this.raw({ type: 'key_in', code, ...mods, down });
+  }
+
+  /** Profile wizard: shows `probe` on a controller and pauses its normal LED
+   * feedback. The engine builds the bytes; rejects with the reason it refused. */
+  profileProbe(device: string, probe: ProfileProbe): Promise<void> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      if (!this.socket || this.state.connection !== 'connected') {
+        reject(new CommandFailed({ kind: 'busy' }));
+        return;
+      }
+      this.pending.set(id, { resolve: () => resolve(), reject });
+      this.raw({ type: 'profile_probe', id, device, probe });
+    });
+  }
+
+  /** The wizard is done with the controller: its LEDs are brought up to date. */
+  profileProbeEnd(device: string) {
+    this.raw({ type: 'profile_probe_end', device });
   }
 
   private raw(m: ClientMessage) {

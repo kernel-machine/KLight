@@ -65,6 +65,9 @@ async fn connect_command_ack_and_updates() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
         takeovers: None,
         sandbox: None,
     };
@@ -219,6 +222,9 @@ async fn the_levels_below_channel_faders_are_sent_to_clients() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
         takeovers: None,
         sandbox: None,
     };
@@ -286,6 +292,9 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
         sandbox: None,
         takeovers: Some({
             let waiting = waiting.clone();
@@ -380,6 +389,9 @@ async fn keys_held_by_a_client_are_released_when_it_disconnects() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
         takeovers: None,
         sandbox: None,
     };
@@ -456,6 +468,9 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
         takeovers: None,
         sandbox: None,
     };
@@ -495,6 +510,125 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
             "{mods:?} not released: {seen:?}"
         );
     }
+    server.shutdown().await;
+}
+
+/// The profile wizard's probe reaches the hook, reports a refusal of the hook, and ends when the client goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn probes_are_forwarded_and_ended_when_the_client_goes() {
+    use std::sync::Mutex;
+    let engine = Engine::new(Show::new("api"), EngineConfig::default());
+    let shared = engine.shared();
+    let (ctx, crx) = crossbeam_channel::bounded(64);
+    let (rtx, rrx) = crossbeam_channel::bounded(64);
+    let _tick = TickLoop::spawn(
+        engine,
+        Arc::new(MonotonicClock::new()),
+        crx,
+        rtx,
+        Default::default(),
+    )
+    .unwrap();
+    let config = ApiConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        static_dir: None,
+        tokens: vec![],
+        local_permission: Permission::Full,
+        keep_backups: 10,
+        transaction_lock: Arc::new(std::sync::Mutex::new(())),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
+    };
+    let log: Arc<Mutex<Vec<String>>> = Arc::default();
+    let hooks = ApiHooks {
+        status: Arc::new(SystemStatus::default),
+        midi_in: None,
+        key_in: None,
+        learn: None,
+        ports: None,
+        artnet_nodes: None,
+        input_profiles: None,
+        user_profiles: None,
+        probe: Some({
+            let log = log.clone();
+            Arc::new(move |device: &str, probe: ProfileProbe| {
+                let ProfileProbe::Value { value, .. } = probe else {
+                    return Err("not a value".to_owned());
+                };
+                log.lock().unwrap().push(format!("probe {device} {value}"));
+                Ok(())
+            })
+        }),
+        probe_end: Some({
+            let log = log.clone();
+            Arc::new(move |device: &str| log.lock().unwrap().push(format!("end {device}")))
+        }),
+        takeovers: None,
+        sandbox: None,
+    };
+    let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    ws.send(Message::Text(r#"{"type":"hello","name":"test"}"#.into()))
+        .await
+        .unwrap();
+    ws.send(Message::Text(
+        r#"{"type":"profile_probe","id":1,"device":"Pad","probe":{"type":"value","message":{"type":"midi_note","channel":0,"note":11},"value":127}}"#.into(),
+    ))
+    .await
+    .unwrap();
+    // A refusal of the hook comes back as an error.
+    ws.send(Message::Text(
+        r##"{"type":"profile_probe","id":2,"device":"Pad","probe":{"type":"preview","request":{"draft":{"name":"","source":null,"tested_on_hardware":false,"kind":"none","simple_leds":[],"inactive_brightness":0.2},"message":{"type":"midi_note","channel":0,"note":11},"state":"active","color":"#ff0000"}}}"##.into(),
+    ))
+    .await
+    .unwrap();
+    // Each probe is answered with its id: an ack, or the refusal of the hook.
+    let (acked, error) = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut acked = None;
+        loop {
+            match next_msg(&mut ws).await {
+                ServerMessage::Ack { id, .. } => acked = Some(id),
+                ServerMessage::Error { id, error, .. } => return (acked, (id, error)),
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("no error");
+    assert_eq!(acked, Some(1));
+    assert_eq!(error.0, Some(2));
+    assert!(matches!(error.1, ApiError::Malformed { .. }), "{error:?}");
+    // An explicit end is passed on once; the disconnect has nothing left to end.
+    ws.send(Message::Text(
+        r#"{"type":"profile_probe_end","device":"Pad"}"#.into(),
+    ))
+    .await
+    .unwrap();
+    ws.send(Message::Text(
+        r#"{"type":"profile_probe","id":3,"device":"Other","probe":{"type":"value","message":{"type":"midi_note","channel":0,"note":11},"value":1}}"#.into(),
+    ))
+    .await
+    .unwrap();
+    ws.close(None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while log.lock().unwrap().len() < 4 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the probes were not ended");
+    assert_eq!(
+        *log.lock().unwrap(),
+        vec![
+            "probe Pad 127".to_owned(),
+            "end Pad".to_owned(),
+            "probe Other 1".to_owned(),
+            "end Other".to_owned(),
+        ]
+    );
     server.shutdown().await;
 }
 
@@ -659,6 +793,9 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
         takeovers: None,
         sandbox: Some(fake.clone()),
     };

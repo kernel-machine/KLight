@@ -212,6 +212,9 @@ async fn start(library: Arc<LiveLibrary>, local: Permission) -> std::net::Socket
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
         takeovers: None,
         sandbox: None,
     };

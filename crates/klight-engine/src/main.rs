@@ -5,6 +5,7 @@
 
 mod args;
 mod host;
+mod profiles;
 mod sandbox;
 
 use std::path::Path;
@@ -32,6 +33,16 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if let Some(path) = &args.check_profiles {
+        // Only reports; never starts the engine.
+        let qlcplus = args
+            .qlcplus_profiles_dir
+            .exists()
+            .then_some(args.qlcplus_profiles_dir.as_path());
+        let (report, ok) = klight_input::check::check_report(path, qlcplus);
+        print!("{report}");
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     let _log_guard = init_logging(args.log_dir.as_deref());
     if let Err(e) = run(args) {
         tracing::error!("fatal: {e}");
@@ -208,12 +219,20 @@ fn run(args: Args) -> Result<(), String> {
         clock: clock.clone(),
         link: link.clone(),
     });
-    // QLC+ input profiles first: a hand-written profile with the same id wins.
-    let mut profiles = klight_input::load_qxi_profiles(&args.qlcplus_profiles_dir);
-    profiles.extend(klight_input::load_profiles(&args.profiles_dir));
-    let inputs = Arc::new(
-        klight_input::InputManager::start(host.clone(), profiles).map_err(|e| e.to_string())?,
+    // QLC+ profiles, then shipped ones, then the user's: the last one wins.
+    if let Some(dir) = &args.user_profiles_dir {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let profile_set = klight_input::ProfileSet::load(
+        &args.qlcplus_profiles_dir,
+        &args.profiles_dir,
+        args.user_profiles_dir.as_deref(),
     );
+    let inputs = Arc::new(
+        klight_input::InputManager::start(host.clone(), profile_set.profiles.clone())
+            .map_err(|e| e.to_string())?,
+    );
+    inputs.set_profile_set(profile_set);
 
     // The sandbox (SPEC §8.5): a second engine whose output reaches only the
     // visualizers. Learn in it holds the control back from the live.
@@ -399,6 +418,9 @@ fn run(args: Args) -> Result<(), String> {
         ports: None,
         artnet_nodes: None,
         input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
         sandbox: Some(sandbox.clone()),
         takeovers: Some({
             let inputs = inputs.clone();
@@ -415,24 +437,33 @@ fn run(args: Args) -> Result<(), String> {
         }),
     };
     let api_hooks = ApiHooks {
+        probe: Some({
+            let inputs = inputs.clone();
+            Arc::new(move |device: &str, probe| inputs.probe(device, profiles::probe_bytes(probe)?))
+        }),
+        probe_end: Some({
+            let inputs = inputs.clone();
+            Arc::new(move |device: &str| inputs.probe_end(device))
+        }),
+        user_profiles: args.user_profiles_dir.clone().map(|user| {
+            profiles::user_profile_hooks(
+                profiles::ProfileDirs {
+                    qlcplus: args.qlcplus_profiles_dir.clone(),
+                    builtin: args.profiles_dir.clone(),
+                    user,
+                },
+                inputs.clone(),
+            )
+        }),
         input_profiles: Some({
             let inputs = inputs.clone();
             Arc::new(move || {
                 inputs
                     .profiles()
                     .into_iter()
-                    .map(|(id, p)| klight_api::InputProfileInfo {
-                        id,
-                        name: p.name,
-                        default_active: p.default_active,
-                        behaviors: p
-                            .behaviors
-                            .into_iter()
-                            .map(|b| klight_api::LedBehaviorInfo {
-                                channel: b.channel,
-                                label: b.label,
-                            })
-                            .collect(),
+                    .map(|(id, p)| {
+                        let origin = inputs.profile_origin(&id);
+                        profiles::profile_info(id, p, origin)
                     })
                     .collect()
             })

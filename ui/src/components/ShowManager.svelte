@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app, client, notify, setPref, pref } from '../lib/app.svelte';
   import { enterDesignMode } from '../lib/designMode';
+  import { isLocalClient } from '../lib/localClient';
   import Dialog from './Dialog.svelte';
   import type { Show } from '../lib/protocol/Show';
 
@@ -25,11 +26,7 @@
   let fileInput = $state<HTMLInputElement>();
 
   let recent = $state<string[]>(pref<string[]>('recent-shows', []));
-  const localClient = typeof location !== 'undefined' &&
-    (['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname) ||
-      location.hostname.endsWith('.localhost') ||
-      location.protocol === 'tauri:' ||
-      location.protocol === 'file:');
+  const localClient = isLocalClient();
 
   async function request<T>(url: string, init?: RequestInit): Promise<T> {
     const response = await fetch(url, init);

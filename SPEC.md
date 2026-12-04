@@ -1249,7 +1249,23 @@ trait OutputDriver: Send {
   - `none` / `on_off`: LED on/off.
   - `palette`: color chosen through velocity or value → the nearest palette
     color in a perceptual space (e.g. OKLab).
-  - `rgb_sysex`: SysEx template with exact RGB.
+  - `rgb_sysex`: SysEx template with exact RGB: hex bytes from `F0` to `F7`
+    with the placeholders `{index}` (note or controller number), `{r}` `{g}`
+    `{b}` (the color scaled to `max`, at most 127) and, for controllers that
+    take an 8-bit color as two 7-bit bytes, `{r_msb}` `{r_lsb}` `{g_msb}`
+    `{g_lsb}` `{b_msb}` `{b_lsb}` (the value shifted right by 7, and its low 7
+    bits; `max` up to 255). No byte between `F0` and `F7` may exceed `7F`.
+  - Common fields: `name`; `source` (the document or tool the bytes come
+    from; free text, shown in the UI); `tested_on_hardware` (default `false`:
+    `true` only once someone saw the profile work on the real controller);
+    `simple_leds` (controls with a plain on/off LED); `led_controls` (every
+    control with an LED); `inactive_brightness` (0..=1, default 0.2);
+    `max_messages_per_second` (> 0, default 500).
+  - A profile is checked when it is loaded, whether it comes from a file or
+    from the UI: colors, values and indices are at most 127, palette values
+    and listed controls are unique, every `simple_leds` control is also in
+    `led_controls` when that list is given, the SysEx template parses.
+    A profile that fails is rejected with the reason, never half-loaded.
 - **QLC+ input profiles** (`.qxi`, Apache 2.0, downloaded by
   `scripts/update-qlcplus-fixtures.sh` into `profiles/qlcplus`, not stored in
   the repository) are read at runtime like `.qxf` fixtures and offered as
@@ -1259,6 +1275,48 @@ trait OutputDriver: Send {
   the MIDI channel of the feedback message. Controllers without a color table
   get on/off from the feedback range; without any feedback they are not listed.
   A TOML profile with the same id takes precedence.
+- **User profiles**: TOML files of the same format in the **user profiles
+  directory** (`--user-profiles`; the desktop app uses `profiles/` in its data
+  directory). They belong to the hardware, not to a show, so they are not in the
+  show file. For the same id the order is user > shipped TOML > QLC+. The
+  engine can replace its profiles while it runs: a device whose profile changed
+  is told everything again, and one whose profile is gone has the LEDs the
+  profile lit switched off. `GET /api/input-profiles` tells where each profile
+  comes from (`qlcplus`, `builtin`, `user`), its `source` and
+  `tested_on_hardware`.
+- **Editing user profiles** (the UI's profile wizard): `PUT
+  /api/input-profiles/user/{id}` with a structured profile (the fields of a
+  profile file), `DELETE` on the same path, and `GET
+  /api/input-profiles/{id}/toml` for the text of any profile (export). A save
+  is checked like a file, written atomically, and takes effect at once; a
+  refused profile is a 400 with the reason and nothing is written. The id is
+  1 to 64 characters of `a-z`, `0-9` and `-`, never a path. Only the local
+  full-permission client may save or delete (the profiles are files of the
+  machine, like show management); every client may read.
+- **Probing** (the wizard needs to see what a value does on the real LED): the
+  WebSocket messages `profile_probe { id, device, probe }` and
+  `profile_probe_end { device }` (full permission). The client never sends
+  bytes: `probe` is either `value { message, value }` (a note-on or controller
+  change of that control, for the palette scan) or `preview { request }` (what
+  a profile under construction sends for a control, state `active`,
+  `inactive` or `dark`, and color). The engine builds the bytes with the same
+  code that feeds the controllers, so the UI never makes a MIDI message,
+  parses a SysEx template or scales a color itself, and answers `ack` or
+  `error` with the `id` (a refused draft gives its reason). The bytes go to
+  the device through the same path as feedback (so a controller on a remote
+  client works too); as a last check, only one note-on, one controller change
+  or one SysEx of at most 64 bytes with 7-bit data is sent. While a device is
+  probed its normal feedback pauses, so the test is not overwritten; it
+  resumes, with a full resync, on `profile_probe_end`, when the client
+  disconnects, or after 60 s without a probe.
+- **Profile wizard** (Devices, settings of a connected controller): the user
+  presses a pad, says whether the pads show colors, turn on and off, or take a
+  SysEx template, then sees values sent to the pad one by one and answers what
+  it shows (a color, "same as before", "dark"; a scan stops where the user
+  says). A palette keeps the lowest value of each color, and a dark LED becomes
+  a black entry (so "off" can be found). Controls with a plain LED can be added,
+  and the dim level is chosen on the live pad. The UI only collects the answers;
+  the engine builds, checks and saves the profile.
 - Per configured controller the user picks the LED behaviour for **widget on**
   (it is lit, §7.6; default: the profile's own "on" channel) and for
   **widget off** (default: LED off). A third state (armed / next) with its own
@@ -1704,4 +1762,10 @@ To be confirmed with the project owner before the indicated milestone:
   `FixtureDefinition` (not `.qxf`); Open Fixture Library JSON export and the
   "test on the lights" step (preview layer, §8.2) are follow-ups.
 - JSON vs SQLite show file: JSON proposed (before M2).
-- Initial list of MIDI controllers to support with a profile (before M5).
+- ~~Initial list of MIDI controllers~~ — decided: Akai APC mini mk2 (RGB),
+  Novation Launchpad X, Launchpad Mini MK3 and Launchpad Pro MK3 ship with
+  hand-written profiles; every other controller comes through the QLC+ input
+  profiles (`.qxi`, converted at run time and shipped with the desktop app,
+  §10.1) or through a profile the user makes with the profile wizard. The
+  Launchpads need Programmer mode, which KLight does not set yet (open:
+  an `init` field of the profile that is sent when the device connects).
