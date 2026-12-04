@@ -78,7 +78,6 @@
       const target = { type: 'group', id: group.id } as const;
       for (const [i, c] of seqPreview.entries()) {
         const values: SceneValue[] = [
-          { target, value: { type: 'explicit', value: { type: 'intensity', level: 1 } } },
           { target, value: { type: 'explicit', value: { type: 'color', color: c.color } } },
         ];
         const kind: FunctionKind = { type: 'scene', members: [target], new_members_follow: true, values, timing: { delay: { ms: 0 }, fade_in: { ms: 0 }, fade_out: { ms: 0 } }, spread: { type: 'none' }, attribute_timing: [] };
@@ -112,7 +111,7 @@
           <span class="swatch" title={c.name}><i style="background:{colorToHex(c.color)}"></i>{c.name}</span>
         {/each}
       </div>
-      <span class="muted">Up to {maxColors} colors. One scene per color, in a folder, at full intensity.</span>
+      <span class="muted">Up to {maxColors} colors. One scene per color, in a folder, setting only the color.</span>
     {:else}<span class="muted">Create a fixture group first.</span>{/if}
     </details>
     <h3>Palettes</h3>
