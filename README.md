@@ -133,6 +133,10 @@ with no lights connected.
 
 ## Download
 
+> [!NOTE]
+> **The installers will be released soon.** Until then, the release page may
+> still be empty.
+
 Get the installer for your system from the
 [latest release](https://github.com/kernel-machine/KLight/releases/latest):
 
