@@ -1582,6 +1582,14 @@ test('a chaser shows its timeline, takes times per step and jumps to a step', as
 
   // Stopped, a step picked is shown on the lights when the preview is on.
   await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  // The panel floats over the steps (the FX screen fits the window and does
+  // not scroll): shrink it into its corner, as the operator would.
+  const grip = await page.getByRole('separator', { name: 'Resize monitor' }).boundingBox();
+  expect(grip).not.toBeNull();
+  await page.mouse.move(grip!.x + grip!.width / 2, grip!.y + grip!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip!.x + 400, grip!.y + 400, { steps: 5 });
+  await page.mouse.up();
   const cell = page.locator('.dmx .cell[title*="Wheel spot — Dimmer"] .v');
   await expect(cell).toHaveText('0');
   await page.getByLabel('Live preview on the lights').check();
