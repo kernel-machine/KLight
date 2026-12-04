@@ -1335,6 +1335,7 @@ test('a scene is started, previewed on the lights and undone from its editor', a
   await name.press('Enter');
   await expect(page.getByRole('treeitem', { name: /Tryout/ })).toBeVisible();
   await addLights(page, 'Wheel spot');
+  await allLights(page);
   await showChannels(page);
   const channels = page.getByRole('group', { name: 'Scene channels' });
   const strip = channels.locator('.strip', { has: page.getByLabel('Wheel spot: Dimmer value', { exact: true }) });
@@ -1445,6 +1446,7 @@ test('scene values with no effect, highlight, times per attribute and tests with
   const chip = to.getByRole('button', { name: 'Wheel spot', exact: true });
   await expect(chip).toContainText('–');
   const level = page.getByRole('slider', { name: 'Intensity', exact: true });
+  await allLights(page);
   await level.fill('40');
   await expect(chip).toContainText('40%');
   await chip.click();
@@ -1497,6 +1499,7 @@ test('a chaser shows its timeline, takes times per step and jumps to a step', as
     // The first one lights the wheel spot, to be seen in the preview.
     if (scene === 'Go 1') {
       await addLights(page, 'Wheel spot');
+      await allLights(page);
       // Regression: renaming right after a change dropped it (the rename saved
       // a copy taken before the change came back). Both in the same task.
       await expect(page.getByRole('group', { name: 'Quick levels' })).toBeVisible();
