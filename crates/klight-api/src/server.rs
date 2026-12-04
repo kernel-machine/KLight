@@ -508,6 +508,7 @@ pub async fn serve(
     // Static files (UI, WebAssembly module, JSON) are compressed for remote clients.
     let app = app
         .with_state(state)
+        .layer(axum::middleware::map_response(revalidate_html))
         .layer(tower_http::compression::CompressionLayer::new());
 
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
@@ -888,6 +889,24 @@ async fn show_backups(
         )
             .into_response(),
     }
+}
+
+/// The page names the hashed script files of the UI, so it must be asked for
+/// again every time: without this a browser (the desktop window included) may
+/// reuse a stale copy for a while after the app was updated and keep the old UI.
+async fn revalidate_html(mut response: axum::response::Response) -> axum::response::Response {
+    let is_html = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/html"));
+    if is_html {
+        response.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-cache"),
+        );
+    }
+    response
 }
 
 async fn open_show(

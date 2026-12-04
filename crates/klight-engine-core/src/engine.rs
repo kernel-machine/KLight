@@ -20,8 +20,9 @@ use klight_model::vc::{
 use klight_model::{
     Area, AreaCalibration, AreaEdge, AreaId, Attribute, ChannelRef, Command, CommandEnvelope,
     CommandError, CommandOutcome, CommandResult, CommandSource, ControlKey, FixtureArea, FixtureId,
-    Function, FunctionId, FunctionKind, OperatingMode, Palette, PaletteId, Scene, SceneValue, Show,
-    SyncSource, Target, TimeValue, UniverseId, ValueSource, WidgetId, UNIVERSE_SIZE,
+    Function, FunctionId, FunctionKind, GroupId, OperatingMode, Palette, PaletteId, Scene,
+    SceneValue, Show, SyncSource, Target, TimeValue, UniverseId, ValueSource, WidgetId,
+    UNIVERSE_SIZE,
 };
 use klight_model::{EffectOverride, EffectOverrides};
 
@@ -45,7 +46,7 @@ use crate::playback::{
     SceneInstance,
 };
 use crate::raw::{self, apply_raw_channels, RawChannel, RawUniverse};
-use crate::scene_edit::add_scene_members;
+use crate::scene_edit::{add_scene_members, remove_scene_member};
 use crate::shared::{EngineShared, FaderMeter, UniverseOutput};
 
 #[derive(Debug, Clone)]
@@ -1567,11 +1568,45 @@ impl Engine {
                 if s.group(id).is_none() {
                     return Err(CommandError::not_found(id));
                 }
+                // An effect or a palette button is nothing without its group:
+                // the user deletes or changes it first.
+                let effects: Vec<String> = s
+                    .functions
+                    .iter()
+                    .filter(|f| match &f.kind {
+                        FunctionKind::MovementEffect(m) => m.group == id,
+                        FunctionKind::MatrixEffect(m) => m.group == id,
+                        _ => false,
+                    })
+                    .map(|f| format!("\"{}\"", f.name))
+                    .collect();
+                if !effects.is_empty() {
+                    return Err(CommandError::invalid(format!(
+                        "the group is used by the effects {}",
+                        effects.join(", ")
+                    )));
+                }
+                let mut widgets = Vec::new();
+                s.virtual_console.for_each(&mut |w| {
+                    if w.props.group == Some(id) && is_palette_button(w) {
+                        widgets.push(format!("{} ({})", w.id.0, w.props.label));
+                    }
+                });
+                if !widgets.is_empty() {
+                    return Err(CommandError::invalid(format!(
+                        "the group is used by the console buttons {}",
+                        widgets.join(", ")
+                    )));
+                }
+                // Before the group goes: its fixtures are looked up in it.
+                leave_scenes_group(s, id);
                 s.groups.retain(|g| g.id != id);
-                leave_scenes(s, |t| *t == Target::Group { id });
                 unbind(&mut s.virtual_console.widgets, &|b| {
                     matches!(*b, ChannelBinding::GroupChannel { group, .. } if group == id)
                 });
+                // A widget that is no longer a palette button may still name
+                // the group it had (the editor hides it): it goes too.
+                forget_group(&mut s.virtual_console.widgets, id);
                 Ok(Vec::new())
             }),
             Command::SetStageSize { width_m, depth_m } => self.edit(|s| {
@@ -3402,6 +3437,26 @@ impl Engine {
     }
 }
 
+/// A button that applies a palette to its group.
+fn is_palette_button(w: &Widget) -> bool {
+    matches!(
+        w.kind,
+        WidgetKind::Button {
+            action: ButtonAction::Palette | ButtonAction::PaletteFlash
+        }
+    )
+}
+
+/// Takes a deleted group off every widget that still names it.
+fn forget_group(widgets: &mut [Widget], id: GroupId) {
+    for w in widgets {
+        if w.props.group == Some(id) {
+            w.props.group = None;
+        }
+        forget_group(&mut w.children, id);
+    }
+}
+
 /// Takes the bindings `gone` picks off the faders.
 fn unbind(widgets: &mut [Widget], gone: &dyn Fn(&ChannelBinding) -> bool) {
     for w in widgets {
@@ -3519,11 +3574,61 @@ fn check_function(f: &Function) -> Result<(), CommandError> {
     }
 }
 
-/// Takes the lights `gone` picks out of every scene.
+/// Takes the lights that `gone` names out of every scene, with the values that
+/// were set on them in scenes and cues: nothing is kept about a light that no
+/// longer exists.
 fn leave_scenes(show: &mut Show, gone: impl Fn(&Target) -> bool) {
+    // A head stands for its fixture.
+    let keep = |v: &SceneValue| match v.target {
+        Target::Head { id, .. } => !gone(&Target::Fixture { id }),
+        target => !gone(&target),
+    };
     for f in &mut show.functions {
-        if let FunctionKind::Scene(s) = &mut f.kind {
-            s.members.retain(|m| !gone(m));
+        match &mut f.kind {
+            FunctionKind::Scene(s) => {
+                s.members.retain(|m| !gone(m));
+                s.values.retain(keep);
+            }
+            FunctionKind::CueList(c) => {
+                for cue in &mut c.cues {
+                    cue.values.retain(keep);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Takes a group out of every scene, with the values set on it and on the
+/// fixtures that were in the scene only through it, and its values out of the
+/// cues (a cue has no lights of its own: the values set on single fixtures
+/// stay). Call it while the group is still in the show.
+fn leave_scenes_group(show: &mut Show, id: GroupId) {
+    let light = Target::Group { id };
+    for f in &mut show.functions {
+        if let FunctionKind::CueList(c) = &mut f.kind {
+            for cue in &mut c.cues {
+                cue.values.retain(|v| v.target != light);
+            }
+        }
+    }
+    let scenes: Vec<(usize, Scene)> = show
+        .functions
+        .iter()
+        .enumerate()
+        .filter_map(|(i, f)| match &f.kind {
+            FunctionKind::Scene(scene) => {
+                let mut scene = remove_scene_member(show, scene, light);
+                // Values on the group even if it was not listed as a member.
+                scene.values.retain(|v| v.target != light);
+                Some((i, scene))
+            }
+            _ => None,
+        })
+        .collect();
+    for (i, scene) in scenes {
+        if let Some(f) = show.functions.get_mut(i) {
+            f.kind = FunctionKind::Scene(scene);
         }
     }
 }

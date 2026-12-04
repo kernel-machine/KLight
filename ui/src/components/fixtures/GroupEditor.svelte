@@ -71,7 +71,7 @@
         <input type="number" min="1" max="64" value={group.grid_height} aria-label="Grid height" style="width:64px" onchange={(e) => save(resizeGrid(group, group.grid_width, Number(e.currentTarget.value)))} />
       </label>
       <button disabled={!selected.size} onclick={addSelected}>Add selected</button>
-      <button class="danger" onclick={() => { run({ type: 'remove_group', id: group.id }); onclose(); }}>Delete group</button>
+      <button class="danger" onclick={async () => { if (await run({ type: 'remove_group', id: group.id })) onclose(); }}>Delete group</button>
     </div>
     <p class="muted small">Drag heads to reorder them: the order (number) follows the grid row by row and drives chases, fans and effect phase.</p>
     <div class="matrix" style="--w:{group.grid_width}; --gc:{color}" role="grid" aria-label="Group matrix">

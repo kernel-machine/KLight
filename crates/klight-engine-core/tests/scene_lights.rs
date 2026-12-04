@@ -300,6 +300,53 @@ fn deleted_lights_leave_the_scenes() {
     assert!(stored(&e).members.is_empty());
 }
 
+// What a scene says about a light goes when the light is deleted from the show:
+// a group that is gone must not leave "red on group A" behind.
+#[test]
+fn deleting_a_group_takes_its_values_out_of_the_scenes() {
+    let values = vec![
+        full(group(G_SPOTS)),
+        full(fixture(SPOT1)), // a fixture of the group, set on its own
+        full(fixture(RGB)),
+        full(WHOLE),
+    ];
+    let mut e = run(
+        test_show(),
+        scene_of(vec![group(G_SPOTS), fixture(RGB)], values),
+    );
+    ok(&mut e, 0, Command::RemoveGroup { id: G_SPOTS });
+    let scene = stored(&e);
+    assert_eq!(scene.members, [fixture(RGB)]);
+    assert_eq!(scene.values, [full(fixture(RGB)), full(WHOLE)]);
+}
+
+#[test]
+fn deleting_fixtures_takes_their_values_out_of_the_scenes() {
+    let head = Target::Head { id: DIM1, head: 0 };
+    let values = vec![full(fixture(DIM1)), full(head), full(fixture(RGB))];
+    let mut e = run(
+        test_show(),
+        scene_of(vec![fixture(DIM1), fixture(RGB)], values),
+    );
+    ok(&mut e, 0, Command::UnpatchFixture { id: DIM1 });
+    let scene = stored(&e);
+    assert_eq!(scene.members, [fixture(RGB)]);
+    assert_eq!(scene.values, [full(fixture(RGB))]);
+}
+
+#[test]
+fn deleting_a_universe_takes_the_values_of_its_fixtures_out_of_the_scenes() {
+    let values = vec![full(fixture(DIM1)), full(fixture(RGB))];
+    let mut e = run(
+        test_show(),
+        scene_of(vec![fixture(DIM1), fixture(RGB)], values),
+    );
+    ok(&mut e, 0, Command::RemoveUniverse { id: U1 });
+    let scene = stored(&e);
+    assert!(scene.members.is_empty());
+    assert!(scene.values.is_empty(), "{:?}", scene.values);
+}
+
 #[test]
 fn only_scene_values_can_mean_the_whole_scene() {
     let mut e = engine(test_show());

@@ -6,6 +6,7 @@ fn main() {
         "open_monitor_window",
         "set_monitor_always_on_top",
         "pick_save_path",
+        "pick_open_path",
         "take_pending_show",
     ]);
     if let Err(e) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {

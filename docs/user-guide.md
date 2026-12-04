@@ -17,7 +17,9 @@ From a tablet or phone open `http://<pc-address>:9400/?token=<token>`.
   moving heads (*Limit the position*: the lights never point beyond the pan
   and tilt you set, whatever plays, so the beams stay away from the audience
   or the truss; the movement editor shades what is out of reach), groups with
-  order and grid.
+  order and grid. *Delete group* takes the group out of the scenes and cues
+  with what was set on it; while a movement, a matrix or a palette button of
+  the console uses the group it cannot be deleted, and the message names them.
 - **FX**: scenes (fades, delays, delays spread over the group, own times per
   attribute), chasers (times in ms or beats), cue lists with GO/Back/Pause and
   *move in black*, movement effects and matrix effects, palettes.
@@ -179,8 +181,11 @@ it in KLight (in the running app if there is one), and the file shows KLight's
 icon. Shows saved as `<name>.klight.json` by earlier versions still open: use
 **Show… → Open** with their path.
 
-Each save keeps rotating backups beside the show in `<name>.klight.backups`.
-The Show… window lists their dates and sizes. **Restore as copy** writes the
+Each save keeps rotating backups of the show. KLight keeps them, with the
+state it restores after a restart, in its own data folder (`state` inside
+KLight's application data), so the only file it leaves in your folder is the
+show itself. Backups stay with the computer: copying a show to another machine
+does not copy them. The Show… window lists their dates and sizes. **Restore as copy** writes the
 selected version to a new path and leaves the current file untouched. If a
 show file is damaged, KLight loads the newest valid backup and displays a
 recovery notice with the backup date and the reason the main file could not be
@@ -547,5 +552,5 @@ movement uses is refused and lists them.
 ## Saving
 
 The show saves itself after every change, atomically, keeping the last 10
-backups in the `<show>.backups/` folder. If the file is damaged, the newest
+backups in KLight's data folder, not beside the show. If the file is damaged, the newest
 valid backup is loaded.

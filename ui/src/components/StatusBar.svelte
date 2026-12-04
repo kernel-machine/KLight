@@ -4,6 +4,8 @@
   import { syncState } from '../lib/core';
   import { tempoLabel } from '../lib/tempo';
   import { modeBadge } from '../lib/sandbox';
+  import { saveStatus } from '../lib/saveStatus';
+  import { onMount } from 'svelte';
 
   const st = $derived(app.s.status);
   const rt = $derived(app.s.runtime?.state);
@@ -11,11 +13,34 @@
   const tempo = $derived(rt ? tempoLabel(rt.tempo, syncState(rt.tempo), st?.link) : null);
   const showPath = $derived(st?.show_path);
 
-  function ago(ms: number | null | undefined): string {
-    if (!ms) return 'never';
-    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-    return s < 60 ? `${s}s ago` : `${Math.round(s / 60)} min ago`;
-  }
+  // The wording of the save badge ("Saved 12 s ago") ages every second.
+  let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+  const save = $derived(saveStatus(st?.last_autosave_ms, st?.autosave_error, now));
+
+  // A save that has just happened is shown with a green flash, so the user
+  // notices that the show was saved without having asked for it.
+  // A new status arrives every second: the effect must follow the save time
+  // only, or each status would cancel the timer that ends the flash. The first
+  // status seen is where the engine already was, not a save.
+  let justSaved = $state(false);
+  const lastSave = $derived(st ? (st.last_autosave_ms ?? null) : undefined);
+  let lastSeen: number | null | undefined;
+  let flash: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const at = lastSave;
+    if (at === undefined) return;
+    const seen = lastSeen;
+    lastSeen = at;
+    if (seen === undefined || !at || at === seen) return;
+    justSaved = true;
+    clearTimeout(flash);
+    flash = setTimeout(() => (justSaved = false), 2000);
+  });
+  onMount(() => () => clearTimeout(flash));
   // Input activity lamp: lit for a moment whenever a controller sends a message.
   const activity = useActivity(() => st?.inputs ?? []);
 
@@ -52,7 +77,11 @@
     <span class="badge {st.jitter.p99_us > 5000 ? 'warn' : ''}" title="min/avg/max {st.jitter.min_us}/{st.jitter.avg_us}/{st.jitter.max_us} µs">
       Jitter p99 {(st.jitter.p99_us / 1000).toFixed(1)} ms
     </span>
-    <span class="badge {st.autosave_error ? 'danger' : ''}" title={st.autosave_error ?? ''}>Saved {ago(st.last_autosave_ms)}</span>
+    <span
+      class="badge {save.tone === 'danger' ? 'danger' : ''}"
+      class:saved={justSaved}
+      title={st.autosave_error ?? 'KLight saves the show by itself after every change.'}
+    >{save.tone === 'ok' ? '✓ ' : ''}{save.text}</span>
     <span class="badge">{st.clients} clients</span>
   {/if}
   {#if rt && tempo}
@@ -73,6 +102,7 @@
 <style>
   .lamp { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--border); margin-right: 4px; vertical-align: middle; transition: background 0.1s, box-shadow 0.1s; }
   .lamp.on { background: var(--ok, #3ecf6e); box-shadow: 0 0 6px var(--ok, #3ecf6e); }
+  .badge.saved { background: var(--ok, #3ecf6e); color: #000; transition: background 0.3s; }
   .badge.sandbox { background: var(--accent); color: #000; font-weight: 800; }
   footer { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; }
 </style>

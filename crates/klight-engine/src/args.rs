@@ -8,7 +8,10 @@ use klight_api::{Permission, TokenGrant};
 pub const USAGE: &str = "usage: klight-engine [options]
   --show <file>         show file (default: show.klight.json)
   --show-pointer-source <file>  supervisor-managed path for restarts
-  --restore             restore the runtime state saved next to the show
+  --restore             restore the saved runtime state of the show
+  --state-dir <dir>     keep the backups, runtime state and sandbox log of the
+                        shows here, one folder each, instead of beside the show
+                        file (default: beside the show file)
   --keep-tempo-source   with --restore, keep the chosen tempo source instead of
                         starting on Tap (used by the supervisor after a crash)
   --bind <addr:port>    API address (default: 0.0.0.0:9400)
@@ -31,6 +34,7 @@ pub struct Args {
     pub show: PathBuf,
     pub show_pointer_source: Option<PathBuf>,
     pub restore: bool,
+    pub state_dir: Option<PathBuf>,
     pub keep_tempo_source: bool,
     pub bind: SocketAddr,
     pub ui_dir: Option<PathBuf>,
@@ -51,6 +55,7 @@ impl Args {
             show: PathBuf::from("show.klight.json"),
             show_pointer_source: None,
             restore: false,
+            state_dir: None,
             keep_tempo_source: false,
             bind: SocketAddr::from(([0, 0, 0, 0], 9400)),
             ui_dir: None,
@@ -72,6 +77,7 @@ impl Args {
                     a.show_pointer_source = Some(PathBuf::from(value("--show-pointer-source")?))
                 }
                 "--restore" => a.restore = true,
+                "--state-dir" => a.state_dir = Some(PathBuf::from(value("--state-dir")?)),
                 "--keep-tempo-source" => a.keep_tempo_source = true,
                 "--exit-on-stdin-close" => a.exit_on_stdin_close = true,
                 "--bind" => {

@@ -41,6 +41,20 @@ fn engine_gets_the_qlcplus_profiles_from_the_bundle() {
 }
 
 #[test]
+fn the_backups_and_runtime_state_go_to_the_app_data_not_beside_the_show() {
+    let args = engine_args::engine_args(
+        Path::new("/res"),
+        Path::new("/d"),
+        Path::new("/gigs/show.json"),
+        Path::new("/d/logs"),
+    );
+    assert_eq!(
+        value_of(&args, "--state-dir"),
+        Some(Path::new("/d").join("state").into())
+    );
+}
+
+#[test]
 fn the_bundle_contains_the_qlcplus_profiles() {
     let cfg = tauri_config();
     let resources = cfg["bundle"]["resources"].as_object().unwrap();
