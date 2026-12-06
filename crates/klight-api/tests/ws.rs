@@ -1000,3 +1000,77 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
     drop((a, b));
     server.shutdown().await;
 }
+
+/// A client that holds a button of the console (a flash) and drops off the
+/// network, or closes its page, never lets it go: the server releases the
+/// buttons it pressed when the connection ends, as it does for keys.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn buttons_held_by_a_client_are_released_when_it_disconnects() {
+    let engine = Engine::new(Show::new("api"), EngineConfig::default());
+    let shared = engine.shared();
+    // No tick loop: the commands the server sends are read here.
+    let (ctx, crx) = crossbeam_channel::bounded(64);
+    let (_rtx, rrx) = crossbeam_channel::bounded(64);
+    let config = ApiConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        static_dir: None,
+        tokens: vec![],
+        local_permission: Permission::Full,
+        keep_backups: 10,
+        transaction_lock: Arc::new(std::sync::Mutex::new(())),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
+    };
+    let hooks = ApiHooks {
+        status: Arc::new(SystemStatus::default),
+        midi_in: None,
+        key_in: None,
+        learn: None,
+        ports: None,
+        artnet_nodes: None,
+        input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
+        takeovers: None,
+        sandbox: None,
+    };
+    let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    let (mut ws, _) = connect(&url).await;
+    for (n, command) in [
+        Command::WidgetPress { id: WidgetId(7) },
+        Command::WidgetPress { id: WidgetId(8) },
+        Command::WidgetRelease { id: WidgetId(8) },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let msg = ClientMessage::Command {
+            id: n as u64 + 1,
+            command,
+        };
+        send_text(&mut ws, &serde_json::to_string(&msg).unwrap()).await;
+    }
+    ws.close().await.unwrap();
+    let mut seen = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while seen.len() < 4 {
+            match crx.try_recv() {
+                Ok(env) => seen.push(env.command),
+                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .expect("the held button was not released");
+    // Only 7 was still held.
+    assert_eq!(
+        seen.last(),
+        Some(&Command::WidgetRelease { id: WidgetId(7) })
+    );
+    assert!(crx.try_recv().is_err(), "8 was released already");
+    server.shutdown().await;
+}

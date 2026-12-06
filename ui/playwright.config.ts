@@ -13,6 +13,7 @@ const engines = [
   { name: 'sandbox', spec: 'sandbox.spec.ts', port: 9413 },
   { name: 'layout', spec: 'layout.spec.ts', port: 9414 },
   { name: 'patch', spec: 'patch.spec.ts', port: 9415 },
+  { name: 'console', spec: 'console.spec.ts', port: 9416 },
 ];
 
 export default defineConfig({

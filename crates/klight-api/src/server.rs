@@ -14,10 +14,12 @@ use axum::extract::{ConnectInfo, Query, State};
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use crossbeam_channel::{Receiver, Sender, TrySendError};
+use crossbeam_channel::{Receiver, Sender};
 use futures_util::{SinkExt, StreamExt};
 use klight_engine_core::EngineShared;
-use klight_model::{ClientId, Command, CommandEnvelope, CommandResult, CommandSource, UniverseId};
+use klight_model::{
+    ClientId, Command, CommandEnvelope, CommandResult, CommandSource, UniverseId, WidgetId,
+};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
@@ -2207,6 +2209,10 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
     let mut held_keys: BTreeSet<(String, [bool; 3])> = BTreeSet::new();
     // Devices this client is probing; each is released when it goes away.
     let mut probed: BTreeSet<String> = BTreeSet::new();
+    // Buttons of the console this client pressed and has not released (a
+    // flash held on a tablet that drops off the network): released when it
+    // leaves, as its keys are.
+    let mut pressed: BTreeSet<WidgetId> = BTreeSet::new();
     while let Some(Ok(msg)) = stream.next().await {
         let text = match msg {
             Message::Text(t) => t,
@@ -2282,28 +2288,26 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                         },
                     );
                 }
+                let held = match command {
+                    Command::WidgetPress { id } => Some((id, true)),
+                    Command::WidgetRelease { id } => Some((id, false)),
+                    _ => None,
+                };
                 let env = CommandEnvelope {
                     id: global,
                     source: source.clone(),
                     command,
                 };
-                // The owner of a sandbox works in it (SPEC §8.5), except for
-                // the master controls, which always reach the live (§13).
-                let master = is_master_command(&env.command);
-                let sandbox = s
-                    .hooks
-                    .sandbox
-                    .as_ref()
-                    .filter(|c| !master && c.owner_view().is_some_and(|(o, _)| o == id));
-                let sent = match sandbox {
-                    Some(c) => c.submit(env),
-                    None => match s.commands.try_send(env) {
-                        Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
-                            Err(ApiError::Busy)
-                        }
-                        Ok(()) => Ok(()),
-                    },
-                };
+                let sent = route_command(&s, id, env);
+                match (held, &sent) {
+                    (Some((widget, true)), Ok(())) => {
+                        pressed.insert(widget);
+                    }
+                    (Some((widget, false)), _) => {
+                        pressed.remove(&widget);
+                    }
+                    _ => {}
+                }
                 if let Err(error) = sent {
                     if let Ok(mut p) = s.hub.pending.lock() {
                         p.remove(&global);
@@ -2557,9 +2561,41 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
             f(id, code, *mods, false);
         }
     }
+    // The engine ignores the release of a button that does not act while
+    // held: every button still pressed is released, the core tells them apart.
+    for widget in pressed {
+        let env = CommandEnvelope {
+            id: s.hub.next_cmd.fetch_add(1, Ordering::Relaxed) + 1,
+            source: source.clone(),
+            command: Command::WidgetRelease { id: widget },
+        };
+        if let Err(e) = route_command(&s, id, env) {
+            tracing::warn!(
+                client = id.0,
+                widget = widget.0,
+                "cannot release a held button: {e:?}"
+            );
+        }
+    }
     unregister(&s, id);
     writer.abort();
     tracing::info!(client = id.0, "client disconnected");
+}
+
+/// Sends a command of client `client` where it goes: the owner of a sandbox
+/// works in it (SPEC §8.5), except for the master controls, which always
+/// reach the live (§13).
+fn route_command(s: &AppState, client: ClientId, env: CommandEnvelope) -> Result<(), ApiError> {
+    let master = is_master_command(&env.command);
+    let sandbox = s
+        .hooks
+        .sandbox
+        .as_ref()
+        .filter(|c| !master && c.owner_view().is_some_and(|(o, _)| o == client));
+    match sandbox {
+        Some(c) => c.submit(env),
+        None => s.commands.try_send(env).map_err(|_| ApiError::Busy),
+    }
 }
 
 /// The controls an operator must always reach on the live, also while working
