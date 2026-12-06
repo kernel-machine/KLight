@@ -216,7 +216,9 @@ layout (§7.8), project settings. It has a `schema_version` field.
   console uses it (the error lists them). Deleting it takes it out of the
   scenes (§7.5), its values out of the cues and unbinds the channel faders
   bound to it. Deleting a fixture likewise takes its values out of scenes and
-  cues.
+  cues. Several fixtures ticked in the Fixtures tree are deleted together
+  (`UnpatchFixtures`): one undo step, and nothing changes if one of them is
+  not patched.
 - **Patch grid** (Fixtures screen, *Addresses*): the 512 addresses of a
   universe, as in the DMX monitor, with the fixtures on them. A fixture is
   dragged (or clicked, then a cell clicked) to another address, keeping the
@@ -1060,7 +1062,10 @@ mappings as in Design mode, and sees the result only in the visualizers.
   related to it runs on the live: no function active on the live uses it (a
   group it belongs to included), no applied palette button on the live writes
   it, the programmer of the live has no value for it, and no raw channel
-  (Simple Desk or channel fader) is held on the live on its addresses. What the sandbox runs does not count. The commit checks the
+  (Simple Desk or channel fader) is held on the live on its addresses. What the sandbox runs does not count. Of several
+  fixtures unpatched together (`UnpatchFixtures`), the free ones go in one
+  undo step and each one in use stays, reported with the error it gives
+  when unpatched alone. The commit checks the
   same again, and is refused, naming the fixture and what uses it, if the live
   has started using it in the meantime; it is also refused if the live now
   holds raw channels on the addresses of a new fixture. Unpatching unbinds the

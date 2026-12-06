@@ -1,7 +1,7 @@
 //! The engine: applies commands and computes DMX frames. Pure and
 //! deterministic: time comes from the caller.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -1202,6 +1202,7 @@ impl Engine {
                 Command::PatchFixture { .. }
                     | Command::UnpatchFixture { .. }
                     | Command::ReaddressFixtures { .. }
+                    | Command::UnpatchFixtures { .. }
                     | Command::ImportDefinition { .. }
             );
             let r = if plain {
@@ -1534,24 +1535,8 @@ impl Engine {
                 warnings.extend(renamed);
                 Ok(warnings)
             }),
-            Command::UnpatchFixture { id } => self.edit(|s| {
-                if s.fixture(id).is_none() {
-                    return Err(CommandError::not_found(id));
-                }
-                s.fixtures.retain(|f| f.id != id);
-                leave_scenes(s, |t| *t == Target::Fixture { id });
-                unbind(&mut s.virtual_console.widgets, &|b| {
-                    matches!(*b, ChannelBinding::FixtureChannel { fixture, .. } if fixture == id)
-                });
-                for g in &mut s.groups {
-                    g.members.retain(|m| m.fixture != id);
-                }
-                for p in &mut s.palettes {
-                    p.per_fixture.retain(|e| e.fixture != id);
-                }
-                s.stage.unplace(&[id]);
-                Ok(Vec::new())
-            }),
+            Command::UnpatchFixture { id } => self.edit(|s| unpatch(s, &[id])),
+            Command::UnpatchFixtures { ids } => self.edit(|s| unpatch(s, &ids)),
             Command::ReaddressFixtures { moves } => self.edit(|s| {
                 klight_model::readdress::check(s, &moves)
                     .map_err(|e| CommandError::invalid(e.to_string()))?;
@@ -3629,6 +3614,39 @@ fn check_palette(p: &Palette) -> Result<(), CommandError> {
         }
     }
     Ok(())
+}
+
+/// Unpatches `ids` and drops every reference to them (scene values, fader
+/// bindings, group members, palette entries, stage places). Nothing changes
+/// if one of them is not patched.
+fn unpatch(s: &mut Show, ids: &[FixtureId]) -> EditResult {
+    if ids.is_empty() {
+        return Err(CommandError::invalid("no fixture picked"));
+    }
+    if let Some(id) = ids.iter().find(|id| s.fixture(**id).is_none()) {
+        return Err(CommandError::not_found(*id));
+    }
+    // A whole selection checked against every scene value: a set, not a scan.
+    let ids: BTreeSet<FixtureId> = ids.iter().copied().collect();
+    let ids = &ids;
+    s.fixtures.retain(|f| !ids.contains(&f.id));
+    leave_scenes(
+        s,
+        |t| matches!(*t, Target::Fixture { id } if ids.contains(&id)),
+    );
+    unbind(
+        &mut s.virtual_console.widgets,
+        &|b| matches!(*b, ChannelBinding::FixtureChannel { fixture, .. } if ids.contains(&fixture)),
+    );
+    for g in &mut s.groups {
+        g.members.retain(|m| !ids.contains(&m.fixture));
+    }
+    for p in &mut s.palettes {
+        p.per_fixture.retain(|e| !ids.contains(&e.fixture));
+    }
+    let ids: Vec<FixtureId> = ids.iter().copied().collect();
+    s.stage.unplace(&ids);
+    Ok(Vec::new())
 }
 
 /// The functions picked together for one command: at least one, all in the show.
