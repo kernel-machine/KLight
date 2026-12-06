@@ -14,7 +14,9 @@ use tauri::Manager;
 
 mod engine_args;
 mod show_file;
+mod startup_log;
 use engine_args::engine_args;
+use startup_log::StartupLog;
 
 /// The window of the monitor (the main one is "main").
 const MONITOR: &str = "monitor";
@@ -55,6 +57,17 @@ fn show_requested(app: &tauri::AppHandle, path: &std::path::Path) {
         let _ = w.set_focus();
         let _ = w.eval("window.__klightShowRequested && window.__klightShowRequested()");
     }
+}
+
+/// The page says how far its start has got (`logs/klight-desktop.log`): a
+/// slow start then shows which step took the time.
+#[tauri::command]
+fn startup_mark(window: tauri::WebviewWindow, log: tauri::State<StartupLog>, stage: String) {
+    log.line(&format!(
+        "{}: {}",
+        window.label(),
+        startup_log::clean_stage(&stage)
+    ));
 }
 
 fn sidecar(name: &str) -> PathBuf {
@@ -187,6 +200,8 @@ async fn pick_open_path(
 }
 
 fn main() {
+    // Created first: every line of the startup log counts from here.
+    let startup = StartupLog::new();
     let app = tauri::Builder::default()
         // Opening a second `.klight` file must not start a second app (they
         // would fight over the engine's port): the running one gets the file.
@@ -206,11 +221,22 @@ fn main() {
             set_monitor_always_on_top,
             pick_save_path,
             pick_open_path,
-            take_pending_show
+            take_pending_show,
+            startup_mark
         ])
         // Managed before anything can ask for a show (macOS may deliver
         // `RunEvent::Opened` early): a request is never lost for lack of a slot.
         .manage(PendingShow::default())
+        .manage(startup)
+        .on_page_load(|webview, payload| {
+            if let Some(log) = webview.try_state::<StartupLog>() {
+                let what = match payload.event() {
+                    tauri::webview::PageLoadEvent::Started => "page load started",
+                    tauri::webview::PageLoadEvent::Finished => "page load finished",
+                };
+                log.line(&format!("{}: {what} {}", webview.label(), payload.url()));
+            }
+        })
         .on_window_event(|window, event| {
             // The monitor window must not keep the app (and the engine) alive.
             if window.label() == "main" {
@@ -220,7 +246,26 @@ fn main() {
             }
         })
         .setup(|app| {
+            if let Some(log) = app.try_state::<StartupLog>() {
+                let logs = app
+                    .path()
+                    .app_data_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join("logs");
+                if let Err(e) = std::fs::create_dir_all(&logs) {
+                    eprintln!("cannot create {}: {e}", logs.display());
+                }
+                log.open(&logs.join("klight-desktop.log"));
+                log.line(&format!(
+                    "--- KLight desktop {} starting (pid {})",
+                    env!("CARGO_PKG_VERSION"),
+                    std::process::id()
+                ));
+            }
             let child = start_supervisor(app.handle())?;
+            if let Some(log) = app.try_state::<StartupLog>() {
+                log.line(&format!("supervisor started (pid {})", child.id()));
+            }
             app.manage(Supervisor(Mutex::new(Some(child))));
             if let Some(path) = show_file::show_in_args(std::env::args_os().skip(1)) {
                 let path = match std::env::current_dir() {
@@ -250,7 +295,15 @@ fn main() {
                 show_requested(handle, &path);
             }
         }
+        if let tauri::RunEvent::Ready = event {
+            if let Some(log) = handle.try_state::<StartupLog>() {
+                log.line("event loop ready");
+            }
+        }
         if let tauri::RunEvent::Exit = event {
+            if let Some(log) = handle.try_state::<StartupLog>() {
+                log.line("exit");
+            }
             if let Some(state) = handle.try_state::<Supervisor>() {
                 if let Ok(mut guard) = state.0.lock() {
                     if let Some(mut child) = guard.take() {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { inDesktop, isMonitorWindow, onShowRequested, openMonitorWindow, pickOpenPath, pickSavePath, setMonitorAlwaysOnTop, takePendingShow } from './desktop';
+import { inDesktop, isMonitorWindow, onShowRequested, openMonitorWindow, pickOpenPath, pickSavePath, setMonitorAlwaysOnTop, startupMark, takePendingShow } from './desktop';
 
 type Internals = { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> };
 // The tests run in Node: the page's `window` is stubbed.
@@ -95,5 +95,17 @@ describe('show files opened with the app', () => {
     await vi.waitFor(() => expect(got).toEqual(['/shows/a.klight', '/shows/b.klight']));
     stop();
     expect(win.__klightShowRequested).toBeUndefined();
+  });
+
+  it('notes a startup step in the desktop app only, never failing', async () => {
+    shell();
+    expect(() => startupMark('core ready')).not.toThrow();
+    const invoke = vi.fn().mockResolvedValue(null);
+    shell({ invoke });
+    startupMark('core ready');
+    expect(invoke).toHaveBeenCalledWith('startup_mark', { stage: 'core ready' });
+    shell({ invoke: vi.fn().mockRejectedValue('not allowed') });
+    expect(() => startupMark('mounted')).not.toThrow();
+    await Promise.resolve();
   });
 });

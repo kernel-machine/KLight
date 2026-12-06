@@ -124,6 +124,13 @@ fn initial_show(path: &Path) -> (Show, Option<klight_api::ShowRecovery>) {
 }
 
 fn run(args: Args) -> Result<(), String> {
+    // The first line of every start: how long the steps below take shows in
+    // the timestamps of the next ones.
+    tracing::info!(
+        "klight-engine {} starting (pid {})",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id()
+    );
     // Before any show is loaded: its backups are looked for there.
     if let Some(dir) = &args.state_dir {
         klight_persist::set_state_dir(dir.clone());
