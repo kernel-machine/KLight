@@ -101,3 +101,45 @@ test('group matrix tiles stay inside their cells and show the whole name and hea
   expect(problems).toEqual([]);
   await matrix.locator('..').screenshot({ path: process.env.SHOT ?? 'test-results/group-matrix.png' });
 });
+
+test('group grid: Arrange places heads in patch order and a too-small grid is refused', async ({ page }) => {
+  // The group "Wide" of the test above: 8 RGBW pars then the 4 heads of a pixel bar, in a 4×3 grid.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Group Wide' }).click();
+  const first = page.getByLabel('Head RGBW Dimmer Par 1');
+  const last = page.getByLabel('Head Pixel Bar 4 #4');
+  await expect(first).toContainText('1');
+
+  // Out of order by hand.
+  await first.dragTo(last);
+  await expect(first).toContainText('12');
+  await expect(last).toContainText('1');
+
+  // 2×3 cells for 12 heads: refused with the reason, the grid stays as it was.
+  const width = page.getByLabel('Grid width');
+  await width.fill('2');
+  await width.press('Tab');
+  await expect(page.getByRole('alert')).toContainText('2×3');
+  await expect(width).toHaveValue('4');
+  await expect(page.getByRole('grid', { name: 'Group matrix' }).locator('.cell')).toHaveCount(12);
+
+  // A bigger grid is taken, then Arrange restores the patch order row by row.
+  await width.fill('6');
+  await width.press('Tab');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Arrange', exact: true }).click();
+  await expect(first).toContainText('1');
+  await expect(page.getByLabel('Head RGBW Dimmer Par 7')).toContainText('7');
+  await expect(page.getByLabel('Head Pixel Bar 4 #1')).toContainText('9');
+  await expect(last).toContainText('12');
+  // Saved by the engine: the same after a reload.
+  await page.reload();
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Group Wide' }).click();
+  await expect(page.getByLabel('Grid width')).toHaveValue('6');
+  await expect(page.getByLabel('Grid height')).toHaveValue('3');
+  await expect(page.getByLabel('Head Pixel Bar 4 #4')).toContainText('12');
+});

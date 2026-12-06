@@ -2,13 +2,16 @@
   // Groups: a matrix where heads are dragged to set position and order
   // (order = row by row). Click a head then a cell also works (touch).
   import { app, run } from '../../lib/app.svelte';
-  import { groupColor, groupWithFixtures, headCount, moveInGrid, resizeGrid } from '../../lib/show';
+  import { groupColor, groupWithFixtures, headCount, moveInGrid } from '../../lib/show';
+  import { arrangeGroup, gridError, resizeGrid } from '../../lib/core';
   import type { FixtureGroup } from '../../lib/protocol';
 
   let { selected, groupId, onclose }: { selected: Set<number>; groupId: number; onclose: () => void } = $props();
   const show = $derived(app.s.show!);
   let dragging = $state<number | null>(null);
   let picked = $state<number | null>(null);
+  /** Why the last grid change or arrange was refused (a grid too small for the group). */
+  let gridProblem = $state<string | null>(null);
 
   const raw = $derived(show.groups.find((g) => g.id === groupId));
   /** Group with every member inside the grid (older shows may lack positions). */
@@ -22,7 +25,28 @@
   const color = $derived(group ? groupColor(show, group.id) : 'var(--accent)');
 
   function save(g: FixtureGroup) {
+    gridProblem = null;
     run({ type: 'set_group', group: g });
+  }
+
+  /** Resizes the grid, or refuses (and says why) a grid with fewer cells than heads. */
+  function resize(input: HTMLInputElement, width: number, height: number) {
+    if (!group) return;
+    const problem = gridError(group.members.length, width, height);
+    if (problem) {
+      gridProblem = problem;
+      input.value = String(input.ariaLabel === 'Grid width' ? group.grid_width : group.grid_height);
+      return;
+    }
+    save(resizeGrid(group, width, height));
+  }
+
+  /** Places every head row by row in patch order (universe, address, head). */
+  function arrange() {
+    if (!group) return;
+    const r = arrangeGroup(show, group, group.grid_width, group.grid_height);
+    if ('error' in r) gridProblem = r.error;
+    else save(r.group);
   }
 
   function drop(x: number, y: number) {
@@ -75,13 +99,15 @@
     <div class="row">
       <input value={group.name} aria-label="Group name" onchange={(e) => save({ ...group, name: e.currentTarget.value })} />
       <label class="row">Grid
-        <input type="number" min="1" max="64" value={group.grid_width} aria-label="Grid width" style="width:64px" onchange={(e) => save(resizeGrid(group, Number(e.currentTarget.value), group.grid_height))} />
+        <input type="number" min="1" max="64" value={group.grid_width} aria-label="Grid width" style="width:64px" onchange={(e) => resize(e.currentTarget, Number(e.currentTarget.value), group.grid_height)} />
         ×
-        <input type="number" min="1" max="64" value={group.grid_height} aria-label="Grid height" style="width:64px" onchange={(e) => save(resizeGrid(group, group.grid_width, Number(e.currentTarget.value)))} />
+        <input type="number" min="1" max="64" value={group.grid_height} aria-label="Grid height" style="width:64px" onchange={(e) => resize(e.currentTarget, group.grid_width, Number(e.currentTarget.value))} />
       </label>
+      <button title="Place the heads row by row in patch order (universe, address, head)" onclick={arrange}>Arrange</button>
       <button disabled={!selected.size} onclick={addSelected}>Add selected</button>
       <button class="danger" onclick={async () => { if (await run({ type: 'remove_group', id: group.id })) onclose(); }}>Delete group</button>
     </div>
+    {#if gridProblem}<p class="problem small" role="alert">{gridProblem}</p>{/if}
     <p class="muted small">Drag heads to reorder them: the order (number) follows the grid row by row and drives chases, fans and effect phase.</p>
     <div class="matrix" style="--w:{group.grid_width}; --gc:{color}" role="grid" aria-label="Group matrix">
       {#each Array.from({ length: group.grid_width * group.grid_height }, (_, k) => k) as k (k)}
@@ -127,6 +153,7 @@
 <style>
   .spacer { flex: 1; }
   .small { font-size: 12px; margin: 0; }
+  .problem { color: var(--danger); font-weight: 600; }
   .matrix { display: grid; grid-template-columns: repeat(var(--w), minmax(104px, 1fr)); gap: 6px; overflow-x: auto; }
   .cell { min-height: 64px; border: 1px dashed var(--border); border-radius: var(--radius); display: flex; }
   .cell.target { border-color: var(--accent); }
