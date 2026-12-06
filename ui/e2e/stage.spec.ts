@@ -219,20 +219,29 @@ test('the monitor window shows only the monitor, and in a browser it has no desk
 });
 
 test('in the desktop app the Monitor button opens a window, which can be kept on top', async ({ page }) => {
-  // Stands in for the shell: records what the page asks of it.
+  // Stands in for the shell: records what the page asks of it. The steps of
+  // the start, for the startup log, are kept apart.
   await page.addInitScript(() => {
     const calls: Array<[string, unknown]> = [];
+    const marks: string[] = [];
     (window as unknown as Record<string, unknown>).__calls = calls;
+    (window as unknown as Record<string, unknown>).__marks = marks;
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
       invoke: async (command: string, args?: unknown) => {
-        calls.push([command, args]);
+        if (command === 'startup_mark') marks.push((args as { stage: string }).stage);
+        else calls.push([command, args]);
       },
     };
   });
   const calls = () => page.evaluate(() => (window as unknown as { __calls: Array<[string, unknown]> }).__calls);
+  const marks = () => page.evaluate(() => (window as unknown as { __marks: string[] }).__marks);
 
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
+  // Every step of the start reaches the startup log; the two frame marks race each other.
+  await expect
+    .poll(async () => [...(await marks())].sort())
+    .toEqual(['core ready', 'engine welcome', 'first frame', 'first frame with the show', 'mounted', 'script running', 'show received']);
   // At start the page asks once for a show file the app was launched with.
   await expect.poll(async () => (await calls()).map((c) => c[0])).toEqual(['take_pending_show']);
   await page.getByRole('button', { name: 'Monitor', exact: true }).click();
