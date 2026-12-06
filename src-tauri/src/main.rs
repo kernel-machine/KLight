@@ -70,6 +70,31 @@ fn startup_mark(window: tauri::WebviewWindow, log: tauri::State<StartupLog>, sta
     ));
 }
 
+/// Copies the supervisor's messages (an engine killed, restarted) and any
+/// panic into the startup log, for as long as it runs. Reads everything, so
+/// the pipe never fills up and blocks the supervisor or the engine.
+fn supervisor_messages(app: tauri::AppHandle, child: &mut Child) {
+    let Some(stderr) = child.stderr.take() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("klight-supervisor-log".into())
+        .spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stderr).lines() {
+                let Ok(line) = line else { break };
+                if startup_log::keep_supervisor_line(&line) {
+                    if let Some(log) = app.try_state::<StartupLog>() {
+                        log.line(&line);
+                    }
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("cannot read the supervisor's messages: {e}");
+    }
+}
+
 fn sidecar(name: &str) -> PathBuf {
     let exe = if cfg!(windows) {
         format!("{name}.exe")
@@ -100,7 +125,10 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
         .arg("--engine")
         .arg(sidecar("klight-engine"))
         .args(engine_args(&resources, &data, &show, &logs))
-        .stdin(Stdio::null());
+        .stdin(Stdio::null())
+        // Read into the startup log (`supervisor_messages`): the app has no
+        // console where they would show.
+        .stderr(Stdio::piped());
     // The sidecars are console programs; started from this windowless app they
     // would each open a console window. Hidden, and the engine inherits it.
     #[cfg(windows)]
@@ -262,7 +290,8 @@ fn main() {
                     std::process::id()
                 ));
             }
-            let child = start_supervisor(app.handle())?;
+            let mut child = start_supervisor(app.handle())?;
+            supervisor_messages(app.handle().clone(), &mut child);
             if let Some(log) = app.try_state::<StartupLog>() {
                 log.line(&format!("supervisor started (pid {})", child.id()));
             }

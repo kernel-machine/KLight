@@ -64,6 +64,13 @@ pub fn clean_stage(stage: &str) -> String {
         .to_owned()
 }
 
+/// Whether a line of the supervisor's stderr belongs in this log: its own
+/// messages (engine started, killed, restarted) and panics. The engine's
+/// stderr comes through the same pipe; its log lines are in its own file.
+pub fn keep_supervisor_line(line: &str) -> bool {
+    line.starts_with("[klight-supervisor]") || line.contains("panicked")
+}
+
 /// The open log, and the moment the app started (every line says how long after).
 pub struct StartupLog {
     file: Mutex<Option<File>>,

@@ -9,7 +9,9 @@ mod startup_log;
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use startup_log::{clean_stage, utc_timestamp, StartupLog, MAX_BYTES, MAX_STAGE_CHARS};
+use startup_log::{
+    clean_stage, keep_supervisor_line, utc_timestamp, StartupLog, MAX_BYTES, MAX_STAGE_CHARS,
+};
 
 #[test]
 fn timestamps_use_the_engine_log_format_in_utc() {
@@ -66,4 +68,17 @@ fn a_log_that_cannot_open_does_not_stop_the_app() {
     let log = StartupLog::new();
     log.open(&dir.path().join("missing-dir").join("klight-desktop.log"));
     log.line("nowhere to go");
+}
+
+#[test]
+fn the_supervisor_messages_and_panics_are_kept_the_engine_log_lines_not() {
+    assert!(keep_supervisor_line(
+        "[klight-supervisor] no heartbeat for 3001 ms: engine killed; restarting with state restore"
+    ));
+    assert!(keep_supervisor_line(
+        "thread 'main' panicked at crates/klight-engine/src/main.rs:1:1:"
+    ));
+    assert!(!keep_supervisor_line(
+        "2026-12-06T10:07:03.442650Z  INFO klight_api::server: API listening on 0.0.0.0:9400"
+    ));
 }
