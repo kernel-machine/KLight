@@ -43,6 +43,7 @@ export {
   hexToColor,
   maxSequenceColors,
   nextFreeAddress,
+  readdressPlan,
 } from './core';
 import { colorToHex, folderIdsIn, functionColor as coreFunctionColor, functionIdsIn, headCount, resizeGrid, widgetsNeverShownTogether } from './core';
 

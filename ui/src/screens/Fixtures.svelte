@@ -1,6 +1,6 @@
 <script lang="ts">
   // Universes and their fixtures on the left; details, patching and groups on the right.
-  import { app, run } from '../lib/app.svelte';
+  import { app, pref, run, setPref } from '../lib/app.svelte';
   import { askText } from '../lib/dialogs.svelte';
   import { headCount, nextId } from '../lib/show';
   import type { FixtureGroup } from '../lib/protocol';
@@ -8,12 +8,21 @@
   import FixtureDetails from '../components/fixtures/FixtureDetails.svelte';
   import AddFixtures from '../components/fixtures/AddFixtures.svelte';
   import GroupEditor from '../components/fixtures/GroupEditor.svelte';
+  import PatchGrid from '../components/fixtures/PatchGrid.svelte';
 
   const show = $derived(app.s.show!);
   let selected = $state<Set<number>>(new Set());
   let focused = $state<number | null>(null);
   let selectedGroup = $state<number | null>(null);
   const focusedUniverse = $derived(show.fixtures.find((f) => f.id === focused)?.universe ?? show.universes[0]?.id ?? 1);
+  // The fixture tree, or the 512 addresses of a universe to move fixtures on.
+  let screen = $state(pref<'fixtures' | 'addresses'>('fixturesView', 'fixtures'));
+  $effect(() => setPref('fixturesView', screen));
+  let gridUniverse = $state(app.s.show?.universes[0]?.id ?? 1);
+  const views = [
+    { id: 'fixtures', label: 'Fixtures' },
+    { id: 'addresses', label: 'Addresses' },
+  ] as const;
   const warnings = $derived((app.s.runtime?.warnings ?? []).filter((w) => w.includes('conflict') || w.includes('skipped')));
 
   // Forget fixtures that no longer exist (unpatched, universe removed).
@@ -52,6 +61,16 @@
   }
 </script>
 
+<div class="col screen">
+<div class="tabs" role="tablist" aria-label="Fixtures view">
+  {#each views as v (v.id)}
+    <button role="tab" aria-selected={screen === v.id} class:active={screen === v.id} onclick={() => { if (v.id === 'addresses') gridUniverse = focusedUniverse; screen = v.id; }}>{v.label}</button>
+  {/each}
+</div>
+{#if screen === 'addresses'}
+  {#each warnings as w}<div class="badge warn">{w}</div>{/each}
+  <PatchGrid bind:universe={gridUniverse} />
+{:else}
 <div class="layout">
   <UniverseTree
     {selected}
@@ -76,8 +95,14 @@
     <AddFixtures defaultUniverse={focusedUniverse} />
   </div>
 </div>
+{/if}
+</div>
 
 <style>
+  .screen { gap: 10px; }
+  .tabs { display: flex; align-self: flex-start; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+  .tabs button { border: none; background: none; padding: 4px 12px; font-weight: 600; color: var(--muted); }
+  .tabs button.active { background: var(--panel-2); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
   .layout { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 12px; align-items: start; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
   .right { min-width: 0; }

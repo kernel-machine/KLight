@@ -1201,6 +1201,7 @@ impl Engine {
                 cmd,
                 Command::PatchFixture { .. }
                     | Command::UnpatchFixture { .. }
+                    | Command::ReaddressFixtures { .. }
                     | Command::ImportDefinition { .. }
             );
             let r = if plain {
@@ -1549,6 +1550,16 @@ impl Engine {
                     p.per_fixture.retain(|e| e.fixture != id);
                 }
                 s.stage.unplace(&[id]);
+                Ok(Vec::new())
+            }),
+            Command::ReaddressFixtures { moves } => self.edit(|s| {
+                klight_model::readdress::check(s, &moves)
+                    .map_err(|e| CommandError::invalid(e.to_string()))?;
+                for m in &moves {
+                    if let Some(f) = s.fixtures.iter_mut().find(|f| f.id == m.fixture) {
+                        f.address = m.address;
+                    }
+                }
                 Ok(Vec::new())
             }),
             Command::SetGroup { group } => self.edit(|s| {

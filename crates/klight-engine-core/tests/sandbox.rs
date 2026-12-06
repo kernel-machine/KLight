@@ -1337,6 +1337,15 @@ fn a_fixture_is_unpatched_or_moved_only_while_nothing_on_the_live_is_related_to_
         &e,
         Command::UnpatchFixture { id: DIM1 }
     )));
+    // The patch grid follows the same rule: a fixture the live uses stays
+    // where it is, a free one moves.
+    let to = |fixture, address| Command::ReaddressFixtures {
+        moves: vec![klight_model::readdress::AddressMove { fixture, address }],
+    };
+    assert!(read_only(&user_err(&mut sb, &e, to(DIM1, 400))));
+    user_ok(&mut sb, &e, to(RGBW, 400));
+    assert_eq!(sb.engine().show().fixture(RGBW).unwrap().address, 400);
+    user_ok(&mut sb, &e, Command::Undo);
     let mut moved = patched(&e, DIM1);
     moved.address = 400;
     assert!(read_only(&user_err(

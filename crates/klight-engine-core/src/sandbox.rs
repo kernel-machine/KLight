@@ -334,6 +334,32 @@ fn definition_in_use(
 }
 
 /// Whether the patch of `fixture` changes where its channels are.
+/// Why a fixture of the live cannot go to another address from a sandbox:
+/// the same rule as changing its patch (something on the live is related to
+/// it, or the live holds raw channels where it would go). A fixture only the
+/// sandbox has is free.
+fn readdress_blocker(
+    live_show: &Show,
+    live: &RuntimeState,
+    frozen: &Frozen,
+    m: &klight_model::readdress::AddressMove,
+) -> Option<String> {
+    let old = live_show.fixture(m.fixture)?;
+    if old.address == m.address {
+        return None;
+    }
+    if let Some(why) = fixture_in_use(live_show, live, frozen, m.fixture) {
+        return Some(why);
+    }
+    let moved = PatchedFixture {
+        address: m.address,
+        ..old.clone()
+    };
+    fixture_span(live_show, &moved, &[])
+        .and_then(|s| raw_held(live, s))
+        .map(|why| format!("fixture {} ({why})", old.name))
+}
+
 fn moves(old: &PatchedFixture, new: &PatchedFixture) -> bool {
     (old.universe, old.address, &old.mode, &old.definition)
         != (new.universe, new.address, &new.mode, &new.definition)
@@ -379,6 +405,34 @@ pub fn fixture_blockers(
             Command::UnpatchFixture { id } => {
                 if let Some(why) = fixture_in_use(live_show, live, &frozen, *id) {
                     out.insert(why);
+                }
+            }
+            Command::ReaddressFixtures { moves } => {
+                for m in moves {
+                    if let Some(why) = readdress_blocker(live_show, live, &frozen, m) {
+                        out.insert(why);
+                    }
+                    // A fixture the sandbox patched lands where it was moved to.
+                    let patched_here = commands.iter().find_map(|c| match c {
+                        Command::PatchFixture { fixture, .. }
+                            if fixture.id == m.fixture
+                                && live_show.fixture(m.fixture).is_none() =>
+                        {
+                            Some(fixture)
+                        }
+                        _ => None,
+                    });
+                    if let Some(f) = patched_here {
+                        let moved = PatchedFixture {
+                            address: m.address,
+                            ..f.clone()
+                        };
+                        if let Some(why) =
+                            fixture_span(live_show, &moved, &defs).and_then(|s| raw_held(live, s))
+                        {
+                            out.insert(format!("fixture {} ({why})", f.name));
+                        }
+                    }
                 }
             }
             Command::ImportDefinition { definition } => {
@@ -437,6 +491,16 @@ pub fn check_user_command(
                 }
             }
             Ok(())
+        }
+        Command::ReaddressFixtures { moves } => {
+            let frozen = frozen();
+            match moves
+                .iter()
+                .find_map(|m| readdress_blocker(live_show, live, &frozen, m))
+            {
+                Some(why) => Err(read_only(why)),
+                None => Ok(()),
+            }
         }
         Command::UnpatchFixture { id } => match fixture_in_use(live_show, live, &frozen(), *id) {
             Some(why) => Err(read_only(why)),

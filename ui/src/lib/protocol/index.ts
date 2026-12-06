@@ -1,6 +1,7 @@
 // Generated re-exports of the Rust protocol types (see `npm run bindings`).
 export type { ActiveFunction } from "./ActiveFunction";
 export type { AddressConflict } from "./AddressConflict";
+export type { AddressMove } from "./AddressMove";
 export type { AnimationControl } from "./AnimationControl";
 export type { ApiError } from "./ApiError";
 export type { Area } from "./Area";

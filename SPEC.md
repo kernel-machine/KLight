@@ -217,6 +217,18 @@ layout (§7.8), project settings. It has a `schema_version` field.
   scenes (§7.5), its values out of the cues and unbinds the channel faders
   bound to it. Deleting a fixture likewise takes its values out of scenes and
   cues.
+- **Patch grid** (Fixtures screen, *Addresses*): the 512 addresses of a
+  universe, as in the DMX monitor, with the fixtures on them. A fixture is
+  dragged (or clicked, then a cell clicked) to another address, keeping the
+  channel it was grabbed by under the pointer. Dropped on free channels it
+  moves; dropped on exactly one fixture the two swap: the later one starts
+  where the earlier one started and the earlier one ends where the later one
+  ended (same size: they exchange addresses). A drop that would leave the
+  universe or overlap other fixtures is refused with the reason, shown in the
+  preview before the drop. What a drop does is a pure core function
+  (`readdress::plan`, through `klight-wasm`); the UI sends the moves as
+  `ReaddressFixtures`, which the engine checks again and applies in one undo
+  step. In a sandbox it follows the rule for changing the patch (§8.5).
 
 ### 7.3 Fixture definitions
 - **QLC+ `.qxf` files** are read.
