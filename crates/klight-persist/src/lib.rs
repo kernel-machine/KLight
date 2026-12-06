@@ -229,18 +229,33 @@ fn backup_path(path: &Path, n: usize) -> PathBuf {
     backup_dir(path).join(format!("{n:03}.json"))
 }
 
-/// Existing backups, newest first.
+/// Existing backups, newest first. A number missing (a rotation cut short)
+/// does not hide the backups after it.
 pub fn list_backups(path: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    for n in 1..=999 {
-        let p = backup_path(path, n);
-        if p.exists() {
-            out.push(p);
-        } else {
-            break;
+    let dir = backup_dir(path);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => {
+            tracing::warn!("cannot list the backups in {}: {e}", dir.display());
+            return Vec::new();
         }
+    };
+    let mut numbers: Vec<usize> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| backup_number(&entry.file_name().to_string_lossy()))
+        .collect();
+    numbers.sort_unstable();
+    numbers.into_iter().map(|n| backup_path(path, n)).collect()
+}
+
+/// `n` for a backup named as [`backup_path`] names it (`007.json`).
+fn backup_number(name: &str) -> Option<usize> {
+    let digits = name.strip_suffix(".json")?;
+    if digits.len() != 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
-    out
+    digits.parse().ok().filter(|n| (1..=999).contains(n))
 }
 
 /// Copies the version of the show on disk aside, to become the newest backup
@@ -259,9 +274,15 @@ fn stage_backup(path: &Path, keep: usize) -> Result<Option<PathBuf>, PersistErro
 }
 
 /// Rotates the backups (001 is the newest, at most `keep`) and makes the
-/// staged copy the newest. The copy exists already: no gap is left at 001,
-/// which would hide every other backup from [`list_backups`].
+/// staged copy the newest. Cut short, it leaves a gap in the numbers, which
+/// [`list_backups`] steps over.
 fn commit_backup(path: &Path, keep: usize, staged: &Path) -> Result<(), PersistError> {
+    let r = rotate_into(path, keep, staged);
+    sync_dir(&backup_dir(path));
+    r
+}
+
+fn rotate_into(path: &Path, keep: usize, staged: &Path) -> Result<(), PersistError> {
     let oldest = backup_path(path, keep);
     if oldest.exists() {
         fs::remove_file(&oldest).map_err(io_err(&oldest))?;
