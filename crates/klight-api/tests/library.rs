@@ -426,7 +426,7 @@ async fn the_settings_endpoint_applies_the_folder_and_keeps_it() {
     assert_eq!(status, 200);
     assert!(body.contains("\"fixture_folder\":null"), "{body}");
     assert!(
-        body.contains(&format!("\"version\":\"{}\"", env!("CARGO_PKG_VERSION"))),
+        body.contains(&format!("\"version\":\"{}\"", klight_api::VERSION)),
         "{body}"
     );
 

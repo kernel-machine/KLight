@@ -1517,7 +1517,7 @@ fn settings_view(s: &AppState) -> crate::settings::SettingsView {
         settings: s.config.settings.get(),
         folder: s.config.library.folder().1,
         persistent: s.config.settings.persistent(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: crate::VERSION.to_owned(),
     }
 }
 
@@ -2236,7 +2236,7 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
         client: id,
         permission,
         protocol: PROTOCOL_VERSION,
-        server: format!("klight-engine {}", env!("CARGO_PKG_VERSION")),
+        server: format!("klight-engine {}", crate::VERSION),
     };
     if !send_direct(&mut socket, &welcome).await {
         unregister(&s, id);

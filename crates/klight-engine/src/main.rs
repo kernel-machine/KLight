@@ -147,7 +147,7 @@ fn run(args: Args) -> Result<(), String> {
     // the timestamps of the next ones.
     tracing::info!(
         "klight-engine {} starting (pid {})",
-        env!("CARGO_PKG_VERSION"),
+        klight_api::VERSION,
         std::process::id()
     );
     // Before any show is loaded: its backups are looked for there.

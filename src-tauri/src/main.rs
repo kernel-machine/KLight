@@ -361,7 +361,7 @@ fn main() {
                 log.open(&logs.join("klight-desktop.log"));
                 log.line(&format!(
                     "--- KLight desktop {} starting (pid {})",
-                    env!("CARGO_PKG_VERSION"),
+                    app.package_info().version,
                     std::process::id()
                 ));
             }

@@ -18,6 +18,7 @@ members = [
 exclude = ["src-tauri", "fuzz"]
 
 [workspace.package]
+# Not the KLight version: that is `version` in src-tauri/tauri.conf.json.
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.94"

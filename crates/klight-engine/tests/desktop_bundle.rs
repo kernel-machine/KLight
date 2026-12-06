@@ -130,3 +130,9 @@ fn a_relative_show_path_is_taken_from_where_the_launch_was_made() {
         elsewhere
     );
 }
+
+#[test]
+fn the_engine_version_is_the_one_the_release_uses() {
+    let cfg = tauri_config();
+    assert_eq!(Some(klight_api::VERSION), cfg["version"].as_str());
+}

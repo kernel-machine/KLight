@@ -1,5 +1,9 @@
 //! Client API: protocol types and the WebSocket server.
 
+/// The KLight version, read at build time from `version` in
+/// `src-tauri/tauri.conf.json` (see `build.rs`): the only place to change it.
+pub const VERSION: &str = env!("KLIGHT_VERSION");
+
 pub mod library;
 pub mod protocol;
 pub mod server;

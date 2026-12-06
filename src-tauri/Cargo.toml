@@ -1,5 +1,6 @@
 [package]
 name = "klight-desktop"
+# Not the KLight version: that is `version` in tauri.conf.json.
 version = "0.1.0"
 edition = "2021"
 publish = false
