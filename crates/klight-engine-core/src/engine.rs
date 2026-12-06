@@ -1,7 +1,7 @@
 //! The engine: applies commands and computes DMX frames. Pure and
 //! deterministic: time comes from the caller.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -3605,7 +3605,6 @@ fn check_palette(p: &Palette) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// The functions picked together for one command: at least one, all in the show.
 /// Unpatches `ids` and drops every reference to them (scene values, fader
 /// bindings, group members, palette entries, stage places). Nothing changes
 /// if one of them is not patched.
@@ -3616,6 +3615,9 @@ fn unpatch(s: &mut Show, ids: &[FixtureId]) -> EditResult {
     if let Some(id) = ids.iter().find(|id| s.fixture(**id).is_none()) {
         return Err(CommandError::not_found(*id));
     }
+    // A whole selection checked against every scene value: a set, not a scan.
+    let ids: BTreeSet<FixtureId> = ids.iter().copied().collect();
+    let ids = &ids;
     s.fixtures.retain(|f| !ids.contains(&f.id));
     leave_scenes(
         s,
@@ -3631,10 +3633,12 @@ fn unpatch(s: &mut Show, ids: &[FixtureId]) -> EditResult {
     for p in &mut s.palettes {
         p.per_fixture.retain(|e| !ids.contains(&e.fixture));
     }
-    s.stage.unplace(ids);
+    let ids: Vec<FixtureId> = ids.iter().copied().collect();
+    s.stage.unplace(&ids);
     Ok(Vec::new())
 }
 
+/// The functions picked together for one command: at least one, all in the show.
 fn check_functions(show: &Show, ids: &[FunctionId]) -> Result<(), CommandError> {
     if ids.is_empty() {
         return Err(CommandError::invalid("no function picked"));

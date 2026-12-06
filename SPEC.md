@@ -216,7 +216,9 @@ layout (§7.8), project settings. It has a `schema_version` field.
   console uses it (the error lists them). Deleting it takes it out of the
   scenes (§7.5), its values out of the cues and unbinds the channel faders
   bound to it. Deleting a fixture likewise takes its values out of scenes and
-  cues.
+  cues. Several fixtures ticked in the Fixtures tree are deleted together
+  (`UnpatchFixtures`): one undo step, and nothing changes if one of them is
+  not patched.
 
 ### 7.3 Fixture definitions
 - **QLC+ `.qxf` files** are read.
