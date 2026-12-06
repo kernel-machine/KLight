@@ -143,3 +143,47 @@ test('group grid: Arrange places heads in patch order and a too-small grid is re
   await expect(page.getByLabel('Grid height')).toHaveValue('3');
   await expect(page.getByLabel('Head Pixel Bar 4 #4')).toContainText('12');
 });
+
+test('group grid: a side outside 1–64 is refused, not wrapped around', async ({ page }) => {
+  // The group "Wide" of the tests above, now 6×3. The core takes the sides as u16:
+  // 65540 would arrive as 4 and silently change the grid.
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await page.getByRole('treeitem', { name: 'Group Wide' }).click();
+  const width = page.getByLabel('Grid width');
+  const cells = page.getByRole('grid', { name: 'Group matrix' }).locator('.cell');
+  for (const value of ['65540', '0', '']) {
+    await width.fill(value);
+    await width.press('Tab');
+    await expect(page.getByRole('alert')).toContainText('1 to 64');
+    await expect(width).toHaveValue('6');
+    await expect(cells).toHaveCount(18);
+  }
+});
+
+test('group editor: opening another group forgets the error and the picked head', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  for (const n of [1, 2]) await page.getByLabel(`Select RGBW Dimmer Par ${n}`, { exact: true }).check();
+  await page.getByRole('button', { name: 'Create group' }).click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.getByRole('textbox').fill('Two');
+  await dialog.locator('footer button.primary').click();
+  await expect(page.getByRole('heading', { name: 'Group: Two' })).toBeVisible();
+
+  await page.getByRole('treeitem', { name: 'Group Wide' }).click();
+  await expect(page.getByRole('heading', { name: 'Group: Wide' })).toBeVisible();
+  const width = page.getByLabel('Grid width');
+  await width.fill('2');
+  await width.press('Tab');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByLabel('Head RGBW Dimmer Par 1').click();
+  await expect(page.locator('.tile.picked')).toHaveCount(1);
+
+  await page.getByRole('treeitem', { name: 'Group Two' }).click();
+  await expect(page.getByRole('heading', { name: 'Group: Two' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('.tile.picked')).toHaveCount(0);
+});

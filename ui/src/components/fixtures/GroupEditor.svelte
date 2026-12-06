@@ -12,6 +12,8 @@
   let picked = $state<number | null>(null);
   /** Why the last grid change or arrange was refused (a grid too small for the group). */
   let gridProblem = $state<string | null>(null);
+  /** Largest grid side the inputs accept. */
+  const MAX_SIDE = 64;
 
   const raw = $derived(show.groups.find((g) => g.id === groupId));
   /** Group with every member inside the grid (older shows may lack positions). */
@@ -29,13 +31,22 @@
     run({ type: 'set_group', group: g });
   }
 
-  /** Resizes the grid, or refuses (and says why) a grid with fewer cells than heads. */
-  function resize(input: HTMLInputElement, width: number, height: number) {
+  /**
+   * Sets one side of the grid from its input, or refuses (and says why) a side outside
+   * 1–64 or a grid with fewer cells than heads, putting the input back.
+   * The range is checked here: the core takes the sides as u16 and would wrap 65540 to 4.
+   */
+  function resize(input: HTMLInputElement, side: 'width' | 'height') {
     if (!group) return;
-    const problem = gridError(group.members.length, width, height);
+    const n = input.valueAsNumber;
+    const width = side === 'width' ? n : group.grid_width;
+    const height = side === 'height' ? n : group.grid_height;
+    const problem = !Number.isInteger(n) || n < 1 || n > MAX_SIDE
+      ? `The grid ${side} must be a whole number from 1 to ${MAX_SIDE}`
+      : gridError(group.members.length, width, height);
     if (problem) {
       gridProblem = problem;
-      input.value = String(input.ariaLabel === 'Grid width' ? group.grid_width : group.grid_height);
+      input.value = String(side === 'width' ? group.grid_width : group.grid_height);
       return;
     }
     save(resizeGrid(group, width, height));
@@ -99,9 +110,9 @@
     <div class="row">
       <input value={group.name} aria-label="Group name" onchange={(e) => save({ ...group, name: e.currentTarget.value })} />
       <label class="row">Grid
-        <input type="number" min="1" max="64" value={group.grid_width} aria-label="Grid width" style="width:64px" onchange={(e) => resize(e.currentTarget, Number(e.currentTarget.value), group.grid_height)} />
+        <input type="number" min="1" max={MAX_SIDE} value={group.grid_width} aria-label="Grid width" style="width:64px" onchange={(e) => resize(e.currentTarget, 'width')} />
         ×
-        <input type="number" min="1" max="64" value={group.grid_height} aria-label="Grid height" style="width:64px" onchange={(e) => resize(e.currentTarget, group.grid_width, Number(e.currentTarget.value))} />
+        <input type="number" min="1" max={MAX_SIDE} value={group.grid_height} aria-label="Grid height" style="width:64px" onchange={(e) => resize(e.currentTarget, 'height')} />
       </label>
       <button title="Place the heads row by row in patch order (universe, address, head)" onclick={arrange}>Arrange</button>
       <button disabled={!selected.size} onclick={addSelected}>Add selected</button>
