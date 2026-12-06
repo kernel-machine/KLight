@@ -774,6 +774,7 @@ impl Worker {
             }
             if restart.is_some() && !self.backoff() {
                 self.give_up("it keeps failing");
+                self.refuse_queued();
                 return;
             }
             let hz = u64::from(self.sandbox.engine().show().settings.tick_hz.clamp(1, 1000));
@@ -785,6 +786,32 @@ impl Worker {
         // The last edits, made since the last save, are not lost when the
         // engine stops with the sandbox open.
         self.save(true);
+        self.refuse_queued();
+    }
+
+    /// Answers the edits still queued as the thread ends (the sandbox was
+    /// discarded or gave up before doing them): their senders wait for an
+    /// answer, and the UI holds the edits it queued after them.
+    fn refuse_queued(&self) {
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                Msg::User(env) => {
+                    let r = CommandResult {
+                        id: env.id,
+                        source: env.source,
+                        result: Err(CommandError::SandboxUnavailable {
+                            what: "an edit sent as it closed".into(),
+                        }),
+                    };
+                    if let Err(TrySendError::Full(_)) = self.results.try_send(r) {
+                        tracing::warn!("sandbox result dropped: consumer too slow");
+                    }
+                }
+                Msg::Flush(reply) => {
+                    let _ = reply.try_send(self.sandbox.log());
+                }
+            }
+        }
     }
 
     /// Notes a restart and works out how long to wait before it, longer each
@@ -1275,6 +1302,29 @@ mod tests {
             pin: None,
         });
         assert!(ok.result.is_ok());
+    }
+
+    /// Every edit sent to the sandbox is answered, even when it closes before
+    /// doing it: the UI waits for the answer, and the edits it queued after.
+    #[test]
+    fn edits_still_queued_when_the_sandbox_closes_are_answered() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        for id in 1..=20 {
+            r.host
+                .submit(CommandEnvelope {
+                    id,
+                    source: CommandSource::LocalUi,
+                    command: new_scene(100 + u32::try_from(id).unwrap()),
+                })
+                .unwrap();
+        }
+        r.host.discard(OWNER, false).unwrap();
+        let mut answered = std::collections::BTreeSet::new();
+        while let Ok(res) = r.sandbox_results.recv_timeout(Duration::from_secs(2)) {
+            answered.insert(res.id);
+        }
+        assert_eq!(answered, (1..=20).collect());
     }
 
     #[test]

@@ -45,8 +45,11 @@ export interface SocketLike {
 export type SocketFactory = (url: string) => SocketLike;
 
 export class CommandFailed extends Error {
-  constructor(public readonly error: ApiError) {
-    super(describeError(error));
+  constructor(
+    public readonly error: ApiError,
+    message?: string,
+  ) {
+    super(message ?? describeError(error));
   }
 }
 
@@ -83,6 +86,8 @@ export function describeError(e: ApiError): string {
     }
     case 'malformed':
       return `Malformed message: ${e.reason}`;
+    case 'busy':
+      return 'The engine is not reachable or busy';
     case 'sandbox':
       return `Sandbox: ${e.reason}`;
     case 'forbidden':
@@ -98,6 +103,17 @@ export class LearnCancelled extends Error {
     super(reason === 'timeout' ? 'No control was moved' : reason === 'disconnected' ? 'Connection lost' : 'MIDI learn cancelled');
   }
 }
+
+/**
+ * How long a command or request waits for its answer. The engine answers each
+ * one (a sandbox commit within a few seconds); one that never comes (lost when
+ * a sandbox closed, or by a fault) must not hang the caller, nor the edits an
+ * editor queued after it.
+ */
+export const COMMAND_TIMEOUT_MS = 15_000;
+
+/** The engine did not answer a command in time. */
+const NO_ANSWER = 'The engine did not answer: the change may not have been made';
 
 /** How long MIDI learn waits for a control by default. */
 export const LEARN_TIMEOUT_MS = 30_000;
@@ -222,7 +238,7 @@ export class EngineClient {
         reject(new CommandFailed({ kind: 'busy' }));
         return;
       }
-      this.pending.set(id, { resolve: () => resolve(), reject });
+      this.track(id, { resolve: () => resolve(), reject });
       this.raw({ type: 'profile_probe', id, device, probe });
     });
   }
@@ -230,6 +246,16 @@ export class EngineClient {
   /** The wizard is done with the controller: its LEDs are brought up to date. */
   profileProbeEnd(device: string) {
     this.raw({ type: 'profile_probe_end', device });
+  }
+
+  /** Waits for the answer to `id`, rejecting it after `COMMAND_TIMEOUT_MS`. */
+  private track(id: number, p: Pending) {
+    this.pending.set(id, p);
+    this.scheduler(() => {
+      if (this.pending.get(id) !== p) return; // answered (or the connection dropped)
+      this.pending.delete(id);
+      p.reject(new CommandFailed({ kind: 'busy' }, NO_ANSWER));
+    }, COMMAND_TIMEOUT_MS);
   }
 
   private raw(m: ClientMessage) {
@@ -341,7 +367,7 @@ export class EngineClient {
         reject(new CommandFailed({ kind: 'busy' }));
         return;
       }
-      this.pending.set(id, { resolve, reject });
+      this.track(id, { resolve, reject });
       this.raw({ type: 'command', id, command });
     });
   }
@@ -414,7 +440,7 @@ export class EngineClient {
         reject(new CommandFailed({ kind: 'busy' }));
         return;
       }
-      this.pending.set(id, { resolve: () => resolve(), reject });
+      this.track(id, { resolve: () => resolve(), reject });
       this.raw(make(id));
     });
   }

@@ -274,3 +274,36 @@ describe('EngineClient', () => {
     });
   });
 });
+
+describe('EngineClient answers that never come', () => {
+  it('rejects a command the engine never answers, so the edits queued after it go on', async () => {
+    const { c, scheduled } = setup();
+    const lost = c.command({ type: 'set_blackout', on: true });
+    const order: string[] = [];
+    const { editQueue } = await import('./queue');
+    const enqueue = editQueue(() => order.push('lost'));
+    void enqueue(() => lost);
+    const next = enqueue(() => order.push('next'));
+    for (const f of scheduled.splice(0)) f();
+    await next;
+    expect(order).toEqual(['lost', 'next']);
+    await expect(lost).rejects.toThrow('did not answer');
+  });
+
+  it('ignores an answer that comes after the timeout', async () => {
+    const { c, s, scheduled } = setup();
+    const lost = c.command({ type: 'set_blackout', on: true });
+    for (const f of scheduled.splice(0)) f();
+    await expect(lost).rejects.toThrow();
+    s.push({ type: 'ack', seq: 1, id: 1, warnings: [], show_seq: 0 });
+  });
+
+  it('times out sandbox requests and probes too', async () => {
+    const { c, scheduled } = setup();
+    const enter = c.sandboxEnter();
+    const probe = c.profileProbe('Pad', { type: 'value', message: { type: 'midi_note', channel: 0, note: 1 }, value: 1 });
+    for (const f of scheduled.splice(0)) f();
+    await expect(enter).rejects.toThrow('did not answer');
+    await expect(probe).rejects.toThrow('did not answer');
+  });
+});
