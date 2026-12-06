@@ -52,3 +52,52 @@ test('Virtual Console widget inspector stays inside the frame and scrolls alone'
   await expect.poll(() => props.evaluate((el) => el.scrollTop > 0)).toBe(true);
   await expect(page.locator('main')).toHaveJSProperty('scrollTop', 0);
 });
+
+test('group matrix tiles stay inside their cells and show the whole name and head', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+
+  // Many heads in one row: the columns shrink to their minimum and the names do not fit on one line.
+  await page.getByLabel('Manufacturer').selectOption('Generic');
+  await page.getByLabel('Model').selectOption('Generic/RGBW Dimmer Par');
+  await page.getByLabel('Count').fill('8');
+  await page.getByRole('button', { name: 'Patch', exact: true }).click();
+  await expect(page.getByLabel('Address')).toHaveValue('49');
+  await page.getByLabel('Manufacturer').selectOption('Test');
+  await page.getByLabel('Model').selectOption('Test/Pixel Bar 4');
+  await page.getByLabel('Count').fill('1');
+  await page.getByRole('button', { name: 'Patch', exact: true }).click();
+  for (let n = 1; n <= 8; n++) await page.getByLabel(`Select RGBW Dimmer Par ${n}`, { exact: true }).check();
+  await page.getByLabel('Select Pixel Bar 4', { exact: true }).check();
+  await page.getByRole('button', { name: 'Create group' }).click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.getByRole('textbox').fill('Wide');
+  await dialog.locator('footer button.primary').click();
+
+  const matrix = page.getByRole('grid', { name: 'Group matrix' });
+  await expect(matrix.locator('.tile')).toHaveCount(12);
+  // Which head of a multi-head fixture a tile is, is written on the tile.
+  await expect(page.getByLabel('Head Pixel Bar 4 #3')).toContainText('Head 3/4');
+
+  const problems = await matrix.evaluate((grid) =>
+    [...grid.querySelectorAll('.cell')].flatMap((cell) => {
+      const tile = cell.querySelector('.tile');
+      if (!tile) return [];
+      const id = tile.getAttribute('aria-label');
+      const c = cell.getBoundingClientRect();
+      const t = tile.getBoundingClientRect();
+      const out: string[] = [];
+      if (t.left < c.left - 0.5 || t.right > c.right + 0.5) out.push(`${id}: outside its cell`);
+      for (const el of tile.querySelectorAll<HTMLElement>('.name, .head')) {
+        if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
+          out.push(`${id}: "${el.textContent}" is cut`);
+        }
+      }
+      return out;
+    }),
+  );
+  expect(problems).toEqual([]);
+  await matrix.locator('..').screenshot({ path: process.env.SHOT ?? 'test-results/group-matrix.png' });
+});

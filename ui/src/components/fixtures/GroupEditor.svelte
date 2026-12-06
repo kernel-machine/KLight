@@ -44,6 +44,15 @@
     return `${f?.name ?? m.fixture}${heads > 1 ? ` #${m.head + 1}` : ''}`;
   }
 
+  /** Fixture name and, for a fixture with several heads, which head: shown on their own lines. */
+  function parts(i: number) {
+    const m = group?.members[i];
+    if (!m) return { name: '', head: '' };
+    const f = show.fixtures.find((x) => x.id === m.fixture);
+    const heads = f ? headCount(show, f) : 1;
+    return { name: f?.name ?? String(m.fixture), head: heads > 1 ? `Head ${m.head + 1}/${heads}` : '' };
+  }
+
   function addSelected() {
     if (!group) return;
     const next = groupWithFixtures(show, group, [...selected]);
@@ -90,6 +99,7 @@
           onkeydown={() => {}}
         >
           {#if i >= 0}
+            {@const p = parts(i)}
             <div
               class="tile"
               class:picked={picked === i}
@@ -103,7 +113,8 @@
               onkeydown={(e) => { if (e.key === 'Enter') picked = picked === i ? null : i; }}
             >
               <span class="order">{i + 1}</span>
-              <span class="lbl">{label(i)}</span>
+              <span class="name" title={label(i)}>{p.name}</span>
+              {#if p.head}<span class="head">{p.head}</span>{/if}
               <button class="rm" aria-label="Remove {label(i)}" onclick={(e) => { e.stopPropagation(); removeMember(i); }}>×</button>
             </div>
           {/if}
@@ -116,12 +127,18 @@
 <style>
   .spacer { flex: 1; }
   .small { font-size: 12px; margin: 0; }
-  .matrix { display: grid; grid-template-columns: repeat(var(--w), minmax(70px, 1fr)); gap: 6px; overflow-x: auto; }
+  .matrix { display: grid; grid-template-columns: repeat(var(--w), minmax(104px, 1fr)); gap: 6px; overflow-x: auto; }
   .cell { min-height: 64px; border: 1px dashed var(--border); border-radius: var(--radius); display: flex; }
   .cell.target { border-color: var(--accent); }
-  .tile { flex: 1; position: relative; background: color-mix(in srgb, var(--gc) 25%, var(--panel-2)); border: 2px solid var(--gc); border-radius: var(--radius); padding: 4px; cursor: grab; display: flex; flex-direction: column; justify-content: center; align-items: center; user-select: none; }
+  /* min-width: 0 lets the tile shrink to its cell: a flex item is otherwise as wide as its
+     unbreakable label, and spills over the next cell instead of ellipsizing it. */
+  .tile { flex: 1; min-width: 0; position: relative; background: color-mix(in srgb, var(--gc) 25%, var(--panel-2)); border: 2px solid var(--gc); border-radius: var(--radius); padding: 4px; cursor: grab; display: flex; flex-direction: column; justify-content: center; align-items: center; user-select: none; }
   .tile.picked { outline: 3px solid var(--warn); }
   .order { font-weight: 800; font-size: 16px; }
-  .lbl { font-size: 11px; text-align: center; overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; }
+  /* The name wraps instead of being cut: what tells fixtures apart ("Bar 10 1" / "Bar 10 2")
+     is usually at its end. Very long names keep 3 lines; the full name is in the tooltip. */
+  .name { font-size: 11px; line-height: 1.25; text-align: center; max-width: 100%; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .head { font-size: 11px; font-weight: 700; white-space: nowrap; }
   .rm { position: absolute; top: 2px; right: 2px; padding: 0 5px; font-size: 11px; line-height: 16px; }
 </style>
