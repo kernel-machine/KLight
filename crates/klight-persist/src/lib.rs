@@ -243,13 +243,25 @@ pub fn list_backups(path: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Rotates backups: 001 is the newest. Keeps at most `keep`.
-fn rotate_backups(path: &Path, keep: usize) -> Result<(), PersistError> {
+/// Copies the version of the show on disk aside, to become the newest backup
+/// once the new version is saved (see [`commit_backup`]). `None`: nothing to
+/// keep (no backups wanted, or no show on disk yet).
+fn stage_backup(path: &Path, keep: usize) -> Result<Option<PathBuf>, PersistError> {
     if keep == 0 || !path.exists() {
-        return Ok(());
+        return Ok(None);
     }
     let dir = backup_dir(path);
     fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+    let bytes = read_limited(path)?;
+    let staged = dir.join(".next.json.tmp");
+    write_atomic(&staged, &bytes)?;
+    Ok(Some(staged))
+}
+
+/// Rotates the backups (001 is the newest, at most `keep`) and makes the
+/// staged copy the newest. The copy exists already: no gap is left at 001,
+/// which would hide every other backup from [`list_backups`].
+fn commit_backup(path: &Path, keep: usize, staged: &Path) -> Result<(), PersistError> {
     let oldest = backup_path(path, keep);
     if oldest.exists() {
         fs::remove_file(&oldest).map_err(io_err(&oldest))?;
@@ -261,20 +273,37 @@ fn rotate_backups(path: &Path, keep: usize) -> Result<(), PersistError> {
             fs::rename(&from, &to).map_err(io_err(&from))?;
         }
     }
-    // Copy (not move) the current file: it stays valid until the new one is renamed over it.
-    let bytes = read_limited(path)?;
-    write_atomic(&backup_path(path, 1), &bytes)?;
-    Ok(())
+    let newest = backup_path(path, 1);
+    fs::rename(staged, &newest).map_err(io_err(staged))
 }
 
 /// Saves a show atomically, keeping `keep_backups` previous versions.
+///
+/// The backups rotate only once the new version is saved: a save that fails
+/// leaves them as they were. Autosave retries a failed save many times a
+/// second, and rotating at each attempt pushed the older versions out with
+/// copies of the same file.
 pub fn save_show(path: &Path, show: &Show, keep_backups: usize) -> Result<(), PersistError> {
     let bytes = serialize_show(show)?;
-    if let Err(e) = rotate_backups(path, keep_backups) {
-        // A backup problem must not prevent saving the show itself.
-        tracing::warn!("backup rotation failed: {e}");
+    // A backup problem must not prevent saving the show itself.
+    let staged = stage_backup(path, keep_backups).unwrap_or_else(|e| {
+        tracing::warn!("cannot keep a backup of the show: {e}");
+        None
+    });
+    if let Err(e) = write_atomic(path, &bytes) {
+        if let Some(staged) = staged {
+            if let Err(rm) = fs::remove_file(&staged) {
+                tracing::warn!("cannot remove {}: {rm}", staged.display());
+            }
+        }
+        return Err(e);
     }
-    write_atomic(path, &bytes)
+    if let Some(staged) = staged {
+        if let Err(e) = commit_backup(path, keep_backups, &staged) {
+            tracing::warn!("backup rotation failed: {e}");
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
