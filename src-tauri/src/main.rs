@@ -71,6 +71,22 @@ fn startup_mark(window: tauri::WebviewWindow, log: tauri::State<StartupLog>, sta
     ));
 }
 
+/// The lines of a child's output until it closes. A line that is not UTF-8
+/// (a message from a C library in the system's code page) is read with
+/// replacement characters instead of ending the reading: a reader that stops
+/// closes the pipe, and the supervisor and the engine then cannot write.
+fn lines_lossy(from: impl std::io::Read) -> impl Iterator<Item = String> {
+    use std::io::BufRead;
+    std::io::BufReader::new(from)
+        .split(b'\n')
+        .map_while(Result::ok)
+        .map(|l| {
+            String::from_utf8_lossy(&l)
+                .trim_end_matches('\r')
+                .to_owned()
+        })
+}
+
 /// Copies the supervisor's messages (an engine killed, restarted) and any
 /// panic into the startup log, for as long as it runs. Reads everything, so
 /// the pipe never fills up and blocks the supervisor or the engine.
@@ -81,9 +97,7 @@ fn supervisor_messages(app: tauri::AppHandle, child: &mut Child) {
     let spawned = std::thread::Builder::new()
         .name("klight-supervisor-log".into())
         .spawn(move || {
-            use std::io::BufRead;
-            for line in std::io::BufReader::new(stderr).lines() {
-                let Ok(line) = line else { break };
+            for line in lines_lossy(stderr) {
                 if startup_log::keep_supervisor_line(&line) {
                     if let Some(log) = app.try_state::<StartupLog>() {
                         log.line(&line);
@@ -106,10 +120,8 @@ fn engine_progress(app: tauri::AppHandle, child: &mut Child) {
     let spawned = std::thread::Builder::new()
         .name("klight-engine-progress".into())
         .spawn(move || {
-            use std::io::BufRead;
             let mut logged_start = false;
-            for line in std::io::BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
+            for line in lines_lossy(stdout) {
                 let Some(p) = progress::parse(&line) else {
                     continue;
                 };

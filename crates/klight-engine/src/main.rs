@@ -50,6 +50,25 @@ fn main() {
     }
 }
 
+/// Writes one line for the supervisor (`HEARTBEAT`, `PROGRESS`) on stdout.
+/// Unlike `println!` it never panics: with nobody reading stdout any more the
+/// show goes on. The first failure is logged, the next ones are not (a
+/// heartbeat fails four times a second).
+fn tell_supervisor(line: &str) {
+    static FAILED: AtomicBool = AtomicBool::new(false);
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    let written = writeln!(out, "{line}").and_then(|()| out.flush());
+    match written {
+        Ok(()) => FAILED.store(false, Ordering::Relaxed),
+        Err(e) => {
+            if !FAILED.swap(true, Ordering::Relaxed) {
+                tracing::warn!("cannot write to stdout (is the supervisor gone?): {e}");
+            }
+        }
+    }
+}
+
 fn init_logging(dir: Option<&Path>) -> Option<tracing_appender::non_blocking::WorkerGuard> {
     use tracing_subscriber::prelude::*;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
@@ -155,7 +174,7 @@ fn run(args: Args) -> Result<(), String> {
             let percent = (done * 100).checked_div(total).unwrap_or(100);
             if reported != Some(percent) {
                 reported = Some(percent);
-                println!("PROGRESS fixtures {done} {total}");
+                tell_supervisor(&format!("PROGRESS fixtures {done} {total}"));
             }
         },
     ));
@@ -313,7 +332,7 @@ fn run(args: Args) -> Result<(), String> {
                     let ticks = shared.stats.ticks.load(Ordering::Relaxed);
                     if ticks != last_ticks {
                         last_ticks = ticks;
-                        println!("HEARTBEAT {ticks}");
+                        tell_supervisor(&format!("HEARTBEAT {ticks}"));
                     }
                     std::thread::sleep(Duration::from_millis(250));
                 }

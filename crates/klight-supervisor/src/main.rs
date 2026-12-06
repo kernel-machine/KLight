@@ -7,7 +7,7 @@
 //! Usage: `klight-supervisor [--engine <path>] [--timeout-ms <n>]
 //! [--startup-grace-ms <n>] -- <engine args>`
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -72,8 +72,36 @@ fn parse_args() -> Result<Config, String> {
     Ok(c)
 }
 
+/// Writes a message on stderr. Unlike `eprintln!` it never panics: with
+/// nobody reading stderr any more (the desktop app gone, an SSH session
+/// closed) the supervisor must go on watching the engine. The error is not
+/// reported: stderr is where it would go.
 fn log(msg: &str) {
-    eprintln!("[klight-supervisor] {msg}");
+    let _ = writeln!(std::io::stderr(), "[klight-supervisor] {msg}");
+}
+
+/// Reads the engine's stdout: heartbeats are counted, the other lines passed
+/// on to our stdout. Reads to the end whatever happens to our stdout (closed,
+/// not UTF-8), so that the heartbeats keep being counted and the engine never
+/// blocks on a full pipe.
+fn read_engine_output(out: impl std::io::Read, beats: &Beats) {
+    let mut stdout = std::io::stdout();
+    let mut passing_on = true;
+    for line in BufReader::new(out).split(b'\n') {
+        let Ok(line) = line else { break };
+        if line.starts_with(b"HEARTBEAT") {
+            beats.beat();
+        } else if passing_on {
+            let written = stdout
+                .write_all(&line)
+                .and_then(|()| stdout.write_all(b"\n"))
+                .and_then(|()| stdout.flush());
+            if let Err(e) = written {
+                passing_on = false;
+                log(&format!("cannot pass the engine output on any more: {e}"));
+            }
+        }
+    }
 }
 
 /// The heartbeats of one engine process: each process gets its own, so a
@@ -178,15 +206,7 @@ fn spawn(cfg: &Config, restore: bool, after_crash: bool, beats: &Beats) -> std::
     let mut child = cmd.spawn()?;
     if let Some(out) = child.stdout.take() {
         let beats = beats.clone();
-        std::thread::spawn(move || {
-            for line in BufReader::new(out).lines() {
-                match line {
-                    Ok(l) if l.starts_with("HEARTBEAT") => beats.beat(),
-                    Ok(l) => println!("{l}"),
-                    Err(_) => break,
-                }
-            }
-        });
+        std::thread::spawn(move || read_engine_output(out, &beats));
     }
     log(&format!("engine started, ENGINE_PID={}", child.id()));
     Ok(child)
