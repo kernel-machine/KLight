@@ -9,7 +9,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -59,6 +59,8 @@ struct Running {
     /// The engine of the sandbox; replaced when it restarts.
     shared: Arc<ArcSwap<EngineShared>>,
     tx: Sender<Msg>,
+    /// Whether the thread still takes edits: see [`Worker::refuse_queued`].
+    accepting: Arc<Mutex<bool>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     log: Arc<ArcSwap<SandboxLog>>,
@@ -293,10 +295,12 @@ impl SandboxHost {
         let failed = Arc::new(Mutex::new(None));
         let restarts = Arc::new(AtomicU32::new(0));
         let detached = Arc::new(ArcSwap::from_pointee(Vec::new()));
+        let accepting = Arc::new(Mutex::new(true));
         let worker = Worker {
             sandbox,
             mirror_rx,
             rx,
+            accepting: accepting.clone(),
             shared: shared.clone(),
             log: log_now.clone(),
             stop: stop.clone(),
@@ -319,6 +323,7 @@ impl SandboxHost {
             owner,
             shared,
             tx,
+            accepting,
             stop,
             thread: Some(thread),
             log: log_now,
@@ -548,7 +553,7 @@ impl SandboxControl for SandboxHost {
     }
 
     fn submit(&self, env: CommandEnvelope) -> Result<(), ApiError> {
-        let tx = {
+        let (tx, accepting) = {
             let mut state = self.lock();
             let State::Open(r) = &mut *state else {
                 return Err(refuse("no sandbox is open"));
@@ -557,8 +562,15 @@ impl SandboxControl for SandboxHost {
             if r.committing.is_some() {
                 return Err(refuse("the commit is on its way"));
             }
-            r.tx.clone()
+            (r.tx.clone(), r.accepting.clone())
         };
+        // Sent under the lock the thread takes before its last answers: an
+        // edit is either answered by it or refused here, never left in a
+        // queue nobody reads.
+        let accepting = accepting.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*accepting {
+            return Err(refuse("the sandbox is closing"));
+        }
         tx.try_send(Msg::User(Box::new(env)))
             .map_err(|_| ApiError::Busy)
     }
@@ -720,6 +732,8 @@ struct Worker {
     sandbox: Sandbox,
     mirror_rx: Receiver<MirrorMsg>,
     rx: Receiver<Msg>,
+    /// Cleared, under its lock, before the last edits are answered.
+    accepting: Arc<Mutex<bool>>,
     shared: Arc<ArcSwap<EngineShared>>,
     log: Arc<ArcSwap<SandboxLog>>,
     stop: Arc<AtomicBool>,
@@ -793,6 +807,10 @@ impl Worker {
     /// discarded or gave up before doing them): their senders wait for an
     /// answer, and the UI holds the edits it queued after them.
     fn refuse_queued(&self) {
+        *self
+            .accepting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = false;
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 Msg::User(env) => {
@@ -807,10 +825,16 @@ impl Worker {
                         tracing::warn!("sandbox result dropped: consumer too slow");
                     }
                 }
-                Msg::Flush(reply) => {
-                    let _ = reply.try_send(self.sandbox.log());
-                }
+                Msg::Flush(reply) => self.answer_flush(&reply),
             }
+        }
+    }
+
+    /// Sends the log to a commit waiting for it. Nobody waits any more when
+    /// the commit timed out: that is no failure.
+    fn answer_flush(&self, reply: &Sender<SandboxLog>) {
+        if let Err(TrySendError::Full(_)) = reply.try_send(self.sandbox.log()) {
+            tracing::warn!("sandbox log for a commit dropped: answered already");
         }
     }
 
@@ -891,9 +915,7 @@ impl Worker {
                         tracing::warn!("sandbox result dropped: consumer too slow");
                     }
                 }
-                Msg::Flush(reply) => {
-                    let _ = reply.try_send(self.sandbox.log());
-                }
+                Msg::Flush(reply) => self.answer_flush(&reply),
             }
         }
         self.sandbox.tick(now);
@@ -1327,6 +1349,40 @@ mod tests {
         assert_eq!(answered, (1..=20).collect());
     }
 
+    /// The thread answers what is queued as it ends, but its queue lives on
+    /// until the thread is gone (and while the host has not seen it give up,
+    /// the sandbox is still open): an edit sent then is refused, never taken
+    /// and left unanswered.
+    #[test]
+    fn an_edit_sent_after_the_last_answers_is_refused_not_lost() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        let (tx, rx) = crossbeam_channel::bounded(QUEUE);
+        let (results, answers) = crossbeam_channel::bounded(QUEUE);
+        let worker = {
+            let mut guard = r.host.lock();
+            let State::Open(running) = &mut *guard else {
+                panic!("closed")
+            };
+            running.tx = tx;
+            let mut worker = worker_of(&r, running);
+            worker.rx = rx;
+            worker.results = results;
+            worker
+        };
+        worker.refuse_queued();
+        let sent = r.host.submit(CommandEnvelope {
+            id: 1,
+            source: CommandSource::LocalUi,
+            command: new_scene(100),
+        });
+        // Nothing reads the queue any more.
+        if sent.is_ok() {
+            assert!(answers.try_recv().is_ok(), "accepted and never answered");
+        }
+        drop(worker);
+    }
+
     #[test]
     fn a_sandbox_whose_owner_went_away_can_be_taken_over() {
         let r = rig();
@@ -1453,6 +1509,7 @@ mod tests {
             ),
             mirror_rx: crossbeam_channel::bounded(1).1,
             rx: crossbeam_channel::bounded(1).1,
+            accepting: running.accepting.clone(),
             shared: running.shared.clone(),
             log: running.log.clone(),
             stop: Arc::new(AtomicBool::new(false)),
