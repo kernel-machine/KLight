@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -14,10 +14,12 @@ use axum::extract::{ConnectInfo, Query, State};
 use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use crossbeam_channel::{Receiver, Sender, TrySendError};
+use crossbeam_channel::{Receiver, Sender};
 use futures_util::{SinkExt, StreamExt};
 use klight_engine_core::EngineShared;
-use klight_model::{ClientId, Command, CommandEnvelope, CommandResult, CommandSource, UniverseId};
+use klight_model::{
+    ClientId, Command, CommandEnvelope, CommandResult, CommandSource, UniverseId, WidgetId,
+};
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
@@ -2207,6 +2209,11 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
     let mut held_keys: BTreeSet<(String, [bool; 3])> = BTreeSet::new();
     // Devices this client is probing; each is released when it goes away.
     let mut probed: BTreeSet<String> = BTreeSet::new();
+    // Buttons of the console this client pressed and has not released (a
+    // flash held on a tablet that drops off the network), each with where its
+    // press went: released there, by the client or when it leaves, as its
+    // keys are.
+    let mut pressed: BTreeMap<WidgetId, Destination> = BTreeMap::new();
     while let Some(Ok(msg)) = stream.next().await {
         let text = match msg {
             Message::Text(t) => t,
@@ -2282,27 +2289,60 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
                         },
                     );
                 }
+                let held = match command {
+                    Command::WidgetPress { id } => Some((id, true)),
+                    Command::WidgetRelease { id } => Some((id, false)),
+                    _ => None,
+                };
+                // A release goes where its press went: the client may have
+                // opened or left a sandbox while holding the button.
+                let dest = match held {
+                    Some((widget, false)) => pressed.get(&widget).cloned(),
+                    _ => None,
+                }
+                .unwrap_or_else(|| destination(&s, id, &command));
                 let env = CommandEnvelope {
                     id: global,
                     source: source.clone(),
                     command,
                 };
-                // The owner of a sandbox works in it (SPEC §8.5), except for
-                // the master controls, which always reach the live (§13).
-                let master = is_master_command(&env.command);
-                let sandbox = s
-                    .hooks
-                    .sandbox
-                    .as_ref()
-                    .filter(|c| !master && c.owner_view().is_some_and(|(o, _)| o == id));
-                let sent = match sandbox {
-                    Some(c) => c.submit(env),
-                    None => match s.commands.try_send(env) {
-                        Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
-                            Err(ApiError::Busy)
+                let sent = send_command(&s, &dest, env);
+                // Forgotten only once the engine has the release: one it
+                // refused is sent again when the client leaves.
+                match (held, &sent) {
+                    (Some((widget, true)), Ok(Routed::Sent)) => {
+                        pressed.insert(widget, dest);
+                    }
+                    (Some((widget, false)), Ok(_)) => {
+                        pressed.remove(&widget);
+                    }
+                    _ => {}
+                }
+                let sent = match sent {
+                    Ok(Routed::Sent) => Ok(()),
+                    // Any other command was for a sandbox that closed as it
+                    // was sent.
+                    Ok(Routed::Gone) if !matches!(held, Some((_, false))) => {
+                        Err(sandbox_error("no sandbox is open"))
+                    }
+                    // The sandbox it was pressed in is closed, and the button
+                    // with it: nothing is left to release.
+                    Ok(Routed::Gone) => {
+                        if let Ok(mut p) = s.hub.pending.lock() {
+                            p.remove(&global);
                         }
-                        Ok(()) => Ok(()),
-                    },
+                        s.hub.send(
+                            &handle,
+                            ServerMessage::Ack {
+                                seq: 0,
+                                id: cmd_id,
+                                warnings: Vec::new(),
+                                show_seq: 0,
+                            },
+                        );
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
                 };
                 if let Err(error) = sent {
                     if let Ok(mut p) = s.hub.pending.lock() {
@@ -2557,9 +2597,81 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
             f(id, code, *mods, false);
         }
     }
+    // The engine ignores the release of a button that does not act while
+    // held: every button still pressed is released, the core tells them apart.
+    for (widget, dest) in pressed {
+        let env = CommandEnvelope {
+            id: s.hub.next_cmd.fetch_add(1, Ordering::Relaxed) + 1,
+            source: source.clone(),
+            command: Command::WidgetRelease { id: widget },
+        };
+        if let Err(e) = send_command(&s, &dest, env) {
+            tracing::warn!(
+                client = id.0,
+                widget = widget.0,
+                "cannot release a held button: {e:?}"
+            );
+        }
+    }
     unregister(&s, id);
     writer.abort();
     tracing::info!(client = id.0, "client disconnected");
+}
+
+/// Where a command of a client goes: the live, or the sandbox engine it works
+/// in. The engine is held weakly, so that a closed sandbox is told from one
+/// opened after it (the allocation stays while the `Weak` does: no address
+/// is reused under it).
+#[derive(Clone)]
+enum Destination {
+    Live,
+    Sandbox(Weak<EngineShared>),
+}
+
+/// What became of a command sent to a [`Destination`].
+enum Routed {
+    Sent,
+    /// Its sandbox is closed: the command was not sent anywhere.
+    Gone,
+}
+
+/// Where a command of client `client` goes now: the owner of a sandbox works
+/// in it (SPEC §8.5), except for the master controls, which always reach the
+/// live (§13).
+fn destination(s: &AppState, client: ClientId, command: &Command) -> Destination {
+    if is_master_command(command) {
+        return Destination::Live;
+    }
+    match s.hooks.sandbox.as_ref().and_then(|c| c.owner_view()) {
+        Some((owner, shared)) if owner == client => Destination::Sandbox(Arc::downgrade(&shared)),
+        _ => Destination::Live,
+    }
+}
+
+/// Sends a command to `dest`. A sandbox is reached only while that same
+/// sandbox engine is open, whoever works in it now.
+fn send_command(
+    s: &AppState,
+    dest: &Destination,
+    env: CommandEnvelope,
+) -> Result<Routed, ApiError> {
+    match dest {
+        Destination::Live => s
+            .commands
+            .try_send(env)
+            .map(|()| Routed::Sent)
+            .map_err(|_| ApiError::Busy),
+        Destination::Sandbox(engine) => {
+            let open = s.hooks.sandbox.as_ref().filter(|c| {
+                c.owner_view()
+                    .is_some_and(|(_, shared)| std::ptr::eq(engine.as_ptr(), Arc::as_ptr(&shared)))
+            });
+            match open {
+                Some(c) => c.submit(env).map(|()| Routed::Sent),
+                None => Ok(Routed::Gone),
+            }
+        }
+    }
 }
 
 /// The controls an operator must always reach on the live, also while working

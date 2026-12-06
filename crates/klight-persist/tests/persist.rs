@@ -139,6 +139,31 @@ fn damaged_file_falls_back_to_backup() {
     assert!(!loaded.problems.is_empty());
 }
 
+/// A rotation cut short (the last rename failed, the machine went down in the
+/// middle of it) leaves a hole in the numbers of the backups: the ones after
+/// it must still be listed, and still save a damaged show.
+#[test]
+fn a_missing_backup_does_not_hide_the_older_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("show.json");
+    let mut show = sample_show();
+    for name in ["one", "two", "three", "four"] {
+        show.name = name.into();
+        save_show(&path, &show, 10).unwrap();
+    }
+    let before = list_backups(&path);
+    assert_eq!(before.len(), 3);
+    std::fs::remove_file(&before[0]).unwrap();
+
+    let names: Vec<String> = list_backups(&path)
+        .iter()
+        .map(|b| load_show(b).unwrap().show.name)
+        .collect();
+    assert_eq!(names, ["two", "one"]);
+    std::fs::write(&path, b"{ this is not json").unwrap();
+    assert_eq!(load_show(&path).unwrap().show.name, "two");
+}
+
 #[test]
 fn empty_truncated_and_wrong_schema_files_use_the_last_valid_backup() {
     let dir = tempfile::tempdir().unwrap();

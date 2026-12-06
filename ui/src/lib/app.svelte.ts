@@ -1,7 +1,7 @@
 // Reactive bridge between the engine client and Svelte components.
 
 import { EngineClient, defaultUrl, describeError, CommandFailed, type ClientState, type SocketLike } from './client';
-import type { Command } from './protocol';
+import type { ApiError, Command } from './protocol';
 import { setBeatAnchor } from './beat';
 import { sandboxView, type SandboxView } from './sandbox';
 
@@ -62,13 +62,17 @@ export function notify(text: string, kind: 'error' | 'warning' | 'info' = 'info'
   }, kind === 'error' ? 8000 : 4000);
 }
 
-/** Sends a command and reports errors/warnings to the operator. */
-export async function run(command: Command): Promise<boolean> {
+/**
+ * Sends a command and reports errors/warnings to the operator. `expected`:
+ * a refusal that is no news to the operator, not reported.
+ */
+export async function run(command: Command, expected?: (e: ApiError) => boolean): Promise<boolean> {
   try {
     const warnings = await client.command(command);
     for (const w of warnings.slice(0, 3)) notify(w, 'warning');
     return true;
   } catch (e) {
+    if (e instanceof CommandFailed && expected?.(e.error)) return false;
     notify(e instanceof CommandFailed ? e.message : String(e), 'error');
     return false;
   }

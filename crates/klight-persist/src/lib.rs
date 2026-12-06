@@ -229,27 +229,60 @@ fn backup_path(path: &Path, n: usize) -> PathBuf {
     backup_dir(path).join(format!("{n:03}.json"))
 }
 
-/// Existing backups, newest first.
+/// Existing backups, newest first. A number missing (a rotation cut short)
+/// does not hide the backups after it.
 pub fn list_backups(path: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    for n in 1..=999 {
-        let p = backup_path(path, n);
-        if p.exists() {
-            out.push(p);
-        } else {
-            break;
+    let dir = backup_dir(path);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => {
+            tracing::warn!("cannot list the backups in {}: {e}", dir.display());
+            return Vec::new();
         }
-    }
-    out
+    };
+    let mut numbers: Vec<usize> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| backup_number(&entry.file_name().to_string_lossy()))
+        .collect();
+    numbers.sort_unstable();
+    numbers.into_iter().map(|n| backup_path(path, n)).collect()
 }
 
-/// Rotates backups: 001 is the newest. Keeps at most `keep`.
-fn rotate_backups(path: &Path, keep: usize) -> Result<(), PersistError> {
+/// `n` for a backup named as [`backup_path`] names it (`007.json`).
+fn backup_number(name: &str) -> Option<usize> {
+    let digits = name.strip_suffix(".json")?;
+    if digits.len() != 3 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok().filter(|n| (1..=999).contains(n))
+}
+
+/// Copies the version of the show on disk aside, to become the newest backup
+/// once the new version is saved (see [`commit_backup`]). `None`: nothing to
+/// keep (no backups wanted, or no show on disk yet).
+fn stage_backup(path: &Path, keep: usize) -> Result<Option<PathBuf>, PersistError> {
     if keep == 0 || !path.exists() {
-        return Ok(());
+        return Ok(None);
     }
     let dir = backup_dir(path);
     fs::create_dir_all(&dir).map_err(io_err(&dir))?;
+    let bytes = read_limited(path)?;
+    let staged = dir.join(".next.json.tmp");
+    write_atomic(&staged, &bytes)?;
+    Ok(Some(staged))
+}
+
+/// Rotates the backups (001 is the newest, at most `keep`) and makes the
+/// staged copy the newest. Cut short, it leaves a gap in the numbers, which
+/// [`list_backups`] steps over.
+fn commit_backup(path: &Path, keep: usize, staged: &Path) -> Result<(), PersistError> {
+    let r = rotate_into(path, keep, staged);
+    sync_dir(&backup_dir(path));
+    r
+}
+
+fn rotate_into(path: &Path, keep: usize, staged: &Path) -> Result<(), PersistError> {
     let oldest = backup_path(path, keep);
     if oldest.exists() {
         fs::remove_file(&oldest).map_err(io_err(&oldest))?;
@@ -261,20 +294,37 @@ fn rotate_backups(path: &Path, keep: usize) -> Result<(), PersistError> {
             fs::rename(&from, &to).map_err(io_err(&from))?;
         }
     }
-    // Copy (not move) the current file: it stays valid until the new one is renamed over it.
-    let bytes = read_limited(path)?;
-    write_atomic(&backup_path(path, 1), &bytes)?;
-    Ok(())
+    let newest = backup_path(path, 1);
+    fs::rename(staged, &newest).map_err(io_err(staged))
 }
 
 /// Saves a show atomically, keeping `keep_backups` previous versions.
+///
+/// The backups rotate only once the new version is saved: a save that fails
+/// leaves them as they were. Autosave retries a failed save many times a
+/// second, and rotating at each attempt pushed the older versions out with
+/// copies of the same file.
 pub fn save_show(path: &Path, show: &Show, keep_backups: usize) -> Result<(), PersistError> {
     let bytes = serialize_show(show)?;
-    if let Err(e) = rotate_backups(path, keep_backups) {
-        // A backup problem must not prevent saving the show itself.
-        tracing::warn!("backup rotation failed: {e}");
+    // A backup problem must not prevent saving the show itself.
+    let staged = stage_backup(path, keep_backups).unwrap_or_else(|e| {
+        tracing::warn!("cannot keep a backup of the show: {e}");
+        None
+    });
+    if let Err(e) = write_atomic(path, &bytes) {
+        if let Some(staged) = staged {
+            if let Err(rm) = fs::remove_file(&staged) {
+                tracing::warn!("cannot remove {}: {rm}", staged.display());
+            }
+        }
+        return Err(e);
     }
-    write_atomic(path, &bytes)
+    if let Some(staged) = staged {
+        if let Err(e) = commit_backup(path, keep_backups, &staged) {
+            tracing::warn!("backup rotation failed: {e}");
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]

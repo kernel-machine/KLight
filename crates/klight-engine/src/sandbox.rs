@@ -9,7 +9,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -59,6 +59,8 @@ struct Running {
     /// The engine of the sandbox; replaced when it restarts.
     shared: Arc<ArcSwap<EngineShared>>,
     tx: Sender<Msg>,
+    /// Whether the thread still takes edits: see [`Worker::refuse_queued`].
+    accepting: Arc<Mutex<bool>>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     log: Arc<ArcSwap<SandboxLog>>,
@@ -93,7 +95,8 @@ enum State {
     },
     /// Being opened: the live is asked for a copy.
     Opening,
-    Open(Running),
+    /// Boxed: the running sandbox is much larger than the other states.
+    Open(Box<Running>),
     /// Being closed: its thread is stopping.
     Closing,
 }
@@ -293,10 +296,12 @@ impl SandboxHost {
         let failed = Arc::new(Mutex::new(None));
         let restarts = Arc::new(AtomicU32::new(0));
         let detached = Arc::new(ArcSwap::from_pointee(Vec::new()));
+        let accepting = Arc::new(Mutex::new(true));
         let worker = Worker {
             sandbox,
             mirror_rx,
             rx,
+            accepting: accepting.clone(),
             shared: shared.clone(),
             log: log_now.clone(),
             stop: stop.clone(),
@@ -319,6 +324,7 @@ impl SandboxHost {
             owner,
             shared,
             tx,
+            accepting,
             stop,
             thread: Some(thread),
             log: log_now,
@@ -349,7 +355,7 @@ impl SandboxHost {
                     owner,
                     shared: running.shared.clone(),
                 })));
-                *state = State::Open(running);
+                *state = State::Open(Box::new(running));
                 Ok(())
             }
             Err(e) => {
@@ -412,7 +418,7 @@ impl SandboxHost {
         match std::mem::replace(state, State::Closing) {
             State::Open(r) => {
                 self.owner.store(None);
-                Some(r)
+                Some(*r)
             }
             other => {
                 *state = other;
@@ -548,7 +554,7 @@ impl SandboxControl for SandboxHost {
     }
 
     fn submit(&self, env: CommandEnvelope) -> Result<(), ApiError> {
-        let tx = {
+        let (tx, accepting) = {
             let mut state = self.lock();
             let State::Open(r) = &mut *state else {
                 return Err(refuse("no sandbox is open"));
@@ -557,8 +563,15 @@ impl SandboxControl for SandboxHost {
             if r.committing.is_some() {
                 return Err(refuse("the commit is on its way"));
             }
-            r.tx.clone()
+            (r.tx.clone(), r.accepting.clone())
         };
+        // Sent under the lock the thread takes before its last answers: an
+        // edit is either answered by it or refused here, never left in a
+        // queue nobody reads.
+        let accepting = accepting.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*accepting {
+            return Err(refuse("the sandbox is closing"));
+        }
         tx.try_send(Msg::User(Box::new(env)))
             .map_err(|_| ApiError::Busy)
     }
@@ -720,6 +733,8 @@ struct Worker {
     sandbox: Sandbox,
     mirror_rx: Receiver<MirrorMsg>,
     rx: Receiver<Msg>,
+    /// Cleared, under its lock, before the last edits are answered.
+    accepting: Arc<Mutex<bool>>,
     shared: Arc<ArcSwap<EngineShared>>,
     log: Arc<ArcSwap<SandboxLog>>,
     stop: Arc<AtomicBool>,
@@ -774,6 +789,7 @@ impl Worker {
             }
             if restart.is_some() && !self.backoff() {
                 self.give_up("it keeps failing");
+                self.refuse_queued();
                 return;
             }
             let hz = u64::from(self.sandbox.engine().show().settings.tick_hz.clamp(1, 1000));
@@ -785,6 +801,42 @@ impl Worker {
         // The last edits, made since the last save, are not lost when the
         // engine stops with the sandbox open.
         self.save(true);
+        self.refuse_queued();
+    }
+
+    /// Answers the edits still queued as the thread ends (the sandbox was
+    /// discarded or gave up before doing them): their senders wait for an
+    /// answer, and the UI holds the edits it queued after them.
+    fn refuse_queued(&self) {
+        *self
+            .accepting
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = false;
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                Msg::User(env) => {
+                    let r = CommandResult {
+                        id: env.id,
+                        source: env.source,
+                        result: Err(CommandError::SandboxUnavailable {
+                            what: "an edit sent as it closed".into(),
+                        }),
+                    };
+                    if let Err(TrySendError::Full(_)) = self.results.try_send(r) {
+                        tracing::warn!("sandbox result dropped: consumer too slow");
+                    }
+                }
+                Msg::Flush(reply) => self.answer_flush(&reply),
+            }
+        }
+    }
+
+    /// Sends the log to a commit waiting for it. Nobody waits any more when
+    /// the commit timed out: that is no failure.
+    fn answer_flush(&self, reply: &Sender<SandboxLog>) {
+        if let Err(TrySendError::Full(_)) = reply.try_send(self.sandbox.log()) {
+            tracing::warn!("sandbox log for a commit dropped: answered already");
+        }
     }
 
     /// Notes a restart and works out how long to wait before it, longer each
@@ -864,9 +916,7 @@ impl Worker {
                         tracing::warn!("sandbox result dropped: consumer too slow");
                     }
                 }
-                Msg::Flush(reply) => {
-                    let _ = reply.try_send(self.sandbox.log());
-                }
+                Msg::Flush(reply) => self.answer_flush(&reply),
             }
         }
         self.sandbox.tick(now);
@@ -1277,6 +1327,63 @@ mod tests {
         assert!(ok.result.is_ok());
     }
 
+    /// Every edit sent to the sandbox is answered, even when it closes before
+    /// doing it: the UI waits for the answer, and the edits it queued after.
+    #[test]
+    fn edits_still_queued_when_the_sandbox_closes_are_answered() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        for id in 1..=20 {
+            r.host
+                .submit(CommandEnvelope {
+                    id,
+                    source: CommandSource::LocalUi,
+                    command: new_scene(100 + u32::try_from(id).unwrap()),
+                })
+                .unwrap();
+        }
+        r.host.discard(OWNER, false).unwrap();
+        let mut answered = std::collections::BTreeSet::new();
+        while let Ok(res) = r.sandbox_results.recv_timeout(Duration::from_secs(2)) {
+            answered.insert(res.id);
+        }
+        assert_eq!(answered, (1..=20).collect());
+    }
+
+    /// The thread answers what is queued as it ends, but its queue lives on
+    /// until the thread is gone (and while the host has not seen it give up,
+    /// the sandbox is still open): an edit sent then is refused, never taken
+    /// and left unanswered.
+    #[test]
+    fn an_edit_sent_after_the_last_answers_is_refused_not_lost() {
+        let r = rig();
+        r.host.enter(OWNER, false, None).unwrap();
+        let (tx, rx) = crossbeam_channel::bounded(QUEUE);
+        let (results, answers) = crossbeam_channel::bounded(QUEUE);
+        let worker = {
+            let mut guard = r.host.lock();
+            let State::Open(running) = &mut *guard else {
+                panic!("closed")
+            };
+            running.tx = tx;
+            let mut worker = worker_of(&r, running);
+            worker.rx = rx;
+            worker.results = results;
+            worker
+        };
+        worker.refuse_queued();
+        let sent = r.host.submit(CommandEnvelope {
+            id: 1,
+            source: CommandSource::LocalUi,
+            command: new_scene(100),
+        });
+        // Nothing reads the queue any more.
+        if sent.is_ok() {
+            assert!(answers.try_recv().is_ok(), "accepted and never answered");
+        }
+        drop(worker);
+    }
+
     #[test]
     fn a_sandbox_whose_owner_went_away_can_be_taken_over() {
         let r = rig();
@@ -1403,6 +1510,7 @@ mod tests {
             ),
             mirror_rx: crossbeam_channel::bounded(1).1,
             rx: crossbeam_channel::bounded(1).1,
+            accepting: running.accepting.clone(),
             shared: running.shared.clone(),
             log: running.log.clone(),
             stop: Arc::new(AtomicBool::new(false)),

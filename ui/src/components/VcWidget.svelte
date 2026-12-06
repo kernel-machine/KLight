@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app, run } from '../lib/app.svelte';
-  import type { Widget } from '../lib/protocol';
+  import type { ApiError, Widget } from '../lib/protocol';
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
   import { selection } from '../lib/vcSelection.svelte';
@@ -8,6 +8,8 @@
   import { createBeatLamp } from '../lib/beatLamp.svelte';
   import { isDetached, widgetLocked } from '../lib/sandbox';
   import { followLive } from '../lib/sandboxActions';
+  import { HeldPress } from '../lib/heldPress';
+  import { onDestroy } from 'svelte';
   import { padFromFocus, knobFromZoom, widgetSandboxItem, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
 
   let {
@@ -153,6 +155,17 @@
   const GRID = 10;
   const snap = (v: number) => Math.round(v / GRID) * GRID;
 
+  // Every press the engine took is released, however it ends: the core lets
+  // go of what acts while held (Flash, Palette flash) and ignores the release
+  // of the rest. The release goes to the widget that was pressed; gone with
+  // its widget (deleted from another client), it has nothing left to release.
+  let pressedId = 0;
+  const notFound = (e: ApiError) => e.kind === 'command' && e.error.type === 'not_found';
+  const held = new HeldPress((gone) => {
+    void run({ type: 'widget_release', id: pressedId }, gone ? notFound : undefined);
+  });
+  onDestroy(() => held.end());
+
   function down(e: PointerEvent) {
     if (design) {
       e.stopPropagation();
@@ -167,13 +180,18 @@
       return;
     }
     if (widget.kind.type === 'button' || widget.kind.type === 'cue_list' || widget.kind.type === 'speed_dial') {
-      run({ type: 'widget_press', id: widget.id });
+      let answer!: (ok: boolean) => void;
+      if (!held.press(e.pointerId, new Promise((r) => (answer = r)))) return;
+      pressedId = widget.id;
+      // Released outside the button, the pointerup still comes here.
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+      void run({ type: 'widget_press', id: widget.id }).then(answer);
     }
   }
   function move(e: PointerEvent) {
     if (drag) selection.drag = { x: selection.snap(e.clientX - drag.x), y: selection.snap(e.clientY - drag.y) };
   }
-  function up() {
+  function up(e: PointerEvent) {
     if (design && drag) {
       const d = selection.drag;
       drag = null;
@@ -186,11 +204,13 @@
       }
       return;
     }
-    if (!design && widget.kind.type === 'button' && widget.kind.action === 'Flash') run({ type: 'widget_release', id: widget.id });
+    held.end(e.pointerId);
   }
 
-  /** A drag the browser took away (pointercancel, lost capture): nothing moves. */
-  function cancel() {
+  /** A drag the browser took away (pointercancel, lost capture): nothing moves.
+   * A press it took away is released. */
+  function cancel(e: PointerEvent) {
+    held.end(e.pointerId);
     if (!drag) return;
     drag = null;
     selection.dragging = false;

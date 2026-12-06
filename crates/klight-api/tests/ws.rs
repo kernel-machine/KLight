@@ -1000,3 +1000,242 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
     drop((a, b));
     server.shutdown().await;
 }
+
+/// A client that holds a button of the console (a flash) and drops off the
+/// network, or closes its page, never lets it go: the server releases the
+/// buttons it pressed when the connection ends, as it does for keys.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn buttons_held_by_a_client_are_released_when_it_disconnects() {
+    let engine = Engine::new(Show::new("api"), EngineConfig::default());
+    let shared = engine.shared();
+    // No tick loop: the commands the server sends are read here.
+    let (ctx, crx) = crossbeam_channel::bounded(64);
+    let (_rtx, rrx) = crossbeam_channel::bounded(64);
+    let config = ApiConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        static_dir: None,
+        tokens: vec![],
+        local_permission: Permission::Full,
+        keep_backups: 10,
+        transaction_lock: Arc::new(std::sync::Mutex::new(())),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
+    };
+    let hooks = ApiHooks {
+        status: Arc::new(SystemStatus::default),
+        midi_in: None,
+        key_in: None,
+        learn: None,
+        ports: None,
+        artnet_nodes: None,
+        input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
+        takeovers: None,
+        sandbox: None,
+    };
+    let server = serve(config, shared, ctx, rrx, hooks).await.unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    let (mut ws, _) = connect(&url).await;
+    for (n, command) in [
+        Command::WidgetPress { id: WidgetId(7) },
+        Command::WidgetPress { id: WidgetId(8) },
+        Command::WidgetRelease { id: WidgetId(8) },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let msg = ClientMessage::Command {
+            id: n as u64 + 1,
+            command,
+        };
+        send_text(&mut ws, &serde_json::to_string(&msg).unwrap()).await;
+    }
+    ws.close().await.unwrap();
+    let mut seen = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while seen.len() < 4 {
+            match crx.try_recv() {
+                Ok(env) => seen.push(env.command),
+                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .expect("the held button was not released");
+    // Only 7 was still held.
+    assert_eq!(
+        seen.last(),
+        Some(&Command::WidgetRelease { id: WidgetId(7) })
+    );
+    assert!(crx.try_recv().is_err(), "8 was released already");
+    server.shutdown().await;
+}
+
+fn held_buttons_config() -> ApiConfig {
+    ApiConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        static_dir: None,
+        tokens: vec![],
+        local_permission: Permission::Full,
+        keep_backups: 10,
+        transaction_lock: Arc::new(std::sync::Mutex::new(())),
+        library: Arc::new(klight_api::LiveLibrary::empty()),
+        show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
+        startup_show_path: std::path::PathBuf::from("show.json"),
+        show_recovery: Arc::new(RwLock::new(None)),
+    }
+}
+
+fn held_buttons_hooks(sandbox: Option<Arc<dyn SandboxControl>>) -> ApiHooks {
+    ApiHooks {
+        status: Arc::new(SystemStatus::default),
+        midi_in: None,
+        key_in: None,
+        learn: None,
+        ports: None,
+        artnet_nodes: None,
+        input_profiles: None,
+        user_profiles: None,
+        probe: None,
+        probe_end: None,
+        takeovers: None,
+        sandbox,
+    }
+}
+
+fn command_text(id: u64, command: Command) -> String {
+    serde_json::to_string(&ClientMessage::Command { id, command }).unwrap()
+}
+
+/// A button is released where it was pressed. Pressed on the live, it is
+/// released on the live also when its client opened a sandbox meanwhile (the
+/// flash would stay on stage); pressed in a sandbox that is gone, its release
+/// must not reach the live, where it would stop a function someone else runs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_button_is_released_where_it_was_pressed() {
+    let live = Engine::new(Show::new("live"), EngineConfig::default());
+    let sandbox = Engine::new(Show::new("sandbox"), EngineConfig::default());
+    // No tick loops: the commands the server sends are read here.
+    let (ctx, crx) = crossbeam_channel::bounded(64);
+    let (rtx, rrx) = crossbeam_channel::bounded(64);
+    let fake = Arc::new(FakeSandbox {
+        owner: Default::default(),
+        shared: sandbox.shared(),
+        results: rtx,
+        submitted: Default::default(),
+    });
+    let hooks = held_buttons_hooks(Some(fake.clone()));
+    let server = serve(held_buttons_config(), live.shared(), ctx, rrx, hooks)
+        .await
+        .unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    let (mut a, _) = connect(&url).await;
+    let ack = |want: u64| move |m: &ServerMessage| matches!(m, ServerMessage::Ack { id, .. } if *id == want);
+    async fn wait<S>(ws: &mut S, done: impl Fn(&ServerMessage) -> bool)
+    where
+        S: StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin,
+    {
+        while !done(&next_msg(ws).await) {}
+    }
+
+    // Pressed on the live, then a sandbox is opened, then released.
+    send_text(
+        &mut a,
+        &command_text(1, Command::WidgetPress { id: WidgetId(7) }),
+    )
+    .await;
+    send_text(&mut a, r#"{"type":"sandbox_enter","id":5}"#).await;
+    wait(&mut a, ack(5)).await;
+    send_text(
+        &mut a,
+        &command_text(2, Command::WidgetRelease { id: WidgetId(7) }),
+    )
+    .await;
+    // Pressed in the sandbox, then the sandbox is discarded, then the client leaves.
+    send_text(
+        &mut a,
+        &command_text(3, Command::WidgetPress { id: WidgetId(8) }),
+    )
+    .await;
+    wait(&mut a, ack(3)).await;
+    send_text(&mut a, r#"{"type":"sandbox_discard","id":6}"#).await;
+    wait(&mut a, ack(6)).await;
+    a.close().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let on_live: Vec<Command> = crx.try_iter().map(|env| env.command).collect();
+    assert_eq!(
+        on_live,
+        [
+            Command::WidgetPress { id: WidgetId(7) },
+            Command::WidgetRelease { id: WidgetId(7) },
+        ]
+    );
+    assert_eq!(
+        *fake.submitted.lock().unwrap(),
+        [Command::WidgetPress { id: WidgetId(8) }]
+    );
+    server.shutdown().await;
+}
+
+/// A release the engine could not take (its queue was full) leaves the
+/// button held: the server still releases it when its client leaves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_release_the_engine_refused_is_sent_again_when_the_client_leaves() {
+    let engine = Engine::new(Show::new("api"), EngineConfig::default());
+    // Room for one command, and nobody reads it yet.
+    let (ctx, crx) = crossbeam_channel::bounded(1);
+    let (_rtx, rrx) = crossbeam_channel::bounded(64);
+    let server = serve(
+        held_buttons_config(),
+        engine.shared(),
+        ctx,
+        rrx,
+        held_buttons_hooks(None),
+    )
+    .await
+    .unwrap();
+    let url = format!("ws://{}/ws", server.local_addr);
+    let (mut ws, _) = connect(&url).await;
+    send_text(
+        &mut ws,
+        &command_text(1, Command::WidgetPress { id: WidgetId(7) }),
+    )
+    .await;
+    send_text(
+        &mut ws,
+        &command_text(2, Command::WidgetRelease { id: WidgetId(7) }),
+    )
+    .await;
+    loop {
+        if let ServerMessage::Error {
+            id: Some(2), error, ..
+        } = next_msg(&mut ws).await
+        {
+            assert!(matches!(error, ApiError::Busy), "{error:?}");
+            break;
+        }
+    }
+    // The press reached the engine, the release did not.
+    assert_eq!(
+        crx.try_recv().unwrap().command,
+        Command::WidgetPress { id: WidgetId(7) }
+    );
+    ws.close().await.unwrap();
+    let released = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match crx.try_recv() {
+                Ok(env) => return env.command,
+                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await
+    .expect("the button the engine never saw released stays on");
+    assert_eq!(released, Command::WidgetRelease { id: WidgetId(7) });
+    server.shutdown().await;
+}

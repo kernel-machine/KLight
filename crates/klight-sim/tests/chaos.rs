@@ -269,3 +269,62 @@ impl Drop for Rig {
         }
     }
 }
+
+/// A device that opens but cannot send (an Art-Net socket with the network
+/// cable pulled: the bind works, every send fails) is retried with the
+/// backoff, not reopened in a tight loop that spins a core and floods the log.
+#[test]
+fn a_device_that_opens_but_cannot_send_is_retried_with_backoff() {
+    let rig = rig();
+    let u1 = rig.factory.recorder("u1");
+    wait_for("frames", Duration::from_secs(5), || lit(&u1));
+    u1.set_faults(|f| f.fail_next_sends = u32::MAX);
+    let opens = u1.open_count();
+    std::thread::sleep(Duration::from_secs(1));
+    let reopened = u1.open_count() - opens;
+    // With a backoff of at most 40 ms: about 25 in a second.
+    assert!(reopened < 100, "reopened {reopened} times in a second");
+}
+
+/// An open that is never followed by a frame sent is not a reconnection: the
+/// status of such a device must not flicker back to Ok nor count reconnects
+/// at every retry.
+#[test]
+fn a_device_that_opens_but_cannot_send_is_never_shown_connected() {
+    let rig = rig();
+    let u1 = rig.factory.recorder("u1");
+    wait_for("frames", Duration::from_secs(5), || lit(&u1));
+    u1.set_faults(|f| f.fail_next_sends = u32::MAX);
+    let status = || {
+        rig.manager
+            .statuses()
+            .into_iter()
+            .find(|s| s.universe == U1)
+            .unwrap()
+    };
+    // Until the first send fails, it is still connected.
+    wait_for("first failure", Duration::from_secs(5), || {
+        status().driver.state != DriverState::Ok
+    });
+    let (reconnects, opens) = (status().reconnects, u1.open_count());
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut shown_ok = 0;
+    while Instant::now() < deadline {
+        if status().driver.state == DriverState::Ok {
+            shown_ok += 1;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        u1.open_count() > opens,
+        "the device was not reopened at all"
+    );
+    assert_eq!(shown_ok, 0, "shown connected while every send fails");
+    assert_eq!(status().reconnects, reconnects);
+    // Once it sends again, it is connected again, and that is one reconnection.
+    u1.set_faults(|f| f.fail_next_sends = 0);
+    wait_for("reconnected", Duration::from_secs(5), || {
+        let s = status();
+        s.driver.state == DriverState::Ok && s.reconnects == reconnects + 1
+    });
+}

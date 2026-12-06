@@ -45,6 +45,7 @@ impl FaderMeter {
 /// Tick timing statistics, in microseconds (lock-free).
 #[derive(Debug, Default)]
 pub struct TickStats {
+    /// Ticks that did their work (a panicking tick is not counted).
     pub ticks: AtomicU64,
     pub jitter_min_us: AtomicU32,
     pub jitter_avg_us: AtomicU32,
