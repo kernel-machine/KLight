@@ -12,7 +12,23 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use klight_engine_core::{Engine, EngineConfig, LoopHooks, MonotonicClock, TickLoop, TickTiming};
+use klight_engine_core::{
+    Engine, EngineConfig, EngineShared, LoopHooks, MonotonicClock, TickLoop, TickTiming,
+};
+
+/// Whether the loop counts `n` ticks within a generous deadline. A fixed sleep
+/// is not enough on a loaded CI runner, where a first panic alone can take
+/// most of it.
+fn ticks_reach(shared: &EngineShared, n: u64) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        if shared.stats.snapshot().ticks >= n {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    false
+}
 
 #[test]
 fn every_tick_reports_when_it_was_due_started_and_worked() {
@@ -57,8 +73,7 @@ fn a_panicking_timing_hook_does_not_stop_the_loop() {
     let engine = Engine::new(test_show(), EngineConfig::default());
     let shared = engine.shared();
     let tick = TickLoop::spawn(engine, Arc::new(MonotonicClock::new()), rx, rtx, hooks).unwrap();
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(shared.stats.snapshot().ticks >= 4);
+    assert!(ticks_reach(&shared, 4));
     let _ = tick.stop();
 }
 
@@ -153,7 +168,6 @@ fn a_single_panicking_tick_does_not_stop_the_count() {
     let engine = Engine::new(test_show(), EngineConfig::default());
     let shared = engine.shared();
     let tick = TickLoop::spawn(engine, Arc::new(MonotonicClock::new()), rx, rtx, hooks).unwrap();
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(shared.stats.snapshot().ticks >= 4);
+    assert!(ticks_reach(&shared, 4));
     let _ = tick.stop();
 }
