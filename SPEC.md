@@ -906,7 +906,10 @@ value to what the layers below give (a 16-bit channel as one value).
   and controller LEDs of them go off. Stopping the new one does not bring them
   back. A scene that leaves a channel of the older one free, or is lower on an
   HTP channel, stops nothing. Only scenes started on their own are compared,
-  not chasers, cue lists, collections or effects.
+  not chasers, cue lists, collections or effects. A restarted scene is
+  compared at the level it keeps. Exceptions: a *Flash* button stops nothing
+  (released, it gives back what it covered), nor does restoring a saved
+  state, and in a sandbox the scenes the user detached are left alone (§8.5).
 - Exception: among the scenes of one collection **every channel is HTP**, the
   highest value wins (pan, tilt and wheels included). The result then merges
   with the other functions by the rules above.

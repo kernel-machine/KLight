@@ -2210,6 +2210,19 @@ impl Engine {
     }
 
     pub fn start_function(&mut self, id: FunctionId) -> Result<(), CommandError> {
+        self.start_playback(id, None, true)
+    }
+
+    /// Starts `id` at `level` (else at the level set for it before it ran,
+    /// else full). A scene with `supersede` stops the scenes it covers
+    /// (SPEC §8.3); a flash, which gives them back on release, and a restored
+    /// state, which is already as it should be, do not.
+    fn start_playback(
+        &mut self,
+        id: FunctionId,
+        level: Option<u16>,
+        supersede: bool,
+    ) -> Result<(), CommandError> {
         if self.is_active(id) {
             return Ok(());
         }
@@ -2222,11 +2235,8 @@ impl Engine {
         let now = self.now_us;
         let order = self.rt.next_order;
         self.rt.next_order += 1;
-        let level = self
-            .rt
-            .pending_levels
-            .remove(&id)
-            .map_or(u16::MAX, f32_to16);
+        let pending = self.rt.pending_levels.remove(&id).map(f32_to16);
+        let level = level.or(pending).unwrap_or(u16::MAX);
         let started_beat = self.rt.music.beat_at(now);
         let kind = match cf {
             CompiledFunction::Scene(s) => PlaybackKind::Scene(s),
@@ -2277,7 +2287,7 @@ impl Engine {
         }
         // Instances of the old stopping copy keep fading under the new one.
         let scene = match &p.kind {
-            PlaybackKind::Scene(s) => Some((Arc::clone(s), p.level)),
+            PlaybackKind::Scene(s) if supersede => Some((Arc::clone(s), p.level)),
             _ => None,
         };
         self.rt.playbacks.push(p);
@@ -2290,9 +2300,11 @@ impl Engine {
     /// Stops the running scenes that `new`, just started, covers entirely: it
     /// writes every channel they write and wins on it (SPEC §8.3), so they
     /// would be listed as running with nothing left to show. They fade out
-    /// under it, with their own times.
+    /// under it, with their own times. In a sandbox, the scenes the user
+    /// detached are left alone, as by *Stop all* (SPEC §8.5).
     fn stop_covered_scenes(&mut self, new: &CompiledScene, level: u16) {
         let channels = &self.compiled.channels;
+        let kept = &self.protected.functions;
         let newest = self.rt.playbacks.len().saturating_sub(1);
         let covered: Vec<usize> = self
             .rt
@@ -2300,7 +2312,7 @@ impl Engine {
             .iter()
             .enumerate()
             .take(newest)
-            .filter(|(_, p)| !p.stopping)
+            .filter(|(_, p)| !p.stopping && !kept.contains(&p.id))
             .filter(|(_, p)| match &p.kind {
                 PlaybackKind::Scene(old) => scene_covers(channels, new, level, old, p.level),
                 _ => false,
@@ -2462,7 +2474,8 @@ impl Engine {
                         .function
                         .ok_or_else(|| CommandError::invalid("button has no function"))?;
                     self.stop_solo_siblings(id);
-                    self.start_function(f)?;
+                    // Released, it gives back what it covered.
+                    self.start_playback(f, None, false)?;
                 }
                 ButtonAction::Restart => {
                     let f = w
@@ -2712,11 +2725,7 @@ impl Engine {
         if level.is_some() {
             self.stop_function(id)?;
         }
-        self.start_function(id)?;
-        if let Some(level) = level {
-            self.with_playback(id, |p, _, _| p.level = level);
-        }
-        Ok(())
+        self.start_playback(id, level, true)
     }
 
     /// The next or previous step of a chaser, or cue of a cue list. Going on
@@ -3396,15 +3405,15 @@ impl Engine {
 
     /// Starts one function as a saved state has it, straight where it was.
     fn restore_active(&mut self, a: &ActiveFunction, warnings: &mut Vec<String>) {
-        if let Err(e) = self.start_function(a.id) {
-            warnings.push(format!("could not restore function {}: {e}", a.id.0));
-            return;
-        }
         let level = if a.level.is_finite() {
             a.level.clamp(0.0, 1.0)
         } else {
             1.0
         };
+        if let Err(e) = self.start_playback(a.id, Some(f32_to16(level)), false) {
+            warnings.push(format!("could not restore function {}: {e}", a.id.0));
+            return;
+        }
         let now = self.now_us;
         let bpm = self.rt.music.bpm();
         let id = a.id;
@@ -3507,7 +3516,6 @@ impl Engine {
     }
 }
 
-/// A button that applies a palette to its group.
 /// Whether `new` (at `new_level`), started after `old`, leaves nothing of
 /// `old` (at `old_level`) in the output: every channel `old` writes is also
 /// written by `new`, and on an HTP channel `new` is not lower. A scene that
@@ -3535,6 +3543,7 @@ fn scene_covers(
         })
 }
 
+/// A button that applies a palette to its group.
 fn is_palette_button(w: &Widget) -> bool {
     matches!(
         w.kind,
