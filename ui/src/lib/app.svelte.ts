@@ -13,7 +13,7 @@ export const client = new EngineClient(
   params.get('token'),
 );
 
-export type TabId = 'fixtures' | 'fx' | 'vc' | 'desk' | 'devices';
+export type TabId = 'fixtures' | 'fx' | 'vc' | 'desk' | 'devices' | 'settings';
 
 class AppState {
   /** Immutable snapshot of what the engine published: replaced, never mutated,

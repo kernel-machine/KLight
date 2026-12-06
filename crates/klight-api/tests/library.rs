@@ -188,6 +188,14 @@ fn http(addr: std::net::SocketAddr, method: &str, path: &str, body: &str) -> (u1
 }
 
 async fn start(library: Arc<LiveLibrary>, local: Permission) -> std::net::SocketAddr {
+    start_with(library, local, Arc::default()).await
+}
+
+async fn start_with(
+    library: Arc<LiveLibrary>,
+    local: Permission,
+    settings: Arc<klight_api::SettingsStore>,
+) -> std::net::SocketAddr {
     let engine = Engine::new(Show::new("t"), EngineConfig::default());
     let shared = engine.shared();
     let (ctx, _crx) = crossbeam_channel::bounded(8);
@@ -200,6 +208,7 @@ async fn start(library: Arc<LiveLibrary>, local: Permission) -> std::net::Socket
         keep_backups: 1,
         transaction_lock: Arc::new(std::sync::Mutex::new(())),
         library,
+        settings,
         show_path: Arc::new(RwLock::new("show.json".into())),
         startup_show_path: "show.json".into(),
         show_recovery: Arc::new(RwLock::new(None)),
@@ -351,4 +360,122 @@ fn loading_reports_its_progress_up_to_the_total() {
     assert_eq!(seen.first(), Some(&(0, 3)), "{seen:?}");
     assert_eq!(seen.last(), Some(&(3, 3)), "{seen:?}");
     assert!(seen.windows(2).all(|w| w[0].0 < w[1].0), "{seen:?}");
+}
+
+#[test]
+fn the_settings_folder_is_merged_replaced_and_removed() {
+    let d = dirs();
+    let lib = LiveLibrary::load(std::slice::from_ref(&d.fixtures), None);
+    let before = lib.len();
+    let mine = d._root.path().join("mine");
+    let other = QXF.replace("<Model>Par</Model>", "<Model>Strobe</Model>");
+    write(&mine.join("Acme/strobe.qxf"), &other);
+    write(&mine.join("par.qxf"), QXF);
+    write(&mine.join("broken.qxf"), "<not a fixture");
+
+    let report = lib.set_folder(Some(mine.clone())).unwrap();
+    assert_eq!((report.found, report.rejected), (2, 1));
+    // The new model is added; the same manufacturer/model as a builtin is replaced by the folder's.
+    assert_eq!(lib.len(), before + 1);
+    assert_eq!(lib.get("Acme/Strobe").unwrap().1, LibrarySource::Folder);
+    assert_eq!(lib.get("Acme/Par").unwrap().1, LibrarySource::Folder);
+    assert_eq!(lib.folder().0, Some(mine));
+
+    // A new folder replaces what the previous one gave; none removes it all.
+    let empty = d._root.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    lib.set_folder(Some(empty)).unwrap();
+    assert!(lib.get("Acme/Strobe").is_none());
+    assert_eq!(lib.get("Acme/Par").unwrap().1, LibrarySource::Builtin);
+    lib.set_folder(None).unwrap();
+    assert_eq!(lib.len(), before);
+}
+
+#[test]
+fn a_folder_that_is_not_one_is_refused_and_changes_nothing() {
+    let d = dirs();
+    let lib = LiveLibrary::load(std::slice::from_ref(&d.fixtures), None);
+    let mine = d._root.path().join("mine");
+    write(
+        &mine.join("strobe.qxf"),
+        &QXF.replace("<Model>Par</Model>", "<Model>Strobe</Model>"),
+    );
+    lib.set_folder(Some(mine.clone())).unwrap();
+    let err = lib
+        .set_folder(Some(d._root.path().join("missing")))
+        .unwrap_err();
+    assert!(matches!(err, LibraryError::NotAFolder(_)));
+    assert!(lib.get("Acme/Strobe").is_some());
+    assert_eq!(lib.folder().0, Some(mine));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_endpoint_applies_the_folder_and_keeps_it() {
+    let d = dirs();
+    let lib = Arc::new(LiveLibrary::load(std::slice::from_ref(&d.fixtures), None));
+    let file = d._root.path().join("settings.json");
+    let settings = Arc::new(klight_api::SettingsStore::load(&file));
+    let addr = start_with(lib.clone(), Permission::Full, settings).await;
+    let mine = d._root.path().join("mine");
+    write(
+        &mine.join("strobe.qxf"),
+        &QXF.replace("<Model>Par</Model>", "<Model>Strobe</Model>"),
+    );
+
+    let (status, body) = call(addr, "GET", "/api/settings".into(), String::new()).await;
+    assert_eq!(status, 200);
+    assert!(body.contains("\"fixture_folder\":null"), "{body}");
+    assert!(
+        body.contains(&format!("\"version\":\"{}\"", env!("CARGO_PKG_VERSION"))),
+        "{body}"
+    );
+
+    let put = serde_json::json!({ "fixture_folder": mine.display().to_string() }).to_string();
+    let (status, body) = call(addr, "PUT", "/api/settings".into(), put).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("\"found\":1"), "{body}");
+    assert!(lib.get("Acme/Strobe").is_some());
+    // Written for the next start.
+    assert_eq!(
+        klight_api::SettingsStore::load(&file).get().fixture_folder,
+        Some(mine.display().to_string())
+    );
+
+    // A path that is not a folder is refused; the settings and the library stay.
+    let bad = serde_json::json!({ "fixture_folder": "/no/such/folder" }).to_string();
+    let (status, _) = call(addr, "PUT", "/api/settings".into(), bad).await;
+    assert_eq!(status, 400);
+    assert!(lib.get("Acme/Strobe").is_some());
+    assert!(klight_api::SettingsStore::load(&file)
+        .get()
+        .fixture_folder
+        .is_some());
+
+    // Blank or null: no folder.
+    let (status, _) = call(
+        addr,
+        "PUT",
+        "/api/settings".into(),
+        r#"{"fixture_folder":"  "}"#.into(),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert!(lib.get("Acme/Strobe").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_local_full_permission_client_may_change_the_settings() {
+    let d = dirs();
+    let lib = Arc::new(LiveLibrary::load(std::slice::from_ref(&d.fixtures), None));
+    let addr = start(lib, Permission::ReadOnly).await;
+    let (status, _) = call(
+        addr,
+        "PUT",
+        "/api/settings".into(),
+        r#"{"fixture_folder":null}"#.into(),
+    )
+    .await;
+    assert_eq!(status, 403);
+    let (status, _) = call(addr, "GET", "/api/settings".into(), String::new()).await;
+    assert_eq!(status, 200);
 }

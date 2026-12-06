@@ -249,9 +249,15 @@ layout (§7.8), project settings. It has a `schema_version` field.
   (`--user-fixtures`; the desktop app uses `fixtures/` in its data directory).
   The id of a file is 1 to 64 characters of `a-z`, `0-9` and `-`, derived from
   manufacturer + model, never a path.
+- **User fixture folder** (a global setting, §12.1): a folder of the user's
+  own `.qxf` files (subfolders included), chosen in the Settings screen. Its
+  definitions are merged into the library as the source `folder`. Changing
+  the setting reads the folder at once and replaces what the previous one
+  gave; a path that is not a folder is refused and nothing changes. Files
+  that fail to parse are skipped and counted.
 - **Sources and precedence** for the same manufacturer/model key:
-  **user > builtin (`fixtures/`) > qlcplus** (an Open Fixture Library source,
-  if added, goes between builtin and qlcplus). The patch dialog shows the
+  **user > folder > builtin (`fixtures/`) > qlcplus** (an Open Fixture Library
+  source, if added, goes between builtin and qlcplus). The patch dialog shows the
   source of each definition. Editing a QLC+ definition saves a user copy with
   the same key, which overrides it; the original stays untouched and deleting
   the copy brings it back.
@@ -1508,6 +1514,21 @@ same press and release.
 - Tolerant loading: a damaged file must not cause a panic; the last valid
   backup is offered.
 - **Sandbox command log** (§8.5) in its own file, never in the show file.
+
+### 12.1 Application settings
+
+- Settings of the application, not of a show: global, the same whichever
+  show is open, kept between runs in one JSON file in the application's data
+  folder (`--settings <file>`; atomic write; a missing or damaged file gives
+  the defaults, a field it does not know is ignored).
+- `GET /api/settings` (every client) and `PUT /api/settings` (only the local
+  full-permission client, like show management: the paths are of this
+  machine). A change is applied before the answer, which says what it gave.
+- Screen **Settings** (top bar, after Devices). Today: the user fixture folder
+  (§7.3), none by default, chosen with the operating system's folder dialog in
+  the desktop app (a typed path elsewhere); a popup says the folder is being
+  read, and the result (fixtures found, files skipped) stays under the
+  setting.
 
 ---
 

@@ -278,6 +278,29 @@ async fn pick_open_path(
         .map(|f| f.path().to_string_lossy().into_owned()))
 }
 
+/// Shows the operating system's "choose a folder" dialog and returns the
+/// chosen folder, or `None` if the user cancelled. `default_path` (a folder)
+/// is where the dialog starts.
+#[tauri::command]
+async fn pick_folder_path(
+    app: tauri::AppHandle,
+    default_path: Option<String>,
+    title: Option<String>,
+) -> Result<Option<String>, String> {
+    let mut dialog =
+        rfd::AsyncFileDialog::new().set_title(title.as_deref().unwrap_or("Choose a folder"));
+    if let Some(main) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&main);
+    }
+    if let Some(dir) = default_path.map(PathBuf::from).filter(|d| d.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    Ok(dialog
+        .pick_folder()
+        .await
+        .map(|f| f.path().to_string_lossy().into_owned()))
+}
+
 fn main() {
     // Created first: every line of the startup log counts from here.
     let startup = StartupLog::new();
@@ -300,6 +323,7 @@ fn main() {
             set_monitor_always_on_top,
             pick_save_path,
             pick_open_path,
+            pick_folder_path,
             take_pending_show,
             startup_mark
         ])

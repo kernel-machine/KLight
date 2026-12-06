@@ -183,7 +183,7 @@
     <label class="col">
       <span class="muted">Model</span>
       <select size="8" bind:value={modelKey} aria-label="Model">
-        {#each models as e (e.key)}<option value={e.key}>{e.model}{e.source === 'user' ? ` (${sourceLabel(e.source)})` : ''}</option>{/each}
+        {#each models as e (e.key)}<option value={e.key}>{e.model}{e.source === 'user' || e.source === 'folder' ? ` (${sourceLabel(e.source)})` : ''}</option>{/each}
       </select>
     </label>
   </div>

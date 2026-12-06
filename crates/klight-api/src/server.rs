@@ -44,6 +44,8 @@ pub struct ApiConfig {
     pub keep_backups: usize,
     /// Fixture definitions available for patching.
     pub library: Arc<LiveLibrary>,
+    /// The application's own settings (SPEC §12.1), global to every show.
+    pub settings: Arc<crate::settings::SettingsStore>,
     /// Path autosaves and runtime state writes currently use.
     pub show_path: Arc<RwLock<PathBuf>>,
     /// Serializes filesystem transactions with autosave without blocking status readers.
@@ -476,6 +478,7 @@ pub async fn serve(
     let mut app = Router::new()
         .route("/ws", get(ws_handler))
         .route("/api/health", get(health))
+        .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/library", get(library))
         .route("/api/library/definition", get(library_definition))
         .route("/api/library/qxf", get(library_qxf))
@@ -1509,6 +1512,60 @@ fn save_show_as_blocking(
     result
 }
 
+fn settings_view(s: &AppState) -> crate::settings::SettingsView {
+    crate::settings::SettingsView {
+        settings: s.config.settings.get(),
+        folder: s.config.library.folder().1,
+        persistent: s.config.settings.persistent(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+    }
+}
+
+async fn settings_get(State(s): State<AppState>) -> impl IntoResponse {
+    Json(settings_view(&s))
+}
+
+/// Saves the settings and applies them at once: a new fixture folder is read
+/// before the answer, so the answer says what it gave. Local full-permission
+/// client only (the folder is a path of this machine).
+async fn settings_put(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Json(new): Json<crate::settings::AppSettings>,
+) -> axum::response::Response {
+    use axum::http::StatusCode;
+    if !local_only(addr, s.config.local_permission) {
+        return (
+            StatusCode::FORBIDDEN,
+            "changing the settings requires a full-permission local client",
+        )
+            .into_response();
+    }
+    let mut new = new;
+    new.fixture_folder = new
+        .fixture_folder
+        .map(|f| f.trim().to_owned())
+        .filter(|f| !f.is_empty());
+    let library = s.config.library.clone();
+    let folder = new.fixture_folder.clone().map(PathBuf::from);
+    // The folder is read first: a folder that cannot be read is never saved.
+    match tokio::task::spawn_blocking(move || library.set_folder(folder)).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => return library_error(error),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("reading the folder failed: {error}"),
+            )
+                .into_response()
+        }
+    }
+    match s.config.settings.set(new) {
+        Ok(()) => Json(settings_view(&s)).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
 async fn library(State(s): State<AppState>) -> impl IntoResponse {
     Json(s.config.library.entries())
 }
@@ -1565,7 +1622,7 @@ fn library_error(error: LibraryError) -> axum::response::Response {
         LibraryError::NoUserDir => {
             (StatusCode::SERVICE_UNAVAILABLE, error.to_string()).into_response()
         }
-        LibraryError::BadId(_) | LibraryError::IdMismatch { .. } => {
+        LibraryError::NotAFolder(_) | LibraryError::BadId(_) | LibraryError::IdMismatch { .. } => {
             (StatusCode::BAD_REQUEST, error.to_string()).into_response()
         }
         LibraryError::Io(_) => {
@@ -1697,6 +1754,7 @@ mod show_management_tests {
                 local_permission: Permission::Full,
                 keep_backups: 10,
                 library: Arc::new(LiveLibrary::empty()),
+                settings: Arc::default(),
                 show_path: Arc::new(RwLock::new(path)),
                 transaction_lock: Arc::new(Mutex::new(())),
                 startup_show_path,

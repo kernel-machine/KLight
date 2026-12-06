@@ -179,6 +179,18 @@ fn run(args: Args) -> Result<(), String> {
         },
     ));
 
+    // The user's fixture folder (a setting, so global to every show) is read
+    // after the shipped library: its definitions win over the builtin ones.
+    let settings = Arc::new(match &args.settings_file {
+        Some(path) => klight_api::SettingsStore::load(path),
+        None => klight_api::SettingsStore::in_memory(),
+    });
+    if let Some(folder) = settings.get().fixture_folder {
+        if let Err(e) = library.set_folder(Some(folder.into())) {
+            tracing::warn!("fixture folder of the settings not used: {e}");
+        }
+    }
+
     let config = EngineConfig {
         link_available: klight_input::LINK_AVAILABLE,
         ..EngineConfig::default()
@@ -555,6 +567,7 @@ fn run(args: Args) -> Result<(), String> {
         keep_backups,
         transaction_lock,
         library,
+        settings,
         show_path,
         startup_show_path,
         show_recovery,

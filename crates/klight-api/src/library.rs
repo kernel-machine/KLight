@@ -22,6 +22,9 @@ use crate::protocol::LibraryEntry;
 pub enum LibrarySource {
     /// Made by the user in KLight; wins over the others.
     User,
+    /// A `.qxf` file of the folder the user chose in the settings; wins over
+    /// the shipped definitions.
+    Folder,
     /// The definitions shipped in `fixtures/`.
     Builtin,
     /// The QLC+ library downloaded into `fixtures/qlcplus`.
@@ -46,11 +49,24 @@ pub enum LibraryError {
     NotFound(String),
     #[error("cannot write the definition: {0}")]
     Io(String),
+    #[error("'{0}' is not a folder")]
+    NotAFolder(String),
+}
+
+/// What reading the user's fixture folder found.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FolderReport {
+    /// Definitions read from the folder.
+    pub found: u32,
+    /// `.qxf` files that were rejected (each is logged with its reason).
+    pub rejected: u32,
 }
 
 #[derive(Debug, Default)]
 struct Slot {
     user: Option<(String, FixtureDefinition)>,
+    folder: Option<FixtureDefinition>,
     builtin: Option<FixtureDefinition>,
     qlcplus: Option<FixtureDefinition>,
 }
@@ -59,6 +75,8 @@ impl Slot {
     fn effective(&self) -> Option<(LibrarySource, &FixtureDefinition)> {
         if let Some((_, d)) = &self.user {
             Some((LibrarySource::User, d))
+        } else if let Some(d) = &self.folder {
+            Some((LibrarySource::Folder, d))
         } else if let Some(d) = &self.builtin {
             Some((LibrarySource::Builtin, d))
         } else {
@@ -72,6 +90,8 @@ impl Slot {
 pub struct LiveLibrary {
     slots: RwLock<BTreeMap<String, Slot>>,
     user_dir: Option<PathBuf>,
+    /// The folder of the settings and what reading it gave.
+    folder: RwLock<(Option<PathBuf>, FolderReport)>,
 }
 
 /// Collects `.qxf` files recursively (QLC+ keeps one folder per manufacturer).
@@ -123,6 +143,7 @@ impl LiveLibrary {
         let lib = Self {
             slots: RwLock::default(),
             user_dir,
+            folder: RwLock::default(),
         };
         let mut files = Vec::new();
         for dir in dirs {
@@ -179,6 +200,70 @@ impl LiveLibrary {
 
     pub fn is_empty(&self) -> bool {
         self.read().is_empty()
+    }
+
+    /// Reads the `.qxf` files of `dir` (the user's folder of the settings) and
+    /// makes them the definitions of the source `Folder`, replacing what the
+    /// previous folder gave; `None` removes them. The files are read before
+    /// the library is touched, so readers are never held up by the disk.
+    /// A folder that cannot be read leaves the library as it was.
+    pub fn set_folder(&self, dir: Option<PathBuf>) -> Result<FolderReport, LibraryError> {
+        let mut defs = Vec::new();
+        let mut rejected = 0u32;
+        if let Some(dir) = &dir {
+            if !dir.is_dir() {
+                return Err(LibraryError::NotAFolder(dir.display().to_string()));
+            }
+            let mut files = Vec::new();
+            qxf_files(dir, 0, &mut files);
+            for path in files {
+                match std::fs::read_to_string(&path).map(|t| parse_qxf(&t)) {
+                    Ok(Ok(def)) => defs.push(def),
+                    Ok(Err(e)) => {
+                        rejected += 1;
+                        tracing::warn!("fixture {} rejected: {e}", path.display());
+                    }
+                    Err(e) => {
+                        rejected += 1;
+                        tracing::warn!("cannot read {}: {e}", path.display());
+                    }
+                }
+            }
+        }
+        let report = FolderReport {
+            found: u32::try_from(defs.len()).unwrap_or(u32::MAX),
+            rejected,
+        };
+        {
+            let mut slots = self.write();
+            for slot in slots.values_mut() {
+                slot.folder = None;
+            }
+            for def in defs {
+                let key = def.key().0;
+                slots.entry(key).or_default().folder = Some(def);
+            }
+            slots.retain(|_, s| {
+                s.user.is_some() || s.folder.is_some() || s.builtin.is_some() || s.qlcplus.is_some()
+            });
+        }
+        *self
+            .folder
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = (dir, report);
+        tracing::info!(
+            "user fixture folder: {} definitions ({rejected} rejected)",
+            report.found
+        );
+        Ok(report)
+    }
+
+    /// The folder in use and what it gave.
+    pub fn folder(&self) -> (Option<PathBuf>, FolderReport) {
+        self.folder
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Whether user definitions can be saved.
@@ -276,7 +361,7 @@ impl LiveLibrary {
         std::fs::remove_file(&path).map_err(|e| LibraryError::Io(e.to_string()))?;
         let empty = slots.get_mut(&key).is_some_and(|s| {
             s.user = None;
-            s.builtin.is_none() && s.qlcplus.is_none()
+            s.folder.is_none() && s.builtin.is_none() && s.qlcplus.is_none()
         });
         if empty {
             slots.remove(&key);

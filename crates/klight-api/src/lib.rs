@@ -3,13 +3,15 @@
 pub mod library;
 pub mod protocol;
 pub mod server;
+pub mod settings;
 
-pub use library::{LibraryError, LibrarySource, LiveLibrary};
+pub use library::{FolderReport, LibraryError, LibrarySource, LiveLibrary};
 pub use protocol::*;
 pub use server::{
     serve, ApiConfig, ApiHooks, ApiServer, ClientLink, KeyInFn, LearnFn, MidiInFn, PortsFn,
     SandboxControl, StatusFn, TakeoversFn, TokenGrant, UserProfileHooks,
 };
+pub use settings::{AppSettings, SettingsStore, SettingsView};
 
 /// Writes the TypeScript bindings (`--features ts`).
 #[cfg(all(test, feature = "ts"))]
