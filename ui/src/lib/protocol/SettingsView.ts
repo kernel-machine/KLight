@@ -11,6 +11,11 @@ export type SettingsView = { settings: AppSettings,
  */
 folder: FolderReport, 
 /**
+ * Why the fixture folder of the settings is not in use: it could not be
+ * read at start (missing drive, removed folder). Reading it again clears it.
+ */
+folder_error: string | null, 
+/**
  * Whether the settings are saved for the next start.
  */
 persistent: boolean, 

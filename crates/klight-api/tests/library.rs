@@ -379,7 +379,7 @@ fn the_settings_folder_is_merged_replaced_and_removed() {
     assert_eq!(lib.len(), before + 1);
     assert_eq!(lib.get("Acme/Strobe").unwrap().1, LibrarySource::Folder);
     assert_eq!(lib.get("Acme/Par").unwrap().1, LibrarySource::Folder);
-    assert_eq!(lib.folder().0, Some(mine));
+    assert_eq!(lib.folder().path, Some(mine));
 
     // A new folder replaces what the previous one gave; none removes it all.
     let empty = d._root.path().join("empty");
@@ -406,7 +406,7 @@ fn a_folder_that_is_not_one_is_refused_and_changes_nothing() {
         .unwrap_err();
     assert!(matches!(err, LibraryError::NotAFolder(_)));
     assert!(lib.get("Acme/Strobe").is_some());
-    assert_eq!(lib.folder().0, Some(mine));
+    assert_eq!(lib.folder().path, Some(mine));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -478,4 +478,183 @@ async fn only_the_local_full_permission_client_may_change_the_settings() {
     assert_eq!(status, 403);
     let (status, _) = call(addr, "GET", "/api/settings".into(), String::new()).await;
     assert_eq!(status, 200);
+}
+
+fn strobe() -> String {
+    QXF.replace("<Model>Par</Model>", "<Model>Strobe</Model>")
+}
+
+/// A folder that exists but cannot be listed is refused like a missing one:
+/// the previous folder stays in use.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_folder_is_refused_and_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dirs();
+    let lib = LiveLibrary::load(std::slice::from_ref(&d.fixtures), None);
+    let mine = d._root.path().join("mine");
+    write(&mine.join("strobe.qxf"), &strobe());
+    lib.set_folder(Some(mine.clone())).unwrap();
+    let locked = d._root.path().join("locked");
+    write(&locked.join("x.qxf"), QXF);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() {
+        return; // running as root: nothing is unreadable
+    }
+    let err = lib.set_folder(Some(locked.clone())).unwrap_err();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(matches!(err, LibraryError::FolderUnreadable(_)), "{err}");
+    assert!(lib.get("Acme/Strobe").is_some());
+    assert_eq!(lib.folder().path, Some(mine));
+}
+
+/// Two files of the same manufacturer/model: one definition, the first in
+/// path order, and the other is counted as a duplicate.
+#[test]
+fn a_fixture_defined_twice_in_the_folder_counts_once() {
+    let d = dirs();
+    let lib = LiveLibrary::load(std::slice::from_ref(&d.fixtures), None);
+    let mine = d._root.path().join("mine");
+    write(&mine.join("a/par.qxf"), &strobe());
+    let second = strobe()
+        .replace("Name=\"Dimmer\"", "Name=\"Second\"")
+        .replace(">Dimmer</Channel>", ">Second</Channel>");
+    write(&mine.join("b/par.qxf"), &second);
+    let report = lib.set_folder(Some(mine)).unwrap();
+    assert_eq!((report.found, report.duplicates), (1, 1), "{report:?}");
+    let (def, _) = lib.get("Acme/Strobe").unwrap();
+    assert_eq!(def.channels[0].name, "Dimmer");
+}
+
+/// Deep folders are read; past the limit the subfolder is counted, not lost
+/// in silence.
+#[test]
+fn deep_subfolders_are_read_and_too_deep_ones_are_counted() {
+    let d = dirs();
+    let lib = LiveLibrary::load(std::slice::from_ref(&d.fixtures), None);
+    let mine = d._root.path().join("mine");
+    write(&mine.join("1/2/3/4/5/6/strobe.qxf"), &strobe());
+    write(&mine.join("1/2/3/4/5/6/7/8/9/10/par.qxf"), QXF);
+    let report = lib.set_folder(Some(mine)).unwrap();
+    assert_eq!(report.found, 1, "{report:?}");
+    assert_eq!(report.skipped_folders, 1, "{report:?}");
+    assert!(lib.get("Acme/Strobe").is_some());
+}
+
+/// At start the folder of the settings is read in the same progress as the
+/// shipped library, so the loading screen never waits at 100%.
+#[test]
+fn the_folder_of_the_settings_counts_in_the_start_progress() {
+    let d = dirs();
+    let mine = d._root.path().join("mine");
+    write(&mine.join("strobe.qxf"), &strobe());
+    write(
+        &mine.join("Acme/flood.qxf"),
+        &QXF.replace("<Model>Par</Model>", "<Model>Flood</Model>"),
+    );
+    let mut seen = Vec::new();
+    let lib = LiveLibrary::load_with_folder(
+        std::slice::from_ref(&d.fixtures),
+        None,
+        Some(&mine),
+        |done, total| seen.push((done, total)),
+    );
+    assert_eq!(seen.first(), Some(&(0, 5)), "{seen:?}");
+    assert_eq!(seen.last(), Some(&(5, 5)), "{seen:?}");
+    assert_eq!(lib.get("Acme/Strobe").unwrap().1, LibrarySource::Folder);
+    assert_eq!(lib.folder().path, Some(mine));
+    assert_eq!(lib.folder().error, None);
+}
+
+/// A folder of the settings that is gone at start (an unplugged drive) is
+/// not in use, and the Settings screen is told why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_missing_at_start_is_reported_in_the_settings() {
+    let d = dirs();
+    let gone = d._root.path().join("usb/fixtures");
+    let lib = Arc::new(LiveLibrary::load_with_folder(
+        std::slice::from_ref(&d.fixtures),
+        None,
+        Some(&gone),
+        |_, _| {},
+    ));
+    assert_eq!(lib.folder().path, None);
+    let file = d._root.path().join("settings.json");
+    let settings = Arc::new(klight_api::SettingsStore::load(&file));
+    settings
+        .set(klight_api::AppSettings {
+            fixture_folder: Some(gone.display().to_string()),
+        })
+        .unwrap();
+    let addr = start_with(lib.clone(), Permission::Full, settings).await;
+    let (status, body) = call(addr, "GET", "/api/settings".into(), String::new()).await;
+    assert_eq!(status, 200);
+    let view: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        view["folder_error"]
+            .as_str()
+            .unwrap()
+            .contains("not a folder"),
+        "{body}"
+    );
+
+    // Once the drive is back, sending the same folder reads it again.
+    write(&gone.join("strobe.qxf"), &strobe());
+    let put = serde_json::json!({ "fixture_folder": gone.display().to_string() }).to_string();
+    let (status, body) = call(addr, "PUT", "/api/settings".into(), put).await;
+    assert_eq!(status, 200, "{body}");
+    let view: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(view["folder_error"], serde_json::Value::Null, "{body}");
+    assert_eq!(view["folder"]["found"], 1, "{body}");
+}
+
+/// When the settings cannot be saved, the library keeps the folder it had:
+/// the library and the saved settings never disagree.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_save_leaves_the_library_as_it_was() {
+    let d = dirs();
+    let lib = Arc::new(LiveLibrary::load(std::slice::from_ref(&d.fixtures), None));
+    // The settings file is inside a regular file: it can never be written.
+    let blocker = d._root.path().join("blocker");
+    std::fs::write(&blocker, "").unwrap();
+    let settings = Arc::new(klight_api::SettingsStore::load(
+        &blocker.join("settings.json"),
+    ));
+    let addr = start_with(lib.clone(), Permission::Full, settings).await;
+    let mine = d._root.path().join("mine");
+    write(&mine.join("strobe.qxf"), &strobe());
+    let put = serde_json::json!({ "fixture_folder": mine.display().to_string() }).to_string();
+    let (status, _) = call(addr, "PUT", "/api/settings".into(), put).await;
+    assert_eq!(status, 500);
+    assert!(lib.get("Acme/Strobe").is_none());
+    assert_eq!(lib.folder().path, None);
+}
+
+/// A relative path is saved absolute: the next start may run elsewhere.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relative_folder_is_saved_absolute() {
+    let d = dirs();
+    let lib = Arc::new(LiveLibrary::load(std::slice::from_ref(&d.fixtures), None));
+    let file = d._root.path().join("settings.json");
+    let settings = Arc::new(klight_api::SettingsStore::load(&file));
+    let addr = start_with(lib.clone(), Permission::Full, settings).await;
+    // Tests run from the crate's directory, which has `tests/`.
+    let (status, body) = call(
+        addr,
+        "PUT",
+        "/api/settings".into(),
+        r#"{"fixture_folder":"tests"}"#.into(),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let saved = klight_api::SettingsStore::load(&file)
+        .get()
+        .fixture_folder
+        .unwrap();
+    assert!(Path::new(&saved).is_absolute(), "{saved}");
+    assert_eq!(
+        Path::new(&saved),
+        std::env::current_dir().unwrap().join("tests")
+    );
+    assert_eq!(lib.folder().path, Some(Path::new(&saved).to_owned()));
 }

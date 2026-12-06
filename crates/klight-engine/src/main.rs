@@ -166,10 +166,19 @@ fn run(args: Args) -> Result<(), String> {
     // After boot the disk cache is cold and this takes many seconds: the
     // desktop app shows the progress on its loading screen (`PROGRESS`
     // lines, read through the supervisor; `src-tauri/src/progress.rs`).
+    // The user's fixture folder (a setting, so global to every show) is read
+    // after the shipped library, in the same progress: its definitions win
+    // over the builtin ones.
+    let settings = Arc::new(match &args.settings_file {
+        Some(path) => klight_api::SettingsStore::load(path),
+        None => klight_api::SettingsStore::in_memory(),
+    });
+    let folder = settings.get().fixture_folder.map(std::path::PathBuf::from);
     let mut reported = None;
-    let library = Arc::new(klight_api::LiveLibrary::load_with_progress(
+    let library = Arc::new(klight_api::LiveLibrary::load_with_folder(
         &args.fixture_dirs,
         args.user_fixtures_dir.clone(),
+        folder.as_deref(),
         |done, total| {
             let percent = (done * 100).checked_div(total).unwrap_or(100);
             if reported != Some(percent) {
@@ -178,18 +187,6 @@ fn run(args: Args) -> Result<(), String> {
             }
         },
     ));
-
-    // The user's fixture folder (a setting, so global to every show) is read
-    // after the shipped library: its definitions win over the builtin ones.
-    let settings = Arc::new(match &args.settings_file {
-        Some(path) => klight_api::SettingsStore::load(path),
-        None => klight_api::SettingsStore::in_memory(),
-    });
-    if let Some(folder) = settings.get().fixture_folder {
-        if let Err(e) = library.set_folder(Some(folder.into())) {
-            tracing::warn!("fixture folder of the settings not used: {e}");
-        }
-    }
 
     let config = EngineConfig {
         link_available: klight_input::LINK_AVAILABLE,

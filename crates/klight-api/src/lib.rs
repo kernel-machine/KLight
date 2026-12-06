@@ -9,7 +9,9 @@ pub mod protocol;
 pub mod server;
 pub mod settings;
 
-pub use library::{FolderReport, LibraryError, LibrarySource, LiveLibrary};
+pub use library::{
+    FolderContent, FolderReport, FolderState, LibraryError, LibrarySource, LiveLibrary,
+};
 pub use protocol::*;
 pub use server::{
     serve, ApiConfig, ApiHooks, ApiServer, ClientLink, KeyInFn, LearnFn, MidiInFn, PortsFn,

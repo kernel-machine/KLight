@@ -4,11 +4,15 @@ import { folderSummary, loadSettings, saveFixtureFolder } from './settingsApi';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('folderSummary', () => {
+  const report = (found: number, rejected = 0, duplicates = 0, skipped_folders = 0) => ({ found, rejected, duplicates, skipped_folders });
   it('counts what was found and what was skipped', () => {
-    expect(folderSummary(0, 0)).toBe('0 fixtures found');
-    expect(folderSummary(1, 0)).toBe('1 fixture found');
-    expect(folderSummary(12, 1)).toBe('12 fixtures found, 1 file skipped (not valid .qxf)');
-    expect(folderSummary(3, 2)).toBe('3 fixtures found, 2 files skipped (not valid .qxf)');
+    expect(folderSummary(report(0))).toBe('0 fixtures found');
+    expect(folderSummary(report(1))).toBe('1 fixture found');
+    expect(folderSummary(report(12, 1))).toBe('12 fixtures found, 1 file skipped (not valid .qxf)');
+    expect(folderSummary(report(3, 2))).toBe('3 fixtures found, 2 files skipped (not valid .qxf)');
+  });
+  it('says what else was not used', () => {
+    expect(folderSummary(report(4, 0, 1, 2))).toBe('4 fixtures found, 1 duplicate ignored, 2 subfolders not read');
   });
 });
 

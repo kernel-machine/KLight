@@ -2,7 +2,7 @@
 //! belong to any show. One JSON file, written atomically, read at start.
 
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Mutex, MutexGuard, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +26,9 @@ pub struct SettingsView {
     pub settings: AppSettings,
     /// What reading the fixture folder gave (zero without one).
     pub folder: FolderReport,
+    /// Why the fixture folder of the settings is not in use: it could not be
+    /// read at start (missing drive, removed folder). Reading it again clears it.
+    pub folder_error: Option<String>,
     /// Whether the settings are saved for the next start.
     pub persistent: bool,
     /// The version of the engine, shown in the Settings screen.
@@ -43,6 +46,9 @@ pub enum SettingsError {
 pub struct SettingsStore {
     path: Option<PathBuf>,
     current: RwLock<AppSettings>,
+    /// Held through a whole change (read the folder, save, apply), so two
+    /// changes at once cannot leave the library and the file disagreeing.
+    change: Mutex<()>,
 }
 
 impl SettingsStore {
@@ -71,6 +77,7 @@ impl SettingsStore {
         Self {
             path: Some(path.to_owned()),
             current: RwLock::new(current),
+            change: Mutex::default(),
         }
     }
 
@@ -79,6 +86,13 @@ impl SettingsStore {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Taken for the whole of a change; see the field.
+    pub fn change_lock(&self) -> MutexGuard<'_, ()> {
+        self.change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn persistent(&self) -> bool {

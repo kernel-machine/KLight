@@ -1,6 +1,6 @@
 // The HTTP calls of the Settings screen (SPEC §12.1). The settings belong to
 // the application, not to a show: they are the same whichever show is open.
-import type { SettingsView } from './protocol';
+import type { FolderReport, SettingsView } from './protocol';
 
 async function failure(r: Response): Promise<Error> {
   const text = (await r.text().catch(() => '')).trim();
@@ -28,8 +28,15 @@ export async function saveFixtureFolder(folder: string | null): Promise<Settings
   return r.json();
 }
 
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 /** The sentence that says what reading the folder gave. */
-export function folderSummary(found: number, rejected: number): string {
-  const fixtures = `${found} ${found === 1 ? 'fixture' : 'fixtures'} found`;
-  return rejected ? `${fixtures}, ${rejected} ${rejected === 1 ? 'file' : 'files'} skipped (not valid .qxf)` : fixtures;
+export function folderSummary(report: FolderReport): string {
+  const parts = [`${count(report.found, 'fixture', 'fixtures')} found`];
+  if (report.rejected) parts.push(`${count(report.rejected, 'file', 'files')} skipped (not valid .qxf)`);
+  if (report.duplicates) parts.push(`${count(report.duplicates, 'duplicate', 'duplicates')} ignored`);
+  if (report.skipped_folders) parts.push(`${count(report.skipped_folders, 'subfolder', 'subfolders')} not read`);
+  return parts.join(', ');
 }

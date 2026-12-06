@@ -253,8 +253,13 @@ layout (§7.8), project settings. It has a `schema_version` field.
   own `.qxf` files (subfolders included), chosen in the Settings screen. Its
   definitions are merged into the library as the source `folder`. Changing
   the setting reads the folder at once and replaces what the previous one
-  gave; a path that is not a folder is refused and nothing changes. Files
-  that fail to parse are skipped and counted.
+  gave; a path that is not a readable folder is refused and nothing changes.
+  A relative path is saved absolute. Files that fail to parse are skipped and
+  counted; when two files define the same manufacturer/model, the first in
+  path order is used and the other is counted as a duplicate; subfolders
+  deeper than 8 levels are not read and are counted. At start the folder is
+  read with the shipped library (in the same loading progress); if it cannot
+  be read it is not used and the Settings screen says why.
 - **Sources and precedence** for the same manufacturer/model key:
   **user > folder > builtin (`fixtures/`) > qlcplus** (an Open Fixture Library
   source, if added, goes between builtin and qlcplus). The patch dialog shows the
@@ -1523,12 +1528,14 @@ same press and release.
   the defaults, a field it does not know is ignored).
 - `GET /api/settings` (every client) and `PUT /api/settings` (only the local
   full-permission client, like show management: the paths are of this
-  machine). A change is applied before the answer, which says what it gave.
+  machine). A change is applied before the answer, which says what it gave:
+  the new values are checked (a folder is read), then saved, then applied, so
+  a failed save changes nothing; changes are made one at a time.
 - Screen **Settings** (top bar, after Devices). Today: the user fixture folder
   (§7.3), none by default, chosen with the operating system's folder dialog in
   the desktop app (a typed path elsewhere); a popup says the folder is being
   read, and the result (fixtures found, files skipped) stays under the
-  setting.
+  setting. **Reload** reads the same folder again (after adding files).
 
 ---
 
