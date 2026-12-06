@@ -60,14 +60,13 @@
     if (await askConfirm(msg, { title: 'Delete universe', okLabel: 'Delete' })) await run({ type: 'remove_universe', id });
   }
 
-  /** Unpatches every ticked fixture after one confirmation (each is its own undo step). */
+  /** Unpatches every ticked fixture after one confirmation, in one undo step. */
   async function removeSelected() {
     const ids = show.fixtures.filter((f) => selected.has(f.id)).map((f) => f.id);
     if (!ids.length) return;
     const n = ids.length;
     const msg = `Remove ${n} fixture${n === 1 ? '' : 's'}? (Undo is available)`;
-    if (!(await askConfirm(msg, { title: 'Remove fixtures', okLabel: 'Remove' }))) return;
-    for (const id of ids) if (!(await run({ type: 'unpatch_fixture', id }))) break;
+    if (await askConfirm(msg, { title: 'Remove fixtures', okLabel: 'Remove' })) await run({ type: 'unpatch_fixtures', ids });
   }
 
   async function rename(id: number, current: string) {

@@ -1201,6 +1201,7 @@ impl Engine {
                 cmd,
                 Command::PatchFixture { .. }
                     | Command::UnpatchFixture { .. }
+                    | Command::UnpatchFixtures { .. }
                     | Command::ImportDefinition { .. }
             );
             let r = if plain {
@@ -1533,24 +1534,8 @@ impl Engine {
                 warnings.extend(renamed);
                 Ok(warnings)
             }),
-            Command::UnpatchFixture { id } => self.edit(|s| {
-                if s.fixture(id).is_none() {
-                    return Err(CommandError::not_found(id));
-                }
-                s.fixtures.retain(|f| f.id != id);
-                leave_scenes(s, |t| *t == Target::Fixture { id });
-                unbind(&mut s.virtual_console.widgets, &|b| {
-                    matches!(*b, ChannelBinding::FixtureChannel { fixture, .. } if fixture == id)
-                });
-                for g in &mut s.groups {
-                    g.members.retain(|m| m.fixture != id);
-                }
-                for p in &mut s.palettes {
-                    p.per_fixture.retain(|e| e.fixture != id);
-                }
-                s.stage.unplace(&[id]);
-                Ok(Vec::new())
-            }),
+            Command::UnpatchFixture { id } => self.edit(|s| unpatch(s, &[id])),
+            Command::UnpatchFixtures { ids } => self.edit(|s| unpatch(s, &ids)),
             Command::SetGroup { group } => self.edit(|s| {
                 let mut warnings = Vec::new();
                 for m in &group.members {
@@ -3621,6 +3606,35 @@ fn check_palette(p: &Palette) -> Result<(), CommandError> {
 }
 
 /// The functions picked together for one command: at least one, all in the show.
+/// Unpatches `ids` and drops every reference to them (scene values, fader
+/// bindings, group members, palette entries, stage places). Nothing changes
+/// if one of them is not patched.
+fn unpatch(s: &mut Show, ids: &[FixtureId]) -> EditResult {
+    if ids.is_empty() {
+        return Err(CommandError::invalid("no fixture picked"));
+    }
+    if let Some(id) = ids.iter().find(|id| s.fixture(**id).is_none()) {
+        return Err(CommandError::not_found(*id));
+    }
+    s.fixtures.retain(|f| !ids.contains(&f.id));
+    leave_scenes(
+        s,
+        |t| matches!(*t, Target::Fixture { id } if ids.contains(&id)),
+    );
+    unbind(
+        &mut s.virtual_console.widgets,
+        &|b| matches!(*b, ChannelBinding::FixtureChannel { fixture, .. } if ids.contains(&fixture)),
+    );
+    for g in &mut s.groups {
+        g.members.retain(|m| !ids.contains(&m.fixture));
+    }
+    for p in &mut s.palettes {
+        p.per_fixture.retain(|e| !ids.contains(&e.fixture));
+    }
+    s.stage.unplace(ids);
+    Ok(Vec::new())
+}
+
 fn check_functions(show: &Show, ids: &[FunctionId]) -> Result<(), CommandError> {
     if ids.is_empty() {
         return Err(CommandError::invalid("no function picked"));

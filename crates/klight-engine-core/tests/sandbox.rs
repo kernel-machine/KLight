@@ -1337,6 +1337,15 @@ fn a_fixture_is_unpatched_or_moved_only_while_nothing_on_the_live_is_related_to_
         &e,
         Command::UnpatchFixture { id: DIM1 }
     )));
+    // Ticked together with a free one, it still blocks them all.
+    assert!(read_only(&user_err(
+        &mut sb,
+        &e,
+        Command::UnpatchFixtures {
+            ids: vec![SPOT1, DIM1]
+        }
+    )));
+    assert!(sb.engine().show().fixture(SPOT1).is_some());
     let mut moved = patched(&e, DIM1);
     moved.address = 400;
     assert!(read_only(&user_err(

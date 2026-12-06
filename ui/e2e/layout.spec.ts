@@ -76,4 +76,7 @@ test('fixtures: the ticked ones are removed together after a confirmation', asyn
   await dialog.locator('footer button.primary').click();
   await expect(mine).toHaveCount(total - 3);
   await expect(page.getByText('0 selected')).toBeVisible();
+  // One undo step brings all three back.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(mine).toHaveCount(total);
 });

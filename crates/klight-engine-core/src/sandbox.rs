@@ -381,6 +381,12 @@ pub fn fixture_blockers(
                     out.insert(why);
                 }
             }
+            Command::UnpatchFixtures { ids } => {
+                out.extend(
+                    ids.iter()
+                        .filter_map(|id| fixture_in_use(live_show, live, &frozen, *id)),
+                );
+            }
             Command::ImportDefinition { definition } => {
                 if let Some(why) = definition_in_use(live_show, live, &frozen, definition) {
                     out.insert(why);
@@ -442,6 +448,16 @@ pub fn check_user_command(
             Some(why) => Err(read_only(why)),
             None => Ok(()),
         },
+        Command::UnpatchFixtures { ids } => {
+            let frozen = frozen();
+            match ids
+                .iter()
+                .find_map(|id| fixture_in_use(live_show, live, &frozen, *id))
+            {
+                Some(why) => Err(read_only(why)),
+                None => Ok(()),
+            }
+        }
         Command::ImportDefinition { definition } => {
             match definition_in_use(live_show, live, &frozen(), definition) {
                 Some(why) => Err(read_only(why)),
