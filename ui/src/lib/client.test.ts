@@ -22,6 +22,7 @@ class FakeSocket implements SocketLike {
 function setup() {
   const sockets: FakeSocket[] = [];
   const scheduled: Array<() => void> = [];
+  const delays: number[] = [];
   const c = new EngineClient(
     'ws://x/ws',
     () => {
@@ -30,13 +31,16 @@ function setup() {
       return s;
     },
     'tok',
-    (f) => scheduled.push(f),
+    (f, ms) => {
+      scheduled.push(f);
+      delays.push(ms);
+    },
   );
   c.connect();
   const s = sockets[0]!;
   s.onopen?.({});
   s.push({ type: 'welcome', client: 1, permission: 'full', protocol: 1, server: 'test' });
-  return { c, s, sockets, scheduled };
+  return { c, s, sockets, scheduled, delays };
 }
 
 describe('EngineClient', () => {
@@ -305,5 +309,16 @@ describe('EngineClient answers that never come', () => {
     for (const f of scheduled.splice(0)) f();
     await expect(enter).rejects.toThrow('did not answer');
     await expect(probe).rejects.toThrow('did not answer');
+  });
+
+  it('gives a sandbox request longer than the engine takes at worst to answer it', () => {
+    // A commit is answered within the flush of the sandbox and the commit
+    // timeout of the engine (14 s): given up before, it was made all the same
+    // and the operator, told it may not have been, tried it again.
+    const { c, delays } = setup();
+    delays.length = 0;
+    void c.sandboxCommit().catch(() => {});
+    expect(delays).toHaveLength(1);
+    expect(delays[0]).toBeGreaterThanOrEqual(2 * 14_000);
   });
 });

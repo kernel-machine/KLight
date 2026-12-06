@@ -105,12 +105,19 @@ export class LearnCancelled extends Error {
 }
 
 /**
- * How long a command or request waits for its answer. The engine answers each
- * one (a sandbox commit within a few seconds); one that never comes (lost when
- * a sandbox closed, or by a fault) must not hang the caller, nor the edits an
- * editor queued after it.
+ * How long a command waits for its answer. The engine answers each one; one
+ * that never comes (lost when a sandbox closed, or by a fault) must not hang
+ * the caller, nor the edits an editor queued after it.
  */
 export const COMMAND_TIMEOUT_MS = 15_000;
+
+/**
+ * How long a sandbox request waits. A commit waits for the sandbox to hand
+ * over its edits and then for the live (up to 14 s in the engine), and opening
+ * one waits for a copy of the live: well past that, so that a slow answer is
+ * never taken for a lost one.
+ */
+export const SANDBOX_REQUEST_TIMEOUT_MS = 30_000;
 
 /** The engine did not answer a command in time. */
 const NO_ANSWER = 'The engine did not answer: the change may not have been made';
@@ -248,14 +255,14 @@ export class EngineClient {
     this.raw({ type: 'profile_probe_end', device });
   }
 
-  /** Waits for the answer to `id`, rejecting it after `COMMAND_TIMEOUT_MS`. */
-  private track(id: number, p: Pending) {
+  /** Waits for the answer to `id`, rejecting it after `timeoutMs`. */
+  private track(id: number, p: Pending, timeoutMs = COMMAND_TIMEOUT_MS) {
     this.pending.set(id, p);
     this.scheduler(() => {
       if (this.pending.get(id) !== p) return; // answered (or the connection dropped)
       this.pending.delete(id);
       p.reject(new CommandFailed({ kind: 'busy' }, NO_ANSWER));
-    }, COMMAND_TIMEOUT_MS);
+    }, timeoutMs);
   }
 
   private raw(m: ClientMessage) {
@@ -440,7 +447,7 @@ export class EngineClient {
         reject(new CommandFailed({ kind: 'busy' }));
         return;
       }
-      this.track(id, { resolve: () => resolve(), reject });
+      this.track(id, { resolve: () => resolve(), reject }, SANDBOX_REQUEST_TIMEOUT_MS);
       this.raw(make(id));
     });
   }
