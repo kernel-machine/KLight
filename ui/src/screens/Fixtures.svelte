@@ -68,7 +68,10 @@
       <FixtureDetails id={focused} onclose={() => (focused = null)} />
     {/if}
     {#if selectedGroup !== null}
-      <GroupEditor {selected} groupId={selectedGroup} onclose={() => (selectedGroup = null)} />
+      <!-- Keyed: the editor's picked head and error belong to one group, not to the next one opened. -->
+      {#key selectedGroup}
+        <GroupEditor {selected} groupId={selectedGroup} onclose={() => (selectedGroup = null)} />
+      {/key}
     {/if}
     <AddFixtures defaultUniverse={focusedUniverse} />
   </div>

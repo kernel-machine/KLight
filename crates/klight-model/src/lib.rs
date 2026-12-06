@@ -8,6 +8,7 @@ pub mod attributes;
 pub mod command;
 pub mod fixture_def;
 pub mod function;
+pub mod group_grid;
 pub mod ids;
 pub mod input_map;
 pub mod inspect;

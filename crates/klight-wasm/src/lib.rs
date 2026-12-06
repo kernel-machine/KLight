@@ -16,15 +16,16 @@ use klight_engine_core::effects::{
 use klight_engine_core::preview::{movement_reach, scene_channels};
 use klight_engine_core::{faders, scene_edit};
 use klight_fixtures::color_sequence;
+use klight_model::group_grid;
 use klight_model::inspect::{self, SceneFixtureChannels, SceneLights};
 use klight_model::vc::{
     fader_from_speed, speed_from_fader, widget_light, Widget, WidgetKind, WidgetLight,
 };
 use klight_model::{
     ActiveFunction, AnimationControl, AreaId, ChannelRef, Color, Command, EffectOverrides,
-    FixtureId, FolderId, FunctionCategory, FunctionId, GroupId, GroupLayout, MatrixEffect,
-    MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TempoStatus, TimeValue, UniverseId,
-    WidgetId,
+    FixtureGroup, FixtureId, FolderId, FunctionCategory, FunctionId, GroupId, GroupLayout,
+    MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TempoStatus, TimeValue,
+    UniverseId, WidgetId,
 };
 use wasm_bindgen::prelude::*;
 
@@ -228,6 +229,18 @@ impl ShowView {
 
     pub fn group_layout_of(&self, group: u32) -> Option<GroupLayout> {
         self.show.group(GroupId(group)).map(|g| g.layout())
+    }
+
+    pub fn arranged_group_of(
+        &self,
+        group: &str,
+        width: u16,
+        height: u16,
+    ) -> Result<String, String> {
+        let group: FixtureGroup = parse(group, "group")?;
+        group_grid::arranged(&self.show, &group, width, height)
+            .map(|g| to_json(&g))
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -539,6 +552,13 @@ impl ShowView {
     pub fn group_layout(&self, group: u32) -> Option<String> {
         self.group_layout_of(group).map(|l| to_json(&l))
     }
+
+    /// JSON `FixtureGroup`: `group` (JSON) with its heads row by row in a
+    /// `width`×`height` grid, in patch order; throws when the grid is too small.
+    pub fn arranged_group(&self, group: &str, width: u16, height: u16) -> Result<String, JsError> {
+        self.arranged_group_of(group, width, height)
+            .map_err(|e| JsError::new(&e))
+    }
 }
 
 // ---------------------------------------------------------------- scene edits
@@ -569,6 +589,27 @@ pub fn set_scene_channel(
     value: Option<u8>,
 ) -> Result<String, JsError> {
     set_scene_channel_json(values, fixture, channel, value).map_err(|e| JsError::new(&e))
+}
+
+fn resized_group_json(group: &str, width: u16, height: u16) -> Result<String, String> {
+    let group: FixtureGroup = parse(group, "group")?;
+    Ok(to_json(&group_grid::resized(&group, width, height)))
+}
+
+/// Why a `width`×`height` grid cannot hold `heads` heads, or undefined if it can.
+#[wasm_bindgen]
+pub fn grid_error(heads: u32, width: u16, height: u16) -> Option<String> {
+    let heads = usize::try_from(heads).unwrap_or(usize::MAX);
+    group_grid::check_grid(heads, width, height)
+        .err()
+        .map(|e| e.to_string())
+}
+
+/// JSON `FixtureGroup`: `group` (JSON) in a `width`×`height` grid, heads
+/// keeping their cell when still inside (rows are added if it is too small).
+#[wasm_bindgen]
+pub fn resized_group(group: &str, width: u16, height: u16) -> Result<String, JsError> {
+    resized_group_json(group, width, height).map_err(|e| JsError::new(&e))
 }
 
 // ---------------------------------------------------------------- matrix
@@ -1365,6 +1406,26 @@ pub fn move_mode_channel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_grid_helpers_cross_the_boundary_as_json() {
+        let view = ShowView::from_json(&serde_json::to_string(&Show::new("t")).unwrap()).unwrap();
+        let group = r#"{"id":1,"name":"g","grid_width":3,"grid_height":1,"members":[
+            {"fixture":1,"head":0,"grid":{"x":0,"y":0}},
+            {"fixture":2,"head":0,"grid":{"x":1,"y":0}},
+            {"fixture":3,"head":0,"grid":{"x":2,"y":0}}]}"#;
+        let err = view.arranged_group_of(group, 1, 2).unwrap_err();
+        assert!(err.contains("1×2"), "{err}");
+        let arranged: FixtureGroup =
+            serde_json::from_str(&view.arranged_group_of(group, 3, 1).unwrap()).unwrap();
+        assert_eq!(arranged.grid_width, 3);
+        let resized: FixtureGroup =
+            serde_json::from_str(&resized_group_json(group, 2, 1).unwrap()).unwrap();
+        assert_eq!((resized.grid_width, resized.grid_height), (2, 2));
+        assert!(view.arranged_group_of("nope", 1, 1).is_err());
+        assert!(grid_error(3, 1, 2).is_some_and(|e| e.contains("1×2")));
+        assert_eq!(grid_error(3, 3, 1), None);
+    }
 
     #[test]
     fn the_stage_view_lists_placed_heads_and_decodes_their_frames() {
