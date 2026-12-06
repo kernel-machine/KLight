@@ -44,7 +44,7 @@ export {
   maxSequenceColors,
   nextFreeAddress,
 } from './core';
-import { colorToHex, folderIdsIn, functionColor as coreFunctionColor, functionIdsIn, headCount, widgetsNeverShownTogether } from './core';
+import { colorToHex, folderIdsIn, functionColor as coreFunctionColor, functionIdsIn, headCount, resizeGrid, widgetsNeverShownTogether } from './core';
 
 export function defKey(d: FixtureDefinition): string {
   return `${d.manufacturer}/${d.model}`;
@@ -430,27 +430,3 @@ export function groupWithFixtures(show: Show, g: FixtureGroup, fixtureIds: numbe
   return resizeGrid({ ...g, members: [...g.members, ...extra] }, g.grid_width, g.grid_height);
 }
 
-/** Resizes the grid, moving members that fall outside into free cells. */
-export function resizeGrid(g: FixtureGroup, width: number, height: number): FixtureGroup {
-  width = Math.max(1, width);
-  height = Math.max(1, height);
-  while (width * height < g.members.length) height += 1;
-  const used = new Set<string>();
-  const members = g.members.map((m) => ({ ...m, grid: m.grid ? { ...m.grid } : null }));
-  for (const m of members) {
-    if (m.grid && m.grid.x < width && m.grid.y < height && !used.has(`${m.grid.x},${m.grid.y}`)) used.add(`${m.grid.x},${m.grid.y}`);
-    else m.grid = null;
-  }
-  for (const m of members) {
-    if (m.grid) continue;
-    for (let i = 0; i < width * height; i++) {
-      const p = { x: i % width, y: Math.floor(i / width) };
-      if (!used.has(`${p.x},${p.y}`)) {
-        used.add(`${p.x},${p.y}`);
-        m.grid = p;
-        break;
-      }
-    }
-  }
-  return { ...g, grid_width: width, grid_height: height, members: sortByGrid(members) };
-}

@@ -96,7 +96,8 @@ describe('misc helpers', () => {
   });
 });
 
-import { moveInGrid, resizeGrid } from './show';
+import { moveInGrid } from './show';
+import { resizeGrid } from './core';
 import { copyName } from './show';
 
 describe('group grid', () => {
