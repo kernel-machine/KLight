@@ -1532,9 +1532,9 @@ same press and release.
   the new values are checked (a folder is read), then saved, then applied, so
   a failed save changes nothing; changes are made one at a time.
 - Screen **Settings** (top bar, after Devices). Today: the user fixture folder
-  (§7.3), none by default, chosen with the operating system's folder dialog in
-  the desktop app (a typed path elsewhere); a popup says the folder is being
-  read, and the result (fixtures found, files skipped) stays under the
+  (§7.3), none by default, chosen only with the operating system's folder
+  dialog in the desktop app, never typed (in a browser it can only be
+  reloaded or cleared); a popup says the folder is being read, and the result (fixtures found, files skipped) stays under the
   setting. **Reload** reads the same folder again (after adding files).
 
 ---

@@ -13,16 +13,12 @@
   let reading = $state<string | null>(null);
   /** What the last folder change gave, shown under the setting. */
   let message = $state('');
-  let typed = $state('');
   const localClient = isLocalClient();
   const native = inDesktop();
 
   $effect(() => {
     loadSettings().then(
-      (v) => {
-        view = v;
-        typed = v.settings.fixture_folder ?? '';
-      },
+      (v) => (view = v),
       (e) => (loadError = e instanceof Error ? e.message : String(e)),
     );
   });
@@ -36,7 +32,6 @@
       // Never faster than the eye: a quick folder would flash the popup.
       const [v] = await Promise.all([saveFixtureFolder(next), new Promise((r) => setTimeout(r, 600))]);
       view = v;
-      typed = v.settings.fixture_folder ?? '';
       message = v.settings.fixture_folder ? folderSummary(v.folder) : 'No folder: only the built-in fixtures.';
       notify(message);
     } catch (e) {
@@ -61,21 +56,9 @@
     <section class="panel">
       <div class="label">Fixture folder</div>
       <div class="row">
-        <input
-          class="path"
-          type="text"
-          readonly={native}
-          placeholder="None"
-          bind:value={typed}
-          disabled={!localClient || reading !== null}
-          title={folder ?? ''}
-          onkeydown={(e) => e.key === 'Enter' && !native && apply(typed.trim() || null)}
-        />
-        {#if native}
-          <button disabled={!localClient || reading !== null} onclick={choose}>Choose…</button>
-        {:else}
-          <button disabled={!localClient || reading !== null || typed.trim() === (folder ?? '')} onclick={() => apply(typed.trim() || null)}>Set</button>
-        {/if}
+        <!-- Never typed: the folder is chosen with the system's folder dialog. -->
+        <input class="path" type="text" readonly placeholder="None" value={folder ?? ''} title={folder ?? ''} disabled={!localClient || reading !== null} />
+        <button disabled={!native || !localClient || reading !== null} title={native ? '' : 'Available in the desktop app'} onclick={choose}>Choose…</button>
         <button disabled={!folder || !localClient || reading !== null} title="Read the folder again (after adding files)" onclick={() => apply(folder)}>Reload</button>
         <button disabled={!folder || !localClient || reading !== null} onclick={() => apply(null)}>Clear</button>
       </div>
