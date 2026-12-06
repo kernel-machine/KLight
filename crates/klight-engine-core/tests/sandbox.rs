@@ -1337,14 +1337,27 @@ fn a_fixture_is_unpatched_or_moved_only_while_nothing_on_the_live_is_related_to_
         &e,
         Command::UnpatchFixture { id: DIM1 }
     )));
-    // Ticked together with a free one, it still blocks them all.
-    assert!(read_only(&user_err(
+    // Ticked together with free ones, it stays with the error it gives
+    // alone, as a warning; the free ones go.
+    let alone = user_err(&mut sb, &e, Command::UnpatchFixture { id: DIM1 }).to_string();
+    assert_eq!(
+        user_err(&mut sb, &e, Command::UnpatchFixtures { ids: vec![DIM1] }).to_string(),
+        alone
+    );
+    let r = user(
         &mut sb,
         &e,
+        7,
         Command::UnpatchFixtures {
-            ids: vec![SPOT1, DIM1]
-        }
-    )));
+            ids: vec![SPOT1, DIM1, SPOT2],
+        },
+    );
+    assert_eq!(r.result.unwrap().warnings, vec![alone]);
+    assert!(sb.engine().show().fixture(SPOT1).is_none());
+    assert!(sb.engine().show().fixture(SPOT2).is_none());
+    assert!(sb.engine().show().fixture(DIM1).is_some());
+    // One undo step brings the free ones back.
+    user_ok(&mut sb, &e, Command::Undo);
     assert!(sb.engine().show().fixture(SPOT1).is_some());
     let mut moved = patched(&e, DIM1);
     moved.address = 400;

@@ -1044,7 +1044,10 @@ mappings as in Design mode, and sees the result only in the visualizers.
   related to it runs on the live: no function active on the live uses it (a
   group it belongs to included), no applied palette button on the live writes
   it, the programmer of the live has no value for it, and no raw channel
-  (Simple Desk or channel fader) is held on the live on its addresses. What the sandbox runs does not count. The commit checks the
+  (Simple Desk or channel fader) is held on the live on its addresses. What the sandbox runs does not count. Of several
+  fixtures unpatched together (`UnpatchFixtures`), the free ones go in one
+  undo step and each one in use stays, reported with the error it gives
+  when unpatched alone. The commit checks the
   same again, and is refused, naming the fixture and what uses it, if the live
   has started using it in the meantime; it is also refused if the live now
   holds raw channels on the addresses of a new fixture. Unpatching unbinds the

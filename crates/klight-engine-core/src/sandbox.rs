@@ -450,12 +450,14 @@ pub fn check_user_command(
         },
         Command::UnpatchFixtures { ids } => {
             let frozen = frozen();
-            match ids
+            let blocked: Vec<String> = ids
                 .iter()
-                .find_map(|id| fixture_in_use(live_show, live, &frozen, *id))
-            {
-                Some(why) => Err(read_only(why)),
-                None => Ok(()),
+                .filter_map(|id| fixture_in_use(live_show, live, &frozen, *id))
+                .collect();
+            if blocked.is_empty() {
+                Ok(())
+            } else {
+                Err(read_only(blocked.join(", ")))
             }
         }
         Command::ImportDefinition { definition } => {
@@ -937,6 +939,26 @@ impl Sandbox {
         }
         let live_show = Arc::clone(&self.live_show);
         let frozen_now = || frozen(&live_show, &active_ids(live));
+        // Several fixtures ticked together: the free ones go, each one the
+        // live uses stays and is reported as if it had been removed alone.
+        let mut env = env;
+        let mut refused = Vec::new();
+        if let Command::UnpatchFixtures { ids } = &env.command {
+            let frozen = frozen_now();
+            let (free, blocked): (Vec<_>, Vec<_>) = ids
+                .iter()
+                .map(|id| (*id, fixture_in_use(&live_show, live, &frozen, *id)))
+                .partition(|(_, why)| why.is_none());
+            if !free.is_empty() {
+                refused = blocked
+                    .into_iter()
+                    .filter_map(|(_, why)| why.map(|w| read_only(w).to_string()))
+                    .collect();
+                env.command = Command::UnpatchFixtures {
+                    ids: free.into_iter().map(|(id, _)| id).collect(),
+                };
+            }
+        }
         if let Err(e) = check_user_command(
             self.engine.show(),
             &live_show,
@@ -971,7 +993,10 @@ impl Sandbox {
         if r.result.is_ok() && command.is_edit() && stepped {
             self.record(&before, command);
         }
-        done(r.result)
+        done(r.result.map(|mut o| {
+            o.warnings.splice(0..0, refused);
+            o
+        }))
     }
 
     /// Detached items (all of them with `None`) take at once the state they
