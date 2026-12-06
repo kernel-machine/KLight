@@ -411,7 +411,8 @@ impl WorkerCtx {
                     let reconnect = st.ever_connected;
                     st.ever_connected = true;
                     st.driver = Some(d);
-                    st.backoff = self.config.backoff_initial;
+                    // The backoff is reset by a frame sent, not by an open:
+                    // a device can open and still fail every send.
                     st.last_version = u64::MAX;
                     self.update(|s| {
                         s.driver = status;
@@ -464,6 +465,7 @@ impl WorkerCtx {
                 Ok(()) => {
                     st.last_version = version;
                     st.last_send = Some(started);
+                    st.backoff = self.config.backoff_initial;
                     let status = driver.status();
                     self.update(|s| {
                         s.frames_sent += 1;
@@ -479,6 +481,11 @@ impl WorkerCtx {
                         s.driver.state = DriverState::Degraded;
                         s.last_error = Some(e.to_string());
                     });
+                    // Not reopened at once: an Art-Net socket with the network
+                    // cable pulled opens fine and fails every send, and would
+                    // spin a core and flood the log.
+                    self.sleep(st.backoff);
+                    st.backoff = (st.backoff * 2).min(self.config.backoff_max);
                     return;
                 }
             }

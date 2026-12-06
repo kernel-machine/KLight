@@ -269,3 +269,19 @@ impl Drop for Rig {
         }
     }
 }
+
+/// A device that opens but cannot send (an Art-Net socket with the network
+/// cable pulled: the bind works, every send fails) is retried with the
+/// backoff, not reopened in a tight loop that spins a core and floods the log.
+#[test]
+fn a_device_that_opens_but_cannot_send_is_retried_with_backoff() {
+    let rig = rig();
+    let u1 = rig.factory.recorder("u1");
+    wait_for("frames", Duration::from_secs(5), || lit(&u1));
+    u1.set_faults(|f| f.fail_next_sends = u32::MAX);
+    let opens = u1.open_count();
+    std::thread::sleep(Duration::from_secs(1));
+    let reopened = u1.open_count() - opens;
+    // With a backoff of at most 40 ms: about 25 in a second.
+    assert!(reopened < 100, "reopened {reopened} times in a second");
+}
