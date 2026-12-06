@@ -250,7 +250,12 @@ fn run(
             .stats
             .work_us
             .store(u32::try_from(work).unwrap_or(u32::MAX), Ordering::Relaxed);
-        shared.stats.ticks.fetch_add(1, Ordering::Release);
+        // Only a tick that did its work counts: the heartbeat follows this
+        // count, and a loop that panics at every tick shows nothing new on
+        // stage, so it must look hung to the supervisor and be restarted.
+        if outcome.is_ok() {
+            shared.stats.ticks.fetch_add(1, Ordering::Release);
+        }
         if let Some(cb) = hooks.on_timing.as_mut() {
             let timing = TickTiming {
                 due_us: next,

@@ -1,5 +1,10 @@
 //! The tick loop reports the timing of every tick to `on_timing`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 
 mod common;
 
@@ -110,4 +115,45 @@ fn without_a_probe_there_is_no_reading() {
     std::thread::sleep(Duration::from_millis(100));
     let _ = tick.stop();
     assert!(seen.lock().unwrap().iter().all(|t| t.probe.is_none()));
+}
+
+/// The heartbeat follows `ticks`: a loop that panics at every tick shows
+/// nothing new on stage and must look hung, so the supervisor restarts the
+/// engine. Before the fix every caught panic still counted as a tick.
+#[test]
+fn a_tick_that_panics_every_time_is_not_counted() {
+    let (_tx, rx) = crossbeam_channel::bounded(16);
+    let (rtx, _rrx) = crossbeam_channel::bounded(16);
+    let hooks = LoopHooks {
+        on_tick: Some(Box::new(|_| panic!("tick"))),
+        ..Default::default()
+    };
+    let engine = Engine::new(test_show(), EngineConfig::default());
+    let shared = engine.shared();
+    let tick = TickLoop::spawn(engine, Arc::new(MonotonicClock::new()), rx, rtx, hooks).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(shared.stats.snapshot().ticks, 0);
+    let _ = tick.stop();
+}
+
+/// One panic is caught and the loop goes on counting.
+#[test]
+fn a_single_panicking_tick_does_not_stop_the_count() {
+    let (_tx, rx) = crossbeam_channel::bounded(16);
+    let (rtx, _rrx) = crossbeam_channel::bounded(16);
+    let mut first = true;
+    let hooks = LoopHooks {
+        on_tick: Some(Box::new(move |_| {
+            if std::mem::take(&mut first) {
+                panic!("once");
+            }
+        })),
+        ..Default::default()
+    };
+    let engine = Engine::new(test_show(), EngineConfig::default());
+    let shared = engine.shared();
+    let tick = TickLoop::spawn(engine, Arc::new(MonotonicClock::new()), rx, rtx, hooks).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(shared.stats.snapshot().ticks >= 4);
+    let _ = tick.stop();
 }
