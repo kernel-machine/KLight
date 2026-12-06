@@ -84,20 +84,41 @@ fn log(msg: &str) {
 /// on to our stdout. Reads to the end whatever happens to our stdout (closed,
 /// not UTF-8), so that the heartbeats keep being counted and the engine never
 /// blocks on a full pipe.
+///
+/// A panic while reading is caught, logged and the reading goes on from where
+/// it was (last line of defence): ended, it would stop the heartbeats from
+/// being counted, and a healthy engine would be restarted over and over.
 fn read_engine_output(out: impl std::io::Read, beats: &Beats) {
-    let mut stdout = std::io::stdout();
+    let mut reader = BufReader::new(out);
     let mut passing_on = true;
-    for line in BufReader::new(out).split(b'\n') {
+    loop {
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            pass_engine_output(&mut reader, beats, &mut passing_on);
+        }));
+        match read {
+            Ok(()) => return,
+            Err(_) => {
+                log("panic while reading the engine output caught; reading on");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
+/// [`read_engine_output`] up to the end of the output.
+fn pass_engine_output(reader: &mut impl BufRead, beats: &Beats, passing_on: &mut bool) {
+    let mut stdout = std::io::stdout();
+    for line in reader.split(b'\n') {
         let Ok(line) = line else { break };
         if line.starts_with(b"HEARTBEAT") {
             beats.beat();
-        } else if passing_on {
+        } else if *passing_on {
             let written = stdout
                 .write_all(&line)
                 .and_then(|()| stdout.write_all(b"\n"))
                 .and_then(|()| stdout.flush());
             if let Err(e) = written {
-                passing_on = false;
+                *passing_on = false;
                 log(&format!("cannot pass the engine output on any more: {e}"));
             }
         }
@@ -285,6 +306,39 @@ mod tests {
             startup_grace: Duration::from_secs(60),
             engine_args: Vec::new(),
         }
+    }
+
+    /// The output of an engine that makes the reader panic once, then beats.
+    struct PanicsOnce {
+        panicked: bool,
+        rest: std::io::Cursor<&'static [u8]>,
+    }
+
+    impl std::io::Read for PanicsOnce {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.panicked {
+                self.panicked = true;
+                panic!("a fault in the reader");
+            }
+            self.rest.read(buf)
+        }
+    }
+
+    /// A panic in the reader of the engine output must not end it: the
+    /// heartbeats would stop being counted and a healthy engine be restarted
+    /// over and over.
+    #[test]
+    fn the_engine_output_is_still_read_after_a_panic() {
+        let beats = Beats::new();
+        let out = PanicsOnce {
+            panicked: false,
+            rest: std::io::Cursor::new(b"HEARTBEAT\n"),
+        };
+        read_engine_output(out, &beats);
+        assert!(
+            beats.since_last().is_some(),
+            "the beat after the panic was lost"
+        );
     }
 
     #[test]
