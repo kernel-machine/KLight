@@ -162,30 +162,13 @@ you through the screens.
 
 KLight is young. Before you use it, know what it does not do yet:
 
-- **Not proven in real shows.** It is tested automatically, but it has not run
-  a real event yet: don't rely on it for one that matters. The show file
-  format may still change between versions.
 - **DMX outputs**: only the Enttec DMX USB Pro, DMX USB Pro Mk2 and Open DMX
   interfaces, and Art-Net. Other USB interfaces and sACN are not supported, and
   KLight cannot receive DMX.
 - **Fixtures**: definitions come from the QLC+ library (`.qxf`) or from the
   built-in editor. QLC+ workspaces (`.qxw`) cannot be imported, so a show made
   in QLC+ must be built again.
-- **MIDI controllers**: LED feedback was tested only on the Akai APC mini mk2.
-  Many QLC+ controller profiles have no LED data, so those controllers get no
-  lights, and faders and knobs are not sent back (no motor faders). The
-  Novation Launchpads must be put in *Programmer mode* by hand.
-- **Music**: the tempo comes from tap, MIDI clock, Ableton Link or OS2L
-  (VirtualDJ). There is no audio analysis, no automatic sync to the music and
-  no timeline with an audio track.
-- **Cue lists** store every value in every cue: tracking cue lists are not
-  there yet.
-- **Tablets and phones**: not supported yet. They need an interface of their
-  own, which will come in a later version.
-- **Stage view**: it shows the output; it is not a venue designer (no truss,
-  haze, shadows or gobo projection).
-- **No backup machine**: a second computer cannot take over if the first one
-  fails.
+- **MIDI controllers**: LED feedback was tested only on the Akai APC mini mk2. Others controller should work, but there are not tested.
 - **Installers**: not signed; macOS only on Apple Silicon (no Intel Macs);
   Linux only as a `.deb` package.
 - The interface is in English only.
