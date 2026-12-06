@@ -16,11 +16,11 @@ use klight_engine_core::effects::{
 use klight_engine_core::preview::{movement_reach, scene_channels};
 use klight_engine_core::{faders, scene_edit};
 use klight_fixtures::color_sequence;
-use klight_model::group_grid;
 use klight_model::inspect::{self, SceneFixtureChannels, SceneLights};
 use klight_model::vc::{
     fader_from_speed, speed_from_fader, widget_light, Widget, WidgetKind, WidgetLight,
 };
+use klight_model::{group_grid, readdress};
 use klight_model::{
     ActiveFunction, AnimationControl, AreaId, ChannelRef, Color, Command, EffectOverrides,
     FixtureGroup, FixtureId, FolderId, FunctionCategory, FunctionId, GroupId, GroupLayout,
@@ -240,6 +240,12 @@ impl ShowView {
         let group: FixtureGroup = parse(group, "group")?;
         group_grid::arranged(&self.show, &group, width, height)
             .map(|g| to_json(&g))
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn readdress_plan_of(&self, fixture: u32, address: i32) -> Result<String, String> {
+        readdress::plan(&self.show, FixtureId(fixture), address)
+            .map(|m| to_json(&m))
             .map_err(|e| e.to_string())
     }
 }
@@ -557,6 +563,14 @@ impl ShowView {
     /// `width`×`height` grid, in patch order; throws when the grid is too small.
     pub fn arranged_group(&self, group: &str, width: u16, height: u16) -> Result<String, JsError> {
         self.arranged_group_of(group, width, height)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// JSON `AddressMove[]`: what dropping a fixture with its first channel
+    /// at `address` does in the patch grid (a move, or a swap with the one
+    /// fixture it lands on; empty at its own address), or why it cannot.
+    pub fn readdress_plan(&self, fixture: u32, address: i32) -> Result<String, JsError> {
+        self.readdress_plan_of(fixture, address)
             .map_err(|e| JsError::new(&e))
     }
 }

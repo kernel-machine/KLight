@@ -1337,6 +1337,15 @@ fn a_fixture_is_unpatched_or_moved_only_while_nothing_on_the_live_is_related_to_
         &e,
         Command::UnpatchFixture { id: DIM1 }
     )));
+    // The patch grid follows the same rule: a fixture the live uses stays
+    // where it is, a free one moves.
+    let to = |fixture, address| Command::ReaddressFixtures {
+        moves: vec![klight_model::readdress::AddressMove { fixture, address }],
+    };
+    assert!(read_only(&user_err(&mut sb, &e, to(DIM1, 400))));
+    user_ok(&mut sb, &e, to(RGBW, 400));
+    assert_eq!(sb.engine().show().fixture(RGBW).unwrap().address, 400);
+    user_ok(&mut sb, &e, Command::Undo);
     // Ticked together with free ones, it stays with the error it gives
     // alone, as a warning; the free ones go.
     let alone = user_err(&mut sb, &e, Command::UnpatchFixture { id: DIM1 }).to_string();
@@ -1391,6 +1400,19 @@ fn a_fixture_is_unpatched_or_moved_only_while_nothing_on_the_live_is_related_to_
             force: false
         }
     )));
+    // Moved on the patch grid, a fixture takes the footprint the sandbox gave
+    // it: as a 12-channel bar, RGBW at 290 reaches the held channel 300.
+    let bigger = as_bar(&e, RGBW);
+    user_ok(
+        &mut sb,
+        &e,
+        Command::PatchFixture {
+            fixture: bigger,
+            force: false,
+        },
+    );
+    assert!(read_only(&user_err(&mut sb, &e, to(RGBW, 290))));
+    user_ok(&mut sb, &e, Command::Undo);
     // Nothing on the live is related to these.
     let mut rgbw = patched(&e, RGBW);
     rgbw.address = 200;
@@ -1406,6 +1428,55 @@ fn a_fixture_is_unpatched_or_moved_only_while_nothing_on_the_live_is_related_to_
     commit(&mut e, &sb).unwrap();
     assert_eq!(e.show().fixture(RGBW).unwrap().address, 200);
     assert!(e.show().fixture(SPOT1).is_none());
+}
+
+/// `id` re-patched as a 12-channel Pixel Bar, where it is.
+fn as_bar(e: &Engine, id: FixtureId) -> PatchedFixture {
+    let mut f = patched(e, id);
+    f.definition = patched(e, BAR).definition;
+    f.mode = "12 Channel".into();
+    f
+}
+
+#[test]
+fn a_fixture_moved_on_the_patch_grid_is_checked_where_it_lands_at_the_commit() {
+    let mut e = live();
+    let mut sb = Sandbox::open(&e, 0);
+    user_ok(
+        &mut sb,
+        &e,
+        Command::PatchFixture {
+            fixture: as_bar(&e, RGBW),
+            force: false,
+        },
+    );
+    user_ok(
+        &mut sb,
+        &e,
+        Command::ReaddressFixtures {
+            moves: vec![klight_model::readdress::AddressMove {
+                fixture: RGBW,
+                address: 290,
+            }],
+        },
+    );
+    // Since then the live holds channel 300, which the bar at 290 reaches.
+    live_apply(
+        &mut e,
+        &mut sb,
+        0,
+        Command::SetChannel {
+            universe: U1,
+            address: 300,
+            value: Some(10),
+        },
+    );
+    let err = commit(&mut e, &sb).unwrap_err();
+    assert!(
+        matches!(&err, CommandError::SandboxBlocked { functions } if functions.iter().any(|f| f.contains("1.300"))),
+        "{err:?}"
+    );
+    assert_eq!(e.show().fixture(RGBW).unwrap().address, 20);
 }
 
 #[test]

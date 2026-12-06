@@ -137,6 +137,13 @@ pub enum Command {
     UnpatchFixture {
         id: FixtureId,
     },
+    /// Moves fixtures to other addresses of their universe (the patch grid:
+    /// a drop moves one, or swaps two, see `readdress::plan`). One undo step;
+    /// refused, with the reason, if a moved fixture would leave its universe
+    /// or overlap another one.
+    ReaddressFixtures {
+        moves: Vec<crate::readdress::AddressMove>,
+    },
     /// Unpatches several fixtures at once (ticked together in the Fixtures
     /// tree): one undo step; nothing is unpatched if one of them does not exist.
     /// In a sandbox the ones the live uses stay, each reported (as a warning)
@@ -532,6 +539,7 @@ impl Command {
                 | Command::ImportDefinition { .. }
                 | Command::PatchFixture { .. }
                 | Command::UnpatchFixture { .. }
+                | Command::ReaddressFixtures { .. }
                 | Command::UnpatchFixtures { .. }
                 | Command::SetGroup { .. }
                 | Command::RemoveGroup { .. }

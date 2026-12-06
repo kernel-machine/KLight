@@ -1201,6 +1201,7 @@ impl Engine {
                 cmd,
                 Command::PatchFixture { .. }
                     | Command::UnpatchFixture { .. }
+                    | Command::ReaddressFixtures { .. }
                     | Command::UnpatchFixtures { .. }
                     | Command::ImportDefinition { .. }
             );
@@ -1536,6 +1537,16 @@ impl Engine {
             }),
             Command::UnpatchFixture { id } => self.edit(|s| unpatch(s, &[id])),
             Command::UnpatchFixtures { ids } => self.edit(|s| unpatch(s, &ids)),
+            Command::ReaddressFixtures { moves } => self.edit(|s| {
+                klight_model::readdress::check(s, &moves)
+                    .map_err(|e| CommandError::invalid(e.to_string()))?;
+                for m in &moves {
+                    if let Some(f) = s.fixtures.iter_mut().find(|f| f.id == m.fixture) {
+                        f.address = m.address;
+                    }
+                }
+                Ok(Vec::new())
+            }),
             Command::SetGroup { group } => self.edit(|s| {
                 let mut warnings = Vec::new();
                 for m in &group.members {

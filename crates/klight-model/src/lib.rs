@@ -15,6 +15,7 @@ pub mod inspect;
 pub mod overrides;
 pub mod palette;
 pub mod patch;
+pub mod readdress;
 pub mod runtime;
 pub mod sandbox;
 pub mod show;
