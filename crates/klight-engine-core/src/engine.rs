@@ -27,8 +27,8 @@ use klight_model::{
 use klight_model::{EffectOverride, EffectOverrides};
 
 use crate::compile::{
-    CompiledFunction, CompiledMatrix, CompiledMovement, CompiledShow, LogicalChannel, Merge, Role,
-    StepContent, NO_ADDR, NO_CHANNEL,
+    CompiledFunction, CompiledMatrix, CompiledMovement, CompiledScene, CompiledShow,
+    LogicalChannel, Merge, Role, StepContent, NO_ADDR, NO_CHANNEL,
 };
 use crate::console_edit::{
     add_widgets, apply_arrange, apply_move, check_console, check_parent_page, duplicate_widgets,
@@ -2276,8 +2276,50 @@ impl Engine {
             p.start(pool, &ctx);
         }
         // Instances of the old stopping copy keep fading under the new one.
+        let scene = match &p.kind {
+            PlaybackKind::Scene(s) => Some((Arc::clone(s), p.level)),
+            _ => None,
+        };
         self.rt.playbacks.push(p);
+        if let Some((scene, level)) = scene {
+            self.stop_covered_scenes(&scene, level);
+        }
         Ok(())
+    }
+
+    /// Stops the running scenes that `new`, just started, covers entirely: it
+    /// writes every channel they write and wins on it (SPEC §8.3), so they
+    /// would be listed as running with nothing left to show. They fade out
+    /// under it, with their own times.
+    fn stop_covered_scenes(&mut self, new: &CompiledScene, level: u16) {
+        let channels = &self.compiled.channels;
+        let newest = self.rt.playbacks.len().saturating_sub(1);
+        let covered: Vec<usize> = self
+            .rt
+            .playbacks
+            .iter()
+            .enumerate()
+            .take(newest)
+            .filter(|(_, p)| !p.stopping)
+            .filter(|(_, p)| match &p.kind {
+                PlaybackKind::Scene(old) => scene_covers(channels, new, level, old, p.level),
+                _ => false,
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if covered.is_empty() {
+            return;
+        }
+        let (ctx, playbacks, _) = self.ctx_parts();
+        let mut done = Vec::new();
+        for i in covered {
+            if playbacks.get_mut(i).is_some_and(|p| p.stop(&ctx)) {
+                done.push(i);
+            }
+        }
+        for i in done.into_iter().rev() {
+            playbacks.remove(i);
+        }
     }
 
     pub fn stop_function(&mut self, id: FunctionId) -> Result<(), CommandError> {
@@ -3466,6 +3508,33 @@ impl Engine {
 }
 
 /// A button that applies a palette to its group.
+/// Whether `new` (at `new_level`), started after `old`, leaves nothing of
+/// `old` (at `old_level`) in the output: every channel `old` writes is also
+/// written by `new`, and on an HTP channel `new` is not lower. A scene that
+/// writes nothing is never covered.
+fn scene_covers(
+    channels: &[LogicalChannel],
+    new: &CompiledScene,
+    new_level: u16,
+    old: &CompiledScene,
+    old_level: u16,
+) -> bool {
+    !old.entries.is_empty()
+        && old.entries.iter().all(|e| {
+            let Some(lc) = channels.get(e.channel as usize) else {
+                return false;
+            };
+            let mut writes = new.entries.iter().filter(|n| n.channel == e.channel);
+            match lc.merge {
+                Merge::Ltp => writes.next().is_some(),
+                Merge::Htp => writes
+                    .map(|n| scale(n.value, new_level))
+                    .max()
+                    .is_some_and(|v| v >= scale(e.value, old_level)),
+            }
+        })
+}
+
 fn is_palette_button(w: &Widget) -> bool {
     matches!(
         w.kind,

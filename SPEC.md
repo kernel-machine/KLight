@@ -899,6 +899,14 @@ value to what the layers below give (a 16-bit channel as one value).
 
 ### 8.3 Merge
 - Intensity: **HTP**. Other attributes: **LTP** with per-layer priority.
+- A scene started after others stops those it **covers entirely**: it writes
+  every channel they write and wins on each (LTP: it is the last; HTP: its
+  value is not lower), so they would show as running with nothing left in the
+  output. They fade out under it with their own times, and the buttons, rows
+  and controller LEDs of them go off. Stopping the new one does not bring them
+  back. A scene that leaves a channel of the older one free, or is lower on an
+  HTP channel, stops nothing. Only scenes started on their own are compared,
+  not chasers, cue lists, collections or effects.
 - Exception: among the scenes of one collection **every channel is HTP**, the
   highest value wins (pan, tilt and wheels included). The result then merges
   with the other functions by the rules above.
