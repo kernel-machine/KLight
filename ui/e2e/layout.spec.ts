@@ -52,3 +52,28 @@ test('Virtual Console widget inspector stays inside the frame and scrolls alone'
   await expect.poll(() => props.evaluate((el) => el.scrollTop > 0)).toBe(true);
   await expect(page.locator('main')).toHaveJSProperty('scrollTop', 0);
 });
+
+test('fixtures: the ticked ones are removed together after a confirmation', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  const remove = page.getByRole('button', { name: 'Remove selected' });
+  await expect(remove).toBeDisabled();
+  // Three new fixtures, in no group, so their rows exist once whatever the earlier tests left.
+  await page.getByLabel('Manufacturer').selectOption('Generic');
+  await page.getByLabel('Model').selectOption('Generic/RGBW Dimmer Par');
+  await page.getByLabel('Count').fill('3');
+  await page.getByRole('button', { name: 'Patch', exact: true }).click();
+  const rows = page.locator('li:not(.ingroup):not(.ghead)');
+  const mine = rows.filter({ has: page.getByLabel(/^Select RGBW Dimmer Par/) });
+  await expect(mine.nth(2)).toBeVisible();
+  const total = await mine.count();
+  for (let i = total - 3; i < total; i++) await mine.nth(i).getByRole('checkbox').check();
+  await expect(page.getByText('3 selected')).toBeVisible();
+  await remove.click();
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog).toContainText('Remove 3 fixtures?');
+  await dialog.locator('footer button.primary').click();
+  await expect(mine).toHaveCount(total - 3);
+  await expect(page.getByText('0 selected')).toBeVisible();
+});
