@@ -336,3 +336,19 @@ async fn only_the_local_full_permission_client_may_save_or_delete() {
     assert_eq!(status, 200);
     assert_eq!(lib.get("Acme/Par").unwrap().1, LibrarySource::Builtin);
 }
+
+/// The loading screen of the desktop app shows how far the library is read.
+#[test]
+fn loading_reports_its_progress_up_to_the_total() {
+    let d = dirs();
+    let mut seen = Vec::new();
+    let lib = LiveLibrary::load_with_progress(
+        std::slice::from_ref(&d.fixtures),
+        Some(d.user.clone()),
+        |done, total| seen.push((done, total)),
+    );
+    assert_eq!(lib.entries().len(), 2);
+    assert_eq!(seen.first(), Some(&(0, 3)), "{seen:?}");
+    assert_eq!(seen.last(), Some(&(3, 3)), "{seen:?}");
+    assert!(seen.windows(2).all(|w| w[0].0 < w[1].0), "{seen:?}");
+}

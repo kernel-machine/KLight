@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 mod engine_args;
+mod progress;
 mod show_file;
 mod startup_log;
 use engine_args::engine_args;
@@ -95,6 +96,42 @@ fn supervisor_messages(app: tauri::AppHandle, child: &mut Child) {
     }
 }
 
+/// Shows the engine's startup progress (the fixture library being read) on
+/// the loading screen. Reads everything the supervisor prints, so the pipe
+/// never fills up and blocks it.
+fn engine_progress(app: tauri::AppHandle, child: &mut Child) {
+    let Some(stdout) = child.stdout.take() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("klight-engine-progress".into())
+        .spawn(move || {
+            use std::io::BufRead;
+            let mut logged_start = false;
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                let Some(p) = progress::parse(&line) else {
+                    continue;
+                };
+                if let Some(log) = app.try_state::<StartupLog>() {
+                    if !logged_start {
+                        logged_start = true;
+                        log.line(&format!("engine: reading {} fixture files", p.total));
+                    }
+                    if p.done == p.total {
+                        log.line("engine: fixture library read");
+                    }
+                }
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.eval(progress::script(p));
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("cannot read the engine's progress: {e}");
+    }
+}
+
 fn sidecar(name: &str) -> PathBuf {
     let exe = if cfg!(windows) {
         format!("{name}.exe")
@@ -126,6 +163,8 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
         .arg(sidecar("klight-engine"))
         .args(engine_args(&resources, &data, &show, &logs))
         .stdin(Stdio::null())
+        // The engine's startup progress, for the loading screen (`engine_progress`).
+        .stdout(Stdio::piped())
         // Read into the startup log (`supervisor_messages`): the app has no
         // console where they would show.
         .stderr(Stdio::piped());
@@ -292,6 +331,7 @@ fn main() {
             }
             let mut child = start_supervisor(app.handle())?;
             supervisor_messages(app.handle().clone(), &mut child);
+            engine_progress(app.handle().clone(), &mut child);
             if let Some(log) = app.try_state::<StartupLog>() {
                 log.line(&format!("supervisor started (pid {})", child.id()));
             }
