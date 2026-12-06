@@ -330,7 +330,10 @@ struct WorkerState {
     backoff: Duration,
     last_version: u64,
     last_send: Option<Instant>,
+    /// A frame was sent: the device is connected.
     ever_connected: bool,
+    /// A frame was sent since the driver was last opened.
+    sent_since_open: bool,
     /// The assignment cannot work (see [`DriverError::is_permanent`]): the
     /// worker waits to be replaced instead of retrying.
     given_up: bool,
@@ -363,6 +366,7 @@ impl WorkerCtx {
             last_version: u64::MAX,
             last_send: None,
             ever_connected: false,
+            sent_since_open: false,
             given_up: false,
             frame: [0; 512],
         };
@@ -407,19 +411,15 @@ impl WorkerCtx {
             match opened {
                 Ok(d) => {
                     let status = d.status();
-                    tracing::info!(universe = self.universe.0, port = ?status.port, "output connected");
-                    let reconnect = st.ever_connected;
-                    st.ever_connected = true;
                     st.driver = Some(d);
-                    // The backoff is reset by a frame sent, not by an open:
+                    // Connected (the backoff reset, the status Ok, a
+                    // reconnection counted) by a frame sent, not by an open:
                     // a device can open and still fail every send.
+                    st.sent_since_open = false;
                     st.last_version = u64::MAX;
                     self.update(|s| {
                         s.driver = status;
-                        s.driver.state = DriverState::Ok;
-                        if reconnect {
-                            s.reconnects += 1;
-                        }
+                        s.driver.state = DriverState::Connecting;
                     });
                 }
                 Err(e) if e.is_permanent() => {
@@ -467,9 +467,22 @@ impl WorkerCtx {
                     st.last_send = Some(started);
                     st.backoff = self.config.backoff_initial;
                     let status = driver.status();
+                    let connected = !st.sent_since_open;
+                    let reconnect = connected && st.ever_connected;
+                    if connected {
+                        tracing::info!(universe = self.universe.0, port = ?status.port, "output connected");
+                        st.sent_since_open = true;
+                        st.ever_connected = true;
+                    }
                     self.update(|s| {
                         s.frames_sent += 1;
                         s.driver = status;
+                        if connected {
+                            s.driver.state = DriverState::Ok;
+                        }
+                        if reconnect {
+                            s.reconnects += 1;
+                        }
                     });
                 }
                 Err(e) => {
