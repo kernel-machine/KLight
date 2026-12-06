@@ -95,7 +95,8 @@ enum State {
     },
     /// Being opened: the live is asked for a copy.
     Opening,
-    Open(Running),
+    /// Boxed: the running sandbox is much larger than the other states.
+    Open(Box<Running>),
     /// Being closed: its thread is stopping.
     Closing,
 }
@@ -354,7 +355,7 @@ impl SandboxHost {
                     owner,
                     shared: running.shared.clone(),
                 })));
-                *state = State::Open(running);
+                *state = State::Open(Box::new(running));
                 Ok(())
             }
             Err(e) => {
@@ -417,7 +418,7 @@ impl SandboxHost {
         match std::mem::replace(state, State::Closing) {
             State::Open(r) => {
                 self.owner.store(None);
-                Some(r)
+                Some(*r)
             }
             other => {
                 *state = other;
