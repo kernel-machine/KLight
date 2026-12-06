@@ -5,23 +5,27 @@
   // fixture the two swap. What a drop does, or why it cannot, comes from the
   // core (`readdressPlan`), so the preview is exactly what the engine applies.
   import { app, run } from '../../lib/app.svelte';
-  import { channelMap, GROUP_COLORS, readdressPlan } from '../../lib/show';
+  import { channelMap, footprint, GROUP_COLORS, readdressPlan } from '../../lib/show';
   import type { AddressMove } from '../../lib/protocol';
 
   let { universe = $bindable() }: { universe: number } = $props();
   const show = $derived(app.s.show!);
+  // A universe removed meanwhile (undo, another client): show the first one.
+  $effect(() => {
+    if (!show.universes.some((u) => u.id === universe)) universe = show.universes[0]?.id ?? 1;
+  });
   const map = $derived(channelMap(show, universe));
   const band = (i: number) => GROUP_COLORS[i % GROUP_COLORS.length];
 
-  /** Channels of each fixture of the universe, and where it starts. */
+  /** Where each fixture of the universe starts and how many channels it has
+   *  (its footprint: an overlapping fixture may hide some of them in the map). */
   const fixtures = $derived.by(() => {
     const out = new Map<number, { name: string; index: number; first: number; size: number }>();
-    map.forEach((c, i) => {
-      if (!c) return;
-      const f = out.get(c.fixture);
-      if (f) f.size += 1;
-      else out.set(c.fixture, { name: c.fixture_name, index: c.fixture_index, first: i + 1 - c.offset, size: 1 });
-    });
+    for (const c of map) {
+      if (!c || out.has(c.fixture)) continue;
+      const f = show.fixtures.find((x) => x.id === c.fixture);
+      if (f) out.set(c.fixture, { name: f.name, index: c.fixture_index, first: f.address, size: footprint(show, f) });
+    }
     return out;
   });
 

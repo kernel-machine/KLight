@@ -333,33 +333,38 @@ fn definition_in_use(
         .find_map(|f| fixture_in_use(live_show, live, frozen, f.id))
 }
 
-/// Whether the patch of `fixture` changes where its channels are.
-/// Why a fixture of the live cannot go to another address from a sandbox:
-/// the same rule as changing its patch (something on the live is related to
-/// it, or the live holds raw channels where it would go). A fixture only the
-/// sandbox has is free.
+/// Why `current` (the fixture as the sandbox has it, with the definition and
+/// mode it may have changed) cannot go to `address`: the same rule as
+/// changing its patch. Something on the live is related to a fixture of the
+/// live, or the live holds raw channels where it would go, measured with the
+/// footprint it has in `span_show` (or in `defs`, the definitions the sandbox
+/// imported).
 fn readdress_blocker(
+    span_show: &Show,
     live_show: &Show,
     live: &RuntimeState,
     frozen: &Frozen,
-    m: &klight_model::readdress::AddressMove,
+    current: &PatchedFixture,
+    address: u16,
+    defs: &[&klight_model::FixtureDefinition],
 ) -> Option<String> {
-    let old = live_show.fixture(m.fixture)?;
-    if old.address == m.address {
+    let moved = PatchedFixture {
+        address,
+        ..current.clone()
+    };
+    let old = live_show.fixture(current.id);
+    if old == Some(&moved) {
         return None;
     }
-    if let Some(why) = fixture_in_use(live_show, live, frozen, m.fixture) {
+    if let Some(why) = old.and_then(|_| fixture_in_use(live_show, live, frozen, current.id)) {
         return Some(why);
     }
-    let moved = PatchedFixture {
-        address: m.address,
-        ..old.clone()
-    };
-    fixture_span(live_show, &moved, &[])
+    fixture_span(span_show, &moved, defs)
         .and_then(|s| raw_held(live, s))
-        .map(|why| format!("fixture {} ({why})", old.name))
+        .map(|why| format!("fixture {} ({why})", moved.name))
 }
 
+/// Whether the patch of `fixture` changes where its channels are.
 fn moves(old: &PatchedFixture, new: &PatchedFixture) -> bool {
     (old.universe, old.address, &old.mode, &old.definition)
         != (new.universe, new.address, &new.mode, &new.definition)
@@ -382,7 +387,7 @@ pub fn fixture_blockers(
         })
         .collect();
     let mut out = BTreeSet::new();
-    for c in commands {
+    for (i, c) in commands.iter().enumerate() {
         match c {
             Command::PatchFixture { fixture, .. } => {
                 let old = live_show.fixture(fixture.id);
@@ -409,29 +414,25 @@ pub fn fixture_blockers(
             }
             Command::ReaddressFixtures { moves } => {
                 for m in moves {
-                    if let Some(why) = readdress_blocker(live_show, live, &frozen, m) {
-                        out.insert(why);
-                    }
-                    // A fixture the sandbox patched lands where it was moved to.
-                    let patched_here = commands.iter().find_map(|c| match c {
-                        Command::PatchFixture { fixture, .. }
-                            if fixture.id == m.fixture
-                                && live_show.fixture(m.fixture).is_none() =>
-                        {
-                            Some(fixture)
-                        }
-                        _ => None,
+                    // The fixture as the commands before this one left it:
+                    // patched (or re-patched) by the sandbox, or as the live has it.
+                    let current = commands
+                        .get(..i)
+                        .unwrap_or_default()
+                        .iter()
+                        .rev()
+                        .find_map(|c| match c {
+                            Command::PatchFixture { fixture, .. } if fixture.id == m.fixture => {
+                                Some(fixture)
+                            }
+                            _ => None,
+                        })
+                        .or_else(|| live_show.fixture(m.fixture));
+                    let why = current.and_then(|f| {
+                        readdress_blocker(live_show, live_show, live, &frozen, f, m.address, &defs)
                     });
-                    if let Some(f) = patched_here {
-                        let moved = PatchedFixture {
-                            address: m.address,
-                            ..f.clone()
-                        };
-                        if let Some(why) =
-                            fixture_span(live_show, &moved, &defs).and_then(|s| raw_held(live, s))
-                        {
-                            out.insert(format!("fixture {} ({why})", f.name));
-                        }
+                    if let Some(why) = why {
+                        out.insert(why);
                     }
                 }
             }
@@ -494,10 +495,13 @@ pub fn check_user_command(
         }
         Command::ReaddressFixtures { moves } => {
             let frozen = frozen();
-            match moves
-                .iter()
-                .find_map(|m| readdress_blocker(live_show, live, &frozen, m))
-            {
+            // A fixture the live does not have is checked at the commit.
+            let blocker = moves.iter().find_map(|m| {
+                live_show.fixture(m.fixture)?;
+                let current = show.fixture(m.fixture)?;
+                readdress_blocker(show, live_show, live, &frozen, current, m.address, &[])
+            });
+            match blocker {
                 Some(why) => Err(read_only(why)),
                 None => Ok(()),
             }
