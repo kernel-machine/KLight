@@ -137,6 +137,13 @@ pub enum Command {
     UnpatchFixture {
         id: FixtureId,
     },
+    /// Unpatches several fixtures at once (ticked together in the Fixtures
+    /// tree): one undo step; nothing is unpatched if one of them does not exist.
+    /// In a sandbox the ones the live uses stay, each reported (as a warning)
+    /// with the error it gives when removed alone; the others go.
+    UnpatchFixtures {
+        ids: Vec<FixtureId>,
+    },
     SetGroup {
         group: FixtureGroup,
     },
@@ -525,6 +532,7 @@ impl Command {
                 | Command::ImportDefinition { .. }
                 | Command::PatchFixture { .. }
                 | Command::UnpatchFixture { .. }
+                | Command::UnpatchFixtures { .. }
                 | Command::SetGroup { .. }
                 | Command::RemoveGroup { .. }
                 | Command::AddArea { .. }

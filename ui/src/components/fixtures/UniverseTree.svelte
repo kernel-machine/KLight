@@ -60,6 +60,15 @@
     if (await askConfirm(msg, { title: 'Delete universe', okLabel: 'Delete' })) await run({ type: 'remove_universe', id });
   }
 
+  /** Unpatches every ticked fixture after one confirmation, in one undo step. */
+  async function removeSelected() {
+    const ids = show.fixtures.filter((f) => selected.has(f.id)).map((f) => f.id);
+    if (!ids.length) return;
+    const n = ids.length;
+    const msg = `Remove ${n} fixture${n === 1 ? '' : 's'}? (Undo is available)`;
+    if (await askConfirm(msg, { title: 'Remove fixtures', okLabel: 'Remove' })) await run({ type: 'unpatch_fixtures', ids });
+  }
+
   async function rename(id: number, current: string) {
     const name = await askText('Rename universe', { label: 'Universe name', value: current });
     if (name) run({ type: 'rename_universe', id, name });
@@ -224,7 +233,10 @@
 
   <div class="footer row">
     <span class="muted">{selected.size} selected</span>
-    <button class="primary" disabled={!selected.size} onclick={oncreategroup}>Create group</button>
+    <span class="row">
+      <button class="danger" disabled={!selected.size} title="Remove the selected fixtures" aria-label="Remove selected" onclick={removeSelected}>🗑</button>
+      <button class="primary" disabled={!selected.size} onclick={oncreategroup}>Create group</button>
+    </span>
   </div>
 </div>
 
