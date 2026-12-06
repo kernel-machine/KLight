@@ -44,6 +44,8 @@ pub struct ApiConfig {
     pub keep_backups: usize,
     /// Fixture definitions available for patching.
     pub library: Arc<LiveLibrary>,
+    /// The application's own settings (SPEC §12.1), global to every show.
+    pub settings: Arc<crate::settings::SettingsStore>,
     /// Path autosaves and runtime state writes currently use.
     pub show_path: Arc<RwLock<PathBuf>>,
     /// Serializes filesystem transactions with autosave without blocking status readers.
@@ -476,6 +478,7 @@ pub async fn serve(
     let mut app = Router::new()
         .route("/ws", get(ws_handler))
         .route("/api/health", get(health))
+        .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/library", get(library))
         .route("/api/library/definition", get(library_definition))
         .route("/api/library/qxf", get(library_qxf))
@@ -1509,6 +1512,91 @@ fn save_show_as_blocking(
     result
 }
 
+fn settings_view(s: &AppState) -> crate::settings::SettingsView {
+    let folder = s.config.library.folder();
+    crate::settings::SettingsView {
+        settings: s.config.settings.get(),
+        folder: folder.report,
+        folder_error: folder.error,
+        persistent: s.config.settings.persistent(),
+        version: crate::VERSION.to_owned(),
+    }
+}
+
+async fn settings_get(State(s): State<AppState>) -> impl IntoResponse {
+    Json(settings_view(&s))
+}
+
+/// Why a settings change was not made.
+enum SettingsChangeError {
+    Library(LibraryError),
+    Save(crate::settings::SettingsError),
+}
+
+/// Reads the folder, saves the settings, then applies the folder: a folder
+/// that cannot be read is never saved, and a failed save leaves the library
+/// as it was. One change at a time (`change_lock`), so concurrent changes
+/// cannot leave the library and the file disagreeing. Blocking (disk).
+fn change_settings(
+    library: &LiveLibrary,
+    store: &crate::settings::SettingsStore,
+    mut new: crate::settings::AppSettings,
+) -> Result<(), SettingsChangeError> {
+    let _change = store.change_lock();
+    let folder = match new.fixture_folder.as_deref() {
+        None => None,
+        // Saved absolute: a later start may run from another directory.
+        Some(path) => {
+            let path = std::path::absolute(path)
+                .map_err(|_| LibraryError::NotAFolder(path.to_owned()))
+                .map_err(SettingsChangeError::Library)?;
+            new.fixture_folder = Some(path.display().to_string());
+            Some(LiveLibrary::read_folder(&path).map_err(SettingsChangeError::Library)?)
+        }
+    };
+    store.set(new).map_err(SettingsChangeError::Save)?;
+    library.apply_folder(folder);
+    Ok(())
+}
+
+/// Saves the settings and applies them at once: a new fixture folder is read
+/// before the answer, so the answer says what it gave; sending the same
+/// folder reads it again. Local full-permission client only (the folder is a
+/// path of this machine).
+async fn settings_put(
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    State(s): State<AppState>,
+    Json(new): Json<crate::settings::AppSettings>,
+) -> axum::response::Response {
+    use axum::http::StatusCode;
+    if !local_only(addr, s.config.local_permission) {
+        return (
+            StatusCode::FORBIDDEN,
+            "changing the settings requires a full-permission local client",
+        )
+            .into_response();
+    }
+    let mut new = new;
+    new.fixture_folder = new
+        .fixture_folder
+        .map(|f| f.trim().to_owned())
+        .filter(|f| !f.is_empty());
+    let library = s.config.library.clone();
+    let store = s.config.settings.clone();
+    match tokio::task::spawn_blocking(move || change_settings(&library, &store, new)).await {
+        Ok(Ok(())) => Json(settings_view(&s)).into_response(),
+        Ok(Err(SettingsChangeError::Library(error))) => library_error(error),
+        Ok(Err(SettingsChangeError::Save(error))) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("changing the settings failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
 async fn library(State(s): State<AppState>) -> impl IntoResponse {
     Json(s.config.library.entries())
 }
@@ -1565,7 +1653,10 @@ fn library_error(error: LibraryError) -> axum::response::Response {
         LibraryError::NoUserDir => {
             (StatusCode::SERVICE_UNAVAILABLE, error.to_string()).into_response()
         }
-        LibraryError::BadId(_) | LibraryError::IdMismatch { .. } => {
+        LibraryError::NotAFolder(_)
+        | LibraryError::FolderUnreadable(_)
+        | LibraryError::BadId(_)
+        | LibraryError::IdMismatch { .. } => {
             (StatusCode::BAD_REQUEST, error.to_string()).into_response()
         }
         LibraryError::Io(_) => {
@@ -1697,6 +1788,7 @@ mod show_management_tests {
                 local_permission: Permission::Full,
                 keep_backups: 10,
                 library: Arc::new(LiveLibrary::empty()),
+                settings: Arc::default(),
                 show_path: Arc::new(RwLock::new(path)),
                 transaction_lock: Arc::new(Mutex::new(())),
                 startup_show_path,
@@ -2178,7 +2270,7 @@ async fn connection(mut socket: WebSocket, addr: SocketAddr, s: AppState) {
         client: id,
         permission,
         protocol: PROTOCOL_VERSION,
-        server: format!("klight-engine {}", env!("CARGO_PKG_VERSION")),
+        server: format!("klight-engine {}", crate::VERSION),
     };
     if !send_direct(&mut socket, &welcome).await {
         unregister(&s, id);

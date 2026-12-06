@@ -7,6 +7,7 @@ fn main() {
         "set_monitor_always_on_top",
         "pick_save_path",
         "pick_open_path",
+        "pick_folder_path",
         "take_pending_show",
         "startup_mark",
     ]);

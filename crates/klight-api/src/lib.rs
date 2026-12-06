@@ -1,15 +1,23 @@
 //! Client API: protocol types and the WebSocket server.
 
+/// The KLight version, read at build time from `version` in
+/// `src-tauri/tauri.conf.json` (see `build.rs`): the only place to change it.
+pub const VERSION: &str = env!("KLIGHT_VERSION");
+
 pub mod library;
 pub mod protocol;
 pub mod server;
+pub mod settings;
 
-pub use library::{LibraryError, LibrarySource, LiveLibrary};
+pub use library::{
+    FolderContent, FolderReport, FolderState, LibraryError, LibrarySource, LiveLibrary,
+};
 pub use protocol::*;
 pub use server::{
     serve, ApiConfig, ApiHooks, ApiServer, ClientLink, KeyInFn, LearnFn, MidiInFn, PortsFn,
     SandboxControl, StatusFn, TakeoversFn, TokenGrant, UserProfileHooks,
 };
+pub use settings::{AppSettings, SettingsStore, SettingsView};
 
 /// Writes the TypeScript bindings (`--features ts`).
 #[cfg(all(test, feature = "ts"))]

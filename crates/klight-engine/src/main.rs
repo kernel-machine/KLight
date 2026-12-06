@@ -147,7 +147,7 @@ fn run(args: Args) -> Result<(), String> {
     // the timestamps of the next ones.
     tracing::info!(
         "klight-engine {} starting (pid {})",
-        env!("CARGO_PKG_VERSION"),
+        klight_api::VERSION,
         std::process::id()
     );
     // Before any show is loaded: its backups are looked for there.
@@ -166,10 +166,19 @@ fn run(args: Args) -> Result<(), String> {
     // After boot the disk cache is cold and this takes many seconds: the
     // desktop app shows the progress on its loading screen (`PROGRESS`
     // lines, read through the supervisor; `src-tauri/src/progress.rs`).
+    // The user's fixture folder (a setting, so global to every show) is read
+    // after the shipped library, in the same progress: its definitions win
+    // over the builtin ones.
+    let settings = Arc::new(match &args.settings_file {
+        Some(path) => klight_api::SettingsStore::load(path),
+        None => klight_api::SettingsStore::in_memory(),
+    });
+    let folder = settings.get().fixture_folder.map(std::path::PathBuf::from);
     let mut reported = None;
-    let library = Arc::new(klight_api::LiveLibrary::load_with_progress(
+    let library = Arc::new(klight_api::LiveLibrary::load_with_folder(
         &args.fixture_dirs,
         args.user_fixtures_dir.clone(),
+        folder.as_deref(),
         |done, total| {
             let percent = (done * 100).checked_div(total).unwrap_or(100);
             if reported != Some(percent) {
@@ -555,6 +564,7 @@ fn run(args: Args) -> Result<(), String> {
         keep_backups,
         transaction_lock,
         library,
+        settings,
         show_path,
         startup_show_path,
         show_recovery,

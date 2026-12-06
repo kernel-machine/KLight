@@ -19,6 +19,8 @@ pub const USAGE: &str = "usage: klight-engine [options]
   --fixtures <dir>      .qxf directory (repeatable; default: fixtures)
   --user-fixtures <dir> user fixture definitions (JSON), saved by the fixture
                         editor; wins over --fixtures (default: none, editor off)
+  --settings <file>     the application's settings (global, kept between runs;
+                        default: not saved)
   --profiles <dir>      controller profiles (default: profiles/controllers)
   --qlcplus-profiles <dir>  QLC+ input profiles, .qxi (default: profiles/qlcplus)
   --user-profiles <dir> controller profiles made by the user (created if missing;
@@ -40,6 +42,7 @@ pub struct Args {
     pub ui_dir: Option<PathBuf>,
     pub fixture_dirs: Vec<PathBuf>,
     pub user_fixtures_dir: Option<PathBuf>,
+    pub settings_file: Option<PathBuf>,
     pub profiles_dir: PathBuf,
     pub qlcplus_profiles_dir: PathBuf,
     pub user_profiles_dir: Option<PathBuf>,
@@ -61,6 +64,7 @@ impl Args {
             ui_dir: None,
             fixture_dirs: Vec::new(),
             user_fixtures_dir: None,
+            settings_file: None,
             profiles_dir: PathBuf::from("profiles/controllers"),
             qlcplus_profiles_dir: PathBuf::from("profiles/qlcplus"),
             user_profiles_dir: None,
@@ -90,6 +94,7 @@ impl Args {
                 "--user-fixtures" => {
                     a.user_fixtures_dir = Some(PathBuf::from(value("--user-fixtures")?))
                 }
+                "--settings" => a.settings_file = Some(PathBuf::from(value("--settings")?)),
                 "--profiles" => a.profiles_dir = PathBuf::from(value("--profiles")?),
                 "--qlcplus-profiles" => {
                     a.qlcplus_profiles_dir = PathBuf::from(value("--qlcplus-profiles")?)

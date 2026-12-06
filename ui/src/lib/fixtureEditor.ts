@@ -56,7 +56,7 @@ export const hasErrors = (issues: DefinitionIssue[]): boolean => issues.some((i)
 export const issuesAt = (issues: DefinitionIssue[], field: string): DefinitionIssue[] =>
   issues.filter((i) => i.field === field || i.field.startsWith(`${field}.`) || i.field.startsWith(`${field}[`));
 
-export const sourceLabel = (s: LibraryEntry['source']): string => ({ user: 'Yours', builtin: 'Built in', qlcplus: 'QLC+' })[s];
+export const sourceLabel = (s: LibraryEntry['source']): string => ({ user: 'Yours', folder: 'Your folder', builtin: 'Built in', qlcplus: 'QLC+' })[s];
 
 /** Error text of a failed library call: the issues of a 400, or the body. */
 export async function failureText(r: Response): Promise<string> {

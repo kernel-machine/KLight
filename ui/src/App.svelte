@@ -14,6 +14,7 @@
   import VirtualConsole from './screens/VirtualConsole.svelte';
   import SimpleDesk from './screens/SimpleDesk.svelte';
   import Devices from './screens/Devices.svelte';
+  import Settings from './screens/Settings.svelte';
 
   const tabs = [
     { id: 'fixtures', label: 'Fixtures' },
@@ -21,6 +22,7 @@
     { id: 'vc', label: 'Virtual Console' },
     { id: 'desk', label: 'Simple Desk' },
     { id: 'devices', label: 'Devices' },
+    { id: 'settings', label: 'Settings' },
   ] as const;
 
   let monitor = $state(false);
@@ -110,8 +112,10 @@
       <VirtualConsole />
     {:else if app.tab === 'desk'}
       <SimpleDesk />
-    {:else}
+    {:else if app.tab === 'devices'}
       <Devices />
+    {:else}
+      <Settings />
     {/if}
     {#if monitor && app.s.show}
       <Monitor onclose={() => (monitor = false)} />

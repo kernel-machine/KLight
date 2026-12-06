@@ -37,6 +37,9 @@ pub fn engine_args(resources: &Path, data: &Path, show: &Path, logs: &Path) -> V
     args.push(data.join("fixtures").into());
     args.push("--user-profiles".into());
     args.push(data.join("profiles").into());
+    // The application's own settings: global, so not in any show.
+    args.push("--settings".into());
+    args.push(data.join("settings.json").into());
     args.push("--log-dir".into());
     args.push(logs.into());
     args

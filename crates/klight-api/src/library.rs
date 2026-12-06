@@ -1,5 +1,5 @@
-//! The fixture library the engine serves (SPEC §7.3): three sources with the
-//! precedence user > builtin > QLC+, user definitions that can be saved and
+//! The fixture library the engine serves (SPEC §7.3): four sources with the
+//! precedence user > folder > builtin > QLC+, user definitions that can be saved and
 //! deleted while the engine runs.
 
 use std::collections::BTreeMap;
@@ -22,6 +22,9 @@ use crate::protocol::LibraryEntry;
 pub enum LibrarySource {
     /// Made by the user in KLight; wins over the others.
     User,
+    /// A `.qxf` file of the folder the user chose in the settings; wins over
+    /// the shipped definitions.
+    Folder,
     /// The definitions shipped in `fixtures/`.
     Builtin,
     /// The QLC+ library downloaded into `fixtures/qlcplus`.
@@ -46,11 +49,64 @@ pub enum LibraryError {
     NotFound(String),
     #[error("cannot write the definition: {0}")]
     Io(String),
+    #[error("'{0}' is not a folder")]
+    NotAFolder(String),
+    #[error("cannot read the folder {0}")]
+    FolderUnreadable(String),
+}
+
+/// What reading the user's fixture folder found. Every file or subfolder
+/// that is not used is logged with its reason.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct FolderReport {
+    /// Definitions read from the folder (one per manufacturer/model).
+    pub found: u32,
+    /// `.qxf` files that cannot be read or are not valid definitions.
+    pub rejected: u32,
+    /// `.qxf` files of a manufacturer/model an earlier file of the folder
+    /// (in path order) already defines.
+    pub duplicates: u32,
+    /// Subfolders not read: too deep or not readable.
+    pub skipped_folders: u32,
+}
+
+/// The user's fixture folder as the library uses it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderState {
+    /// The folder in use (none: no folder, or it could not be read at start).
+    pub path: Option<PathBuf>,
+    pub report: FolderReport,
+    /// Why the folder of the settings could not be read at start; cleared by
+    /// the next folder change.
+    pub error: Option<String>,
+}
+
+/// A folder read and not applied yet (`LiveLibrary::read_folder`).
+#[derive(Debug)]
+pub struct FolderContent {
+    dir: PathBuf,
+    defs: BTreeMap<String, FixtureDefinition>,
+    report: FolderReport,
+}
+
+impl FolderContent {
+    pub fn report(&self) -> FolderReport {
+        self.report
+    }
+}
+
+/// The `.qxf` files of a folder, in path order, before they are read.
+struct FolderFiles {
+    dir: PathBuf,
+    files: Vec<PathBuf>,
+    skipped_folders: u32,
 }
 
 #[derive(Debug, Default)]
 struct Slot {
     user: Option<(String, FixtureDefinition)>,
+    folder: Option<FixtureDefinition>,
     builtin: Option<FixtureDefinition>,
     qlcplus: Option<FixtureDefinition>,
 }
@@ -59,6 +115,8 @@ impl Slot {
     fn effective(&self) -> Option<(LibrarySource, &FixtureDefinition)> {
         if let Some((_, d)) = &self.user {
             Some((LibrarySource::User, d))
+        } else if let Some(d) = &self.folder {
+            Some((LibrarySource::Folder, d))
         } else if let Some(d) = &self.builtin {
             Some((LibrarySource::Builtin, d))
         } else {
@@ -72,23 +130,113 @@ impl Slot {
 pub struct LiveLibrary {
     slots: RwLock<BTreeMap<String, Slot>>,
     user_dir: Option<PathBuf>,
+    /// The folder of the settings and what reading it gave.
+    folder: RwLock<FolderState>,
 }
 
-/// Collects `.qxf` files recursively (QLC+ keeps one folder per manufacturer).
-fn qxf_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        if depth == 0 {
-            tracing::warn!("fixture directory {} not readable", dir.display());
+/// How many levels of subfolders are read (QLC+ keeps one folder per
+/// manufacturer; deeper is a folder link loop or a mistake).
+const MAX_DEPTH: usize = 8;
+
+/// Collects `.qxf` files recursively and returns how many subfolders were
+/// not read (each is logged).
+fn qxf_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> u32 {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            tracing::warn!("fixture folder {} not readable: {e}", dir.display());
+            return 1;
         }
-        return;
     };
-    for e in entries.flatten() {
-        let path = e.path();
-        if path.is_dir() && depth < 4 {
-            qxf_files(&path, depth + 1, out);
+    let mut skipped = 0;
+    for entry in entries {
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(e) => {
+                tracing::warn!("an entry of {} not readable: {e}", dir.display());
+                skipped += 1;
+                continue;
+            }
+        };
+        if path.is_dir() {
+            if depth < MAX_DEPTH {
+                skipped += qxf_files(&path, depth + 1, out);
+            } else {
+                tracing::warn!(
+                    "fixture folder {} skipped: more than {MAX_DEPTH} levels deep",
+                    path.display()
+                );
+                skipped += 1;
+            }
         } else if path.extension().is_some_and(|x| x == "qxf") {
             out.push(path);
         }
+    }
+    skipped
+}
+
+/// Lists the `.qxf` files of the user's folder; refuses a path that is not a
+/// readable folder.
+fn list_folder(dir: &Path) -> Result<FolderFiles, LibraryError> {
+    if !dir.is_dir() {
+        return Err(LibraryError::NotAFolder(dir.display().to_string()));
+    }
+    if let Err(e) = std::fs::read_dir(dir) {
+        return Err(LibraryError::FolderUnreadable(format!(
+            "{}: {e}",
+            dir.display()
+        )));
+    }
+    let mut files = Vec::new();
+    let skipped_folders = qxf_files(dir, 0, &mut files);
+    // Path order: when two files define the same fixture, the same one wins
+    // on every run.
+    files.sort();
+    Ok(FolderFiles {
+        dir: dir.to_owned(),
+        files,
+        skipped_folders,
+    })
+}
+
+/// Reads the listed files, calling `tick` after each one.
+fn read_listed(listed: FolderFiles, mut tick: impl FnMut()) -> FolderContent {
+    let mut defs: BTreeMap<String, FixtureDefinition> = BTreeMap::new();
+    let mut report = FolderReport {
+        skipped_folders: listed.skipped_folders,
+        ..FolderReport::default()
+    };
+    for path in listed.files {
+        match std::fs::read_to_string(&path).map(|t| parse_qxf(&t)) {
+            Ok(Ok(def)) => match defs.entry(def.key().0) {
+                std::collections::btree_map::Entry::Occupied(e) => {
+                    report.duplicates += 1;
+                    tracing::warn!(
+                        "fixture {} skipped: {} is already defined by another file of the folder",
+                        path.display(),
+                        e.key()
+                    );
+                }
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    e.insert(def);
+                }
+            },
+            Ok(Err(e)) => {
+                report.rejected += 1;
+                tracing::warn!("fixture {} rejected: {e}", path.display());
+            }
+            Err(e) => {
+                report.rejected += 1;
+                tracing::warn!("cannot read {}: {e}", path.display());
+            }
+        }
+        tick();
+    }
+    report.found = u32::try_from(defs.len()).unwrap_or(u32::MAX);
+    FolderContent {
+        dir: listed.dir,
+        defs,
+        report,
     }
 }
 
@@ -118,18 +266,37 @@ impl LiveLibrary {
     pub fn load_with_progress(
         dirs: &[PathBuf],
         user_dir: Option<PathBuf>,
+        progress: impl FnMut(usize, usize),
+    ) -> Self {
+        Self::load_with_folder(dirs, user_dir, None, progress)
+    }
+
+    /// `load_with_progress`, then the user's fixture folder of the settings,
+    /// whose files count in the progress. A folder that cannot be read is
+    /// logged and kept in `folder().error`; the rest loads as usual.
+    pub fn load_with_folder(
+        dirs: &[PathBuf],
+        user_dir: Option<PathBuf>,
+        folder: Option<&Path>,
         mut progress: impl FnMut(usize, usize),
     ) -> Self {
         let lib = Self {
             slots: RwLock::default(),
             user_dir,
+            folder: RwLock::default(),
         };
         let mut files = Vec::new();
         for dir in dirs {
             qxf_files(dir, 0, &mut files);
         }
+        let folder = folder.map(list_folder);
+        let in_folder = match &folder {
+            Some(Ok(listed)) => listed.files.len(),
+            _ => 0,
+        };
         let mut rejected = 0usize;
-        let total = files.len();
+        let total = files.len() + in_folder;
+        let builtin_total = files.len();
         progress(0, total);
         {
             let mut slots = lib.write();
@@ -158,6 +325,21 @@ impl LiveLibrary {
             "fixture library: {} definitions ({rejected} rejected)",
             lib.len()
         );
+        match folder {
+            None => {}
+            Some(Ok(listed)) => {
+                let mut done = builtin_total;
+                let content = read_listed(listed, || {
+                    done += 1;
+                    progress(done, total);
+                });
+                lib.apply_folder(Some(content));
+            }
+            Some(Err(e)) => {
+                tracing::warn!("fixture folder of the settings not used: {e}");
+                lib.folder_write().error = Some(e.to_string());
+            }
+        }
         lib
     }
 
@@ -179,6 +361,69 @@ impl LiveLibrary {
 
     pub fn is_empty(&self) -> bool {
         self.read().is_empty()
+    }
+
+    /// Reads the `.qxf` files of `dir` (the user's folder of the settings)
+    /// without touching the library: `apply_folder` makes them used. A path
+    /// that is not a readable folder is refused.
+    pub fn read_folder(dir: &Path) -> Result<FolderContent, LibraryError> {
+        Ok(read_listed(list_folder(dir)?, || {}))
+    }
+
+    /// Makes the definitions of `content` those of the source `Folder`,
+    /// replacing what the previous folder gave; `None` removes them. The
+    /// files were read before, so readers are never held up by the disk.
+    pub fn apply_folder(&self, content: Option<FolderContent>) -> FolderReport {
+        let (dir, defs, report) = match content {
+            Some(c) => (Some(c.dir), c.defs, c.report),
+            None => (None, BTreeMap::new(), FolderReport::default()),
+        };
+        {
+            let mut slots = self.write();
+            for slot in slots.values_mut() {
+                slot.folder = None;
+            }
+            for (key, def) in defs {
+                slots.entry(key).or_default().folder = Some(def);
+            }
+            slots.retain(|_, s| {
+                s.user.is_some() || s.folder.is_some() || s.builtin.is_some() || s.qlcplus.is_some()
+            });
+        }
+        *self.folder_write() = FolderState {
+            path: dir,
+            report,
+            error: None,
+        };
+        tracing::info!(
+            "user fixture folder: {} definitions ({} rejected, {} duplicates, {} subfolders skipped)",
+            report.found,
+            report.rejected,
+            report.duplicates,
+            report.skipped_folders
+        );
+        report
+    }
+
+    /// `read_folder` then `apply_folder`. A folder that cannot be read leaves
+    /// the library as it was.
+    pub fn set_folder(&self, dir: Option<PathBuf>) -> Result<FolderReport, LibraryError> {
+        let content = dir.as_deref().map(Self::read_folder).transpose()?;
+        Ok(self.apply_folder(content))
+    }
+
+    /// The folder in use and what it gave.
+    pub fn folder(&self) -> FolderState {
+        self.folder
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn folder_write(&self) -> std::sync::RwLockWriteGuard<'_, FolderState> {
+        self.folder
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Whether user definitions can be saved.
@@ -276,7 +521,7 @@ impl LiveLibrary {
         std::fs::remove_file(&path).map_err(|e| LibraryError::Io(e.to_string()))?;
         let empty = slots.get_mut(&key).is_some_and(|s| {
             s.user = None;
-            s.builtin.is_none() && s.qlcplus.is_none()
+            s.folder.is_none() && s.builtin.is_none() && s.qlcplus.is_none()
         });
         if empty {
             slots.remove(&key);

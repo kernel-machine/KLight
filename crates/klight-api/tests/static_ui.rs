@@ -23,6 +23,7 @@ async fn start(ui: &std::path::Path) -> std::net::SocketAddr {
         keep_backups: 1,
         transaction_lock: Arc::new(std::sync::Mutex::new(())),
         library: Arc::new(LiveLibrary::empty()),
+        settings: Arc::default(),
         show_path: Arc::new(RwLock::new("show.json".into())),
         startup_show_path: "show.json".into(),
         show_recovery: Arc::new(RwLock::new(None)),

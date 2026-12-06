@@ -3,4 +3,4 @@
 /**
  * Where a definition comes from.
  */
-export type LibrarySource = "user" | "builtin" | "qlcplus";
+export type LibrarySource = "user" | "folder" | "builtin" | "qlcplus";
