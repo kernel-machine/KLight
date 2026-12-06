@@ -13,8 +13,11 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 mod engine_args;
+mod progress;
 mod show_file;
+mod startup_log;
 use engine_args::engine_args;
+use startup_log::StartupLog;
 
 /// The window of the monitor (the main one is "main").
 const MONITOR: &str = "monitor";
@@ -57,6 +60,78 @@ fn show_requested(app: &tauri::AppHandle, path: &std::path::Path) {
     }
 }
 
+/// The page says how far its start has got (`logs/klight-desktop.log`): a
+/// slow start then shows which step took the time.
+#[tauri::command]
+fn startup_mark(window: tauri::WebviewWindow, log: tauri::State<StartupLog>, stage: String) {
+    log.line(&format!(
+        "{}: {}",
+        window.label(),
+        startup_log::clean_stage(&stage)
+    ));
+}
+
+/// Copies the supervisor's messages (an engine killed, restarted) and any
+/// panic into the startup log, for as long as it runs. Reads everything, so
+/// the pipe never fills up and blocks the supervisor or the engine.
+fn supervisor_messages(app: tauri::AppHandle, child: &mut Child) {
+    let Some(stderr) = child.stderr.take() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("klight-supervisor-log".into())
+        .spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stderr).lines() {
+                let Ok(line) = line else { break };
+                if startup_log::keep_supervisor_line(&line) {
+                    if let Some(log) = app.try_state::<StartupLog>() {
+                        log.line(&line);
+                    }
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("cannot read the supervisor's messages: {e}");
+    }
+}
+
+/// Shows the engine's startup progress (the fixture library being read) on
+/// the loading screen. Reads everything the supervisor prints, so the pipe
+/// never fills up and blocks it.
+fn engine_progress(app: tauri::AppHandle, child: &mut Child) {
+    let Some(stdout) = child.stdout.take() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("klight-engine-progress".into())
+        .spawn(move || {
+            use std::io::BufRead;
+            let mut logged_start = false;
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                let Some(p) = progress::parse(&line) else {
+                    continue;
+                };
+                if let Some(log) = app.try_state::<StartupLog>() {
+                    if !logged_start {
+                        logged_start = true;
+                        log.line(&format!("engine: reading {} fixture files", p.total));
+                    }
+                    if p.done == p.total {
+                        log.line("engine: fixture library read");
+                    }
+                }
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.eval(progress::script(p));
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        eprintln!("cannot read the engine's progress: {e}");
+    }
+}
+
 fn sidecar(name: &str) -> PathBuf {
     let exe = if cfg!(windows) {
         format!("{name}.exe")
@@ -87,7 +162,12 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
         .arg("--engine")
         .arg(sidecar("klight-engine"))
         .args(engine_args(&resources, &data, &show, &logs))
-        .stdin(Stdio::null());
+        .stdin(Stdio::null())
+        // The engine's startup progress, for the loading screen (`engine_progress`).
+        .stdout(Stdio::piped())
+        // Read into the startup log (`supervisor_messages`): the app has no
+        // console where they would show.
+        .stderr(Stdio::piped());
     // The sidecars are console programs; started from this windowless app they
     // would each open a console window. Hidden, and the engine inherits it.
     #[cfg(windows)]
@@ -187,6 +267,8 @@ async fn pick_open_path(
 }
 
 fn main() {
+    // Created first: every line of the startup log counts from here.
+    let startup = StartupLog::new();
     let app = tauri::Builder::default()
         // Opening a second `.klight` file must not start a second app (they
         // would fight over the engine's port): the running one gets the file.
@@ -206,11 +288,22 @@ fn main() {
             set_monitor_always_on_top,
             pick_save_path,
             pick_open_path,
-            take_pending_show
+            take_pending_show,
+            startup_mark
         ])
         // Managed before anything can ask for a show (macOS may deliver
         // `RunEvent::Opened` early): a request is never lost for lack of a slot.
         .manage(PendingShow::default())
+        .manage(startup)
+        .on_page_load(|webview, payload| {
+            if let Some(log) = webview.try_state::<StartupLog>() {
+                let what = match payload.event() {
+                    tauri::webview::PageLoadEvent::Started => "page load started",
+                    tauri::webview::PageLoadEvent::Finished => "page load finished",
+                };
+                log.line(&format!("{}: {what} {}", webview.label(), payload.url()));
+            }
+        })
         .on_window_event(|window, event| {
             // The monitor window must not keep the app (and the engine) alive.
             if window.label() == "main" {
@@ -220,7 +313,28 @@ fn main() {
             }
         })
         .setup(|app| {
-            let child = start_supervisor(app.handle())?;
+            if let Some(log) = app.try_state::<StartupLog>() {
+                let logs = app
+                    .path()
+                    .app_data_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join("logs");
+                if let Err(e) = std::fs::create_dir_all(&logs) {
+                    eprintln!("cannot create {}: {e}", logs.display());
+                }
+                log.open(&logs.join("klight-desktop.log"));
+                log.line(&format!(
+                    "--- KLight desktop {} starting (pid {})",
+                    env!("CARGO_PKG_VERSION"),
+                    std::process::id()
+                ));
+            }
+            let mut child = start_supervisor(app.handle())?;
+            supervisor_messages(app.handle().clone(), &mut child);
+            engine_progress(app.handle().clone(), &mut child);
+            if let Some(log) = app.try_state::<StartupLog>() {
+                log.line(&format!("supervisor started (pid {})", child.id()));
+            }
             app.manage(Supervisor(Mutex::new(Some(child))));
             if let Some(path) = show_file::show_in_args(std::env::args_os().skip(1)) {
                 let path = match std::env::current_dir() {
@@ -250,7 +364,15 @@ fn main() {
                 show_requested(handle, &path);
             }
         }
+        if let tauri::RunEvent::Ready = event {
+            if let Some(log) = handle.try_state::<StartupLog>() {
+                log.line("event loop ready");
+            }
+        }
         if let tauri::RunEvent::Exit = event {
+            if let Some(log) = handle.try_state::<StartupLog>() {
+                log.line("exit");
+            }
             if let Some(state) = handle.try_state::<Supervisor>() {
                 if let Ok(mut guard) = state.0.lock() {
                     if let Some(mut child) = guard.take() {

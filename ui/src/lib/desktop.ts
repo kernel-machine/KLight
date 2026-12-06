@@ -1,7 +1,8 @@
 // The desktop shell (Tauri) is optional: the same UI runs in any browser.
-// The shell exposes five commands to this page (`src-tauri/build.rs`,
+// The shell exposes six commands to this page (`src-tauri/build.rs`,
 // `src-tauri/capabilities/default.json`): two about the monitor window, the
-// system "save as" and "open" dialogs, and the show the app was asked to open.
+// system "save as" and "open" dialogs, the show the app was asked to open, and
+// the startup log.
 // Nothing else of Tauri is used, so there is no npm dependency on it.
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -121,4 +122,15 @@ export function onShowRequested(handler: (path: string) => void): () => void {
   return () => {
     if (target.__klightShowRequested === ask) delete target.__klightShowRequested;
   };
+}
+
+/**
+ * Notes a step of the page's start in the desktop app's startup log
+ * (`logs/klight-desktop.log`), so a slow start shows where the time went.
+ * Does nothing in a plain browser; never fails.
+ */
+export function startupMark(stage: string): void {
+  const invoke = invoker();
+  if (!invoke) return;
+  invoke('startup_mark', { stage }).catch(() => {});
 }

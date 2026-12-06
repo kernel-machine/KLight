@@ -7,15 +7,42 @@
       html, body { margin: 0; height: 100%; background: #111317; color: #8a93a6; font-family: system-ui, sans-serif; }
       body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; }
       img { width: min(360px, 70vw); height: auto; }
+      .progress { width: min(360px, 70vw); display: flex; flex-direction: column; gap: 8px; visibility: hidden; }
+      .progress.shown { visibility: visible; }
+      .bar { height: 6px; border-radius: 3px; background: #23262d; overflow: hidden; }
+      .fill { height: 100%; width: 0; background: #8a93a6; transition: width 0.2s linear; }
+      .detail { font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
     </style>
   </head>
   <body>
     <img src="logo-dark.svg" alt="KLight" />
     <div id="msg">Starting the KLight engine…</div>
+    <!-- Filled by the desktop shell while the engine reads the fixture
+         library (src-tauri/src/progress.rs): slow on the first start after boot. -->
+    <div class="progress" id="progress" aria-hidden="true">
+      <div class="bar"><div class="fill" id="fill"></div></div>
+      <div class="detail" id="detail"></div>
+    </div>
     <script>
       // The desktop window shows exactly the UI that remote clients get,
       // served by the local engine.
       const ENGINE = 'http://127.0.0.1:9400/';
+      const msg = document.getElementById('msg');
+      const progress = document.getElementById('progress');
+      const fill = document.getElementById('fill');
+      const detail = document.getElementById('detail');
+      window.__klightProgress = (done, total, percent) => {
+        if (done >= total) {
+          msg.textContent = 'Starting the KLight engine…';
+          progress.classList.remove('shown');
+          return;
+        }
+        msg.textContent = `Loading the fixture library… ${percent}%`;
+        fill.style.width = `${percent}%`;
+        detail.textContent = `${done} / ${total} fixtures`;
+        progress.classList.add('shown');
+        progress.setAttribute('aria-hidden', 'false');
+      };
       async function poll() {
         try {
           await fetch(ENGINE + 'api/health', { mode: 'no-cors', cache: 'no-store' });

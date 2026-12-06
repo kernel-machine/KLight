@@ -110,6 +110,16 @@ impl LiveLibrary {
     /// a QLC+ definition, the others are builtin) and the user definitions
     /// from `user_dir`. Files that fail are logged and skipped.
     pub fn load(dirs: &[PathBuf], user_dir: Option<PathBuf>) -> Self {
+        Self::load_with_progress(dirs, user_dir, |_, _| {})
+    }
+
+    /// `load`, telling `progress` how many `.qxf` files of the total have
+    /// been read: once with 0 before the first, then after each one.
+    pub fn load_with_progress(
+        dirs: &[PathBuf],
+        user_dir: Option<PathBuf>,
+        mut progress: impl FnMut(usize, usize),
+    ) -> Self {
         let lib = Self {
             slots: RwLock::default(),
             user_dir,
@@ -119,9 +129,11 @@ impl LiveLibrary {
             qxf_files(dir, 0, &mut files);
         }
         let mut rejected = 0usize;
+        let total = files.len();
+        progress(0, total);
         {
             let mut slots = lib.write();
-            for path in files {
+            for (done, path) in (1..).zip(files) {
                 match std::fs::read_to_string(&path).map(|t| parse_qxf(&t)) {
                     Ok(Ok(def)) => {
                         let slot = slots.entry(def.key().0).or_default();
@@ -136,6 +148,7 @@ impl LiveLibrary {
                     }
                     Err(e) => tracing::warn!("cannot read {}: {e}", path.display()),
                 }
+                progress(done, total);
             }
             if let Some(dir) = &lib.user_dir {
                 rejected += load_user_dir(dir, &mut slots);

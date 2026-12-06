@@ -124,6 +124,13 @@ fn initial_show(path: &Path) -> (Show, Option<klight_api::ShowRecovery>) {
 }
 
 fn run(args: Args) -> Result<(), String> {
+    // The first line of every start: how long the steps below take shows in
+    // the timestamps of the next ones.
+    tracing::info!(
+        "klight-engine {} starting (pid {})",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id()
+    );
     // Before any show is loaded: its backups are looked for there.
     if let Some(dir) = &args.state_dir {
         klight_persist::set_state_dir(dir.clone());
@@ -137,9 +144,20 @@ fn run(args: Args) -> Result<(), String> {
     let (show, recovery) = initial_show(&args.show);
     let show_path = Arc::new(std::sync::RwLock::new(args.show.clone()));
     let show_recovery = Arc::new(std::sync::RwLock::new(recovery));
-    let library = Arc::new(klight_api::LiveLibrary::load(
+    // After boot the disk cache is cold and this takes many seconds: the
+    // desktop app shows the progress on its loading screen (`PROGRESS`
+    // lines, read through the supervisor; `src-tauri/src/progress.rs`).
+    let mut reported = None;
+    let library = Arc::new(klight_api::LiveLibrary::load_with_progress(
         &args.fixture_dirs,
         args.user_fixtures_dir.clone(),
+        |done, total| {
+            let percent = (done * 100).checked_div(total).unwrap_or(100);
+            if reported != Some(percent) {
+                reported = Some(percent);
+                println!("PROGRESS fixtures {done} {total}");
+            }
+        },
     ));
 
     let config = EngineConfig {

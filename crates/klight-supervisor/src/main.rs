@@ -4,7 +4,8 @@
 //! Deliberately tiny and dependency-free: it must be the most reliable
 //! process of the system.
 //!
-//! Usage: `klight-supervisor [--engine <path>] [--timeout-ms <n>] -- <engine args>`
+//! Usage: `klight-supervisor [--engine <path>] [--timeout-ms <n>]
+//! [--startup-grace-ms <n>] -- <engine args>`
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -36,7 +37,9 @@ fn parse_args() -> Result<Config, String> {
     let mut c = Config {
         engine: default_engine(),
         heartbeat_timeout: Duration::from_secs(3),
-        startup_grace: Duration::from_secs(15),
+        // A first start after boot reads the fixture library from a cold
+        // disk (with the antivirus looking at each file): be patient.
+        startup_grace: Duration::from_secs(60),
         engine_args: Vec::new(),
     };
     let mut it = std::env::args().skip(1);
@@ -50,6 +53,14 @@ fn parse_args() -> Result<Config, String> {
                     .parse()
                     .map_err(|e| format!("{e}"))?;
                 c.heartbeat_timeout = Duration::from_millis(v.max(500));
+            }
+            "--startup-grace-ms" => {
+                let v: u64 = it
+                    .next()
+                    .ok_or("--startup-grace-ms needs a value")?
+                    .parse()
+                    .map_err(|e| format!("{e}"))?;
+                c.startup_grace = Duration::from_millis(v.max(500));
             }
             "--" => {
                 c.engine_args = it.collect();
@@ -65,8 +76,51 @@ fn log(msg: &str) {
     eprintln!("[klight-supervisor] {msg}");
 }
 
-fn now_ms(origin: Instant) -> u64 {
-    u64::try_from(origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+/// The heartbeats of one engine process: each process gets its own, so a
+/// late line from the one before never counts for the next.
+#[derive(Clone)]
+struct Beats {
+    origin: Instant,
+    /// Milliseconds after `origin` of the last beat, plus one; 0: none yet.
+    last: Arc<AtomicU64>,
+}
+
+impl Beats {
+    fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+            last: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    fn beat(&self) {
+        let ms = u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.last.store(ms.saturating_add(1), Ordering::SeqCst);
+    }
+
+    /// How long ago the last beat was; `None` before the first one.
+    fn since_last(&self) -> Option<Duration> {
+        match self.last.load(Ordering::SeqCst) {
+            0 => None,
+            at => Some(
+                self.origin
+                    .elapsed()
+                    .saturating_sub(Duration::from_millis(at - 1)),
+            ),
+        }
+    }
+}
+
+/// How long the engine has been silent, if that is too long: before its
+/// first heartbeat it has the startup grace (loading the show and the
+/// fixture library from a cold disk after boot takes a while), after it only
+/// the heartbeat timeout.
+fn overdue(cfg: &Config, running_for: Duration, since_beat: Option<Duration>) -> Option<Duration> {
+    let (silent, limit) = match since_beat {
+        None => (running_for, cfg.startup_grace),
+        Some(since) => (since, cfg.heartbeat_timeout),
+    };
+    (silent > limit).then_some(silent)
 }
 
 fn restart_args(args: &[String]) -> (Vec<String>, Option<PathBuf>) {
@@ -102,13 +156,7 @@ fn restart_args_with_default(
     (args, Some(original))
 }
 
-fn spawn(
-    cfg: &Config,
-    restore: bool,
-    after_crash: bool,
-    last_beat: &Arc<AtomicU64>,
-    origin: Instant,
-) -> std::io::Result<Child> {
+fn spawn(cfg: &Config, restore: bool, after_crash: bool, beats: &Beats) -> std::io::Result<Child> {
     let mut cmd = Command::new(&cfg.engine);
     let (engine_args, pointer_source) = restart_args(&cfg.engine_args);
     cmd.args(&engine_args);
@@ -128,15 +176,12 @@ fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     let mut child = cmd.spawn()?;
-    last_beat.store(now_ms(origin), Ordering::SeqCst);
     if let Some(out) = child.stdout.take() {
-        let beat = last_beat.clone();
+        let beats = beats.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(out).lines() {
                 match line {
-                    Ok(l) if l.starts_with("HEARTBEAT") => {
-                        beat.store(now_ms(origin), Ordering::SeqCst)
-                    }
+                    Ok(l) if l.starts_with("HEARTBEAT") => beats.beat(),
                     Ok(l) => println!("{l}"),
                     Err(_) => break,
                 }
@@ -155,8 +200,6 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let origin = Instant::now();
-    let last_beat = Arc::new(AtomicU64::new(0));
     let mut restore = cfg.engine_args.iter().any(|a| a == "--restore");
     let mut backoff = Duration::from_millis(200);
     // An engine has run and died: the next one continues where it was.
@@ -164,7 +207,8 @@ fn main() {
 
     loop {
         let started = Instant::now();
-        let mut child = match spawn(&cfg, restore, after_crash, &last_beat, origin) {
+        let beats = Beats::new();
+        let mut child = match spawn(&cfg, restore, after_crash, &beats) {
             Ok(c) => c,
             Err(e) => {
                 log(&format!(
@@ -176,7 +220,6 @@ fn main() {
                 continue;
             }
         };
-        let mut seen_beat = false;
         let reason = loop {
             std::thread::sleep(Duration::from_millis(100));
             match child.try_wait() {
@@ -190,23 +233,10 @@ fn main() {
                 Ok(None) => {}
                 Err(e) => break format!("cannot query engine: {e}"),
             }
-            let last = last_beat.load(Ordering::SeqCst);
-            let since = Duration::from_millis(now_ms(origin).saturating_sub(last));
-            if last > 0
-                && started.elapsed() > Duration::from_millis(500)
-                && since < cfg.heartbeat_timeout
-            {
-                seen_beat = true;
-            }
-            let limit = if seen_beat {
-                cfg.heartbeat_timeout
-            } else {
-                cfg.startup_grace
-            };
-            if since > limit {
+            if let Some(silent) = overdue(&cfg, started.elapsed(), beats.since_last()) {
                 let _ = child.kill();
                 let _ = child.wait();
-                break format!("no heartbeat for {} ms: engine killed", since.as_millis());
+                break format!("no heartbeat for {} ms: engine killed", silent.as_millis());
             }
         };
         log(&format!("{reason}; restarting with state restore"));
@@ -227,6 +257,46 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
+
+    fn config() -> Config {
+        Config {
+            engine: PathBuf::from("engine"),
+            heartbeat_timeout: Duration::from_secs(3),
+            startup_grace: Duration::from_secs(60),
+            engine_args: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_start_without_beats_has_the_grace_not_the_timeout() {
+        let cfg = config();
+        assert_eq!(overdue(&cfg, Duration::from_secs(20), None), None);
+        assert_eq!(
+            overdue(&cfg, Duration::from_secs(61), None),
+            Some(Duration::from_secs(61))
+        );
+    }
+
+    #[test]
+    fn after_the_first_beat_the_heartbeat_timeout_applies() {
+        let cfg = config();
+        let beat = Some(Duration::from_secs(4));
+        assert_eq!(overdue(&cfg, Duration::from_secs(5), beat), beat);
+        assert_eq!(
+            overdue(&cfg, Duration::from_secs(5), Some(Duration::from_secs(1))),
+            None
+        );
+    }
+
+    #[test]
+    fn no_beat_is_counted_until_the_engine_sends_one() {
+        let beats = Beats::new();
+        assert_eq!(beats.since_last(), None);
+        beats.beat();
+        assert!(beats
+            .since_last()
+            .is_some_and(|d| d < Duration::from_secs(1)));
+    }
 
     #[test]
     fn restart_uses_the_most_recently_activated_show() {
