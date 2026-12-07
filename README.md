@@ -155,7 +155,7 @@ The installers are not signed yet, so the system may warn you the first time:
 - **Linux**: install it with `sudo apt install ./KLight_<version>_amd64.deb`.
 
 No DMX interface at hand? KLight works all the same: the DMX monitor and the
-stage view show what would go out. The [user guide](docs/user-guide.md) walks
+stage view show what would go out. The [documentation](https://kernel-machine.github.io/KLight/) walks
 you through the screens.
 
 ## Limitations

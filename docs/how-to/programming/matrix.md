@@ -1,7 +1,49 @@
 # Matrix effects
 
-Patterns of color and intensity on a grid of lights.
+A matrix effect draws patterns of color or intensity on a grid of lights: a
+pixel bar, a wall of pars. The grid is the one of the group (see [Make a
+group](/how-to/patch/add-fixtures#make-a-group)).
 
-::: info Being written
-This page is not written yet.
-:::
+## Create a matrix effect
+
+1. In the **FX** screen, choose **+ Matrix**.
+2. Choose the **Group**.
+3. Pick a pattern and its colors.
+
+![The matrix editor](../../images/shots/matrix-editor.png)
+
+1. **Group**: the preview shows one cell per head, numbered in group order.
+2. **The pattern controls** the *Color* of the lights, or only their *Dimmer*.
+3. **Pattern**:
+
+   | Pattern | What it does |
+   | --- | --- |
+   | Solid | one color everywhere |
+   | Chase | a line runs across the grid; it can be wider than one cell (*Width*) |
+   | Wave | a smooth wave of color |
+   | Gradient | colors blend across the grid |
+   | Fill | fills the grid one line at a time |
+   | Rainbow | runs through every hue; *Rainbows* is how many fit the grid |
+   | Twinkle | lights a share of the cells at random |
+   | Text | writes text on the grid |
+
+   Chase, wave, gradient and fill move across the **Columns**, the **Rows** or
+   **From the center**, in rings.
+
+**Colors** has the colors of the pattern; they stay when you change pattern.
+Each light gets the color as a scene would give it: its white or amber,
+cyan/magenta/yellow or the nearest slot of its color wheel.
+
+**Timing** has the length of a cycle (in beats), the **Mode** (loop, single
+shot or ping-pong), and **Fade in** / **Fade out**, which bring the level up
+when it starts and down when it is stopped.
+
+## On the dimmer
+
+With *Dimmer*, the colors become levels (the brightness of the pattern) and
+the lights keep the colors of the scenes. For example: a scene gives the bar
+its colors without intensity, and a wave on the dimmer runs over them.
+
+Intensity adds up, the highest wins: a scene that also sets the intensity
+keeps the lights at least that bright. *Rainbow* has no colors to pick, so it
+is not offered on the dimmer.

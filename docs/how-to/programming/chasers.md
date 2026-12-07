@@ -1,7 +1,37 @@
 # Chasers
 
-Steps that follow one another, in milliseconds or in beats of the music.
+A chaser plays scenes one after the other: in a loop, once, or back and forth. Its times can be
+in milliseconds or in beats, so it follows the music.
 
-::: info Being written
-This page is not written yet.
-:::
+## Create a chaser
+
+1. In the **FX** screen, choose **+ Chaser**.
+2. In the dialog, tick the scenes to use as steps, in the order you want them.
+   Ticking a folder adds all of it, in order.
+3. Choose **Add steps**.
+
+**Add steps…** in the editor adds more later. The same scene can be a step
+more than once. Chasers and cue lists cannot be steps.
+
+## The editor
+
+![The chaser editor](../../images/shots/chaser-editor.png)
+
+1. **Settings** of the whole chaser: *Hold* (how long each step stays) and
+   *Fade*, as beat lengths from 1/32 to 32 beats; *Mode* (loop, single shot
+   or ping-pong) and *Direction* (forward or backward). The time of one pass at the current tempo is shown.
+2. **Timeline**: every step as long as it lasts. While the chaser runs, the
+   current step is marked and a click on any step jumps there. While it is
+   stopped, a click picks a step and previews it.
+3. **Steps**: each step can have its own *Hold* and *Fade*; "= 1 beat" means
+   it follows the chaser. **⧉** duplicates a step, **×** removes it. Drag the
+   ⠿ handle to reorder, or focus it and use ↑/↓.
+4. **Add steps…**
+
+The header has **◀** and **▶** to step back and on, **Start**/**Stop**, and
+**Live preview on the lights**.
+
+## See also
+
+- [Tempo, beats and bars](/concepts/tempo)
+- [Tap the tempo](/how-to/tempo/tap)

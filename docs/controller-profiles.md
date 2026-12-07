@@ -8,7 +8,7 @@ that is MIDI learn.
 
 | You have | Do this |
 |---|---|
-| The controller, no documentation | The **profile wizard** (user guide, *Controllers and LED feedback*). Export the result and send it to the project. |
+| The controller, no documentation | The **profile wizard** ([Write a controller profile](https://kernel-machine.github.io/KLight/how-to/hardware/controller-profiles)). Export the result and send it to the project. |
 | The manufacturer's programming reference, with an RGB SysEx | A hand-written TOML profile in `profiles/controllers/` (below). |
 | A controller QLC+ already supports | Nothing: its `.qxi` is converted at run time (`profiles/qlcplus/`, downloaded by `scripts/update-qlcplus-fixtures.sh`). |
 
@@ -79,4 +79,4 @@ wizard sets `tested_on_hardware = true`: the person who made it saw it work.
 
 The Launchpads light pads by SysEx only in *Programmer mode*. KLight does not
 switch it: set it on the device (Launchpad Mini MK3: hold Session, then press the
-bottom Scene Launch button; for the others see the User Guide).
+bottom Scene Launch button; for the others see the manual of the device).
