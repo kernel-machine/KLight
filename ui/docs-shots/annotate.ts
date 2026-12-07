@@ -10,8 +10,10 @@ const IMAGES = '../docs/images/shots';
 export type Note = {
   /** The element pointed at. */
   target: Locator;
-  /** A numbered badge on its top-left corner, matched by step N in the text. */
+  /** A numbered badge on its left, matched by step N in the text. */
   badge?: number;
+  /** Where the badge sits when the left would cover a neighbour. */
+  at?: 'left' | 'top' | 'bottom';
   /** A ring around it. */
   ring?: boolean;
   /** An arrow pointing at it, with this label at its tail. */
@@ -86,7 +88,7 @@ export async function annotate(page: Page, notes: Note[], options: { spotlight?:
         el('rect', { x: 0, y: 0, width: W, height: H, fill: '#000', opacity: 0.55, mask: 'url(#docs-spot)' });
       }
 
-      for (const { box, badge, ring, arrow, from } of items) {
+      for (const { box, badge, at, ring, arrow, from } of items) {
         if (ring) {
           el('rect', { x: box.x - PAD, y: box.y - PAD, width: box.width + 2 * PAD, height: box.height + 2 * PAD, rx: 8, fill: 'none', stroke: INK, 'stroke-width': 6, opacity: 0.6 });
           el('rect', { x: box.x - PAD, y: box.y - PAD, width: box.width + 2 * PAD, height: box.height + 2 * PAD, rx: 8, fill: 'none', stroke: COLOR, 'stroke-width': 3 });
@@ -125,9 +127,18 @@ export async function annotate(page: Page, notes: Note[], options: { spotlight?:
           text.setAttribute('y', String(ly + h / 2 + 1));
         }
         if (badge !== undefined) {
+          // On the left of the element, mid-height; on its corner if there is no room.
           const R = 15;
-          const bx = Math.max(R + 2, box.x - PAD);
-          const by = Math.max(R + 2, box.y - PAD);
+          const left = box.x - PAD - R - 2;
+          let bx = left >= R + 2 ? left : Math.max(R + 2, box.x - PAD);
+          let by = left >= R + 2 ? box.y + box.height / 2 : Math.max(R + 2, box.y - PAD);
+          if (at === 'top') {
+            bx = box.x + box.width / 2;
+            by = Math.max(R + 2, box.y - PAD - R - 2);
+          } else if (at === 'bottom') {
+            bx = box.x + box.width / 2;
+            by = Math.min(H - R - 2, box.y + box.height + PAD + R + 2);
+          }
           el('circle', { cx: bx, cy: by, r: R, fill: COLOR, stroke: INK, 'stroke-width': 2 });
           const n = el('text', { x: bx, y: by + 1, 'font-size': 17, 'font-weight': 700, fill: INK, 'text-anchor': 'middle', 'dominant-baseline': 'middle' });
           n.textContent = String(badge);
@@ -148,7 +159,7 @@ export async function clear(page: Page) {
  * around `region` (one element or several), with some margin so the
  * annotations near its edge are kept.
  */
-export async function shoot(page: Page, name: string, region?: Locator | Locator[], margin = 24) {
+export async function shoot(page: Page, name: string, region?: Locator | Locator[], margin = 48) {
   await steady(page);
   let clip: Box | undefined;
   if (region) {

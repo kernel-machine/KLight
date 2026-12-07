@@ -92,6 +92,6 @@ travel. Set it for the whole list in the header, or per cue in its row.
 
 ## See also
 
-- [From scenes to a cue list](/tutorials/theatre-cue-list): a whole theatre
+- [A theatre show](/tutorials/theatre-cue-list): a whole theatre
   show, step by step.
 - [Tempo, beats and bars](/concepts/tempo): fades in beats.

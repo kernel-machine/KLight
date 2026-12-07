@@ -1,7 +1,14 @@
 # Settings
 
-The Settings screen.
+Settings of KLight itself, not of a show: they stay the same whichever show
+you open.
 
-::: info Being written
-This page is not written yet.
-:::
+![The Settings screen](../../images/shots/settings.png)
+
+| Setting | What it does |
+| --- | --- |
+| Fixture folder | a folder of your own `.qxf` files, added to the library |
+
+The version of KLight is shown below.
+
+How-to: [Use your own fixture folder](/how-to/patch/user-fixture-folder).

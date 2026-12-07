@@ -4,7 +4,7 @@ Everything needed to build, run, test and change KLight. The design of the
 system is in [`SPEC.md`](SPEC.md), which is the source of truth: read it before
 writing code, and if an implementation choice contradicts it, open an issue
 instead of deviating. The screens are described in the
-[user guide](docs/user-guide.md).
+[user documentation](https://kernel-machine.github.io/KLight/).
 
 > KLight is a work in progress: interfaces, the protocol and the show file
 > format can still change between commits.
@@ -254,7 +254,7 @@ What they cover:
 ### OS2L, by hand
 
 The automated tests play the part of the DJ software over TCP. With VirtualDJ,
-after adding the OS2L input in *Devices* (see the user guide):
+after adding the OS2L input in *Devices* (see [Follow VirtualDJ](https://kernel-machine.github.io/KLight/how-to/tempo/os2l)):
 
 1. The card of the input shows *connected* (check `dns-sd -B _os2l._tcp` if it
    does not: the engine advertises the service; `os2lDirectIp` bypasses it).
@@ -308,6 +308,13 @@ cargo build -p klight-engine && (cd ui && npm run build)
 cd ui && npm run docs:shots     # docs/images/shots/*.png
 cd ../docs && npm ci && npm run dev   # http://localhost:5173/KLight/
 ```
+
+Some reference tables are read from the code: the keys that cannot be
+bound, the limits of the model and the controller profiles shipped with
+KLight. `crates/klight-sim/tests/docs_reference.rs` writes them to
+`docs/reference/_generated/`, and fails when the committed files are out of
+date: `KLIGHT_UPDATE_GOLDEN=1 cargo test -p klight-sim --test docs_reference`,
+then review the diff.
 
 `npm run docs:demo` (in `ui/`) builds the demo show again from an empty one,
 through the UI. A page's shots live in `ui/docs-shots/<page>.shots.ts`; when

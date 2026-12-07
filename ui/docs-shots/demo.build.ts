@@ -3,9 +3,11 @@
 // start from a copy of it, so they all show the same lights and cues.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const DEMO = resolve('../docs/demo/show.klight.json');
+/** The front pars lean towards the stage. */
+const PAR_PITCH = -30;
 
 /** Answers the question the app asks in its own dialog (text, then the main button). */
 async function answer(page: Page, text: string) {
@@ -18,38 +20,113 @@ async function programmerSize(page: Page): Promise<number> {
   return (await (await page.request.get('/api/runtime')).json()).state.programmer.length;
 }
 
-/** Sets the group in the Simple Desk to a color and a level. */
-async function look(page: Page, group: string, color: string, level: number) {
-  await page.getByRole('button', { name: 'Simple Desk' }).click();
+async function screen(page: Page, name: string) {
+  await page.getByRole('button', { name, exact: true }).click();
+}
+
+/** Patches `count` fixtures of a model, named `name 1`, `name 2`… */
+async function patch(page: Page, manufacturer: string, model: string, count: number, name: string) {
+  await screen(page, 'Fixtures');
+  await page.getByLabel('Manufacturer').selectOption(manufacturer);
+  await page.getByLabel('Model').selectOption({ label: model });
+  await page.getByLabel('Count').fill(String(count));
+  await page.getByPlaceholder('Name (default: model)').fill(name);
+  await page.getByRole('button', { name: 'Patch', exact: true }).click();
+  await expect(page.getByLabel(`Select ${count > 1 ? `${name} ${count}` : name}`, { exact: true })).toBeVisible();
+}
+
+/** Makes a group of the fixtures, in this order. */
+async function group(page: Page, name: string, fixtures: string[]) {
+  await screen(page, 'Fixtures');
+  for (const f of fixtures) await page.getByLabel(`Select ${f}`, { exact: true }).check();
+  await page.getByRole('button', { name: 'Create group' }).click();
+  await answer(page, name);
+  await expect(page.getByRole('treeitem', { name: `Group ${name}` })).toBeVisible();
+}
+
+/** Clears the Simple Desk, then sets a group to a color and a level. */
+async function look(page: Page, target: string, color: string | null, level: number) {
+  await screen(page, 'Simple Desk');
   await page.getByRole('button', { name: 'Selection & intentions' }).click();
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect.poll(() => programmerSize(page)).toBe(0);
-  await page.getByRole('button', { name: group, exact: true }).click();
-  await page.getByTitle(color, { exact: true }).click();
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  await page.getByRole('button', { name: target, exact: true }).click();
+  if (color) await page.getByTitle(color, { exact: true }).click();
   const intensity = page.getByRole('slider').first();
   await intensity.fill(String(level));
   await intensity.dispatchEvent('change');
   await expect.poll(() => programmerSize(page)).toBeGreaterThan(0);
 }
 
+/** Drags an element by an offset, in small steps as a hand would. */
+async function drag(page: Page, target: Locator, dx: number, dy: number) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error(`drag: ${target} is not visible`);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 10 });
+  await page.mouse.up();
+}
+
+/** Renames the function open in the FX editor. */
+async function rename(page: Page, name: string) {
+  const field = page.locator('.editor input').first();
+  await field.fill(name);
+  await field.press('Enter');
+  await expect(page.getByRole('treeitem', { name: new RegExp(`^${name}`) })).toBeVisible();
+}
+
 test('the demo show', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
 
-  // Four RGB pars on the front truss, in one group.
-  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
-  await page.getByLabel('Manufacturer').selectOption('Generic');
-  await page.getByLabel('Model').selectOption({ label: 'RGB Par' });
-  await page.getByLabel('Count').fill('4');
-  await page.getByPlaceholder('Name (default: model)').fill('Front');
-  await page.getByRole('button', { name: 'Patch', exact: true }).click();
-  for (const n of [1, 2, 3, 4]) await page.getByLabel(`Select Front ${n}`).check();
-  await page.getByRole('button', { name: 'Create group' }).click();
-  await answer(page, 'Front pars');
-  await expect(page.getByRole('treeitem', { name: 'Group Front pars' })).toBeVisible();
+  // The rig: four pars on the front truss, four moving heads, a pixel bar.
+  await patch(page, 'Generic', 'RGB Par', 4, 'Front');
+  await patch(page, 'Test', 'Spot 540', 4, 'Spot');
+  await patch(page, 'Test', 'Pixel Bar 4', 1, 'Bar');
+  await group(page, 'Front pars', ['Front 1', 'Front 2', 'Front 3', 'Front 4']);
+  await group(page, 'Spots', ['Spot 1', 'Spot 2', 'Spot 3', 'Spot 4']);
+  await group(page, 'Pixel bar', ['Bar']);
+
+  // Scenes and a palette, from the Simple Desk.
+  for (const [name, target, color, level] of [
+    ['Warm front', 'Front pars', '#ff8000', 0.8],
+    ['Blue front', 'Front pars', '#0000ff', 0.6],
+    ['Spots open', 'Spots', '#ffffff', 1],
+  ] as const) {
+    await look(page, target, color, level);
+    // A moving head's shutter starts closed: open it, or the spots stay dark.
+    if (target === 'Spots') await page.getByRole('button', { name: 'Strobe', exact: true }).locator('xpath=following-sibling::button[1]').click();
+    await page.getByRole('button', { name: 'Save as scene' }).click();
+    await answer(page, name);
+  }
+  await look(page, 'Front pars', '#ff00ff', 1);
+  await page.locator('select').filter({ has: page.locator('option', { hasText: 'Beam' }) }).selectOption('Color');
+  await page.getByRole('button', { name: 'New palette' }).click();
+  await answer(page, 'Magenta');
+
+  // A chaser of the two front looks.
+  await screen(page, 'FX');
+  await page.getByRole('button', { name: 'New chaser', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Select Warm front').check();
+  await dialog.getByLabel('Select Blue front').check();
+  await dialog.getByRole('button', { name: 'Add 2 steps' }).click();
+  await expect(dialog).toHaveCount(0);
+  await rename(page, 'Front colors');
+
+  // A movement of the spots and a chase on the pixel bar.
+  await page.getByRole('button', { name: 'New movement', exact: true }).click();
+  await page.getByLabel('Movement group').selectOption({ label: 'Spots' });
+  await rename(page, 'Spots circle');
+  await page.getByRole('button', { name: 'New matrix effect', exact: true }).click();
+  await page.getByLabel('Matrix group').selectOption({ label: 'Pixel bar' });
+  await rename(page, 'Bar chase');
 
   // A cue list of three looks, recorded from the Simple Desk.
-  await page.getByRole('button', { name: 'FX', exact: true }).click();
   await page.getByRole('button', { name: 'New cue list', exact: true }).click();
   const listName = page.getByLabel('Cue list name');
   await listName.fill('Act 1');
@@ -62,7 +139,7 @@ test('the demo show', async ({ page }) => {
   const cues = page.getByRole('list').filter({ has: page.getByLabel('Go to cue 1') }).locator(':scope > li');
   for (const [i, [name, color, level]] of looks.entries()) {
     await look(page, 'Front pars', color, level);
-    await page.getByRole('button', { name: 'FX', exact: true }).click();
+    await screen(page, 'FX');
     await page.getByRole('treeitem', { name: /^Act 1/ }).click();
     await page.getByRole('button', { name: /^Record cue/ }).click();
     await expect(cues).toHaveCount(i + 1);
@@ -72,13 +149,44 @@ test('the demo show', async ({ page }) => {
     await expect(field).toHaveValue(name);
   }
 
+  // A console: the looks in a solo frame, the effects in a frame.
+  await screen(page, 'Virtual Console');
+  for (const [name, functions, solo, dx, dy] of [
+    ['Looks', ['Warm front', 'Blue front', 'Spots open'], true, 0, 0],
+    ['Effects', ['Front colors', 'Spots circle', 'Bar chase'], false, -80, 130],
+  ] as const) {
+    // Nothing selected, so the frame goes on the console and not inside the last one.
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Frame from functions…' }).click();
+    const picker = page.getByRole('dialog');
+    for (const f of functions) await picker.getByLabel(`Select ${f}`).check();
+    if (solo) await picker.getByLabel('Solo frame (one at a time)').check();
+    await picker.getByLabel('Frame name').fill(name);
+    await picker.getByRole('button', { name: `Create ${functions.length} buttons` }).click();
+    await expect(picker).toHaveCount(0);
+    // New frames land on the same place: move this one down by its title.
+    if (dx || dy) await drag(page, page.getByText(name, { exact: true }), dx, dy);
+  }
+
   // Nothing left in the programmer, and the show saved where the docs keep it.
-  await page.getByRole('button', { name: 'Simple Desk' }).click();
+  await screen(page, 'Simple Desk');
   await page.getByRole('button', { name: 'Selection & intentions' }).click();
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.getByRole('button', { name: 'Stop all' }).click();
   const saved = await page.request.post('/api/show/save-as', { data: { path: DEMO, overwrite: true } });
   expect(saved.ok(), await saved.text()).toBe(true);
   const show = JSON.parse(readFileSync(DEMO, 'utf8'));
   show.name = 'Demo';
+  // The rig on the stage plan (12 × 8 m, y towards the audience): the spots
+  // on an upstage truss, the pars on a front truss, the bar hung between
+  // them, all pointing down at the stage.
+  // Written here rather than dragged: the plan needs exact places.
+  const at = (fixture: number, x: number, y: number, height: number, mount: 'Hung' | 'Standing', pitch = 0) =>
+    ({ fixture, x_m: x, y_m: y, height_m: height, rotation_deg: 0, mount, pitch_deg: pitch, roll_deg: 0 });
+  show.stage.fixtures = [
+    ...[1, 2, 3, 4].map((id, i) => at(id, 3 + i * 2, 7, 5, 'Hung', PAR_PITCH)),
+    ...[5, 6, 7, 8].map((id, i) => at(id, 3 + i * 2, 1.5, 5, 'Hung')),
+    at(9, 6, 4, 5, 'Hung'),
+  ];
   writeFileSync(DEMO, `${JSON.stringify(show, null, 2)}\n`);
 });
