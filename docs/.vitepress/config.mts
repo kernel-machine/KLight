@@ -5,6 +5,8 @@ import { defineConfig } from 'vitepress';
 // The sections follow Diátaxis: tutorials (learn by doing), how-to guides (one
 // task each), reference (exact descriptions) and concepts (the why).
 // Images under images/shots are generated: `cd ui && npm run docs:shots`.
+// reference/_generated/*.md are written by crates/klight-sim/tests/docs_reference.rs
+// (KLIGHT_UPDATE_GOLDEN=1) and included in the reference pages.
 export default defineConfig({
   title: 'KLight',
   description: 'DMX lighting control for live shows, built to never go dark.',
@@ -14,7 +16,7 @@ export default defineConfig({
   lastUpdated: true,
   // Not pages of the site: the guide for contributors of controller profiles
   // (linked from GitHub) and the demo show of the screenshots.
-  srcExclude: ['controller-profiles.md', 'demo/**', 'README.md'],
+  srcExclude: ['controller-profiles.md', 'demo/**', 'README.md', '**/_generated/**'],
   head: [['link', { rel: 'icon', href: '/KLight/icon.svg' }]],
   themeConfig: {
     logo: { light: '/logo-light.svg', dark: '/logo-dark.svg', alt: 'KLight' },
@@ -130,6 +132,7 @@ export default defineConfig({
           { text: 'Controller profile format', link: '/reference/controller-profile-format' },
           { text: 'OS2L messages', link: '/reference/os2l' },
           { text: 'Show file format', link: '/reference/show-file' },
+          { text: 'Limits', link: '/reference/limits' },
         ],
       },
       {

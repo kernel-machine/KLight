@@ -1,7 +1,70 @@
 # Effect parameters
 
-Every parameter of movement and matrix effects.
+Every setting of movement and matrix effects, with its range. How to use them:
+[Movement effects](/how-to/programming/movements), [Matrix
+effects](/how-to/programming/matrix).
 
-::: info Being written
-This page is not written yet.
-:::
+## Movement effects
+
+### Lights
+
+| Setting | Values |
+| --- | --- |
+| Group | the moving heads that draw the shape |
+| Area | none (degrees), or an area of the room: see [Fit movements to the venue](/how-to/programming/areas) |
+| Relative to the position of the scenes | off: the shape is in absolute degrees; on: it is added to where the scenes put each head |
+
+### Shape
+
+| Type | Its own setting | Range |
+| --- | --- | --- |
+| Circle | — | |
+| Eight | — | |
+| Line | — | |
+| Polygon | Sides | 3 to 12 |
+| Sine wave | Waves | 1 to 8 |
+| Fan | Hold open and closed: the part of the cycle spent still | 0 to 40 |
+| Lissajous | X waves, Y waves | 1 to 12 each |
+
+### Position
+
+| Setting | In degrees | On an area |
+| --- | --- | --- |
+| Center pan, center tilt | degrees | −1 to 1 (the edges of the area) |
+| Width, height | degrees | 0 to 2 (2 = the whole area) |
+| Rotation | degrees | degrees |
+
+### Heads
+
+| Setting | Values |
+| --- | --- |
+| Phase between the heads | *Together* (0°), *Wave* (180°), *Even* (360°), or any spread from 0° to 360° |
+| Mirrored heads | *None*, *Every second head*, *Second half of the group* |
+| Opening (fan only) | how far the outer heads open |
+
+## Matrix effects
+
+| Setting | Values |
+| --- | --- |
+| Group | the lights, on the grid of the group |
+| The pattern controls | *Color* (color and intensity) or *Dimmer* (intensity only) |
+| Pattern | Solid, Chase, Wave, Gradient, Fill, Rainbow, Twinkle, Text |
+| Moves (chase, wave, gradient, fill) | *Columns*, *Rows*, *From the center* |
+| Width (chase) | 1 to 16 cells |
+| Wavelength (wave) | 1 to 32 cells |
+| Rainbows (rainbow) | 0.25 to 4: how many fit the grid |
+| Density (twinkle) | 0 to 1: the share of cells lit |
+| Colors | the colors of the pattern, and the background |
+
+## Timing (both)
+
+| Setting | Values |
+| --- | --- |
+| Cycle | the length of one cycle, in beats or seconds |
+| Mode | *Loop*, *Single shot* (one cycle, then it stops), *Ping-pong* (forward, then back) |
+| Direction | *Forward* or *Backward* |
+| Fade in | grows the effect when it starts (a movement from its center) |
+| Fade out | shrinks it when it is stopped |
+
+Beat lengths, and the speed a running effect can be played at, are in
+[Limits](/reference/limits).

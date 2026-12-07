@@ -309,6 +309,13 @@ cd ui && npm run docs:shots     # docs/images/shots/*.png
 cd ../docs && npm ci && npm run dev   # http://localhost:5173/KLight/
 ```
 
+Some reference tables are read from the code: the keys that cannot be
+bound, the limits of the model and the controller profiles shipped with
+KLight. `crates/klight-sim/tests/docs_reference.rs` writes them to
+`docs/reference/_generated/`, and fails when the committed files are out of
+date: `KLIGHT_UPDATE_GOLDEN=1 cargo test -p klight-sim --test docs_reference`,
+then review the diff.
+
 `npm run docs:demo` (in `ui/`) builds the demo show again from an empty one,
 through the UI. A page's shots live in `ui/docs-shots/<page>.shots.ts`; when
 a change to the UI breaks one, the `Docs` workflow fails on the pull request.

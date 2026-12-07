@@ -62,7 +62,9 @@ No data byte may exceed `7F`.
 ## Where profiles come from
 
 For the same id, the order is: your profiles, then the ones shipped with
-KLight, then the QLC+ ones.
+KLight, then the QLC+ ones. Shipped with KLight:
+
+<!--@include: ./_generated/controller-profiles.md-->
 
 To get a profile included in KLight, see the [contributor
 guide](https://github.com/kernel-machine/KLight/blob/main/docs/controller-profiles.md).

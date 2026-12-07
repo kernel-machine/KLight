@@ -57,9 +57,8 @@ To light the pads, KLight needs a **profile** that says which bytes make which
 color. In **Devices**, choose **Set up** (⚙) on the controller and pick its
 profile:
 
-- **Included with KLight**: Akai APC mini, APC mini mk2 (RGB), Novation
-  Launchpad X, Launchpad Mini MK3 and Pro MK3, and a generic on/off one. The
-  Launchpads must be in *Programmer mode*, a setting of the device.
+- **Included with KLight**: the table below. The Launchpads must be in
+  *Programmer mode*, a setting of the device.
 - **From the QLC+ profiles**: the controllers of the QLC+ project, converted
   by KLight. Many offer a color table or several LED behaviours.
 - **Yours**: made with the wizard. See [Write a controller
@@ -69,3 +68,7 @@ Each profile says where it comes from and whether it was tested on the real
 controller; one that was not may need a correction.
 
 Mappings work without a profile: only the LEDs need it.
+
+### Profiles included with KLight
+
+<!--@include: ../../reference/_generated/controller-profiles.md-->
