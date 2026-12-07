@@ -1692,10 +1692,10 @@
       {
         "fixture": 9,
         "x_m": 6,
-        "y_m": 3,
-        "height_m": 0,
+        "y_m": 4,
+        "height_m": 5,
         "rotation_deg": 0,
-        "mount": "Standing",
+        "mount": "Hung",
         "pitch_deg": 0,
         "roll_deg": 0
       }
