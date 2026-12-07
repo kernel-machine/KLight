@@ -17,7 +17,6 @@ test('cue lists', async ({ page }) => {
   await shoot(page, 'cue-list-new', [
     page.getByRole('heading', { name: 'Functions' }),
     page.getByRole('treeitem', { name: /^Act 1/ }),
-    page.getByText('Create palettes from the Simple Desk.'),
   ]);
 
   // The editor of a cue list: transport, what plays, recording, the cues.
@@ -48,7 +47,7 @@ test('cue lists', async ({ page }) => {
     { target: cue(1).getByLabel('Follow'), badge: 3 },
     { target: cue(1).getByLabel('Move in black'), badge: 4 },
   ]);
-  await shoot(page, 'cue-list-row', cue(1), 32);
+  await shoot(page, 'cue-list-row', cue(1));
 
   // Running: GO starts the first cue; the header shows it and the next one.
   await transport.getByRole('button', { name: 'GO' }).click();

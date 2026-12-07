@@ -15,7 +15,8 @@ const show = buildDemo
   ? `rm -rf ${dir} && mkdir -p ${dir} docs/demo`
   : `rm -rf ${dir} && mkdir -p ${dir} docs/images/shots && cp docs/demo/show.klight.json ${dir}/demo.klight.json`;
 const engine = [
-  '../debug/klight-engine --show demo.klight.json',
+  // Backups and runtime state stay here, not beside docs/demo when it is saved.
+  '../debug/klight-engine --show demo.klight.json --state-dir state',
   `--bind 127.0.0.1:${port} --ui ../../ui/dist --fixtures ../../fixtures`,
   '--profiles ../../profiles/controllers',
 ].join(' ');
@@ -34,6 +35,8 @@ export default defineConfig({
     deviceScaleFactor: 2,
     colorScheme: 'dark',
     trace: 'retain-on-failure',
+    // A shot whose element is gone fails fast, naming it.
+    actionTimeout: 5000,
   },
   webServer: {
     command: `cd .. && ${show} && cd ${dir} && ${engine}`,

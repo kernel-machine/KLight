@@ -57,6 +57,443 @@
         "height_mm": 0,
         "depth_mm": 0
       }
+    },
+    {
+      "manufacturer": "Test",
+      "model": "Spot 540",
+      "kind": "MovingHead",
+      "channels": [
+        {
+          "name": "Pan",
+          "attribute": "Pan",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Pan Fine",
+          "attribute": "Pan",
+          "byte": "Fine",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Tilt",
+          "attribute": "Tilt",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Tilt Fine",
+          "attribute": "Tilt",
+          "byte": "Fine",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Color Wheel",
+          "attribute": "ColorWheel",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": [
+            {
+              "min": 0,
+              "max": 9,
+              "name": "White",
+              "kind": {
+                "type": "Color",
+                "color": {
+                  "r": 255,
+                  "g": 255,
+                  "b": 255
+                },
+                "color2": null
+              }
+            },
+            {
+              "min": 10,
+              "max": 19,
+              "name": "Red",
+              "kind": {
+                "type": "Color",
+                "color": {
+                  "r": 255,
+                  "g": 0,
+                  "b": 0
+                },
+                "color2": null
+              }
+            },
+            {
+              "min": 20,
+              "max": 29,
+              "name": "Green",
+              "kind": {
+                "type": "Color",
+                "color": {
+                  "r": 0,
+                  "g": 255,
+                  "b": 0
+                },
+                "color2": null
+              }
+            },
+            {
+              "min": 30,
+              "max": 39,
+              "name": "Blue",
+              "kind": {
+                "type": "Color",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 255
+                },
+                "color2": null
+              }
+            },
+            {
+              "min": 40,
+              "max": 49,
+              "name": "Amber",
+              "kind": {
+                "type": "Color",
+                "color": {
+                  "r": 255,
+                  "g": 191,
+                  "b": 0
+                },
+                "color2": null
+              }
+            },
+            {
+              "min": 50,
+              "max": 255,
+              "name": "Rotation",
+              "kind": {
+                "type": "Generic"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Gobo Wheel",
+          "attribute": "Gobo",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": [
+            {
+              "min": 0,
+              "max": 7,
+              "name": "Open",
+              "kind": {
+                "type": "Open"
+              }
+            },
+            {
+              "min": 8,
+              "max": 15,
+              "name": "Stars",
+              "kind": {
+                "type": "Gobo"
+              }
+            },
+            {
+              "min": 16,
+              "max": 23,
+              "name": "Dots",
+              "kind": {
+                "type": "Gobo"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Prism",
+          "attribute": "Prism",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": [
+            {
+              "min": 0,
+              "max": 127,
+              "name": "Open",
+              "kind": {
+                "type": "Open"
+              }
+            },
+            {
+              "min": 128,
+              "max": 255,
+              "name": "3-facet",
+              "kind": {
+                "type": "PrismOn"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Shutter",
+          "attribute": "Shutter",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": [
+            {
+              "min": 0,
+              "max": 31,
+              "name": "Closed",
+              "kind": {
+                "type": "ShutterClosed"
+              }
+            },
+            {
+              "min": 32,
+              "max": 63,
+              "name": "Open",
+              "kind": {
+                "type": "ShutterOpen"
+              }
+            },
+            {
+              "min": 64,
+              "max": 255,
+              "name": "Strobe",
+              "kind": {
+                "type": "Strobe",
+                "hz_min": 0.5,
+                "hz_max": 20
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dimmer",
+          "attribute": "Dimmer",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Zoom",
+          "attribute": "Zoom",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Lamp",
+          "attribute": "Maintenance",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": [
+            {
+              "min": 0,
+              "max": 127,
+              "name": "No function",
+              "kind": {
+                "type": "Generic"
+              }
+            },
+            {
+              "min": 128,
+              "max": 255,
+              "name": "Lamp on",
+              "kind": {
+                "type": "Service",
+                "action": "LampOn"
+              }
+            }
+          ]
+        }
+      ],
+      "modes": [
+        {
+          "name": "Extended",
+          "channels": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ],
+          "heads": [],
+          "physical": {
+            "pan_max_deg": 540,
+            "tilt_max_deg": 270,
+            "zoom_min_deg": 10,
+            "zoom_max_deg": 40,
+            "width_mm": 350,
+            "height_mm": 500,
+            "depth_mm": 250
+          }
+        }
+      ],
+      "physical": {
+        "pan_max_deg": 0,
+        "tilt_max_deg": 0,
+        "zoom_min_deg": 0,
+        "zoom_max_deg": 0,
+        "width_mm": 0,
+        "height_mm": 0,
+        "depth_mm": 0
+      }
+    },
+    {
+      "manufacturer": "Test",
+      "model": "Pixel Bar 4",
+      "kind": "LedBarPixels",
+      "channels": [
+        {
+          "name": "Red 1",
+          "attribute": "Red",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Green 1",
+          "attribute": "Green",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Blue 1",
+          "attribute": "Blue",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Red 2",
+          "attribute": "Red",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Green 2",
+          "attribute": "Green",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Blue 2",
+          "attribute": "Blue",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Red 3",
+          "attribute": "Red",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Green 3",
+          "attribute": "Green",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Blue 3",
+          "attribute": "Blue",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Red 4",
+          "attribute": "Red",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Green 4",
+          "attribute": "Green",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Blue 4",
+          "attribute": "Blue",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        }
+      ],
+      "modes": [
+        {
+          "name": "12 Channel",
+          "channels": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "heads": [
+            {
+              "channels": [
+                0,
+                1,
+                2
+              ]
+            },
+            {
+              "channels": [
+                3,
+                4,
+                5
+              ]
+            },
+            {
+              "channels": [
+                6,
+                7,
+                8
+              ]
+            },
+            {
+              "channels": [
+                9,
+                10,
+                11
+              ]
+            }
+          ],
+          "physical": null
+        }
+      ],
+      "physical": {
+        "pan_max_deg": 0,
+        "tilt_max_deg": 0,
+        "zoom_min_deg": 0,
+        "zoom_max_deg": 0,
+        "width_mm": 0,
+        "height_mm": 0,
+        "depth_mm": 0
+      }
     }
   ],
   "fixtures": [
@@ -127,6 +564,91 @@
       "calibration": null,
       "position_limits": null,
       "areas": []
+    },
+    {
+      "id": 5,
+      "name": "Spot 1",
+      "definition": "Test/Spot 540",
+      "mode": "Extended",
+      "universe": 1,
+      "address": 13,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
+    },
+    {
+      "id": 6,
+      "name": "Spot 2",
+      "definition": "Test/Spot 540",
+      "mode": "Extended",
+      "universe": 1,
+      "address": 24,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
+    },
+    {
+      "id": 7,
+      "name": "Spot 3",
+      "definition": "Test/Spot 540",
+      "mode": "Extended",
+      "universe": 1,
+      "address": 35,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
+    },
+    {
+      "id": 8,
+      "name": "Spot 4",
+      "definition": "Test/Spot 540",
+      "mode": "Extended",
+      "universe": 1,
+      "address": 46,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
+    },
+    {
+      "id": 9,
+      "name": "Bar",
+      "definition": "Test/Pixel Bar 4",
+      "mode": "12 Channel",
+      "universe": 1,
+      "address": 57,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
     }
   ],
   "groups": [
@@ -169,13 +691,445 @@
       ],
       "grid_width": 4,
       "grid_height": 1
+    },
+    {
+      "id": 2,
+      "name": "Spots",
+      "members": [
+        {
+          "fixture": 5,
+          "head": 0,
+          "grid": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 6,
+          "head": 0,
+          "grid": {
+            "x": 1,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 7,
+          "head": 0,
+          "grid": {
+            "x": 2,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 8,
+          "head": 0,
+          "grid": {
+            "x": 3,
+            "y": 0
+          }
+        }
+      ],
+      "grid_width": 4,
+      "grid_height": 1
+    },
+    {
+      "id": 3,
+      "name": "Pixel bar",
+      "members": [
+        {
+          "fixture": 9,
+          "head": 0,
+          "grid": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 9,
+          "head": 1,
+          "grid": {
+            "x": 1,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 9,
+          "head": 2,
+          "grid": {
+            "x": 2,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 9,
+          "head": 3,
+          "grid": {
+            "x": 3,
+            "y": 0
+          }
+        }
+      ],
+      "grid_width": 4,
+      "grid_height": 1
     }
   ],
   "areas": [],
-  "palettes": [],
+  "palettes": [
+    {
+      "id": 1,
+      "name": "Magenta",
+      "kind": "Color",
+      "generic": [
+        {
+          "type": "color",
+          "color": {
+            "r": 1,
+            "g": 0,
+            "b": 1
+          }
+        }
+      ],
+      "per_fixture": [
+        {
+          "fixture": 1,
+          "values": [
+            {
+              "type": "color",
+              "color": {
+                "r": 1,
+                "g": 0,
+                "b": 1
+              }
+            }
+          ]
+        },
+        {
+          "fixture": 2,
+          "values": [
+            {
+              "type": "color",
+              "color": {
+                "r": 1,
+                "g": 0,
+                "b": 1
+              }
+            }
+          ]
+        },
+        {
+          "fixture": 3,
+          "values": [
+            {
+              "type": "color",
+              "color": {
+                "r": 1,
+                "g": 0,
+                "b": 1
+              }
+            }
+          ]
+        },
+        {
+          "fixture": 4,
+          "values": [
+            {
+              "type": "color",
+              "color": {
+                "r": 1,
+                "g": 0,
+                "b": 1
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "functions": [
     {
       "id": 1,
+      "name": "Warm front",
+      "kind": {
+        "type": "scene",
+        "members": [
+          {
+            "type": "group",
+            "id": 1
+          }
+        ],
+        "new_members_follow": true,
+        "values": [
+          {
+            "target": {
+              "type": "group",
+              "id": 1
+            },
+            "value": {
+              "type": "explicit",
+              "value": {
+                "type": "color",
+                "color": {
+                  "r": 1,
+                  "g": 0.21586053,
+                  "b": 0
+                }
+              }
+            }
+          },
+          {
+            "target": {
+              "type": "group",
+              "id": 1
+            },
+            "value": {
+              "type": "explicit",
+              "value": {
+                "type": "intensity",
+                "level": 0.8
+              }
+            }
+          }
+        ],
+        "timing": {
+          "delay": {
+            "ms": 0
+          },
+          "fade_in": {
+            "ms": 0
+          },
+          "fade_out": {
+            "ms": 0
+          }
+        },
+        "spread": {
+          "type": "none"
+        },
+        "attribute_timing": []
+      },
+      "folder": null
+    },
+    {
+      "id": 2,
+      "name": "Blue front",
+      "kind": {
+        "type": "scene",
+        "members": [
+          {
+            "type": "group",
+            "id": 1
+          }
+        ],
+        "new_members_follow": true,
+        "values": [
+          {
+            "target": {
+              "type": "group",
+              "id": 1
+            },
+            "value": {
+              "type": "explicit",
+              "value": {
+                "type": "color",
+                "color": {
+                  "r": 0,
+                  "g": 0,
+                  "b": 1
+                }
+              }
+            }
+          },
+          {
+            "target": {
+              "type": "group",
+              "id": 1
+            },
+            "value": {
+              "type": "explicit",
+              "value": {
+                "type": "intensity",
+                "level": 0.6
+              }
+            }
+          }
+        ],
+        "timing": {
+          "delay": {
+            "ms": 0
+          },
+          "fade_in": {
+            "ms": 0
+          },
+          "fade_out": {
+            "ms": 0
+          }
+        },
+        "spread": {
+          "type": "none"
+        },
+        "attribute_timing": []
+      },
+      "folder": null
+    },
+    {
+      "id": 3,
+      "name": "Spots open",
+      "kind": {
+        "type": "scene",
+        "members": [
+          {
+            "type": "group",
+            "id": 2
+          }
+        ],
+        "new_members_follow": true,
+        "values": [
+          {
+            "target": {
+              "type": "group",
+              "id": 2
+            },
+            "value": {
+              "type": "explicit",
+              "value": {
+                "type": "color",
+                "color": {
+                  "r": 1,
+                  "g": 1,
+                  "b": 1
+                }
+              }
+            }
+          },
+          {
+            "target": {
+              "type": "group",
+              "id": 2
+            },
+            "value": {
+              "type": "explicit",
+              "value": {
+                "type": "intensity",
+                "level": 1
+              }
+            }
+          }
+        ],
+        "timing": {
+          "delay": {
+            "ms": 0
+          },
+          "fade_in": {
+            "ms": 0
+          },
+          "fade_out": {
+            "ms": 0
+          }
+        },
+        "spread": {
+          "type": "none"
+        },
+        "attribute_timing": []
+      },
+      "folder": null
+    },
+    {
+      "id": 4,
+      "name": "Front colors",
+      "kind": {
+        "type": "chaser",
+        "steps": [
+          {
+            "scene": 1,
+            "hold": null,
+            "fade": null
+          },
+          {
+            "scene": 2,
+            "hold": null,
+            "fade": null
+          }
+        ],
+        "hold": {
+          "beats": 1
+        },
+        "fade": {
+          "ms": 0
+        },
+        "direction": "Forward",
+        "run_mode": "Loop"
+      },
+      "folder": null
+    },
+    {
+      "id": 5,
+      "name": "Spots circle",
+      "kind": {
+        "type": "movement_effect",
+        "group": 2,
+        "shape": {
+          "type": "circle"
+        },
+        "center_pan": 0,
+        "center_tilt": 0,
+        "width": 60,
+        "height": 30,
+        "period": {
+          "beats": 4
+        },
+        "phase_spread": 0,
+        "direction": "Forward",
+        "rotation": 0,
+        "mirror": "none",
+        "run_mode": "Loop",
+        "relative": false,
+        "area": null,
+        "fade_in": {
+          "ms": 0
+        },
+        "fade_out": {
+          "ms": 0
+        }
+      },
+      "folder": null
+    },
+    {
+      "id": 6,
+      "name": "Bar chase",
+      "kind": {
+        "type": "matrix_effect",
+        "group": 3,
+        "algorithm": {
+          "type": "chase",
+          "color": {
+            "r": 1,
+            "g": 0,
+            "b": 0
+          },
+          "background": {
+            "r": 0,
+            "g": 0,
+            "b": 0
+          },
+          "width": 1
+        },
+        "period": {
+          "beats": 2
+        },
+        "direction": "Forward",
+        "axis": "horizontal",
+        "controls": "color",
+        "run_mode": "Loop",
+        "fade_in": {
+          "ms": 0
+        },
+        "fade_out": {
+          "ms": 0
+        }
+      },
+      "folder": null
+    },
+    {
+      "id": 7,
       "name": "Act 1",
       "kind": {
         "type": "cue_list",
@@ -341,7 +1295,298 @@
   ],
   "function_folders": [],
   "virtual_console": {
-    "widgets": []
+    "widgets": [
+      {
+        "id": 1,
+        "kind": {
+          "type": "solo_frame",
+          "pages": 1,
+          "circular": false,
+          "page_names": []
+        },
+        "props": {
+          "x": 40,
+          "y": 40,
+          "width": 340,
+          "height": 104,
+          "label": "Looks",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": null,
+        "children": [
+          {
+            "id": 2,
+            "kind": {
+              "type": "button",
+              "action": "Toggle"
+            },
+            "props": {
+              "x": 10,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Warm front",
+              "color": {
+                "r": 255,
+                "g": 128,
+                "b": 0
+              },
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 1,
+            "children": []
+          },
+          {
+            "id": 3,
+            "kind": {
+              "type": "button",
+              "action": "Toggle"
+            },
+            "props": {
+              "x": 120,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Blue front",
+              "color": {
+                "r": 0,
+                "g": 0,
+                "b": 255
+              },
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 2,
+            "children": []
+          },
+          {
+            "id": 4,
+            "kind": {
+              "type": "button",
+              "action": "Toggle"
+            },
+            "props": {
+              "x": 230,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Spots open",
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255
+              },
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 3,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": 5,
+        "kind": {
+          "type": "frame",
+          "pages": 1,
+          "circular": false,
+          "page_names": []
+        },
+        "props": {
+          "x": 40,
+          "y": 250,
+          "width": 340,
+          "height": 104,
+          "label": "Effects",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": null,
+        "children": [
+          {
+            "id": 6,
+            "kind": {
+              "type": "button",
+              "action": "Toggle"
+            },
+            "props": {
+              "x": 10,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Front colors",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 4,
+            "children": []
+          },
+          {
+            "id": 7,
+            "kind": {
+              "type": "button",
+              "action": "Toggle"
+            },
+            "props": {
+              "x": 120,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Spots circle",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 5,
+            "children": []
+          },
+          {
+            "id": 8,
+            "kind": {
+              "type": "button",
+              "action": "Toggle"
+            },
+            "props": {
+              "x": 230,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Bar chase",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 6,
+            "children": []
+          }
+        ]
+      }
+    ]
   },
   "input_devices": [],
   "input_mappings": [],
