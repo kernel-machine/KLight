@@ -1,5 +1,5 @@
-// Shots of docs/reference/screens/stage.md and of the home page: the 2D plan
-// and the 3D view, with a look playing so the beams show.
+// Shots of docs/reference/screens/stage.md: the 2D plan and the 3D view,
+// with a look playing so the beams show.
 import { expect, test, type Page } from '@playwright/test';
 import { annotate, shoot } from './annotate';
 
@@ -67,7 +67,6 @@ test('stage', async ({ page }) => {
   await expect(canvas).toBeVisible();
   // Let the movement and the chase reach a nice moment, the same each run.
   await page.waitForTimeout(1500);
-  await shoot(page, 'stage-3d', canvas, 0);
   await annotate(page, [
     { target: page.getByLabel('3D view quality'), badge: 1, at: 'bottom' },
     { target: page.getByRole('button', { name: 'FOH', exact: true }), badge: 2, at: 'bottom' },
@@ -92,5 +91,5 @@ test('stage', async ({ page }) => {
 
   // The big window covers the bar on the right: close it first.
   await monitor.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: 'Stop all' }).click();
+  await page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' }).click();
 });

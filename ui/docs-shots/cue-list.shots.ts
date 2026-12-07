@@ -60,5 +60,5 @@ test('cue lists', async ({ page }) => {
     { target: status.locator('.next'), badge: 3, ring: true },
   ]);
   await shoot(page, 'cue-list-running', editor);
-  await page.getByRole('button', { name: 'Stop all' }).click();
+  await page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' }).click();
 });

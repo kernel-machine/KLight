@@ -79,6 +79,67 @@ async function rename(page: Page, name: string) {
   await expect(page.getByRole('treeitem', { name: new RegExp(`^${name}`) })).toBeVisible();
 }
 
+type Widget = { id: number; kind: Record<string, unknown>; props: Record<string, unknown>; function: number | null; children: Widget[] };
+
+/**
+ * The console of a real show around the two frames made in the UI: the cue
+ * list, a bank of faders, a knob, the clock and the show controls. Written
+ * here rather than dragged one by one: the layout needs exact places.
+ * Function ids follow the order they are made in: 1 Warm front, 2 Blue
+ * front, 3 Spots open, 4 Front colors, 5 Spots circle, 6 Bar chase, 7 Act 1.
+ */
+function consoleLayout(made: Widget[]): Widget[] {
+  let id = Math.max(...made.flatMap((w) => [w.id, ...w.children.map((c) => c.id)]));
+  const widget = (kind: Record<string, unknown>, label: string, x: number, y: number, width: number, height: number, fn: number | null = null, more: Record<string, unknown> = {}, children: Widget[] = []): Widget => ({
+    id: ++id,
+    kind,
+    props: { x, y, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, fade: { ms: 0 }, speed: 1, ...more },
+    function: fn,
+    children,
+  });
+  const frame = (label: string, x: number, y: number, width: number, height: number, children: Widget[]) =>
+    widget({ type: 'frame', pages: 1, circular: false, page_names: [] }, label, x, y, width, height, null, {}, children);
+  const button = (action: string, label: string, x: number, y: number, fn: number | null = null, more: Record<string, unknown> = {}) =>
+    widget({ type: 'button', action }, label, x, y, 100, 70, fn, more);
+  const fader = (mode: string, label: string, x: number, fn: number | null) =>
+    widget({ type: 'slider', mode }, label, x, 24, 70, 240, fn);
+
+  const [looks, effects] = made;
+  if (!looks || !effects) throw new Error('the console needs the two frames made in the UI');
+  looks.props = { ...looks.props, x: 20, y: 20 };
+  effects.props = { ...effects.props, x: 380, y: 20 };
+  return [
+    looks,
+    effects,
+    widget({ type: 'label' }, 'Demo · Act 1', 760, 30, 220, 30),
+    widget({ type: 'clock' }, 'Clock', 1000, 20, 160, 60),
+    frame('Act 1', 20, 150, 340, 194, [
+      widget({ type: 'cue_list' }, 'Act 1', 10, 24, 320, 90, 7),
+      button('Previous', 'Back', 10, 114, 7),
+      button('Next', 'Next cue', 120, 114, 7),
+      button('Pause', 'Pause', 230, 114, 7),
+    ]),
+    frame('Faders', 380, 150, 490, 274, [
+      fader('Playback', 'Warm', 10, 1),
+      fader('Playback', 'Blue', 90, 2),
+      fader('Playback', 'Spots', 170, 3),
+      fader('Submaster', 'Colors', 250, 4),
+      fader('Speed', 'Circle speed', 330, 5),
+      fader('Speed', 'Chase speed', 410, 6),
+    ]),
+    widget({ type: 'knob' }, 'Circle', 890, 174, 100, 130, 5),
+    frame('Control', 20, 364, 340, 104, [
+      button('TapTempo', 'Tap', 10, 24),
+      button('Blackout', 'Blackout', 120, 24),
+      button('StopAll', 'Stop all', 230, 24),
+    ]),
+    frame('Speed', 890, 324, 230, 104, [
+      button('Speed', 'Chase ×2', 10, 24, 6, { speed: 2 }),
+      button('Speed', 'Chase ×½', 120, 24, 6, { speed: 0.5 }),
+    ]),
+  ];
+}
+
 test('the demo show', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();
@@ -188,5 +249,6 @@ test('the demo show', async ({ page }) => {
     ...[5, 6, 7, 8].map((id, i) => at(id, 3 + i * 2, 1.5, 5, 'Hung')),
     at(9, 6, 4, 5, 'Hung'),
   ];
+  show.virtual_console.widgets = consoleLayout(show.virtual_console.widgets);
   writeFileSync(DEMO, `${JSON.stringify(show, null, 2)}\n`);
 });

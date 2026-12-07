@@ -1320,8 +1320,8 @@
           "page_names": []
         },
         "props": {
-          "x": 40,
-          "y": 40,
+          "x": 20,
+          "y": 20,
           "width": 340,
           "height": 104,
           "label": "Looks",
@@ -1471,8 +1471,8 @@
           "page_names": []
         },
         "props": {
-          "x": 40,
-          "y": 250,
+          "x": 380,
+          "y": 20,
           "width": 340,
           "height": 104,
           "label": "Effects",
@@ -1595,6 +1595,762 @@
                 "ms": 0
               },
               "speed": 1
+            },
+            "function": 6,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": 9,
+        "kind": {
+          "type": "label"
+        },
+        "props": {
+          "x": 760,
+          "y": 30,
+          "width": 220,
+          "height": 30,
+          "label": "Demo · Act 1",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": null,
+        "children": []
+      },
+      {
+        "id": 10,
+        "kind": {
+          "type": "clock"
+        },
+        "props": {
+          "x": 1000,
+          "y": 20,
+          "width": 160,
+          "height": 60,
+          "label": "Clock",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": null,
+        "children": []
+      },
+      {
+        "id": 15,
+        "kind": {
+          "type": "frame",
+          "pages": 1,
+          "circular": false,
+          "page_names": []
+        },
+        "props": {
+          "x": 20,
+          "y": 150,
+          "width": 340,
+          "height": 194,
+          "label": "Act 1",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": null,
+        "children": [
+          {
+            "id": 11,
+            "kind": {
+              "type": "cue_list"
+            },
+            "props": {
+              "x": 10,
+              "y": 24,
+              "width": 320,
+              "height": 90,
+              "label": "Act 1",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 7,
+            "children": []
+          },
+          {
+            "id": 12,
+            "kind": {
+              "type": "button",
+              "action": "Previous"
+            },
+            "props": {
+              "x": 10,
+              "y": 114,
+              "width": 100,
+              "height": 70,
+              "label": "Back",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 7,
+            "children": []
+          },
+          {
+            "id": 13,
+            "kind": {
+              "type": "button",
+              "action": "Next"
+            },
+            "props": {
+              "x": 120,
+              "y": 114,
+              "width": 100,
+              "height": 70,
+              "label": "Next cue",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 7,
+            "children": []
+          },
+          {
+            "id": 14,
+            "kind": {
+              "type": "button",
+              "action": "Pause"
+            },
+            "props": {
+              "x": 230,
+              "y": 114,
+              "width": 100,
+              "height": 70,
+              "label": "Pause",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 7,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": 22,
+        "kind": {
+          "type": "frame",
+          "pages": 1,
+          "circular": false,
+          "page_names": []
+        },
+        "props": {
+          "x": 380,
+          "y": 150,
+          "width": 490,
+          "height": 274,
+          "label": "Faders",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": null,
+        "children": [
+          {
+            "id": 16,
+            "kind": {
+              "type": "slider",
+              "mode": "Playback"
+            },
+            "props": {
+              "x": 10,
+              "y": 24,
+              "width": 70,
+              "height": 240,
+              "label": "Warm",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 1,
+            "children": []
+          },
+          {
+            "id": 17,
+            "kind": {
+              "type": "slider",
+              "mode": "Playback"
+            },
+            "props": {
+              "x": 90,
+              "y": 24,
+              "width": 70,
+              "height": 240,
+              "label": "Blue",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 2,
+            "children": []
+          },
+          {
+            "id": 18,
+            "kind": {
+              "type": "slider",
+              "mode": "Playback"
+            },
+            "props": {
+              "x": 170,
+              "y": 24,
+              "width": 70,
+              "height": 240,
+              "label": "Spots",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 3,
+            "children": []
+          },
+          {
+            "id": 19,
+            "kind": {
+              "type": "slider",
+              "mode": "Submaster"
+            },
+            "props": {
+              "x": 250,
+              "y": 24,
+              "width": 70,
+              "height": 240,
+              "label": "Colors",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 4,
+            "children": []
+          },
+          {
+            "id": 20,
+            "kind": {
+              "type": "slider",
+              "mode": "Speed"
+            },
+            "props": {
+              "x": 330,
+              "y": 24,
+              "width": 70,
+              "height": 240,
+              "label": "Circle speed",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 5,
+            "children": []
+          },
+          {
+            "id": 21,
+            "kind": {
+              "type": "slider",
+              "mode": "Speed"
+            },
+            "props": {
+              "x": 410,
+              "y": 24,
+              "width": 70,
+              "height": 240,
+              "label": "Chase speed",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": 6,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": 23,
+        "kind": {
+          "type": "knob"
+        },
+        "props": {
+          "x": 890,
+          "y": 174,
+          "width": 100,
+          "height": 130,
+          "label": "Circle",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": 5,
+        "children": []
+      },
+      {
+        "id": 27,
+        "kind": {
+          "type": "frame",
+          "pages": 1,
+          "circular": false,
+          "page_names": []
+        },
+        "props": {
+          "x": 20,
+          "y": 364,
+          "width": 340,
+          "height": 104,
+          "label": "Control",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": null,
+        "children": [
+          {
+            "id": 24,
+            "kind": {
+              "type": "button",
+              "action": "TapTempo"
+            },
+            "props": {
+              "x": 10,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Tap",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": null,
+            "children": []
+          },
+          {
+            "id": 25,
+            "kind": {
+              "type": "button",
+              "action": "Blackout"
+            },
+            "props": {
+              "x": 120,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Blackout",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": null,
+            "children": []
+          },
+          {
+            "id": 26,
+            "kind": {
+              "type": "button",
+              "action": "StopAll"
+            },
+            "props": {
+              "x": 230,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Stop all",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 1
+            },
+            "function": null,
+            "children": []
+          }
+        ]
+      },
+      {
+        "id": 30,
+        "kind": {
+          "type": "frame",
+          "pages": 1,
+          "circular": false,
+          "page_names": []
+        },
+        "props": {
+          "x": 890,
+          "y": 324,
+          "width": 230,
+          "height": 104,
+          "label": "Speed",
+          "color": null,
+          "page": 0,
+          "area": null,
+          "glide": {
+            "ms": 0
+          },
+          "focus": null,
+          "show_zoom": true,
+          "channel": null,
+          "release_fade": {
+            "ms": 0
+          },
+          "palette": null,
+          "group": null,
+          "fade": {
+            "ms": 0
+          },
+          "speed": 1
+        },
+        "function": null,
+        "children": [
+          {
+            "id": 28,
+            "kind": {
+              "type": "button",
+              "action": "Speed"
+            },
+            "props": {
+              "x": 10,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Chase ×2",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 2
+            },
+            "function": 6,
+            "children": []
+          },
+          {
+            "id": 29,
+            "kind": {
+              "type": "button",
+              "action": "Speed"
+            },
+            "props": {
+              "x": 120,
+              "y": 24,
+              "width": 100,
+              "height": 70,
+              "label": "Chase ×½",
+              "color": null,
+              "page": 0,
+              "area": null,
+              "glide": {
+                "ms": 0
+              },
+              "focus": null,
+              "show_zoom": true,
+              "channel": null,
+              "release_fade": {
+                "ms": 0
+              },
+              "palette": null,
+              "group": null,
+              "fade": {
+                "ms": 0
+              },
+              "speed": 0.5
             },
             "function": 6,
             "children": []
