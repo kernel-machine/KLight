@@ -1012,6 +1012,21 @@
                 "level": 1
               }
             }
+          },
+          {
+            "target": {
+              "type": "group",
+              "id": 2
+            },
+            "value": {
+              "type": "explicit",
+              "value": {
+                "type": "strobe",
+                "strobe": {
+                  "type": "Open"
+                }
+              }
+            }
           }
         ],
         "timing": {
@@ -1593,7 +1608,98 @@
   "stage": {
     "width_m": 12,
     "depth_m": 8,
-    "fixtures": []
+    "fixtures": [
+      {
+        "fixture": 1,
+        "x_m": 3,
+        "y_m": 7,
+        "height_m": 5,
+        "rotation_deg": 0,
+        "mount": "Hung",
+        "pitch_deg": -30,
+        "roll_deg": 0
+      },
+      {
+        "fixture": 2,
+        "x_m": 5,
+        "y_m": 7,
+        "height_m": 5,
+        "rotation_deg": 0,
+        "mount": "Hung",
+        "pitch_deg": -30,
+        "roll_deg": 0
+      },
+      {
+        "fixture": 3,
+        "x_m": 7,
+        "y_m": 7,
+        "height_m": 5,
+        "rotation_deg": 0,
+        "mount": "Hung",
+        "pitch_deg": -30,
+        "roll_deg": 0
+      },
+      {
+        "fixture": 4,
+        "x_m": 9,
+        "y_m": 7,
+        "height_m": 5,
+        "rotation_deg": 0,
+        "mount": "Hung",
+        "pitch_deg": -30,
+        "roll_deg": 0
+      },
+      {
+        "fixture": 5,
+        "x_m": 3,
+        "y_m": 1.5,
+        "height_m": 5,
+        "rotation_deg": 0,
+        "mount": "Hung",
+        "pitch_deg": 0,
+        "roll_deg": 0
+      },
+      {
+        "fixture": 6,
+        "x_m": 5,
+        "y_m": 1.5,
+        "height_m": 5,
+        "rotation_deg": 0,
+        "mount": "Hung",
+        "pitch_deg": 0,
+        "roll_deg": 0
+      },
+      {
+        "fixture": 7,
+        "x_m": 7,
+        "y_m": 1.5,
+        "height_m": 5,
+        "rotation_deg": 0,
+        "mount": "Hung",
+        "pitch_deg": 0,
+        "roll_deg": 0
+      },
+      {
+        "fixture": 8,
+        "x_m": 9,
+        "y_m": 1.5,
+        "height_m": 5,
+        "rotation_deg": 0,
+        "mount": "Hung",
+        "pitch_deg": 0,
+        "roll_deg": 0
+      },
+      {
+        "fixture": 9,
+        "x_m": 6,
+        "y_m": 3,
+        "height_m": 0,
+        "rotation_deg": 0,
+        "mount": "Standing",
+        "pitch_deg": 0,
+        "roll_deg": 0
+      }
+    ]
   },
   "settings": {
     "tick_hz": 44,

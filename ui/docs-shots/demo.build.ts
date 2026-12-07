@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const DEMO = resolve('../docs/demo/show.klight.json');
+/** The front pars lean towards the stage. */
+const PAR_PITCH = -30;
 
 /** Answers the question the app asks in its own dialog (text, then the main button). */
 async function answer(page: Page, text: string) {
@@ -96,6 +98,8 @@ test('the demo show', async ({ page }) => {
     ['Spots open', 'Spots', '#ffffff', 1],
   ] as const) {
     await look(page, target, color, level);
+    // A moving head's shutter starts closed: open it, or the spots stay dark.
+    if (target === 'Spots') await page.getByRole('button', { name: 'Strobe', exact: true }).locator('xpath=following-sibling::button[1]').click();
     await page.getByRole('button', { name: 'Save as scene' }).click();
     await answer(page, name);
   }
@@ -173,5 +177,15 @@ test('the demo show', async ({ page }) => {
   expect(saved.ok(), await saved.text()).toBe(true);
   const show = JSON.parse(readFileSync(DEMO, 'utf8'));
   show.name = 'Demo';
+  // The rig on the stage plan (12 × 8 m, y towards the audience): the spots
+  // on an upstage truss, the pars on a front truss, the bar on the floor.
+  // Written here rather than dragged: the plan needs exact places.
+  const at = (fixture: number, x: number, y: number, height: number, mount: 'Hung' | 'Standing', pitch = 0) =>
+    ({ fixture, x_m: x, y_m: y, height_m: height, rotation_deg: 0, mount, pitch_deg: pitch, roll_deg: 0 });
+  show.stage.fixtures = [
+    ...[1, 2, 3, 4].map((id, i) => at(id, 3 + i * 2, 7, 5, 'Hung', PAR_PITCH)),
+    ...[5, 6, 7, 8].map((id, i) => at(id, 3 + i * 2, 1.5, 5, 'Hung')),
+    at(9, 6, 3, 0, 'Standing'),
+  ];
   writeFileSync(DEMO, `${JSON.stringify(show, null, 2)}\n`);
 });
