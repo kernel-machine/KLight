@@ -91,5 +91,5 @@ test('stage', async ({ page }) => {
 
   // The big window covers the bar on the right: close it first.
   await monitor.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: 'Stop all' }).click();
+  await page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' }).click();
 });

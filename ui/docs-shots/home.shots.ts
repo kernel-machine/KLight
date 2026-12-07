@@ -24,7 +24,7 @@ test('home', async ({ page }) => {
   await fn(page, 'Bar chase').getByRole('button', { name: 'Start' }).click();
   await page.waitForTimeout(700);
   await shoot(page, 'home-matrix');
-  await page.getByRole('button', { name: 'Stop all' }).click();
+  await page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' }).click();
 
   // The cue list of a theatre show, running.
   await fn(page, 'Act 1').click();
@@ -33,7 +33,7 @@ test('home', async ({ page }) => {
   await transport.getByRole('button', { name: 'GO' }).click();
   await expect(status.locator('.bar i')).toHaveAttribute('style', /width:\s*100%/, { timeout: 5000 });
   await shoot(page, 'home-cues');
-  await page.getByRole('button', { name: 'Stop all' }).click();
+  await page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' }).click();
 
   // The Simple Desk: what you want, not which channel.
   await page.getByRole('button', { name: 'Simple Desk' }).click();
@@ -47,8 +47,13 @@ test('home', async ({ page }) => {
   await mode.click();
   await expect(mode).toHaveText('SHOW mode');
   for (const name of ['Warm front', 'Spots circle', 'Bar chase']) {
-    await page.getByRole('button', { name }).first().click();
+    await page.getByRole('button', { name, exact: true }).click();
   }
+  // The cue list at its first cue.
+  await page.getByText('GO', { exact: true }).click();
+  await expect(page.getByText('Cue 1', { exact: true })).toBeVisible();
+  // Every widget lit by now.
+  await page.waitForTimeout(500);
   await shoot(page, 'home-console');
 
   // The sandbox: edit blind while the audience keeps seeing the show.
@@ -62,7 +67,7 @@ test('home', async ({ page }) => {
   await expect(bar).toHaveCount(0);
 
   // The 3D view, a full look playing.
-  await page.getByRole('button', { name: 'Stop all' }).click();
+  await page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' }).click();
   await mode.click();
   await expect(mode).toHaveText('Design mode');
   await fx(page);
@@ -81,5 +86,5 @@ test('home', async ({ page }) => {
   await shoot(page, 'home-3d');
 
   await monitor.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: 'Stop all' }).click();
+  await page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' }).click();
 });

@@ -22,7 +22,7 @@ test('live', async ({ page }) => {
   await shoot(page, 'vc-design');
 
   // A widget selected: its properties.
-  await page.getByRole('button', { name: 'Warm front' }).first().click();
+  await page.getByRole('button', { name: 'Warm front', exact: true }).click();
   await page.waitForTimeout(300);
   await shoot(page, 'vc-properties');
   await page.keyboard.press('Escape');
@@ -30,17 +30,17 @@ test('live', async ({ page }) => {
   // Show mode: the widgets play.
   await mode.click();
   await expect(mode).toHaveText('SHOW mode');
-  await page.getByRole('button', { name: 'Warm front' }).first().click();
+  await page.getByRole('button', { name: 'Warm front', exact: true }).click();
   await annotate(page, [
     { target: looks, badge: 1 },
     { target: effects, badge: 2 },
   ]);
-  await shoot(page, 'vc-show', [looks, effects, page.getByRole('button', { name: 'Bar chase' }).first()]);
+  await shoot(page, 'vc-show', [looks, effects, page.getByRole('button', { name: 'Bar chase', exact: true })]);
 
   // The sandbox, opened from Show mode.
   const sandbox = page.getByRole('button', { name: 'Sandbox', exact: true });
   await annotate(page, [{ target: sandbox, arrow: 'Sandbox', from: 'left' }]);
-  await shoot(page, 'sandbox-enter', [mode, page.getByRole('button', { name: 'Stop all' })]);
+  await shoot(page, 'sandbox-enter', [mode, page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' })]);
   await sandbox.click();
   const bar = page.getByRole('group', { name: 'Sandbox' });
   await expect(bar).toBeVisible();
@@ -54,7 +54,7 @@ test('live', async ({ page }) => {
   await bar.getByRole('button', { name: 'Discard' }).click();
   await page.getByRole('dialog').locator('footer button.primary').click();
   await expect(bar).toHaveCount(0);
-  await page.getByRole('button', { name: 'Stop all' }).click();
+  await page.getByRole('complementary', { name: 'Master controls' }).getByRole('button', { name: 'Stop all' }).click();
   await mode.click();
   await expect(mode).toHaveText('Design mode');
 
