@@ -7,6 +7,6 @@ import './style.css';
 
 export default {
   extends: DefaultTheme,
-  // The carousel sits on the home page, between the hero and the features.
-  Layout: () => h(DefaultTheme.Layout, null, { 'home-hero-after': () => h(FeatureCarousel) }),
+  // The carousel sits on the home page, between the features and the page text.
+  Layout: () => h(DefaultTheme.Layout, null, { 'home-features-after': () => h(FeatureCarousel) }),
 } satisfies Theme;
