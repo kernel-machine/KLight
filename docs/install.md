@@ -24,11 +24,6 @@ The installers are not signed yet, so the system may warn you the first time:
 No DMX interface at hand? KLight works all the same: the DMX monitor and the
 stage view show what would go out.
 
-## From a tablet or a phone
-
-The engine also serves the interface on the network. From a tablet or a phone
-on the same network, open `http://<pc-address>:9400/?token=<token>`.
-
 ## Limitations
 
 KLight is young. Before you use it, know what it does not do yet:
