@@ -27,9 +27,6 @@ features:
   - title: Say what you want, not which channel
     details: Ask for "the front wash in amber" or "the moving heads fanned out", and KLight works out the values for each light.
     link: /concepts/intentions
-  - title: See it in 3D
-    details: The 3D view draws every light as it is sent, beams included. Program the whole show with no lights connected.
-    link: /reference/screens/stage
   - title: In time with the music
     details: Chasers and effects follow the tempo you tap, Ableton Link or VirtualDJ.
     link: /concepts/tempo
@@ -40,13 +37,6 @@ It may still have bugs and has not been proven in real shows yet. Use it with
 care at live events: try your show well in advance and keep a backup plan for
 the lights.
 :::
-
-## See your show before the lights are there
-
-The 3D view draws every light with the color, intensity and position it is
-sent: program a whole show on a laptop, on the train, and find it on stage.
-
-![The 3D view of KLight: pars, moving heads and a pixel bar playing a look](./images/shots/stage-3d.png)
 
 ## Where to start
 
