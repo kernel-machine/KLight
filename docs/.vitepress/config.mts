@@ -38,7 +38,7 @@ export default defineConfig({
         text: 'Tutorials',
         items: [
           { text: 'Your first show', link: '/tutorials/first-show' },
-          { text: 'From scenes to a cue list', link: '/tutorials/theatre-cue-list' },
+          { text: 'A theatre show', link: '/tutorials/theatre-cue-list' },
           { text: 'Playing live', link: '/tutorials/playing-live' },
         ],
       },
