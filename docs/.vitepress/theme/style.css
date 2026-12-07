@@ -1,0 +1,18 @@
+/* The blue of the app's buttons, so the docs look like what they describe. */
+:root {
+  --vp-c-brand-1: #1f6fd6;
+  --vp-c-brand-2: #3a84e6;
+  --vp-c-brand-3: #1f6fd6;
+  --vp-c-brand-soft: rgba(79, 157, 255, 0.14);
+}
+.dark {
+  --vp-c-brand-1: #4f9dff;
+  --vp-c-brand-2: #78b4ff;
+  --vp-c-brand-3: #2f7fe6;
+  --vp-c-brand-soft: rgba(79, 157, 255, 0.16);
+}
+/* Screenshots: a thin frame, so they stand apart from the page. */
+.vp-doc img {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+}

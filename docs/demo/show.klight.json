@@ -1,0 +1,358 @@
+{
+  "schema_version": 8,
+  "name": "Demo",
+  "universes": [
+    {
+      "id": 1,
+      "name": "Universe 1",
+      "output": null
+    }
+  ],
+  "definitions": [
+    {
+      "manufacturer": "Generic",
+      "model": "RGB Par",
+      "kind": "ColorChanger",
+      "channels": [
+        {
+          "name": "Red",
+          "attribute": "Red",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Green",
+          "attribute": "Green",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        },
+        {
+          "name": "Blue",
+          "attribute": "Blue",
+          "byte": "Coarse",
+          "default": 0,
+          "capabilities": []
+        }
+      ],
+      "modes": [
+        {
+          "name": "3 Channel",
+          "channels": [
+            0,
+            1,
+            2
+          ],
+          "heads": [],
+          "physical": null
+        }
+      ],
+      "physical": {
+        "pan_max_deg": 0,
+        "tilt_max_deg": 0,
+        "zoom_min_deg": 0,
+        "zoom_max_deg": 0,
+        "width_mm": 0,
+        "height_mm": 0,
+        "depth_mm": 0
+      }
+    }
+  ],
+  "fixtures": [
+    {
+      "id": 1,
+      "name": "Front 1",
+      "definition": "Generic/RGB Par",
+      "mode": "3 Channel",
+      "universe": 1,
+      "address": 1,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
+    },
+    {
+      "id": 2,
+      "name": "Front 2",
+      "definition": "Generic/RGB Par",
+      "mode": "3 Channel",
+      "universe": 1,
+      "address": 4,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
+    },
+    {
+      "id": 3,
+      "name": "Front 3",
+      "definition": "Generic/RGB Par",
+      "mode": "3 Channel",
+      "universe": 1,
+      "address": 7,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
+    },
+    {
+      "id": 4,
+      "name": "Front 4",
+      "definition": "Generic/RGB Par",
+      "mode": "3 Channel",
+      "universe": 1,
+      "address": 10,
+      "orientation": {
+        "invert_pan": false,
+        "invert_tilt": false,
+        "swap_pan_tilt": false,
+        "upside_down": false
+      },
+      "calibration": null,
+      "position_limits": null,
+      "areas": []
+    }
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "name": "Front pars",
+      "members": [
+        {
+          "fixture": 1,
+          "head": 0,
+          "grid": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 2,
+          "head": 0,
+          "grid": {
+            "x": 1,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 3,
+          "head": 0,
+          "grid": {
+            "x": 2,
+            "y": 0
+          }
+        },
+        {
+          "fixture": 4,
+          "head": 0,
+          "grid": {
+            "x": 3,
+            "y": 0
+          }
+        }
+      ],
+      "grid_width": 4,
+      "grid_height": 1
+    }
+  ],
+  "areas": [],
+  "palettes": [],
+  "functions": [
+    {
+      "id": 1,
+      "name": "Act 1",
+      "kind": {
+        "type": "cue_list",
+        "cues": [
+          {
+            "number": 1,
+            "name": "Preshow",
+            "values": [
+              {
+                "target": {
+                  "type": "group",
+                  "id": 1
+                },
+                "value": {
+                  "type": "explicit",
+                  "value": {
+                    "type": "color",
+                    "color": {
+                      "r": 0,
+                      "g": 0,
+                      "b": 1
+                    }
+                  }
+                }
+              },
+              {
+                "target": {
+                  "type": "group",
+                  "id": 1
+                },
+                "value": {
+                  "type": "explicit",
+                  "value": {
+                    "type": "intensity",
+                    "level": 0.4
+                  }
+                }
+              }
+            ],
+            "timing": {
+              "delay": {
+                "ms": 0
+              },
+              "fade_in": {
+                "ms": 2000
+              },
+              "fade_out": {
+                "ms": 2000
+              }
+            },
+            "follow": {
+              "type": "manual"
+            },
+            "move_in_black": null
+          },
+          {
+            "number": 2,
+            "name": "Opening",
+            "values": [
+              {
+                "target": {
+                  "type": "group",
+                  "id": 1
+                },
+                "value": {
+                  "type": "explicit",
+                  "value": {
+                    "type": "color",
+                    "color": {
+                      "r": 1,
+                      "g": 0.21586053,
+                      "b": 0
+                    }
+                  }
+                }
+              },
+              {
+                "target": {
+                  "type": "group",
+                  "id": 1
+                },
+                "value": {
+                  "type": "explicit",
+                  "value": {
+                    "type": "intensity",
+                    "level": 1
+                  }
+                }
+              }
+            ],
+            "timing": {
+              "delay": {
+                "ms": 0
+              },
+              "fade_in": {
+                "ms": 2000
+              },
+              "fade_out": {
+                "ms": 2000
+              }
+            },
+            "follow": {
+              "type": "manual"
+            },
+            "move_in_black": null
+          },
+          {
+            "number": 3,
+            "name": "Duet",
+            "values": [
+              {
+                "target": {
+                  "type": "group",
+                  "id": 1
+                },
+                "value": {
+                  "type": "explicit",
+                  "value": {
+                    "type": "color",
+                    "color": {
+                      "r": 1,
+                      "g": 0,
+                      "b": 1
+                    }
+                  }
+                }
+              },
+              {
+                "target": {
+                  "type": "group",
+                  "id": 1
+                },
+                "value": {
+                  "type": "explicit",
+                  "value": {
+                    "type": "intensity",
+                    "level": 0.7
+                  }
+                }
+              }
+            ],
+            "timing": {
+              "delay": {
+                "ms": 0
+              },
+              "fade_in": {
+                "ms": 2000
+              },
+              "fade_out": {
+                "ms": 2000
+              }
+            },
+            "follow": {
+              "type": "manual"
+            },
+            "move_in_black": null
+          }
+        ],
+        "move_in_black": true
+      },
+      "folder": null
+    }
+  ],
+  "function_folders": [],
+  "virtual_console": {
+    "widgets": []
+  },
+  "input_devices": [],
+  "input_mappings": [],
+  "stage": {
+    "width_m": 12,
+    "depth_m": 8,
+    "fixtures": []
+  },
+  "settings": {
+    "tick_hz": 44,
+    "design_pin": null,
+    "output_refresh_ms": 1000
+  }
+}

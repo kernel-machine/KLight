@@ -1,0 +1,95 @@
+name: Docs
+
+# The user documentation (docs/, VitePress), published on GitHub Pages at
+# https://kernel-machine.github.io/KLight/.
+#
+# The screenshots are taken here from the real app (ui/docs-shots), so the
+# published pages always show the interface of `main`. On a pull request the
+# site is only built: a shot script that no longer finds its button fails the
+# PR. On `main` it is also deployed.
+#
+# Pages must be set to "GitHub Actions" in Settings → Pages.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "ui/**"
+      - "crates/**"
+      - "fixtures/**"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "ui/**"
+      - "crates/**"
+      - "fixtures/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time per branch. A PR run is replaced by a newer push; a deploy
+# of main is never cut halfway, the newer one waits.
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive # the engine includes Ableton Link
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: wasm-bindgen CLI (same version as the crate)
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            ui/package-lock.json
+            docs/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      - run: npm run build
+        working-directory: ui
+      - run: cargo build -p klight-engine
+      - name: Screenshots
+        run: npx playwright install --with-deps chromium && npm run docs:shots
+        working-directory: ui
+      - name: Playwright traces (open with `npx playwright show-trace`)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-shots-traces
+          path: ui/test-results
+          retention-days: 14
+      - run: npm ci && npm run build
+        working-directory: docs
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/.vitepress/dist
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

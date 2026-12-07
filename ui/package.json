@@ -11,6 +11,8 @@
     "check": "npm run wasm && svelte-check --tsconfig ./tsconfig.json",
     "test": "npm run wasm && vitest run",
     "e2e": "playwright test",
+    "docs:shots": "playwright test -c playwright.docs.config.ts",
+    "docs:demo": "KLIGHT_DOCS_DEMO=1 playwright test -c playwright.docs.config.ts",
     "bindings": "cd .. && TS_RS_EXPORT_DIR=$PWD/ui/src/lib/protocol cargo test -p klight-api -p klight-model --features ts && node ui/scripts/bindings-index.mjs",
     "wasm": "cd .. && cargo build -p klight-wasm --release --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir ui/src/lib/wasm target/wasm32-unknown-unknown/release/klight_wasm.wasm"
   },

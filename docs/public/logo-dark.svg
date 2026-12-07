@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 360" width="920" height="360">
+  <defs>
+    <filter id="neon-orange-full" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="blur1" />
+      <feGaussianBlur stdDeviation="9" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur2" />
+        <feMergeNode in="blur1" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="neon-yellow-full" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3" result="blur1" />
+      <feGaussianBlur stdDeviation="8" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur2" />
+        <feMergeNode in="blur1" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+    <filter id="neon-text" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  
+  <g transform="translate(20, -20)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 75,65 L 155,65 L 155,170 L 250,65 L 330,65 L 205,200 L 330,335 L 250,335 L 155,230 L 155,335 L 75,335 Z" stroke="#ff7b00" stroke-width="5" filter="url(#neon-orange-full)" />
+    <path d="M 75,65 L 155,65 L 155,170 L 250,65 L 330,65 L 205,200 L 330,335 L 250,335 L 155,230 L 155,335 L 75,335 Z" stroke="#ffae42" stroke-width="1.8" />
+
+    
+    <rect x="97" y="92" width="12" height="145" rx="6" stroke="#ff7b00" stroke-width="2.5" filter="url(#neon-orange-full)" />
+    <circle cx="103" cy="260" r="4.5" fill="#e6ff00" filter="url(#neon-yellow-full)" />
+    <path d="M 97,278 L 97,302 A 6,6 0 0 0 109,302 L 109,278" stroke="#ff7b00" stroke-width="2.5" filter="url(#neon-orange-full)" />
+
+    <circle cx="115" cy="182" r="2" fill="#ffae42" />
+    <circle cx="115" cy="215" r="2" fill="#ffae42" />
+
+    <path d="M 121,122 L 121,98 A 6,6 0 0 1 133,98 L 133,122" stroke="#ff7b00" stroke-width="2.5" filter="url(#neon-orange-full)" />
+    <circle cx="127" cy="140" r="4.5" fill="#e6ff00" filter="url(#neon-yellow-full)" />
+    <rect x="121" y="162" width="12" height="146" rx="6" stroke="#ff7b00" stroke-width="2.5" filter="url(#neon-orange-full)" />
+
+    
+    <polyline points="262,88 162,200 262,312" stroke="#e6ff00" stroke-width="4" filter="url(#neon-yellow-full)" />
+    <polyline points="262,88 162,200 262,312" stroke="#ffffaa" stroke-width="1.5" />
+
+    <polygon points="210,200 335,122 335,172" stroke="#e6ff00" stroke-width="4" filter="url(#neon-yellow-full)" />
+    <polygon points="210,200 335,122 335,172" stroke="#ffffaa" stroke-width="1.5" />
+    <line x1="210" y1="200" x2="335" y2="147" stroke="#e6ff00" stroke-width="2.5" filter="url(#neon-yellow-full)" />
+
+    <polygon points="210,200 335,228 335,278" stroke="#e6ff00" stroke-width="4" filter="url(#neon-yellow-full)" />
+    <polygon points="210,200 335,228 335,278" stroke="#ffffaa" stroke-width="1.5" />
+    <line x1="210" y1="200" x2="335" y2="253" stroke="#e6ff00" stroke-width="2.5" filter="url(#neon-yellow-full)" />
+  </g>
+
+  
+  <text x="395" y="255" font-family="&#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif" font-weight="700" font-size="195" letter-spacing="-3" fill="#ffffff" stroke="#ff7b00" stroke-width="2.5" filter="url(#neon-text)">Light</text>
+</svg>

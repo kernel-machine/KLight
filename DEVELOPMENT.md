@@ -46,7 +46,7 @@ The same pure functions are compiled to WebAssembly for the UI (see
 | `fixtures/qlcplus/`, `profiles/qlcplus/` | QLC+ fixture library and controller (`.qxi`) profiles, downloaded by `scripts/update-qlcplus-fixtures.sh` (not versioned) |
 | `fixtures/`, `profiles/controllers/`, `tests/golden/` | Test fixtures, controller profiles, golden frames |
 | `fuzz/` | `cargo-fuzz` targets |
-| `docs/` | User guide, images and the [controller profile guide](docs/controller-profiles.md) |
+| `docs/` | The user documentation site (VitePress, see [User documentation](#user-documentation)) |
 
 Dependency rule: `klight-model` depends on nothing in the project;
 `klight-engine-core` only on `klight-model` and `klight-fixtures`. I/O lives
@@ -285,6 +285,34 @@ on the same network:
 5. Unplug the network: the status bar reports the source lost and the tempo
    keeps running (freewheel); plug it back and KLight locks again.
 
+## User documentation
+
+The user documentation is a VitePress site in `docs/`, published on GitHub
+Pages at <https://kernel-machine.github.io/KLight/> by
+`.github/workflows/docs.yml` on every push to `main`. It is for users only;
+developer documentation stays here and in `SPEC.md`.
+
+Its sections follow [Diátaxis](https://diataxis.fr/): **tutorials** (a whole
+path for a first-time user), **how-to guides** (one task per page),
+**reference** (exact descriptions of screens and formats) and **concepts**
+(the why). The sidebar is in `docs/.vitepress/config.mts`.
+
+The screenshots under `docs/images/shots/` are not versioned: they are taken
+from the real app by the Playwright suite in `ui/docs-shots/`, which runs the
+engine on the demo show `docs/demo/show.klight.json`. Its helpers draw
+arrows, numbered badges, rings and a spotlight over the real elements before
+each shot, so they follow the layout when it changes.
+
+```
+cargo build -p klight-engine && (cd ui && npm run build)
+cd ui && npm run docs:shots     # docs/images/shots/*.png
+cd ../docs && npm ci && npm run dev   # http://localhost:5173/KLight/
+```
+
+`npm run docs:demo` (in `ui/`) builds the demo show again from an empty one,
+through the UI. A page's shots live in `ui/docs-shots/<page>.shots.ts`; when
+a change to the UI breaks one, the `Docs` workflow fails on the pull request.
+
 ## Code rules
 
 The full list is in [`CLAUDE.md`](CLAUDE.md) and [SPEC §16](SPEC.md#16-code-rules-to-be-copied-into-claudemd). In short:
@@ -325,6 +353,9 @@ nightly:
 | `licenses` | `cargo deny check licenses` |
 | `soak` | soak self-check, then 30 minutes (24 hours nightly) |
 | `fuzz` | nightly only, every fuzz target for 10 minutes |
+
+The documentation site has its own workflow, `docs.yml`: on a pull request it
+takes the screenshots and builds the site, on `main` it also deploys it.
 
 ## Releases
 
