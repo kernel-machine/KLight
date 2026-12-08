@@ -9,6 +9,7 @@
     own,
     fallback,
     zero = false,
+    disabled = false,
     onchange,
   }: {
     /** Accessible name, e.g. "Hold of step 2". */
@@ -19,6 +20,7 @@
     fallback: TimeValue;
     /** Offers no time at all, as for a fade. */
     zero?: boolean;
+    disabled?: boolean;
     onchange: (t: TimeValue | null) => void;
   } = $props();
 
@@ -35,7 +37,7 @@
   const show = (t: TimeValue) => ('ms' in t && t.ms === 0 ? '0' : formatTime(t));
 </script>
 
-<select class:own={own !== null} aria-label={label} value={current} title={own === null ? 'As the chaser' : 'This step only'} onchange={(e) => pick(Number(e.currentTarget.value))}>
+<select class:own={own !== null} {disabled} aria-label={label} value={current} title={own === null ? 'As the chaser' : 'This step only'} onchange={(e) => pick(Number(e.currentTarget.value))}>
   <option value={-2}>= {show(fallback)}</option>
   {#if current === -1 && own}<option value={-1} disabled>{formatTime(own)}</option>{/if}
   {#each choices as b, i (b)}<option value={i}>{b === 0 ? '0' : formatBeats(b)}</option>{/each}

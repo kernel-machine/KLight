@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use klight_fixtures::{profile::to16, Converter, FixtureProfile, Resolved};
-use klight_model::function::{Direction, RunMode};
+use klight_model::function::{ChaserAdvance, Direction, RunMode};
 use klight_model::patch::ColorCalibration;
 use klight_model::UNIVERSE_SIZE;
 use klight_model::{
@@ -167,6 +167,8 @@ pub struct CompiledChaser {
     pub steps: Vec<CompiledStep>,
     pub direction: Direction,
     pub run_mode: RunMode,
+    /// Timed or by hand: a chaser by hand never leaves a step on its own.
+    pub advance: ChaserAdvance,
 }
 
 #[derive(Debug, Clone)]
@@ -888,6 +890,7 @@ fn compile_chaser(c: &mut CompiledShow, ch: &Chaser) -> CompiledChaser {
         steps,
         direction: ch.direction,
         run_mode: ch.run_mode,
+        advance: ch.advance,
     }
 }
 

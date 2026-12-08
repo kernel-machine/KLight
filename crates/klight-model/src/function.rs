@@ -222,7 +222,19 @@ pub struct ChaserStep {
     pub fade: Option<TimeValue>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// How a chaser goes from one step to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ChaserAdvance {
+    /// After the hold of each step.
+    #[default]
+    Timed,
+    /// Only by hand (Next, Previous, go to step): the holds are ignored.
+    Manual,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Chaser {
     pub steps: Vec<ChaserStep>,
@@ -235,6 +247,9 @@ pub struct Chaser {
     pub direction: Direction,
     #[serde(default)]
     pub run_mode: RunMode,
+    /// Timed (default) or by hand only.
+    #[serde(default)]
+    pub advance: ChaserAdvance,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]

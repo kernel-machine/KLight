@@ -462,6 +462,7 @@ fn chaser_at_120_bpm_changes_step_every_500ms() {
                     fade: TimeValue::ZERO,
                     direction: Direction::Forward,
                     run_mode: RunMode::Loop,
+                    ..Default::default()
                 }),
             },
         },
@@ -534,6 +535,7 @@ fn chaser_follows_bpm_change_without_phase_jump() {
                     fade: TimeValue::ZERO,
                     direction: Direction::Forward,
                     run_mode: RunMode::Loop,
+                    ..Default::default()
                 }),
             },
         },
@@ -583,6 +585,7 @@ fn chaser_beat_step_after_a_millisecond_step_lasts_its_beats() {
                     fade: TimeValue::ZERO,
                     direction: Direction::Forward,
                     run_mode: RunMode::Loop,
+                    ..Default::default()
                 }),
             },
         },
@@ -628,6 +631,7 @@ fn shortening_the_step_of_a_running_chaser_advances_once() {
             fade: TimeValue::ZERO,
             direction: Direction::Forward,
             run_mode: RunMode::Loop,
+            ..Default::default()
         }),
     };
     ok(
@@ -880,6 +884,7 @@ fn chaser_with_effect_steps() -> klight_engine_core::Engine {
         fade: TimeValue::ZERO,
         direction: Direction::Forward,
         run_mode: RunMode::Loop,
+        ..Default::default()
     });
     for f in [
         scene(1, vec![explicit(fixture(DIM1), intensity(1.0))], 0),

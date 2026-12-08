@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use klight_model::function::{Direction, RunMode};
+use klight_model::function::{ChaserAdvance, Direction, RunMode};
 use klight_model::{CueFollow, FunctionId, TimeValue};
 
 use crate::compile::{
@@ -907,6 +907,9 @@ impl Playback {
         let PlaybackKind::Chaser(state) = &mut self.kind else {
             return false;
         };
+        if state.chaser.advance == ChaserAdvance::Manual {
+            return false;
+        }
         let n = state.chaser.steps.len();
         let Some(step) = state.chaser.steps.get(state.step) else {
             return false;

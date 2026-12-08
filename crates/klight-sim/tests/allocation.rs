@@ -186,6 +186,7 @@ fn loaded_engine() -> Engine {
                     fade: TimeValue::ZERO,
                     direction: Direction::Forward,
                     run_mode: RunMode::Loop,
+                    ..Default::default()
                 }),
             },
         },
@@ -211,6 +212,7 @@ fn loaded_engine() -> Engine {
                     fade: TimeValue::ZERO,
                     direction: Direction::Forward,
                     run_mode: RunMode::Loop,
+                    ..Default::default()
                 }),
             },
         },
@@ -248,6 +250,7 @@ fn loaded_engine() -> Engine {
                     fade: TimeValue::ZERO,
                     direction: Direction::Forward,
                     run_mode: RunMode::Loop,
+                    ..Default::default()
                 }),
             },
         },
@@ -585,6 +588,7 @@ fn paused_and_stepped_playbacks_do_not_allocate_in_the_tick() {
             fade: TimeValue::ZERO,
             direction: Direction::Forward,
             run_mode: RunMode::Loop,
+            ..Default::default()
         })
     };
     let effect = FunctionKind::MatrixEffect(MatrixEffect {

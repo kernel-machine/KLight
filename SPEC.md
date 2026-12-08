@@ -361,6 +361,9 @@ consoles (grandMA, MagicQ), with a simple interface.
   a step (its place in the show's list, as the runtime position), starting it if
   needed: the step fades in with its own fade and lasts its full hold from then
   (a hold in beats counts from the beat grid, §8.4).
+  `advance` is `timed` (default) or `manual`: a chaser by hand never leaves a
+  step on its own (its holds are ignored, its fades still run) and moves only
+  with Next, Previous or `ChaserGoTo`.
 - `CueList` — cues with times, Go/Back/Pause, current cue. Cues play in
   list order; their numbers are labels that stay increasing: a cue inserted
   between two takes the roundest number between them (a whole number if there

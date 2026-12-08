@@ -78,6 +78,7 @@ fn rig() -> Engine {
         fade: TimeValue::ZERO,
         direction: Direction::Forward,
         run_mode: RunMode::Loop,
+        ..Default::default()
     });
     for f in [
         function(CHASE, "chase", chaser),

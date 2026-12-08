@@ -265,9 +265,15 @@
 
 <!-- The chaser's times and play mode, with what they last at this tempo. -->
 <section class="card settings" aria-label="Chaser settings">
-  <TimeSelect label="Hold" value={chaser.hold} onchange={(hold) => update(() => ({ hold }))} />
+  <TimeSelect label="Hold" disabled={chaser.advance === 'manual'} value={chaser.hold} onchange={(hold) => update(() => ({ hold }))} />
   {#if times && 'beats' in chaser.hold}<span class="muted small">{seconds(times.hold_ms)} at {Math.round(bpm)} BPM</span>{/if}
   <TimeSelect label="Fade" zero value={chaser.fade} onchange={(fade) => update(() => ({ fade }))} />
+  <label class="row">
+    Advance
+    <select value={chaser.advance} aria-label="Advance" onchange={(e) => { const advance = e.currentTarget.value as Chaser['advance']; update(() => ({ advance })); }}>
+      <option value="timed">Timed</option><option value="manual">By hand</option>
+    </select>
+  </label>
   <label class="row">
     Mode
     <select value={chaser.run_mode} aria-label="Run mode" onchange={(e) => { const run_mode = e.currentTarget.value as Chaser['run_mode']; update(() => ({ run_mode })); }}>
@@ -347,7 +353,7 @@
           {#if played && played.kind.type !== 'scene'}<span class="muted type">{typeLabel(played)}</span>{/if}
           {#if now_}<span class="playing">Playing</span>{/if}
         </button>
-        <span class="time">Hold <StepTime label="Hold of step {i + 1}" own={s.hold} fallback={chaser.hold} onchange={(hold) => setStep(chaser.steps, i, { hold })} /></span>
+        <span class="time">Hold <StepTime label="Hold of step {i + 1}" disabled={chaser.advance === 'manual'} own={s.hold} fallback={chaser.hold} onchange={(hold) => setStep(chaser.steps, i, { hold })} /></span>
         <span class="time">Fade <StepTime label="Fade of step {i + 1}" own={s.fade} fallback={chaser.fade} zero onchange={(fade) => setStep(chaser.steps, i, { fade })} /></span>
         <button class="icon" onclick={() => duplicateStep(chaser.steps, i)} aria-label="Duplicate step {i + 1}" title="Duplicate">⧉</button>
         <button class="icon" onclick={() => remove(chaser.steps, i)} aria-label="Remove step {i + 1}" title="Remove">×</button>

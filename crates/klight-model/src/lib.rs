@@ -35,7 +35,7 @@ pub use fixture_def::{
     Rgb8,
 };
 pub use function::{
-    ChannelRef, Chaser, ChaserStep, Collection, Cue, CueFollow, CueList, Function,
+    ChannelRef, Chaser, ChaserAdvance, ChaserStep, Collection, Cue, CueFollow, CueList, Function,
     FunctionCategory, FunctionFolder, FunctionKind, MatrixAlgorithm, MatrixAxis, MatrixControls,
     MatrixEffect, MovementEffect, MovementMirror, Scene, SceneValue, Spread, Target, TimeValue,
     Timing, ValueSource,

@@ -106,6 +106,7 @@ fn golden_chaser_and_effects() {
                             fade: TimeValue::Ms(100),
                             direction: Direction::Forward,
                             run_mode: RunMode::PingPong,
+                            ..Default::default()
                         }),
                     },
                 },
@@ -225,6 +226,7 @@ fn live_scenario() -> Scenario {
                             fade: TimeValue::Ms(100),
                             direction: Direction::Forward,
                             run_mode: RunMode::Loop,
+                            ..Default::default()
                         }),
                     },
                 },

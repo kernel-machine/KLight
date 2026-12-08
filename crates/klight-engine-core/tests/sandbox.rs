@@ -65,6 +65,7 @@ fn live() -> Engine {
             fade: TimeValue::Ms(100),
             direction: Direction::Forward,
             run_mode: RunMode::Loop,
+            ..Default::default()
         }),
     };
     for f in [

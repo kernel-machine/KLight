@@ -124,6 +124,7 @@ fn rig(run_mode: RunMode, action: ButtonAction, target: FunctionId) -> Engine {
         fade: TimeValue::ZERO,
         direction: Direction::Forward,
         run_mode,
+        ..Default::default()
     });
     let cues = FunctionKind::CueList(CueList {
         cues: targets.iter().map(|(n, t)| cue(*n as f32, *t)).collect(),
@@ -159,6 +160,7 @@ fn set_chaser(e: &mut Engine, hold: TimeValue, fade: TimeValue) {
         fade,
         direction: Direction::Forward,
         run_mode: RunMode::Loop,
+        ..Default::default()
     });
     ok(
         e,
@@ -346,6 +348,7 @@ fn pausing_a_chaser_with_a_hold_in_milliseconds_holds_the_time_left_too() {
         fade: TimeValue::ZERO,
         direction: Direction::Forward,
         run_mode: RunMode::Loop,
+        ..Default::default()
     });
     ok(
         &mut e,
@@ -733,4 +736,53 @@ fn next_after_the_last_cue_stays_on_it() {
     e.tick(100 * MS);
     assert_eq!(position(&e, CUES), Some(2));
     assert!(is_running(&e, CUES));
+}
+
+/// Gives the chaser of the rig an advance mode, with 1 beat holds and a
+/// 100 ms crossfade.
+fn set_advance(e: &mut Engine, advance: klight_model::function::ChaserAdvance) {
+    let chaser = FunctionKind::Chaser(Chaser {
+        steps: vec![step(1), step(2), step(3)],
+        hold: TimeValue::Beats(1.0),
+        fade: TimeValue::Ms(100),
+        advance,
+        ..Default::default()
+    });
+    ok(
+        e,
+        0,
+        Command::SetFunction {
+            function: function(CHASE, "chase", chaser),
+        },
+    );
+}
+
+#[test]
+fn a_chaser_by_hand_stays_on_its_step_until_next() {
+    use klight_model::function::ChaserAdvance;
+    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    set_advance(&mut e, ChaserAdvance::Manual);
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    e.tick(10 * MS);
+    // Many holds (500 ms) go by: it does not move.
+    e.tick(30_000 * MS);
+    assert_eq!(position(&e, CHASE), Some(0));
+    assert_eq!(dmx(&e, 1), 255);
+    press(&mut e, 30_000 * MS);
+    e.tick(30_010 * MS);
+    assert_eq!(position(&e, CHASE), Some(1));
+    // The crossfade still runs: halfway, the old step is half out.
+    e.tick(30_060 * MS);
+    assert!(dmx(&e, 1) > 0 && dmx(&e, 1) < 255, "{}", dmx(&e, 1));
+    e.tick(30_400 * MS);
+    assert_eq!((dmx(&e, 1), dmx(&e, 2)), (0, 255));
+    e.tick(90_000 * MS);
+    assert_eq!(position(&e, CHASE), Some(1), "still by hand");
+}
+
+#[test]
+fn a_chaser_without_advance_in_the_file_is_timed() {
+    use klight_model::function::ChaserAdvance;
+    let c: Chaser = serde_json::from_str(r#"{"steps":[],"hold":{"ms":500}}"#).unwrap();
+    assert_eq!(c.advance, ChaserAdvance::Timed);
 }

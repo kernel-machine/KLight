@@ -49,6 +49,7 @@ fn chaser_engine(hold: TimeValue) -> Engine {
                     fade: TimeValue::ZERO,
                     direction: Direction::Forward,
                     run_mode: RunMode::Loop,
+                    ..Default::default()
                 }),
             },
         },

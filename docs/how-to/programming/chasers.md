@@ -19,7 +19,10 @@ more than once. Chasers and cue lists cannot be steps.
 
 1. **Settings** of the whole chaser: *Hold* (how long each step stays) and
    *Fade*, as beat lengths from 1/32 to 32 beats; *Mode* (loop, single shot
-   or ping-pong) and *Direction* (forward or backward). The time of one pass at the current tempo is shown.
+   or ping-pong) and *Direction* (forward or backward). *Advance* chooses whether
+   the chaser changes step after each hold (*timed*) or only when you press
+   **▶**, **◀** or click a step (*by hand*); by hand, the holds do not apply.
+   The time of one pass at the current tempo is shown.
 2. **Timeline**: every step as long as it lasts. While the chaser runs, the
    current step is marked and a click on any step jumps there. While it is
    stopped, a click picks a step and previews it.
