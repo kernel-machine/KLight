@@ -9,7 +9,7 @@
   import { app, client, notify, pref, run, setPref } from '../lib/app.svelte';
   import { livePreview } from '../lib/livePreview';
   import { editQueue } from '../lib/queue';
-  import { chaserTimes } from '../lib/core';
+  import { chaserStepError, chaserTimes } from '../lib/core';
   import { FUNCTION_CATEGORIES, beatChoices, chaserStepTypes, colorToHex, formatBeats, formatTime, functionColor } from '../lib/show';
   import TimeSelect from './TimeSelect.svelte';
   import StepTime from './StepTime.svelte';
@@ -224,6 +224,10 @@
     return c ? colorToHex(c) : 'var(--muted)';
   };
   const seconds = (ms: number) => `${(ms / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} s`;
+  /** Chasers that cannot be a step of this one (itself, or ones with chaser steps), by the core's rule. */
+  const refusedSteps = $derived(
+    app.s.show!.functions.filter((g) => g.kind.type === 'chaser' && chaserStepError(app.s.show!, f.id, g.id) !== null).map((g) => g.id),
+  );
   /** Whole beats and bars the core offers as time lengths, up to 16 beats. */
   const quantizeChoices = beatChoices().filter((b) => b >= 1 && b <= 16);
   const RUN_MODES: Array<[Chaser['run_mode'], string]> = [['Loop', 'Loop'], ['SingleShot', 'Single shot'], ['PingPong', 'Ping-pong']];
@@ -387,6 +391,7 @@
   <FunctionPickerDialog
     title="Add steps to {f.name}"
     only={stepTypes}
+    exclude={refusedSteps}
     empty="There is nothing a step can play yet."
     confirmLabel={(n) => `Add ${n} step${n === 1 ? '' : 's'}`}
     onconfirm={addSteps}

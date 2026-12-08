@@ -260,6 +260,11 @@ export function folderIdsIn(show: Show, category: FunctionCategory, parent: numb
   return Array.from(view(show).view.folder_ids_in(JSON.stringify(category), parent ?? undefined));
 }
 
+/** Why `candidate` cannot be a step of the chaser `chaser` (itself, or a chaser with chaser steps...), else `null`; from the core. */
+export function chaserStepError(show: Show, chaser: number, candidate: number): string | null {
+  return view(show).view.chaser_step_error(chaser, candidate) ?? null;
+}
+
 /** Hold and fade of every step of a chaser at `bpm`, as the engine plays them; from the core. */
 export function chaserTimes(show: Show, functionId: number, bpm: number): ChaserTimes | null {
   const json = view(show).view.chaser_times(functionId, bpm);

@@ -590,11 +590,21 @@ impl Engine {
                     p.show_now(&mut self.rt.pool, &StepContent::Scene(new), &ctx);
                 }
                 (PlaybackKind::Chaser(state), CompiledFunction::Chaser(new)) => {
+                    // The chaser inside the step goes on if the step still
+                    // plays the same one.
+                    let before = state.chaser.steps.get(state.cur.step).map(|s| s.source);
                     state.cur.rebind(&new, seed_for(p.id, now, p.order));
-                    let content = new.steps.get(state.cur.step).map(|s| s.content.clone());
+                    state.reserve_inner(new.max_inner_steps);
+                    let step = new.steps.get(state.cur.step);
+                    let content = step.map(|s| s.content.clone());
+                    let keep = (before.is_some() && before == step.map(|s| s.source))
+                        .then(|| state.inner_step())
+                        .flatten();
                     state.chaser = new;
                     match content {
-                        Some(content) => p.show_now(&mut self.rt.pool, &content, &ctx),
+                        Some(content) => {
+                            p.show_now_keeping(&mut self.rt.pool, &content, keep, &ctx)
+                        }
                         None => p.instances.clear(),
                     }
                 }
@@ -1780,6 +1790,11 @@ impl Engine {
             Command::SetFunction { function } => {
                 check_function(&function)?;
                 self.edit(|s| {
+                    if let FunctionKind::Chaser(c) = &function.kind {
+                        if let Some(why) = s.chaser_steps_error(function.id, c) {
+                            return Err(CommandError::invalid(why));
+                        }
+                    }
                     if let FunctionKind::MovementEffect(m) = &function.kind {
                         if let Some(area) = m.area {
                             if m.relative {
@@ -2246,10 +2261,11 @@ impl Engine {
                 if c.steps.is_empty() {
                     return Err(CommandError::invalid("chaser has no valid steps"));
                 }
-                PlaybackKind::Chaser(ChaserState::new(
+                PlaybackKind::Chaser(Box::new(ChaserState::new(
                     c.clone(),
                     StepCursor::new(&c, seed_for(id, now, order), now, started_beat),
-                ))
+                    seed_for(id, now, order),
+                )))
             }
             CompiledFunction::CueList(l) => PlaybackKind::CueList(CueState {
                 list: l,
@@ -3108,11 +3124,10 @@ impl Engine {
             }
             // An effect runs from the start of its function or chaser step.
             let (start_us, start_beat, t) = match &p.kind {
-                PlaybackKind::Chaser(c) => (
-                    c.cur.step_start_us,
-                    c.cur.step_start_beat,
-                    p.render_time(now),
-                ),
+                PlaybackKind::Chaser(c) => {
+                    let (us, beat) = c.current_start();
+                    (us, beat, p.render_time(now))
+                }
                 _ => (p.started_us, p.started_beat, p.render_time(now)),
             };
             let beat = p.render_beat(now, &self.rt.music);
@@ -3162,20 +3177,18 @@ impl Engine {
                     None
                 }
                 PlaybackKind::Collection(c) => Some(c),
-                PlaybackKind::Chaser(state) => {
-                    match state.chaser.steps.get(state.cur.step).map(|s| &s.content) {
-                        Some(StepContent::Movement(m)) => {
-                            movement(m, effects);
-                            None
-                        }
-                        Some(StepContent::Matrix(m)) => {
-                            matrix(m, effects);
-                            None
-                        }
-                        Some(StepContent::Collection(c)) => Some(c),
-                        Some(StepContent::Scene(_)) | None => None,
+                PlaybackKind::Chaser(state) => match state.current_content() {
+                    Some(StepContent::Movement(m)) => {
+                        movement(m, effects);
+                        None
                     }
-                }
+                    Some(StepContent::Matrix(m)) => {
+                        matrix(m, effects);
+                        None
+                    }
+                    Some(StepContent::Collection(c)) => Some(c),
+                    Some(StepContent::Scene(_) | StepContent::Chaser(_)) | None => None,
+                },
                 PlaybackKind::Scene(_) | PlaybackKind::CueList(_) => None,
             };
             if let Some(c) = collection {

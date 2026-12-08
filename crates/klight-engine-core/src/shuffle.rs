@@ -23,6 +23,12 @@ pub fn seed_for(id: FunctionId, now_us: u64, order: u64) -> u32 {
     u32::try_from(splitmix(&mut s) >> 32).unwrap_or(0)
 }
 
+/// The seed of the `n`th inner chaser of a playback with seed `seed`.
+pub fn derive_seed(seed: u32, n: u32) -> u32 {
+    let mut s = u64::from(seed) << 32 | u64::from(n);
+    u32::try_from(splitmix(&mut s) >> 32).unwrap_or(0)
+}
+
 /// Fills `out` with a permutation of `0..n`: the order of pass `pass`. The
 /// first one is never `avoid_first` (the last step of the pass before) when
 /// there is more than one step. `out` keeps its allocation if it can hold

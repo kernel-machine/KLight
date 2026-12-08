@@ -987,7 +987,7 @@ fn editing_an_effect_changes_the_running_chaser_step_at_once() {
 }
 
 #[test]
-fn chasers_and_cue_lists_cannot_be_chaser_steps() {
+fn cue_lists_cannot_be_chaser_steps() {
     let mut e = chaser_with_effect_steps();
     let cue_list = Function {
         id: FunctionId(20),
@@ -999,17 +999,12 @@ fn chasers_and_cue_lists_cannot_be_chaser_steps() {
         }),
     };
     ok(&mut e, 0, Command::SetFunction { function: cue_list });
-    let Some(mut other) = e.show().function(FunctionId(10)).cloned() else {
-        panic!("chaser missing");
-    };
-    other.id = FunctionId(11);
-    ok(&mut e, 0, Command::SetFunction { function: other });
     let Some(mut chaser) = e.show().function(FunctionId(10)).cloned() else {
         panic!("chaser missing");
     };
     if let FunctionKind::Chaser(c) = &mut chaser.kind {
-        // Another chaser, a cue list, then the scene.
-        c.steps = [11, 20, 1]
+        // A cue list, then the scene.
+        c.steps = [20, 1]
             .map(|id| ChaserStep {
                 scene: FunctionId(id),
                 hold: None,
@@ -1020,7 +1015,7 @@ fn chasers_and_cue_lists_cannot_be_chaser_steps() {
     ok(&mut e, 0, Command::SetFunction { function: chaser });
     e.tick(0);
     let warnings = e.snapshot().warnings;
-    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings.iter().all(|w| w.contains("a chaser cannot play")));
     // Only the scene is left: the chaser plays it and nothing else.
     assert_eq!(e.snapshot().state.active[0].playing, vec![FunctionId(1)]);

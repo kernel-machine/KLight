@@ -212,8 +212,9 @@ pub enum RunMode {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ChaserStep {
     /// Function played by this step, of one of the types in
-    /// [`FunctionCategory::CHASER_STEPS`]. (Named after scenes, the first of
-    /// them, so that existing show files keep loading.)
+    /// [`FunctionCategory::CHASER_STEPS`] (a chaser, if it is not this one and
+    /// has no chaser steps). (Named after scenes, the first of them, so that
+    /// existing show files keep loading.)
     pub scene: FunctionId,
     /// Overrides of the chaser defaults.
     #[serde(default)]
@@ -556,11 +557,14 @@ pub enum FunctionCategory {
 
 impl FunctionCategory {
     /// Types of function a chaser step can play.
-    pub const CHASER_STEPS: [FunctionCategory; 4] = [
+    pub const CHASER_STEPS: [FunctionCategory; 5] = [
         FunctionCategory::Scene,
         FunctionCategory::MovementEffect,
         FunctionCategory::MatrixEffect,
         FunctionCategory::Collection,
+        // Only one that has no chaser steps itself, and not the chaser itself:
+        // see `Show::chaser_step_error`.
+        FunctionCategory::Chaser,
     ];
 
     /// Types of function a collection can play: the ones that contain no

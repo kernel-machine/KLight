@@ -352,7 +352,8 @@ consoles (grandMA, MagicQ), with a simple interface.
   channel set by hand wins over the older values, and applying a new intention
   or palette releases the channels it writes.
 - `Chaser` — sequence of steps with times, direction, mode. A step references a
-  scene, a movement effect, a matrix effect or a collection. An effect runs while
+  scene, a movement effect, a matrix effect, a collection or a chaser (see
+  below). An effect runs while
   its step is current, from the start of its cycle, in the effects layer (§8.2).
   The step fade is the crossfade of scenes (also those of a collection step):
   effects start and stop at once.
@@ -361,6 +362,22 @@ consoles (grandMA, MagicQ), with a simple interface.
   a step (its place in the show's list, as the runtime position), starting it if
   needed: the step fades in with its own fade and lasts its full hold from then
   (a hold in beats counts from the beat grid, §8.4).
+  A step that is a chaser plays that chaser inside the step, on its own steps
+  and times (its direction, run mode, shuffle and advance): its first step
+  fades in with the fade of the outer step, and when the outer chaser leaves
+  the step everything fades out as for any step. One level only: a chaser
+  cannot be one of its own steps, a chaser that has chaser steps cannot be a
+  step, and a chaser that is a step of another cannot get chaser steps
+  (`SetFunction` is refused with a typed error; `Show::chaser_step_error` is
+  the rule, also used by the editor's picker). A show file that breaks it
+  loads with a warning and the step is dropped. A single shot chaser that has
+  gone through its steps leaves the step dark until the outer chaser moves on;
+  one set to advance by hand stays on its first step. Next, Previous,
+  `ChaserGoTo`, pause, speed and level act on the outer chaser. The running
+  functions list the chaser inside and its current step (`playing`). A
+  restored state starts the inner chaser again from its start. A chaser step
+  holds its place for the outer chaser's hold, or until Next if it advances
+  by hand (the container of a DJ set).
   `advance` is `timed` (default) or `manual`: a chaser by hand never leaves a
   step on its own (its holds are ignored, its fades still run) and moves only
   with Next, Previous or `ChaserGoTo`.

@@ -466,6 +466,15 @@ impl ShowView {
         self.chaser_times_of(id, bpm).map(|t| to_json(&t))
     }
 
+    /// Why function `candidate` cannot be a step of the chaser `chaser` (a
+    /// chaser cannot include itself, nor one that has chaser steps...), or
+    /// undefined if it can (SPEC §7.5).
+    pub fn chaser_step_error(&self, chaser: u32, candidate: u32) -> Option<String> {
+        self.show
+            .chaser_step_error(FunctionId(chaser), FunctionId(candidate))
+            .map(str::to_string)
+    }
+
     /// Ids of the functions of a type (JSON `FunctionCategory`) directly in a
     /// folder (undefined: the top level), in FX tree order.
     pub fn function_ids_in(
@@ -1584,7 +1593,7 @@ mod tests {
     fn chaser_step_types_json_shape() {
         assert_eq!(
             chaser_step_types(),
-            r#"["scene","movement_effect","matrix_effect","collection"]"#
+            r#"["scene","movement_effect","matrix_effect","collection","chaser"]"#
         );
     }
 

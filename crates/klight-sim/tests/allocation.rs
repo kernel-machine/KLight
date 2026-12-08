@@ -1200,3 +1200,103 @@ fn an_armed_change_does_not_allocate_while_it_waits() {
     });
     assert_eq!(allocations, 0, "tick allocated {allocations} times");
 }
+
+/// A container chaser of shuffled chasers, changed on the beat, steps through
+/// its inner chasers without allocating while it waits (the changes
+/// themselves publish a new state, as any command does).
+#[test]
+fn a_container_of_shuffled_chasers_does_not_allocate_while_it_waits() {
+    use klight_model::function::ChaserAdvance;
+    use klight_model::vc::ButtonAction;
+    let mut e = engine(test_show());
+    for (id, d) in [(4, DIM1), (5, DIM2), (9, RGB)] {
+        ok(
+            &mut e,
+            0,
+            Command::SetFunction {
+                function: scene(id, vec![explicit(fixture(d), intensity(1.0))], 0),
+            },
+        );
+    }
+    let chase = |id: u32, steps: &[u32], hold: f32, f: &dyn Fn(&mut Chaser)| {
+        let mut c = Chaser {
+            steps: steps
+                .iter()
+                .map(|s| ChaserStep {
+                    scene: FunctionId(*s),
+                    hold: None,
+                    fade: None,
+                })
+                .collect(),
+            hold: TimeValue::Beats(hold),
+            ..Default::default()
+        };
+        f(&mut c);
+        Function {
+            id: FunctionId(id),
+            folder: None,
+            name: "chase".into(),
+            kind: FunctionKind::Chaser(c),
+        }
+    };
+    for f in [
+        // Inner chasers with holds that outlast the run.
+        chase(20, &[4, 5, 9], 400.0, &|c| c.shuffle = true),
+        chase(21, &[5, 9], 400.0, &|_| {}),
+        chase(22, &[9, 4, 5, 4], 400.0, &|c| c.shuffle = true),
+        chase(23, &[20, 21, 22], 1.0, &|c| {
+            c.advance = ChaserAdvance::Manual;
+            c.shuffle = true;
+            c.quantize = Some(16.0);
+            c.fade = TimeValue::ZERO;
+        }),
+    ] {
+        ok(&mut e, 0, Command::SetFunction { function: f });
+    }
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole {
+                widgets: vec![Widget {
+                    id: WidgetId(1),
+                    kind: WidgetKind::Button {
+                        action: ButtonAction::Next,
+                    },
+                    props: WidgetProps::default(),
+                    function: Some(FunctionId(23)),
+                    children: Vec::new(),
+                }],
+            },
+        },
+    );
+    ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(23) });
+    let mut t = 0u64;
+    for _ in 0..20 {
+        t += 22_727;
+        e.tick(t);
+    }
+    let mut allocations = 0;
+    // Rounds: just after a bar of 4 (8 s: 16 beats), arm a change and wait
+    // for it. The first rounds fill the pool of scene instances (unmeasured);
+    // later ones count the ticks while the change waits.
+    for round in 0..8 {
+        t = (t / 8_000_000 + 1) * 8_000_000 + 100_000;
+        e.tick(t);
+        ok(&mut e, t, Command::WidgetPress { id: WidgetId(1) });
+        ok(&mut e, t, Command::WidgetRelease { id: WidgetId(1) });
+        t += 22_727;
+        e.tick(t);
+        let waited = count(|| {
+            for _ in 0..300 {
+                t += 22_727;
+                e.tick(t);
+            }
+        });
+        if round >= 4 {
+            allocations += waited;
+        }
+    }
+    assert_eq!(allocations, 0, "tick allocated {allocations} times");
+}
