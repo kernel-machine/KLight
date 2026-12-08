@@ -11,7 +11,7 @@ mod common;
 use common::*;
 use klight_engine_core::Engine;
 use klight_model::function::ChaserAdvance;
-use klight_model::vc::{ButtonAction, VirtualConsole, Widget, WidgetKind, WidgetProps};
+use klight_model::vc::{VirtualConsole, Widget, WidgetKind, WidgetProps};
 use klight_model::*;
 
 const BOX: FunctionId = FunctionId(30);
@@ -81,9 +81,7 @@ fn rig(container: impl FnOnce(&mut Chaser)) -> Engine {
             console: VirtualConsole {
                 widgets: vec![Widget {
                     id: NEXT,
-                    kind: WidgetKind::Button {
-                        action: ButtonAction::Next,
-                    },
+                    kind: WidgetKind::CueList,
                     props: WidgetProps::default(),
                     function: Some(BOX),
                     children: Vec::new(),

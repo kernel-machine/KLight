@@ -99,16 +99,23 @@ pub fn key_refusal(code: &str, ctrl: bool, alt: bool) -> Option<String> {
 pub enum StepControl {
     Previous,
     Next,
+    Pause,
     Stop,
 }
 
 impl StepControl {
-    pub const ALL: [StepControl; 3] = [StepControl::Previous, StepControl::Next, StepControl::Stop];
+    pub const ALL: [StepControl; 4] = [
+        StepControl::Previous,
+        StepControl::Next,
+        StepControl::Pause,
+        StepControl::Stop,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             StepControl::Previous => "Previous",
             StepControl::Next => "Next",
+            StepControl::Pause => "Pause",
             StepControl::Stop => "Stop",
         }
     }

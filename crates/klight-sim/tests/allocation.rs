@@ -636,7 +636,13 @@ fn paused_and_stepped_playbacks_do_not_allocate_in_the_tick() {
         let n = n as u32 * 10;
         widgets.push(button(n + 1, ButtonAction::Pause, f));
         widgets.push(button(n + 2, ButtonAction::Restart, f));
-        widgets.push(button(n + 3, ButtonAction::Next, f));
+        widgets.push(Widget {
+            id: WidgetId(n + 3),
+            kind: WidgetKind::CueList,
+            props: WidgetProps::default(),
+            function: Some(FunctionId(f)),
+            children: Vec::new(),
+        });
     }
     ok(
         &mut e,
@@ -1126,7 +1132,6 @@ fn a_shuffled_chaser_allocates_no_more_than_an_ordered_one() {
 #[test]
 fn an_armed_change_does_not_allocate_while_it_waits() {
     use klight_model::function::ChaserAdvance;
-    use klight_model::vc::ButtonAction;
     let mut e = engine(test_show());
     for (id, d) in [(4, DIM1), (5, DIM2)] {
         ok(
@@ -1169,9 +1174,7 @@ fn an_armed_change_does_not_allocate_while_it_waits() {
             console: VirtualConsole {
                 widgets: vec![Widget {
                     id: WidgetId(1),
-                    kind: WidgetKind::Button {
-                        action: ButtonAction::Next,
-                    },
+                    kind: WidgetKind::CueList,
                     props: WidgetProps::default(),
                     function: Some(FunctionId(6)),
                     children: Vec::new(),
@@ -1207,7 +1210,6 @@ fn an_armed_change_does_not_allocate_while_it_waits() {
 #[test]
 fn a_container_of_shuffled_chasers_does_not_allocate_while_it_waits() {
     use klight_model::function::ChaserAdvance;
-    use klight_model::vc::ButtonAction;
     let mut e = engine(test_show());
     for (id, d) in [(4, DIM1), (5, DIM2), (9, RGB)] {
         ok(
@@ -1260,9 +1262,7 @@ fn a_container_of_shuffled_chasers_does_not_allocate_while_it_waits() {
             console: VirtualConsole {
                 widgets: vec![Widget {
                     id: WidgetId(1),
-                    kind: WidgetKind::Button {
-                        action: ButtonAction::Next,
-                    },
+                    kind: WidgetKind::CueList,
                     props: WidgetProps::default(),
                     function: Some(FunctionId(23)),
                     children: Vec::new(),

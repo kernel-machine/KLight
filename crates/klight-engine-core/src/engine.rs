@@ -2515,22 +2515,6 @@ impl Engine {
                         .ok_or_else(|| CommandError::invalid("button has no function"))?;
                     self.set_function_speed(f, w.props.speed)?;
                 }
-                ButtonAction::Next | ButtonAction::Previous => {
-                    let f = w
-                        .function
-                        .ok_or_else(|| CommandError::invalid("button has no function"))?;
-                    let forward = matches!(action, ButtonAction::Next);
-                    // Next starts a stopped function: like Toggle, alone in a
-                    // solo frame.
-                    let steps = matches!(
-                        self.compiled.function(f),
-                        Some(CompiledFunction::Chaser(_) | CompiledFunction::CueList(_))
-                    );
-                    if forward && steps && !self.is_active(f) {
-                        self.stop_solo_siblings(id);
-                    }
-                    self.step_function(f, forward)?;
-                }
                 ButtonAction::Palette | ButtonAction::PaletteFlash => {
                     let fade = self.palette_fade(id)?;
                     self.stop_solo_siblings(id);

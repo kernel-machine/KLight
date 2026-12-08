@@ -921,6 +921,8 @@ fn mapping_light(
             let a = f.and_then(|f| rt.state.active.iter().find(|a| a.id == f));
             let state = match control {
                 StepControl::Stop => WidgetState::from(a.is_some()),
+                StepControl::Pause if a.is_some_and(|a| a.paused) => WidgetState::Armed,
+                StepControl::Pause => WidgetState::Inactive,
                 _ if a.is_some_and(|a| a.pending) => WidgetState::Armed,
                 _ => WidgetState::Inactive,
             };

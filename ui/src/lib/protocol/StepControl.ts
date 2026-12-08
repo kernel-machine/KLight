@@ -3,4 +3,4 @@
 /**
  * A control of a cue list widget, which steps through a cue list or a chaser.
  */
-export type StepControl = "previous" | "next" | "stop";
+export type StepControl = "previous" | "next" | "pause" | "stop";

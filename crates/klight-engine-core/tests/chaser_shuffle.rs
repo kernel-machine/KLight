@@ -12,23 +12,12 @@ mod common;
 use common::*;
 use klight_engine_core::Engine;
 use klight_model::function::ChaserAdvance;
-use klight_model::vc::{ButtonAction, VirtualConsole, Widget, WidgetKind, WidgetProps};
 use klight_model::*;
 
 const CHASE: FunctionId = FunctionId(10);
 const NEXT: WidgetId = WidgetId(1);
 const PREV: WidgetId = WidgetId(2);
 const MS: u64 = 1000;
-
-fn button(id: WidgetId, action: ButtonAction) -> Widget {
-    Widget {
-        id,
-        kind: WidgetKind::Button { action },
-        props: WidgetProps::default(),
-        function: Some(CHASE),
-        children: Vec::new(),
-    }
-}
 
 /// A chaser of `n` steps (the three scenes over and over), shuffled, with
 /// Next and Previous buttons.
@@ -68,25 +57,14 @@ fn rig(n: usize, advance: ChaserAdvance, shuffle: bool) -> Engine {
             },
         },
     );
-    ok(
-        &mut e,
-        0,
-        Command::SetVirtualConsole {
-            console: VirtualConsole {
-                widgets: vec![
-                    button(NEXT, ButtonAction::Next),
-                    button(PREV, ButtonAction::Previous),
-                ],
-            },
-        },
-    );
     ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
     e
 }
 
+/// Next (`NEXT`) or Previous (`PREV`).
 fn press(e: &mut Engine, id: WidgetId, now: u64) {
-    ok(e, now, Command::WidgetPress { id });
-    ok(e, now, Command::WidgetRelease { id });
+    let forward = id == NEXT;
+    ok(e, now, Command::StepFunction { id: CHASE, forward });
 }
 
 fn position(e: &Engine) -> u32 {

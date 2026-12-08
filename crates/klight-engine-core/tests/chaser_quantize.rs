@@ -80,11 +80,7 @@ fn rig(quantize: Option<f32>) -> Engine {
         0,
         Command::SetVirtualConsole {
             console: VirtualConsole {
-                widgets: vec![
-                    button(NEXT, ButtonAction::Next),
-                    button(PREV, ButtonAction::Previous),
-                    button(PAUSE, ButtonAction::Pause),
-                ],
+                widgets: vec![button(PAUSE, ButtonAction::Pause)],
             },
         },
     );
@@ -94,9 +90,15 @@ fn rig(quantize: Option<f32>) -> Engine {
     e
 }
 
+/// Next (`NEXT`) or Previous (`PREV`), or the pause button.
 fn press(e: &mut Engine, id: WidgetId, now: u64) {
-    ok(e, now, Command::WidgetPress { id });
-    ok(e, now, Command::WidgetRelease { id });
+    if id == PAUSE {
+        ok(e, now, Command::WidgetPress { id });
+        ok(e, now, Command::WidgetRelease { id });
+    } else {
+        let forward = id == NEXT;
+        ok(e, now, Command::StepFunction { id: CHASE, forward });
+    }
 }
 
 fn position(e: &Engine) -> u32 {
@@ -127,13 +129,11 @@ fn next_waits_for_the_next_bar() {
     press(&mut e, NEXT, 650 * MS);
     e.tick(660 * MS);
     assert_eq!(position(&e), 0, "armed, not done");
-    assert_eq!(light(&e, NEXT), WidgetLight::Paused, "blinking while armed");
     assert!(e.snapshot().state.active.iter().any(|a| a.pending));
     e.tick(1_990 * MS);
     assert_eq!(position(&e), 0);
     e.tick(2_000 * MS);
     assert_eq!(position(&e), 1, "on the bar");
-    assert_eq!(light(&e, NEXT), WidgetLight::Off);
     assert!(e.snapshot().state.active.iter().all(|a| !a.pending));
     // Nothing is left armed.
     e.tick(9_000 * MS);
@@ -165,7 +165,6 @@ fn presses_add_up_and_previous_cancels_next() {
     e.tick(3_990 * MS);
     e.tick(4_000 * MS);
     assert_eq!(position(&e), 2, "Next then Previous change nothing");
-    assert_eq!(light(&e, NEXT), WidgetLight::Off);
 }
 
 #[test]
@@ -284,7 +283,6 @@ fn without_quantize_a_press_acts_at_once() {
     press(&mut e, NEXT, 650 * MS);
     e.tick(660 * MS);
     assert_eq!(position(&e), 1);
-    assert_eq!(light(&e, NEXT), WidgetLight::Off);
 }
 
 #[test]

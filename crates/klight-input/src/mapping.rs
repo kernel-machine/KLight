@@ -314,6 +314,7 @@ pub(crate) fn step_command(
             Command::StepFunction { id, forward: false }
         }
         klight_model::input_map::StepControl::Next => Command::StepFunction { id, forward: true },
+        klight_model::input_map::StepControl::Pause => Command::CuePause { id },
         klight_model::input_map::StepControl::Stop => Command::StopFunction { id },
     })
 }

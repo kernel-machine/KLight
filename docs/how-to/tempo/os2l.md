@@ -28,7 +28,7 @@ it like a controller key: **Map** in the Virtual Console, click the widget,
 press the pad in VirtualDJ.
 
 Each press switches a *Toggle*, *Palette* or *Blackout* widget on or off, and
-does the action of the others (*Tap*, *Next step*, a cue list's GO…).
+does the action of the others (*Tap*, a cue list's GO…).
 VirtualDJ is told which of these buttons are on, so its pads follow the
 console, frame pages included.
 
@@ -44,7 +44,7 @@ With a *Toggle* widget (or *Palette*, *Blackout*):
   release.
 
 Don't use `while_pressed` with a widget that does something at each press
-(*Next step*, a cue list's GO…): it would do it twice.
+(a cue list's GO…): it would do it twice.
 
 ### Flash
 

@@ -36,8 +36,8 @@ chaser cannot include itself: the picker does not offer them.
    list** and choose your container as its function.
 2. The widget shows where you are (*Step 2/5 · name of the chaser*) and has
    three buttons: **◀** previous, **▶** next, **■** stop.
-3. Select the widget and use **Learn next**, **Learn previous** and **Learn
-   stop** to map them to a pad of your controller, or **Key: next** to bind a
+3. Select the widget and use **Learn next**, **Learn previous**, **Learn
+   pause** and **Learn stop** to map them to a pad of your controller, or **Key: next** to bind a
    key of the keyboard. Next on a stopped container starts it.
 
 ## 4. Play

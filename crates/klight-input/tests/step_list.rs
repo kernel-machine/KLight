@@ -21,6 +21,7 @@ const PREV: u8 = 40;
 const NEXT: u8 = 41;
 const STOP: u8 = 42;
 const WHOLE: u8 = 43;
+const PAUSE: u8 = 44;
 
 fn key(note: u8) -> InputMessage {
     InputMessage::MidiNote { channel: 0, note }
@@ -60,6 +61,7 @@ fn show() -> Show {
         map(1, PREV, step(StepControl::Previous)),
         map(2, NEXT, step(StepControl::Next)),
         map(3, STOP, step(StepControl::Stop)),
+        map(5, PAUSE, step(StepControl::Pause)),
         // The old mapping of the whole widget keeps meaning Next.
         map(4, WHOLE, InputTarget::Widget { id: LIST }),
     ];
@@ -117,6 +119,7 @@ fn each_key_sends_one_command_on_the_press_and_none_on_the_release() {
                 forward: false,
             },
         ),
+        (PAUSE, Command::CuePause { id: CHASER }),
         (STOP, Command::StopFunction { id: CHASER }),
     ] {
         assert_eq!(m.translate(&show, &rt, "pad", &note(n, true)), vec![want]);

@@ -550,7 +550,7 @@ Types for v1 (parity with QLC+):
 **Behaviours** (e.g. SoloFrame exclusivity, cue advance) are core rules, not UI rules.
 
 Only these widgets act on a function: buttons that act on one (`Toggle`,
-`Flash`, `Restart`, `Pause`, `Next`, `Previous`, `Speed`), playback,
+`Flash`, `Restart`, `Pause`, `Speed`), playback,
 submaster and speed sliders, knobs without an area, `CueListWidget` and
 `AnimationWidget` (`uses_function`, core). Design mode offers the function only
 there. Any other widget keeps the function it had, which does nothing until a
@@ -572,8 +572,9 @@ like any button, allowed in Show mode, not undoable, not saved):
   fades it out from where it is frozen. A function that is not running is an
   error. The button is lit as **paused**
   (`WidgetLight::Paused`) while the function is paused and off otherwise.
-- **Next** / **Previous**: the next or previous step of a chaser, or cue of a
-  cue list, without the cue list widget. A chaser steps through its list in
+- **Next / Previous** (`StepFunction`, sent by the cue list widget, there is
+  no button action for them): the next or previous step of a chaser, or cue of a
+  cue list. A chaser steps through its list in
   order and wraps only when it loops (a single shot or a ping-pong chaser stays
   on the first and the last step); a shuffled chaser follows its random order
   and always wraps, Previous going back in the order of the current pass
@@ -583,8 +584,7 @@ like any button, allowed in Show mode, not undoable, not saved):
   or from where it was on the first or last step it stays on; the step it
   leaves fades out from where it was frozen. A cue list does what its Go and
   Back do (Next on a stopped one starts it; Previous on the first cue stays
-  there). Next on a stopped function in a `SoloFrame` stops the other children
-  like `Toggle`. Any other kind
+  there). Any other kind
   of function, or Previous on a function that is not running, is an error.
 - **Speed**: sets the speed of the running function to the button's factor
   (`speed` in the widget properties, default 1; the UI offers ¼, ½, 1, 2, 4).
@@ -647,21 +647,21 @@ function stops.
 
 **Cue list widget.** A `CueList` widget is bound to a cue list **or a chaser**
 (the picker offers both). It shows the function's name and where it is (`Cue
-3`, or `Step 2/5 · name of the step's function`) and has three buttons:
-**Previous**, **Next** and **Stop**. Previous and Next send `StepFunction {
-id, forward }`, which does what the Next and Previous buttons do (a cue list
+3`, or `Step 2/5 · name of the step's function`) and has four buttons:
+**Previous**, **Next**, **Pause** and **Stop**. Previous and Next send
+`StepFunction { id, forward }` (see *Next / Previous* above: a cue list
 does Back or Go; a chaser steps through its list, waits for the beat if it
-has `quantize`, and Next on a stopped function starts it); Stop sends
-`StopFunction`. `StepFunction` is a runtime command: allowed in Show mode,
+has `quantize`, and Next on a stopped function starts it); Pause sends
+`CuePause` (it pauses or resumes any function) and Stop `StopFunction`. `StepFunction` is a runtime command: allowed in Show mode,
 not undoable, not saved, mirrored in the sandbox like `CueGo`. Next blinks
 (paused light) while a change waits for its beat. The body of the widget does
 nothing when clicked. Each control is mappable to MIDI/OS2L/keyboard
 (`InputTarget::StepList { widget, control }`, `control` being `previous`,
-`next` or `stop`; edge triggered like the page buttons, ignored when the
+`next`, `pause` or `stop`; edge triggered like the page buttons, ignored when the
 widget is not visible); a mapping of the whole widget (`InputTarget::Widget`)
-keeps meaning Next, so shows saved before still work. On a controller, Next
-and Previous are lit as paused (blinking) while a change waits for its beat
-and Stop while the function runs (§10.1).
+keeps meaning Next. On a controller, Next is lit as paused (blinking) while a
+change waits for its beat, Pause while the function is paused and Stop while
+it runs (§10.1).
 
 **Animation widget.** An `AnimationWidget` bound to a movement or matrix
 effect controls it live: Start/Stop, its speed (as above) and, for a
@@ -689,8 +689,7 @@ only for a fan) and a **Reset**.
   colors are not continuous: they are set from palette color presets.
 
 A button is **lit** while its function runs (`Restart` is momentary and never
-lit; `Next` and `Previous` are lit as **paused**, blinking, only while a change
-by hand waits for its beat; `Pause` is described above). It is also lit while a running
+lit; `Pause` is described above). It is also lit while a running
 chaser step or collection plays its function (paused state if that one is
 paused), both on screen and on controller LEDs; pressing it still starts or
 stops the function itself.

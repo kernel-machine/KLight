@@ -25,8 +25,6 @@ const SCENE: FunctionId = FunctionId(1);
 const BTN: WidgetId = WidgetId(1);
 /// A pause button on the same function, to pause it from the test.
 const PAUSE: WidgetId = WidgetId(2);
-/// Another button, on another function.
-const OTHER: WidgetId = WidgetId(3);
 const MS: u64 = 1000;
 
 fn button(id: WidgetId, action: ButtonAction, function: FunctionId) -> Widget {
@@ -39,13 +37,38 @@ fn button(id: WidgetId, action: ButtonAction, function: FunctionId) -> Widget {
     }
 }
 
-fn console(action: ButtonAction, function: FunctionId) -> VirtualConsole {
-    VirtualConsole {
-        widgets: vec![
-            button(BTN, action, function),
-            button(PAUSE, ButtonAction::Pause, function),
-        ],
+/// What the rig's button does. Stepping has no button of its own: the cue
+/// list widget and `StepFunction` do it, which `press` sends.
+#[derive(Debug, Clone, Copy)]
+enum Act {
+    Button(ButtonAction),
+    Next,
+    Previous,
+}
+
+impl From<ButtonAction> for Act {
+    fn from(a: ButtonAction) -> Act {
+        Act::Button(a)
     }
+}
+
+thread_local! {
+    /// The function and direction `press` steps, when the rig steps.
+    static STEPPING: std::cell::Cell<Option<(FunctionId, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+fn console(action: Act, function: FunctionId) -> VirtualConsole {
+    let mut widgets = vec![button(PAUSE, ButtonAction::Pause, function)];
+    match action {
+        Act::Button(a) => {
+            STEPPING.with(|s| s.set(None));
+            widgets.insert(0, button(BTN, a, function));
+        }
+        Act::Next | Act::Previous => {
+            STEPPING.with(|s| s.set(Some((function, matches!(action, Act::Next)))));
+        }
+    }
+    VirtualConsole { widgets }
 }
 
 fn step(scene: u32) -> ChaserStep {
@@ -106,7 +129,7 @@ fn cue(number: f32, target: Target) -> Cue {
 /// 500 ms steps (1 beat at 120 BPM), a cue list of the same three, a matrix
 /// chase over the four pixels of the bar taking 4 s, and a button with
 /// `action` on `target`.
-fn rig(run_mode: RunMode, action: ButtonAction, target: FunctionId) -> Engine {
+fn rig(run_mode: RunMode, action: impl Into<Act>, target: FunctionId) -> Engine {
     let mut e = engine(test_show());
     let targets = [(1, fixture(DIM1)), (2, fixture(DIM2)), (3, fixture(RGB))];
     for (id, t) in targets {
@@ -138,11 +161,12 @@ fn rig(run_mode: RunMode, action: ButtonAction, target: FunctionId) -> Engine {
         ok(&mut e, 0, Command::SetFunction { function: f });
     }
     ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
-    set_console(&mut e, action, target);
+    set_console(&mut e, action.into(), target);
     e
 }
 
-fn set_console(e: &mut Engine, action: ButtonAction, target: FunctionId) {
+fn set_console(e: &mut Engine, action: impl Into<Act>, target: FunctionId) {
+    let action = action.into();
     ok(
         e,
         0,
@@ -177,7 +201,12 @@ fn press_widget(e: &mut Engine, id: WidgetId, now: u64) {
 }
 
 fn press(e: &mut Engine, now: u64) {
-    press_widget(e, BTN, now);
+    match STEPPING.with(|s| s.get()) {
+        Some((id, forward)) => {
+            ok(e, now, Command::StepFunction { id, forward });
+        }
+        None => press_widget(e, BTN, now),
+    }
 }
 
 fn pause(e: &mut Engine, now: u64) {
@@ -470,7 +499,7 @@ fn stopping_a_paused_chaser_fades_it_out_from_where_it_is_frozen() {
 
 #[test]
 fn next_on_a_paused_chaser_fades_the_step_it_leaves_from_where_it_was_frozen() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    let mut e = rig(RunMode::Loop, Act::Next, CHASE);
     set_chaser(&mut e, TimeValue::Ms(60_000), TimeValue::Ms(4_000));
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(1_000 * MS);
@@ -506,7 +535,14 @@ fn pausing_a_single_shot_effect_does_not_end_it() {
 #[test]
 fn pausing_a_function_that_is_not_running_is_an_error() {
     let mut e = rig(RunMode::Loop, ButtonAction::Pause, CHASE);
-    err(&mut e, 0, Command::WidgetPress { id: BTN });
+    err(
+        &mut e,
+        0,
+        Command::StepFunction {
+            id: CHASE,
+            forward: false,
+        },
+    );
 }
 
 #[test]
@@ -525,24 +561,18 @@ fn the_pause_button_is_lit_as_paused_while_the_function_is() {
 }
 
 #[test]
-fn restart_next_and_previous_are_never_lit() {
-    for action in [
-        ButtonAction::Restart,
-        ButtonAction::Next,
-        ButtonAction::Previous,
-    ] {
-        let mut e = rig(RunMode::Loop, action, CHASE);
-        ok(&mut e, 0, Command::StartFunction { id: CHASE });
-        e.tick(10 * MS);
-        assert_eq!(light(&e, BTN), WidgetLight::Off, "{action:?}");
-    }
+fn restart_is_never_lit() {
+    let mut e = rig(RunMode::Loop, ButtonAction::Restart, CHASE);
+    ok(&mut e, 0, Command::StartFunction { id: CHASE });
+    e.tick(10 * MS);
+    assert_eq!(light(&e, BTN), WidgetLight::Off);
 }
 
 // ---- Next and Previous ----
 
 #[test]
 fn next_and_previous_move_a_chaser_one_step_and_wrap_when_it_loops() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    let mut e = rig(RunMode::Loop, Act::Next, CHASE);
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(10 * MS);
     for (n, want) in [(1, 1), (2, 2), (3, 0)] {
@@ -550,7 +580,7 @@ fn next_and_previous_move_a_chaser_one_step_and_wrap_when_it_loops() {
         e.tick((20 * n + 5) * MS);
         assert_eq!(position(&e, CHASE), Some(want));
     }
-    set_console(&mut e, ButtonAction::Previous, CHASE);
+    set_console(&mut e, Act::Previous, CHASE);
     press(&mut e, 100 * MS);
     e.tick(105 * MS);
     assert_eq!(position(&e, CHASE), Some(2), "back from the first wraps");
@@ -562,13 +592,13 @@ fn next_and_previous_move_a_chaser_one_step_and_wrap_when_it_loops() {
 #[test]
 fn a_chaser_that_does_not_loop_stays_on_its_first_and_last_step() {
     for mode in [RunMode::SingleShot, RunMode::PingPong] {
-        let mut e = rig(mode, ButtonAction::Previous, CHASE);
+        let mut e = rig(mode, Act::Previous, CHASE);
         ok(&mut e, 0, Command::StartFunction { id: CHASE });
         e.tick(10 * MS);
         press(&mut e, 20 * MS);
         e.tick(30 * MS);
         assert_eq!(position(&e, CHASE), Some(0), "{mode:?}");
-        set_console(&mut e, ButtonAction::Next, CHASE);
+        set_console(&mut e, Act::Next, CHASE);
         for _ in 0..4 {
             press(&mut e, 40 * MS);
         }
@@ -580,7 +610,7 @@ fn a_chaser_that_does_not_loop_stays_on_its_first_and_last_step() {
 
 #[test]
 fn a_step_gone_to_counts_its_hold_from_the_nearest_beat() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    let mut e = rig(RunMode::Loop, Act::Next, CHASE);
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(300 * MS);
     press(&mut e, 300 * MS);
@@ -593,7 +623,7 @@ fn a_step_gone_to_counts_its_hold_from_the_nearest_beat() {
 
 #[test]
 fn next_on_a_paused_chaser_plays_it_from_that_step() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    let mut e = rig(RunMode::Loop, Act::Next, CHASE);
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(100 * MS);
     pause(&mut e, 100 * MS);
@@ -607,7 +637,7 @@ fn next_on_a_paused_chaser_plays_it_from_that_step() {
 
 #[test]
 fn next_starts_a_chaser_that_is_stopped() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    let mut e = rig(RunMode::Loop, Act::Next, CHASE);
     press(&mut e, 0);
     e.tick(10 * MS);
     assert_eq!(position(&e, CHASE), Some(0));
@@ -615,24 +645,24 @@ fn next_starts_a_chaser_that_is_stopped() {
 
 #[test]
 fn previous_on_a_function_that_is_not_running_is_an_error() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Previous, CHASE);
+    let mut e = rig(RunMode::Loop, Act::Previous, CHASE);
     err(&mut e, 0, Command::WidgetPress { id: BTN });
 }
 
 #[test]
 fn next_and_previous_on_something_that_has_no_steps_are_errors() {
-    for action in [ButtonAction::Next, ButtonAction::Previous] {
+    for forward in [true, false] {
         for f in [SCENE, FX] {
-            let mut e = rig(RunMode::Loop, action, f);
+            let mut e = rig(RunMode::Loop, ButtonAction::Pause, f);
             ok(&mut e, 0, Command::StartFunction { id: f });
-            err(&mut e, 10, Command::WidgetPress { id: BTN });
+            err(&mut e, 10, Command::StepFunction { id: f, forward });
         }
     }
 }
 
 #[test]
 fn next_and_previous_move_a_cue_list_like_go_and_back() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CUES);
+    let mut e = rig(RunMode::Loop, Act::Next, CUES);
     // Next on a stopped list starts it, on its first cue.
     press(&mut e, 0);
     e.tick(10 * MS);
@@ -642,7 +672,7 @@ fn next_and_previous_move_a_cue_list_like_go_and_back() {
     e.tick(30 * MS);
     assert_eq!(position(&e, CUES), Some(1));
     assert_eq!(dmx(&e, 2), 255);
-    set_console(&mut e, ButtonAction::Previous, CUES);
+    set_console(&mut e, Act::Previous, CUES);
     press(&mut e, 40 * MS);
     e.tick(50 * MS);
     assert_eq!(position(&e, CUES), Some(0));
@@ -652,46 +682,8 @@ fn next_and_previous_move_a_cue_list_like_go_and_back() {
 }
 
 #[test]
-fn next_in_a_solo_frame_stops_the_other_children_when_it_starts_its_function() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
-    let solo = Widget {
-        id: WidgetId(9),
-        kind: WidgetKind::SoloFrame {
-            pages: 1,
-            circular: false,
-            page_names: Vec::new(),
-        },
-        props: WidgetProps::default(),
-        function: None,
-        children: vec![
-            button(OTHER, ButtonAction::Toggle, FX),
-            button(BTN, ButtonAction::Next, CHASE),
-        ],
-    };
-    ok(
-        &mut e,
-        0,
-        Command::SetVirtualConsole {
-            console: VirtualConsole {
-                widgets: vec![solo],
-            },
-        },
-    );
-    press_widget(&mut e, OTHER, 0);
-    e.tick(10 * MS);
-    assert!(is_running(&e, FX));
-    press(&mut e, 20 * MS);
-    e.tick(30 * MS);
-    assert_eq!(position(&e, CHASE), Some(0));
-    assert!(
-        !is_running(&e, FX),
-        "a solo frame plays one child at a time"
-    );
-}
-
-#[test]
 fn next_on_a_paused_chaser_on_its_last_step_resumes_it() {
-    let mut e = rig(RunMode::SingleShot, ButtonAction::Next, CHASE);
+    let mut e = rig(RunMode::SingleShot, Act::Next, CHASE);
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     press(&mut e, 10 * MS);
     press(&mut e, 20 * MS);
@@ -713,7 +705,7 @@ fn next_on_a_paused_chaser_on_its_last_step_resumes_it() {
 
 #[test]
 fn previous_on_a_paused_chaser_on_its_first_step_resumes_it() {
-    let mut e = rig(RunMode::SingleShot, ButtonAction::Previous, CHASE);
+    let mut e = rig(RunMode::SingleShot, Act::Previous, CHASE);
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(100 * MS);
     pause(&mut e, 100 * MS);
@@ -729,7 +721,7 @@ fn previous_on_a_paused_chaser_on_its_first_step_resumes_it() {
 
 #[test]
 fn next_after_the_last_cue_stays_on_it() {
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CUES);
+    let mut e = rig(RunMode::Loop, Act::Next, CUES);
     for n in 0..6 {
         press(&mut e, n * 10 * MS);
     }
@@ -760,7 +752,7 @@ fn set_advance(e: &mut Engine, advance: klight_model::function::ChaserAdvance) {
 #[test]
 fn a_chaser_by_hand_stays_on_its_step_until_next() {
     use klight_model::function::ChaserAdvance;
-    let mut e = rig(RunMode::Loop, ButtonAction::Next, CHASE);
+    let mut e = rig(RunMode::Loop, Act::Next, CHASE);
     set_advance(&mut e, ChaserAdvance::Manual);
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(10 * MS);

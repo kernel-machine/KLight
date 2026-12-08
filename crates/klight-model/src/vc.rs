@@ -33,9 +33,7 @@ pub fn sync_light(tempo: &TempoStatus) -> WidgetLight {
 }
 
 /// Light of a widget. A blackout button follows the blackout, a pause button
-/// is lit while its function is paused, and a restart button is never lit.
-/// Next and previous buttons are lit as paused (blinking) while a change by
-/// hand waits for its beat. Other widgets are
+/// is lit while its function is paused, and a restart button is never lit. Other widgets are
 /// lit while their [function](Widget::bound_function) runs; a button that
 /// starts it ([`ButtonAction::Toggle`] or [`ButtonAction::Flash`]) is also lit
 /// while a running chaser or collection plays it. The function's own state wins
@@ -72,16 +70,6 @@ pub fn widget_light(
         return WidgetLight::Off;
     };
     match widget.kind {
-        // Next and Previous blink while a change waits for its beat.
-        WidgetKind::Button {
-            action: ButtonAction::Next | ButtonAction::Previous,
-        } => {
-            return if active.iter().any(|a| a.id == f && a.pending) {
-                WidgetLight::Paused
-            } else {
-                WidgetLight::Off
-            };
-        }
         // Momentary: they act, they do not show a state.
         WidgetKind::Button {
             action: ButtonAction::Restart,
@@ -159,10 +147,6 @@ pub enum ButtonAction {
     Restart,
     /// Pauses the running function where it is, or resumes it.
     Pause,
-    /// The next step of a chaser or cue of a cue list.
-    Next,
-    /// The previous step of a chaser or cue of a cue list.
-    Previous,
     /// Applies the widget's palette to its group, press again removes it
     /// (the live palettes layer).
     Palette,
@@ -431,8 +415,6 @@ impl WidgetKind {
                         | ButtonAction::Flash
                         | ButtonAction::Restart
                         | ButtonAction::Pause
-                        | ButtonAction::Next
-                        | ButtonAction::Previous
                         | ButtonAction::Speed
                 )
             }

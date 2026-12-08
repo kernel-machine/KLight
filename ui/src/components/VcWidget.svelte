@@ -415,6 +415,7 @@
     <div class="steps" role="group" aria-label="Controls of {p.label || 'cue list'}" onpointerdown={(e) => !design && e.stopPropagation()}>
       <button disabled={design || widget.function === null} aria-label="Previous of {p.label || 'cue list'}" title="Previous" onclick={() => run({ type: 'step_function', id: widget.function!, forward: false })}>◀</button>
       <button class:blink={armed} class:lit={armed} disabled={design || widget.function === null} aria-label="Next of {p.label || 'cue list'}" title={armed ? 'A change is waiting for its beat' : 'Next'} onclick={() => run({ type: 'step_function', id: widget.function!, forward: true })}>▶</button>
+      <button class:lit={active?.paused} class:blink={active?.paused} disabled={design || !playing} aria-label="Pause {p.label || 'cue list'}" title="Pause" onclick={() => run({ type: 'cue_pause', id: widget.function! })}>⏸</button>
       <button class:lit={playing} disabled={design || !playing} aria-label="Stop {p.label || 'cue list'}" title="Stop" onclick={() => run({ type: 'stop_function', id: widget.function! })}>■</button>
     </div>
   {:else if widget.kind.type === 'clock'}

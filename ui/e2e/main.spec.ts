@@ -935,7 +935,7 @@ test('the function is offered only to the widgets that use one', async ({ page }
   await action.selectOption('Flash');
   await expect(field).toBeVisible();
   // Speed, Restart, Pause, Next and Previous act on the function: it is offered too.
-  for (const acting of ['Speed', 'Restart', 'Pause', 'Next', 'Previous']) {
+  for (const acting of ['Speed', 'Restart', 'Pause']) {
     await action.selectOption(acting);
     await expect(field).toHaveAccessibleName('Function: Step A');
   }
