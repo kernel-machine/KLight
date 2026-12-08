@@ -50,7 +50,7 @@ test('home', async ({ page }) => {
     await page.getByRole('button', { name, exact: true }).click();
   }
   // The cue list at its first cue.
-  await page.getByText('GO', { exact: true }).click();
+  await page.getByRole('button', { name: /^Next of / }).click();
   await expect(page.getByText('Cue 1', { exact: true })).toBeVisible();
   // Every widget lit by now.
   await page.waitForTimeout(500);
