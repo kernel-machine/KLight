@@ -374,8 +374,3 @@ nightly:
 
 The documentation site has its own workflow, `docs.yml`: on a pull request it
 takes the screenshots and builds the site, on `main` it also deploys it.
-
-## Releases
-
-There are no releases yet. Version numbers and a changelog will come with the
-first one.
