@@ -12,6 +12,7 @@ name: Desktop app
 #   updates the draft.
 # - already published: nothing is released; to release again, raise the version.
 # - lower than a published release: the run fails.
+# - the draft is made only when the CI workflow of the same commit is green.
 # A version with a suffix (1.0.0-rc1) is marked as a pre-release.
 # A draft becomes public (and its tag is created) only when someone presses
 # "Publish release" on GitHub. Running the workflow by hand on main retries a
@@ -156,7 +157,31 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read # to see the result of the CI workflow
     steps:
+      # The release is made only if the CI workflow (tests, lints, licenses)
+      # of this same commit is green. It runs in parallel with this workflow,
+      # so wait for it; if it fails the draft is not created, and re-running
+      # this job after fixing the CI (re-run of the CI) tries again.
+      - name: Wait for a green CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 90
+        run: |
+          missing=0
+          while true; do
+            state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
+              --commit "$GITHUB_SHA" --event push --json status,conclusion \
+              --jq '.[0] // empty | "\(.status) \(.conclusion)"') || state=""
+            case $state in
+              "completed success") echo "CI is green"; break ;;
+              completed*) echo "::error::the CI of this commit ended: ${state#completed }; no release"; exit 1 ;;
+              "") missing=$((missing + 1))
+                  if [ "$missing" -gt 20 ]; then echo "::error::no CI run found for $GITHUB_SHA"; exit 1; fi ;;
+              *) echo "CI is $state, waiting" ;;
+            esac
+            sleep 30
+          done
       - uses: actions/download-artifact@v7
         with:
           pattern: klight-desktop-*

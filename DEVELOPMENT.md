@@ -173,6 +173,10 @@ A merge to `main` makes a release only when it changes the version:
 3. Under Releases on GitHub, check the draft, edit the notes if needed and
    press **Publish release**. Publishing creates the `v0.2.0` tag.
 
+The draft is created only if the `CI` workflow of the same commit is green:
+the release job waits for it, and fails if it fails. After fixing a flaky CI
+run, re-run its failed jobs and then the `release` job of the Desktop app run.
+
 Until the release is published, every green run on `main` replaces the draft
 with one built from the latest `main` (edits made to the draft's notes are
 lost). Once it is published, merges only build until the next version change.
