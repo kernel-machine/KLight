@@ -183,6 +183,7 @@ fn the_led_follows_the_page_and_nothing_else_is_sent() {
         speed: 1.0,
         playing: Vec::new(),
         shuffle: None,
+        pending: false,
     }];
     let first = t.update(&show, &rt, "pad", &p, at, 100);
     assert!(first.contains(&vec![0x90, 36, 127]), "{first:?}");
@@ -197,6 +198,7 @@ fn the_led_follows_the_page_and_nothing_else_is_sent() {
         speed: 1.0,
         playing: Vec::new(),
         shuffle: None,
+        pending: false,
     }];
     assert_eq!(
         key36(t.update(&show, &rt, "pad", &p, at, 100)),
@@ -220,6 +222,7 @@ fn a_control_used_by_both_pages_is_overwritten_without_flicker() {
                 speed: 1.0,
                 playing: Vec::new(),
                 shuffle: None,
+                pending: false,
             })
             .collect::<Vec<_>>()
     };
@@ -248,6 +251,7 @@ fn a_control_whose_only_widget_is_hidden_goes_dark() {
         speed: 1.0,
         playing: Vec::new(),
         shuffle: None,
+        pending: false,
     }];
     t.update(&show, &rt, "pad", &p, at, 100);
     let rt = snapshot(2, 1);
@@ -420,6 +424,7 @@ fn with_levels(mut rt: RuntimeSnapshot, levels: &[(u32, f32)]) -> RuntimeSnapsho
             speed: 1.0,
             playing: Vec::new(),
             shuffle: None,
+            pending: false,
         })
         .collect();
     rt

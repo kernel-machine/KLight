@@ -105,6 +105,7 @@ fn running(speed: f32) -> RuntimeSnapshot {
         speed,
         playing: Vec::new(),
         shuffle: None,
+        pending: false,
     }];
     rt
 }

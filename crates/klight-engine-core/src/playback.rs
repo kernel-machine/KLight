@@ -10,7 +10,7 @@ use crate::compile::{
     CompiledScene, LogicalChannel, Merge, StepContent, NO_CHANNEL,
 };
 use crate::effects::cycle_turns;
-use crate::music::{beats_to_fixed, on_grid, MusicClock};
+use crate::music::{beats_to_fixed, next_boundary, on_grid, MusicClock};
 use crate::shuffle::shuffle_order;
 
 /// Values set by one layer, indexed by logical channel.
@@ -462,11 +462,58 @@ impl StepCursor {
     }
 }
 
+/// A change by hand waiting for its beat (SPEC §7.5, *quantize*).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Pending {
+    /// Go to the step first (position among the compiled steps).
+    goto: Option<usize>,
+    /// Then this many steps on (negative: back).
+    delta: i32,
+    /// The change is armed: it takes place at `at_beat`, a beat of the show.
+    armed: bool,
+    at_beat: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct ChaserState {
     pub chaser: Arc<CompiledChaser>,
     pub cur: StepCursor,
+    pub pending: Pending,
 }
+
+impl ChaserState {
+    pub fn new(chaser: Arc<CompiledChaser>, cur: StepCursor) -> ChaserState {
+        ChaserState {
+            chaser,
+            cur,
+            pending: Pending::default(),
+        }
+    }
+
+    /// Arms a change by hand for the next multiple of `len` beats of the
+    /// show: presses add up, a go to replaces what was waiting.
+    fn arm(&mut self, len: u64, show_beat: u64, goto: Option<usize>, delta: i32) {
+        let p = &mut self.pending;
+        if !p.armed {
+            *p = Pending {
+                at_beat: next_boundary(show_beat, len),
+                armed: true,
+                ..Pending::default()
+            };
+        }
+        if goto.is_some() {
+            p.goto = goto;
+            p.delta = 0;
+        }
+        p.delta = p
+            .delta
+            .saturating_add(delta)
+            .clamp(-MAX_PENDING, MAX_PENDING);
+    }
+}
+
+/// Presses that can add up while a change waits for its beat.
+const MAX_PENDING: i32 = 1024;
 
 #[derive(Debug, Clone)]
 pub struct CueState {
@@ -944,7 +991,9 @@ impl Playback {
         pool: &mut Vec<SceneInstance>,
         ctx: &Ctx<'_>,
         index: usize,
+        immediate: bool,
     ) -> bool {
+        let show = ctx;
         let ctx = &self.local(ctx);
         let PlaybackKind::Chaser(state) = &mut self.kind else {
             return false;
@@ -952,7 +1001,14 @@ impl Playback {
         let Some(pos) = state.chaser.steps.iter().position(|s| s.index == index) else {
             return false;
         };
-        self.chaser_enter(pool, ctx, pos)
+        match state.chaser.quantize {
+            Some(len) if !immediate => {
+                let beat = show.music.beat_at(show.real_us);
+                state.arm(len, beat, Some(pos), 0);
+                true
+            }
+            _ => self.chaser_enter(pool, ctx, pos),
+        }
     }
 
     /// Moves a chaser one step on or back, in the order of its list. It wraps
@@ -964,10 +1020,16 @@ impl Playback {
         ctx: &Ctx<'_>,
         forward: bool,
     ) -> bool {
+        let show = ctx;
         let ctx = &self.local(ctx);
         let PlaybackKind::Chaser(state) = &mut self.kind else {
             return false;
         };
+        if let Some(len) = state.chaser.quantize {
+            let beat = show.music.beat_at(show.real_us);
+            state.arm(len, beat, None, if forward { 1 } else { -1 });
+            return true;
+        }
         let next = state.cur.by_hand(&state.chaser, forward);
         match next {
             Some(pos) => {
@@ -976,6 +1038,45 @@ impl Playback {
             None => self.resume(ctx),
         }
         true
+    }
+
+    /// A change by hand is armed, waiting for its beat.
+    pub fn has_pending(&self) -> bool {
+        matches!(&self.kind, PlaybackKind::Chaser(c) if c.pending.armed)
+    }
+
+    /// Takes the armed change by hand once the beat of the show it waits for
+    /// is there, also while the chaser is paused (it resumes, as for a change
+    /// at once). True if the step changed.
+    fn apply_pending(&mut self, pool: &mut Vec<SceneInstance>, ctx: &Ctx<'_>) -> bool {
+        let PlaybackKind::Chaser(state) = &mut self.kind else {
+            return false;
+        };
+        let p = state.pending;
+        if !p.armed || ctx.music.beat_at(ctx.real_us) < p.at_beat {
+            return false;
+        }
+        state.pending = Pending::default();
+        let chaser = Arc::clone(&state.chaser);
+        let cur = &mut state.cur;
+        if let Some(pos) = p.goto {
+            cur.moved_to(pos);
+        }
+        let forward = p.delta >= 0;
+        let mut moved = p.goto.is_some();
+        for _ in 0..p.delta.unsigned_abs() {
+            if cur.by_hand(&chaser, forward).is_none() {
+                break;
+            }
+            moved = true;
+        }
+        let target = cur.step;
+        // Nothing to do: Next then Previous, or the end of a single shot.
+        if !moved {
+            self.resume(ctx);
+            return false;
+        }
+        self.chaser_enter(pool, ctx, target)
     }
 
     /// Plays the step at `pos` of the chaser from now, with its own fade.
@@ -1047,6 +1148,9 @@ impl Playback {
         if self.stopping && self.effect_until.is_some_and(|until| ctx.now_us >= until) {
             self.effect_until = None;
             changed = true;
+        }
+        if !self.stopping {
+            changed |= self.apply_pending(pool, ctx);
         }
         if !self.clock.is_paused() && !self.stopping {
             changed |= match &self.kind {

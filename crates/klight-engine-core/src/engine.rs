@@ -382,6 +382,7 @@ impl Engine {
                         paused: p.clock.is_paused(),
                         speed: p.clock.speed(),
                         playing,
+                        pending: p.has_pending(),
                         shuffle: match &p.kind {
                             PlaybackKind::Chaser(c) => c.cur.shuffle_position(),
                             _ => None,
@@ -2245,10 +2246,10 @@ impl Engine {
                 if c.steps.is_empty() {
                     return Err(CommandError::invalid("chaser has no valid steps"));
                 }
-                PlaybackKind::Chaser(ChaserState {
-                    cur: StepCursor::new(&c, seed_for(id, now, order), now, started_beat),
-                    chaser: c,
-                })
+                PlaybackKind::Chaser(ChaserState::new(
+                    c.clone(),
+                    StepCursor::new(&c, seed_for(id, now, order), now, started_beat),
+                ))
             }
             CompiledFunction::CueList(l) => PlaybackKind::CueList(CueState {
                 list: l,
@@ -2831,11 +2832,15 @@ impl Engine {
                 if !is_chaser {
                     return Err(CommandError::not_found(format!("chaser {}", id.0)));
                 }
-                if !self.is_active(id) {
+                // A chaser that was stopped starts on the step at once.
+                let immediate = !self.is_active(id);
+                if immediate {
                     self.start_function(id)?;
                 }
                 let ok = self
-                    .with_playback(id, |p, pool, ctx| p.chaser_goto(pool, ctx, index as usize))
+                    .with_playback(id, |p, pool, ctx| {
+                        p.chaser_goto(pool, ctx, index as usize, immediate)
+                    })
                     .unwrap_or(false);
                 if !ok {
                     return Err(CommandError::not_found(format!("chaser step {index}")));
@@ -3716,6 +3721,11 @@ fn check_function(f: &Function) -> Result<(), CommandError> {
         FunctionKind::Chaser(c) => {
             if c.steps.iter().any(|s| s.scene == f.id) {
                 return Err(CommandError::invalid("chaser cannot reference itself"));
+            }
+            if c.quantize.is_some_and(|q| !q.is_finite() || q <= 0.0) {
+                return Err(CommandError::invalid(
+                    "a chaser changes on a whole number of beats greater than 0",
+                ));
             }
             Ok(())
         }

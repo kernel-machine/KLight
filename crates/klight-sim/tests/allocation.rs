@@ -1121,3 +1121,82 @@ fn a_shuffled_chaser_allocates_no_more_than_an_ordered_one() {
         "shuffled: {shuffled} allocations, ordered: {ordered}"
     );
 }
+
+/// A change by hand that waits for its beat costs nothing while it waits.
+#[test]
+fn an_armed_change_does_not_allocate_while_it_waits() {
+    use klight_model::function::ChaserAdvance;
+    use klight_model::vc::ButtonAction;
+    let mut e = engine(test_show());
+    for (id, d) in [(4, DIM1), (5, DIM2)] {
+        ok(
+            &mut e,
+            0,
+            Command::SetFunction {
+                function: scene(id, vec![explicit(fixture(d), intensity(1.0))], 0),
+            },
+        );
+    }
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: Function {
+                id: FunctionId(6),
+                folder: None,
+                name: "chase".into(),
+                kind: FunctionKind::Chaser(Chaser {
+                    steps: [4, 5]
+                        .map(|id| ChaserStep {
+                            scene: FunctionId(id),
+                            hold: None,
+                            fade: None,
+                        })
+                        .to_vec(),
+                    hold: TimeValue::Beats(1.0),
+                    advance: ChaserAdvance::Manual,
+                    shuffle: true,
+                    quantize: Some(16.0),
+                    ..Default::default()
+                }),
+            },
+        },
+    );
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole {
+                widgets: vec![Widget {
+                    id: WidgetId(1),
+                    kind: WidgetKind::Button {
+                        action: ButtonAction::Next,
+                    },
+                    props: WidgetProps::default(),
+                    function: Some(FunctionId(6)),
+                    children: Vec::new(),
+                }],
+            },
+        },
+    );
+    ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
+    ok(&mut e, 0, Command::StartFunction { id: FunctionId(6) });
+    let mut t = 0u64;
+    for _ in 0..20 {
+        t += 22_727;
+        e.tick(t);
+    }
+    ok(&mut e, t, Command::WidgetPress { id: WidgetId(1) });
+    ok(&mut e, t, Command::WidgetRelease { id: WidgetId(1) });
+    // The tick that publishes the armed state may allocate; those after it
+    // may not (16 beats are 8 s, over 300 ticks of 22.7 ms).
+    t += 22_727;
+    e.tick(t);
+    let allocations = count(|| {
+        for _ in 0..300 {
+            t += 22_727;
+            e.tick(t);
+        }
+    });
+    assert_eq!(allocations, 0, "tick allocated {allocations} times");
+}

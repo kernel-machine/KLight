@@ -9,6 +9,8 @@ use klight_fixtures::{profile::to16, Converter, FixtureProfile, Resolved};
 use klight_model::function::{ChaserAdvance, Direction, RunMode};
 use klight_model::patch::ColorCalibration;
 use klight_model::UNIVERSE_SIZE;
+
+use crate::music::beats_to_fixed;
 use klight_model::{
     attributes::{kind_of_attribute, AttributeKind},
     validate, Attribute, AttributeValue, ChannelRef, Chaser, Collection, CueFollow, CueList,
@@ -171,6 +173,8 @@ pub struct CompiledChaser {
     pub advance: ChaserAdvance,
     /// Each pass plays the steps in a new random order.
     pub shuffle: bool,
+    /// Length in fixed point beats changes by hand wait for; `None`: at once.
+    pub quantize: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -894,6 +898,7 @@ fn compile_chaser(c: &mut CompiledShow, ch: &Chaser) -> CompiledChaser {
         run_mode: ch.run_mode,
         advance: ch.advance,
         shuffle: ch.shuffle,
+        quantize: ch.quantize.map(beats_to_fixed).filter(|&q| q > 0),
     }
 }
 

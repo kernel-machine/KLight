@@ -293,6 +293,7 @@ fn runtime_state_roundtrip() {
             paused: false,
             speed: 1.0,
             shuffle: None,
+            pending: false,
         }],
         ..RuntimeState::default()
     };

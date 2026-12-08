@@ -170,6 +170,9 @@ pub struct ActiveFunction {
     /// state or the sandbox plays on with the same steps.
     #[serde(default)]
     pub shuffle: Option<ShufflePosition>,
+    /// A change by hand is armed, waiting for its beat (not restored).
+    #[serde(default)]
+    pub pending: bool,
 }
 
 /// The random order of a shuffled chaser (SPEC §7.5): the order of a pass is

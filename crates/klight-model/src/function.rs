@@ -254,6 +254,12 @@ pub struct Chaser {
     /// direction and run mode do not apply.
     #[serde(default)]
     pub shuffle: bool,
+    /// Beats a change by hand waits for: Next, Previous and go to step on a
+    /// running chaser take place on the next multiple of this many beats of
+    /// the show (a multiple of 4 is a bar start when the tempo comes from
+    /// Link or OS2L). `None`: at once.
+    #[serde(default)]
+    pub quantize: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]

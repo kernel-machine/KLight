@@ -33,8 +33,9 @@ pub fn sync_light(tempo: &TempoStatus) -> WidgetLight {
 }
 
 /// Light of a widget. A blackout button follows the blackout, a pause button
-/// is lit while its function is paused, and restart, next and previous
-/// buttons are never lit. Other widgets are
+/// is lit while its function is paused, and a restart button is never lit.
+/// Next and previous buttons are lit as paused (blinking) while a change by
+/// hand waits for its beat. Other widgets are
 /// lit while their [function](Widget::bound_function) runs; a button that
 /// starts it ([`ButtonAction::Toggle`] or [`ButtonAction::Flash`]) is also lit
 /// while a running chaser or collection plays it. The function's own state wins
@@ -71,9 +72,19 @@ pub fn widget_light(
         return WidgetLight::Off;
     };
     match widget.kind {
+        // Next and Previous blink while a change waits for its beat.
+        WidgetKind::Button {
+            action: ButtonAction::Next | ButtonAction::Previous,
+        } => {
+            return if active.iter().any(|a| a.id == f && a.pending) {
+                WidgetLight::Paused
+            } else {
+                WidgetLight::Off
+            };
+        }
         // Momentary: they act, they do not show a state.
         WidgetKind::Button {
-            action: ButtonAction::Restart | ButtonAction::Next | ButtonAction::Previous,
+            action: ButtonAction::Restart,
         } => return WidgetLight::Off,
         // Lit while the function runs at its factor.
         WidgetKind::Button {
@@ -850,6 +861,7 @@ mod tests {
             speed: 1.0,
             playing: step_function.into_iter().collect(),
             shuffle: None,
+            pending: false,
         }
     }
 

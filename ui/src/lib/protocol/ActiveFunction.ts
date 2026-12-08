@@ -20,4 +20,8 @@ playing: Array<FunctionId>,
  * Where a shuffled chaser is in its random order, so that a restored
  * state or the sandbox plays on with the same steps.
  */
-shuffle: ShufflePosition | null, };
+shuffle: ShufflePosition | null, 
+/**
+ * A change by hand is armed, waiting for its beat (not restored).
+ */
+pending: boolean, };

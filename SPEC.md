@@ -371,6 +371,17 @@ consoles (grandMA, MagicQ), with a simple interface.
   of a seed (taken when the chaser starts) and the pass number, kept in
   `shuffle` of the `ActiveFunction`, so that a restored state and the sandbox
   go on with the same steps.
+  `quantize` (beats, default none) makes the changes by hand wait: Next,
+  Previous and `ChaserGoTo` on a **running** chaser take place on the next
+  multiple of that many beats of the **show** (not of the chaser's own clock,
+  which speed and pause move), strictly after the press: with 4, on the next
+  bar when the tempo comes from Link or OS2L (§8.4). Presses before that beat
+  add up (Next, Next is two steps; Previous cancels a Next); a `ChaserGoTo`
+  replaces what was waiting, and Next or Previous after it move from the step
+  it goes to. A paused chaser changes at the beat and resumes. Starting a
+  stopped chaser, with Next or `ChaserGoTo`, is not delayed. Stopping the
+  chaser drops the change; a restored state does not have one armed. The value
+  is finite and greater than 0 (a typed error otherwise).
 - `CueList` — cues with times, Go/Back/Pause, current cue. Cues play in
   list order; their numbers are labels that stay increasing: a cue inserted
   between two takes the roundest number between them (a whole number if there
@@ -642,8 +653,9 @@ only for a fan) and a **Reset**.
   control }`), the continuous ones with soft takeover like faders (§10.1);
   colors are not continuous: they are set from palette color presets.
 
-A button is **lit** while its function runs (`Restart`, `Next` and `Previous`
-are momentary and never lit; `Pause` is described above). It is also lit while a running
+A button is **lit** while its function runs (`Restart` is momentary and never
+lit; `Next` and `Previous` are lit as **paused**, blinking, only while a change
+by hand waits for its beat; `Pause` is described above). It is also lit while a running
 chaser step or collection plays its function (paused state if that one is
 paused), both on screen and on controller LEDs; pressing it still starts or
 stops the function itself.
@@ -1001,6 +1013,9 @@ value to what the layers below give (a 16-bit channel as one value).
 - If the chosen source is lost, the clock **keeps running at the last known
   BPM** (freewheel) and reports it in the status bar; it never stops.
 - Chasers and effects with times in beats stay locked to the phase.
+- **Changes by hand on the beat.** A chaser with `quantize` takes Next,
+  Previous and `ChaserGoTo` on the next multiple of its beats of the show's
+  beat count, the same count the bars come from (§7.5).
 - **On the beat grid.** A chaser step or an effect cycle timed in beats starts
   counting on the grid: when the function starts or restarts, when a step is
   entered by hand (Next, Previous, `ChaserGoTo`) and when it follows a step in

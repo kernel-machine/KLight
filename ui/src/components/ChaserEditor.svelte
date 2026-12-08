@@ -10,7 +10,7 @@
   import { livePreview } from '../lib/livePreview';
   import { editQueue } from '../lib/queue';
   import { chaserTimes } from '../lib/core';
-  import { FUNCTION_CATEGORIES, chaserStepTypes, colorToHex, formatTime, functionColor } from '../lib/show';
+  import { FUNCTION_CATEGORIES, beatChoices, chaserStepTypes, colorToHex, formatBeats, formatTime, functionColor } from '../lib/show';
   import TimeSelect from './TimeSelect.svelte';
   import StepTime from './StepTime.svelte';
   import FunctionIcon from './FunctionIcon.svelte';
@@ -224,6 +224,8 @@
     return c ? colorToHex(c) : 'var(--muted)';
   };
   const seconds = (ms: number) => `${(ms / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} s`;
+  /** Whole beats and bars the core offers as time lengths, up to 16 beats. */
+  const quantizeChoices = beatChoices().filter((b) => b >= 1 && b <= 16);
   const RUN_MODES: Array<[Chaser['run_mode'], string]> = [['Loop', 'Loop'], ['SingleShot', 'Single shot'], ['PingPong', 'Ping-pong']];
 </script>
 
@@ -277,6 +279,13 @@
   <label class="row" title="Every pass plays all the steps in a new random order, and loops">
     <input type="checkbox" checked={chaser.shuffle} aria-label="Shuffle" onchange={(e) => { const shuffle = e.currentTarget.checked; update(() => ({ shuffle })); }} />
     Shuffle
+  </label>
+  <label class="row" title="Next, Previous and clicks on a step wait for the next multiple of this many beats">
+    Change on beat
+    <select value={chaser.quantize === null ? -1 : chaser.quantize} aria-label="Change on beat" onchange={(e) => { const v = Number(e.currentTarget.value); update(() => ({ quantize: v < 0 ? null : v })); }}>
+      <option value={-1}>At once</option>
+      {#each quantizeChoices as b (b)}<option value={b}>{formatBeats(b)}</option>{/each}
+    </select>
   </label>
   <label class="row">
     Mode

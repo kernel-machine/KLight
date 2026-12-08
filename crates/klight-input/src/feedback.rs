@@ -1241,6 +1241,7 @@ colors = [ { value = 0, color = "#000000" }, { value = 5, color = "#ff0000" }, {
             speed: 1.0,
             playing: vec![FunctionId(step)],
             shuffle: None,
+            pending: false,
         };
         let mut rt = RuntimeSnapshot::default();
         rt.state.active = vec![playing(1, false)];
