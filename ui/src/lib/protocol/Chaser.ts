@@ -17,4 +17,9 @@ fade: TimeValue, direction: Direction, run_mode: RunMode,
 /**
  * Timed (default) or by hand only.
  */
-advance: ChaserAdvance, };
+advance: ChaserAdvance, 
+/**
+ * Each pass plays all the steps in a new random order. It always loops:
+ * direction and run mode do not apply.
+ */
+shuffle: boolean, };

@@ -22,7 +22,10 @@ more than once. Chasers and cue lists cannot be steps.
    or ping-pong) and *Direction* (forward or backward). *Advance* chooses whether
    the chaser changes step after each hold (*timed*) or only when you press
    **▶**, **◀** or click a step (*by hand*); by hand, the holds do not apply.
-   The time of one pass at the current tempo is shown.
+   *Shuffle* plays all the steps once per pass in a new random order and
+   loops (mode and direction then do not apply); the first step of a pass is
+   never the one that ended the pass before. The time of one pass at the current
+   tempo is shown.
 2. **Timeline**: every step as long as it lasts. While the chaser runs, the
    current step is marked and a click on any step jumps there. While it is
    stopped, a click picks a step and previews it.

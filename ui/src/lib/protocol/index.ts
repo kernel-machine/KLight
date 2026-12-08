@@ -153,6 +153,7 @@ export type { SettingsView } from "./SettingsView";
 export type { Show } from "./Show";
 export type { ShowRecovery } from "./ShowRecovery";
 export type { ShowSettings } from "./ShowSettings";
+export type { ShufflePosition } from "./ShufflePosition";
 export type { SimpleLedDraft } from "./SimpleLedDraft";
 export type { SliderMode } from "./SliderMode";
 export type { Spread } from "./Spread";

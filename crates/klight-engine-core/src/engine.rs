@@ -43,11 +43,12 @@ use crate::live::{self, LivePalette};
 use crate::music::MusicClock;
 use crate::playback::{
     scale, speed_rate, ChaserState, Ctx, CueState, FnClock, Layer, Playback, PlaybackKind,
-    SceneInstance,
+    SceneInstance, StepCursor,
 };
 use crate::raw::{self, apply_raw_channels, RawChannel, RawUniverse};
 use crate::scene_edit::{add_scene_members, remove_scene_member};
 use crate::shared::{EngineShared, FaderMeter, UniverseOutput};
+use crate::shuffle::seed_for;
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
@@ -381,6 +382,10 @@ impl Engine {
                         paused: p.clock.is_paused(),
                         speed: p.clock.speed(),
                         playing,
+                        shuffle: match &p.kind {
+                            PlaybackKind::Chaser(c) => c.cur.shuffle_position(),
+                            _ => None,
+                        },
                     }
                 })
                 .collect(),
@@ -584,8 +589,8 @@ impl Engine {
                     p.show_now(&mut self.rt.pool, &StepContent::Scene(new), &ctx);
                 }
                 (PlaybackKind::Chaser(state), CompiledFunction::Chaser(new)) => {
-                    state.step = state.step.min(new.steps.len().saturating_sub(1));
-                    let content = new.steps.get(state.step).map(|s| s.content.clone());
+                    state.cur.rebind(&new, seed_for(p.id, now, p.order));
+                    let content = new.steps.get(state.cur.step).map(|s| s.content.clone());
                     state.chaser = new;
                     match content {
                         Some(content) => p.show_now(&mut self.rt.pool, &content, &ctx),
@@ -2241,11 +2246,8 @@ impl Engine {
                     return Err(CommandError::invalid("chaser has no valid steps"));
                 }
                 PlaybackKind::Chaser(ChaserState {
+                    cur: StepCursor::new(&c, seed_for(id, now, order), now, started_beat),
                     chaser: c,
-                    step: 0,
-                    step_start_us: now,
-                    step_start_beat: started_beat,
-                    forward: true,
                 })
             }
             CompiledFunction::CueList(l) => PlaybackKind::CueList(CueState {
@@ -3101,7 +3103,11 @@ impl Engine {
             }
             // An effect runs from the start of its function or chaser step.
             let (start_us, start_beat, t) = match &p.kind {
-                PlaybackKind::Chaser(c) => (c.step_start_us, c.step_start_beat, p.render_time(now)),
+                PlaybackKind::Chaser(c) => (
+                    c.cur.step_start_us,
+                    c.cur.step_start_beat,
+                    p.render_time(now),
+                ),
                 _ => (p.started_us, p.started_beat, p.render_time(now)),
             };
             let beat = p.render_beat(now, &self.rt.music);
@@ -3152,7 +3158,7 @@ impl Engine {
                 }
                 PlaybackKind::Collection(c) => Some(c),
                 PlaybackKind::Chaser(state) => {
-                    match state.chaser.steps.get(state.step).map(|s| &s.content) {
+                    match state.chaser.steps.get(state.cur.step).map(|s| &s.content) {
                         Some(StepContent::Movement(m)) => {
                             movement(m, effects);
                             None
@@ -3438,7 +3444,7 @@ impl Engine {
                         .find(|(_, s)| s.index == pos as usize)
                         .map(|(i, s)| (i, s.content.clone()));
                     if let Some((i, content)) = found {
-                        state.step = i;
+                        state.cur.restore(&state.chaser, i, a.shuffle.as_ref());
                         p.show_now(pool, &content, &ctx);
                     }
                 }

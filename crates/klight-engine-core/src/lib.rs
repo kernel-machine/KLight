@@ -20,6 +20,7 @@ pub mod runner;
 pub mod sandbox;
 pub mod scene_edit;
 pub mod shared;
+pub mod shuffle;
 pub mod stats;
 
 pub use clock::{Clock, MonotonicClock, VirtualClock};

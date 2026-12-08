@@ -274,15 +274,19 @@
       <option value="timed">Timed</option><option value="manual">By hand</option>
     </select>
   </label>
+  <label class="row" title="Every pass plays all the steps in a new random order, and loops">
+    <input type="checkbox" checked={chaser.shuffle} aria-label="Shuffle" onchange={(e) => { const shuffle = e.currentTarget.checked; update(() => ({ shuffle })); }} />
+    Shuffle
+  </label>
   <label class="row">
     Mode
-    <select value={chaser.run_mode} aria-label="Run mode" onchange={(e) => { const run_mode = e.currentTarget.value as Chaser['run_mode']; update(() => ({ run_mode })); }}>
+    <select value={chaser.run_mode} disabled={chaser.shuffle} aria-label="Run mode" onchange={(e) => { const run_mode = e.currentTarget.value as Chaser['run_mode']; update(() => ({ run_mode })); }}>
       {#each RUN_MODES as [v, label] (v)}<option value={v}>{label}</option>{/each}
     </select>
   </label>
   <label class="row">
     Direction
-    <select value={chaser.direction} aria-label="Direction" onchange={(e) => { const direction = e.currentTarget.value as Chaser['direction']; update(() => ({ direction })); }}>
+    <select value={chaser.direction} disabled={chaser.shuffle} aria-label="Direction" onchange={(e) => { const direction = e.currentTarget.value as Chaser['direction']; update(() => ({ direction })); }}>
       <option value="Forward">Forward</option><option value="Backward">Backward</option>
     </select>
   </label>

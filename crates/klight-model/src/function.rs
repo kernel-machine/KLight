@@ -250,6 +250,10 @@ pub struct Chaser {
     /// Timed (default) or by hand only.
     #[serde(default)]
     pub advance: ChaserAdvance,
+    /// Each pass plays all the steps in a new random order. It always loops:
+    /// direction and run mode do not apply.
+    #[serde(default)]
+    pub shuffle: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]

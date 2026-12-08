@@ -220,6 +220,7 @@ fn running(function: u32) -> RuntimeSnapshot {
         paused: false,
         speed: 1.0,
         playing: Vec::new(),
+        shuffle: None,
     }];
     rt
 }

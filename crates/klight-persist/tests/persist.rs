@@ -292,6 +292,7 @@ fn runtime_state_roundtrip() {
             playing: Vec::new(),
             paused: false,
             speed: 1.0,
+            shuffle: None,
         }],
         ..RuntimeState::default()
     };

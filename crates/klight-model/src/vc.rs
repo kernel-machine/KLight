@@ -849,6 +849,7 @@ mod tests {
             paused,
             speed: 1.0,
             playing: step_function.into_iter().collect(),
+            shuffle: None,
         }
     }
 

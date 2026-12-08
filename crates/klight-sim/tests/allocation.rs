@@ -1058,3 +1058,66 @@ fn following_os2l_does_not_allocate_in_the_tick() {
     });
     assert_eq!(n, 0, "following OS2L allocated {n} times");
 }
+
+/// Shuffling a chaser adds no allocation to the tick. A chaser that steps on
+/// its own publishes a new state at every step (which allocates, as after any
+/// command), so the count is compared with the same chaser unshuffled: the
+/// random order, reshuffled at every pass, costs nothing more.
+#[test]
+fn a_shuffled_chaser_allocates_no_more_than_an_ordered_one() {
+    let run = |shuffle: bool| {
+        let mut e = engine(test_show());
+        for (id, d) in [(4, DIM1), (5, DIM2), (9, RGB)] {
+            ok(
+                &mut e,
+                0,
+                Command::SetFunction {
+                    function: scene(id, vec![explicit(fixture(d), intensity(1.0))], 0),
+                },
+            );
+        }
+        ok(
+            &mut e,
+            0,
+            Command::SetFunction {
+                function: Function {
+                    id: FunctionId(6),
+                    folder: None,
+                    name: "chase".into(),
+                    kind: FunctionKind::Chaser(Chaser {
+                        steps: [4, 5, 9, 4, 5]
+                            .map(|id| ChaserStep {
+                                scene: FunctionId(id),
+                                hold: None,
+                                fade: None,
+                            })
+                            .to_vec(),
+                        hold: TimeValue::Beats(0.25),
+                        shuffle,
+                        ..Default::default()
+                    }),
+                },
+            },
+        );
+        ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
+        ok(&mut e, 0, Command::StartFunction { id: FunctionId(6) });
+        let mut t = 0u64;
+        // Warm-up: the pool of scene instances fills up.
+        for _ in 0..400 {
+            t += 22_727;
+            e.tick(t);
+        }
+        // 5 steps of 125 ms: a pass every 0.6 s, so about 20 passes here.
+        count(|| {
+            for _ in 0..600 {
+                t += 22_727;
+                e.tick(t);
+            }
+        })
+    };
+    let (ordered, shuffled) = (run(false), run(true));
+    assert!(
+        shuffled <= ordered,
+        "shuffled: {shuffled} allocations, ordered: {ordered}"
+    );
+}

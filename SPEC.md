@@ -364,6 +364,13 @@ consoles (grandMA, MagicQ), with a simple interface.
   `advance` is `timed` (default) or `manual`: a chaser by hand never leaves a
   step on its own (its holds are ignored, its fades still run) and moves only
   with Next, Previous or `ChaserGoTo`.
+  `shuffle` plays all the steps once per pass in a new random order, and
+  loops: the direction and run mode do not apply. The first step of a pass is
+  never the last one of the pass before (so Next never gives the same step
+  twice in a row, unless there is only one). The order of a pass is a function
+  of a seed (taken when the chaser starts) and the pass number, kept in
+  `shuffle` of the `ActiveFunction`, so that a restored state and the sandbox
+  go on with the same steps.
 - `CueList` — cues with times, Go/Back/Pause, current cue. Cues play in
   list order; their numbers are labels that stay increasing: a cue inserted
   between two takes the roundest number between them (a whole number if there
@@ -540,7 +547,9 @@ like any button, allowed in Show mode, not undoable, not saved):
 - **Next** / **Previous**: the next or previous step of a chaser, or cue of a
   cue list, without the cue list widget. A chaser steps through its list in
   order and wraps only when it loops (a single shot or a ping-pong chaser stays
-  on the first and the last step); the step fades in with its own fade and
+  on the first and the last step); a shuffled chaser follows its random order
+  and always wraps, Previous going back in the order of the current pass
+  (past its first step, to the last of that pass); the step fades in with its own fade and
   lasts its full hold (a hold in beats counts from the beat grid, §8.4). On a
   paused chaser it resumes: from the step it goes to,
   or from where it was on the first or last step it stays on; the step it

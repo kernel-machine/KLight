@@ -169,6 +169,8 @@ pub struct CompiledChaser {
     pub run_mode: RunMode,
     /// Timed or by hand: a chaser by hand never leaves a step on its own.
     pub advance: ChaserAdvance,
+    /// Each pass plays the steps in a new random order.
+    pub shuffle: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -891,6 +893,7 @@ fn compile_chaser(c: &mut CompiledShow, ch: &Chaser) -> CompiledChaser {
         direction: ch.direction,
         run_mode: ch.run_mode,
         advance: ch.advance,
+        shuffle: ch.shuffle,
     }
 }
 

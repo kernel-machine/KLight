@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use klight_model::function::{ChaserAdvance, Direction, RunMode};
-use klight_model::{CueFollow, FunctionId, TimeValue};
+use klight_model::{CueFollow, FunctionId, ShufflePosition, TimeValue};
 
 use crate::compile::{
     CompiledChaser, CompiledCollection, CompiledCueList, CompiledMatrix, CompiledMovement,
@@ -11,6 +11,7 @@ use crate::compile::{
 };
 use crate::effects::cycle_turns;
 use crate::music::{beats_to_fixed, on_grid, MusicClock};
+use crate::shuffle::shuffle_order;
 
 /// Values set by one layer, indexed by logical channel.
 #[derive(Debug, Clone, Default)]
@@ -257,13 +258,214 @@ impl SceneInstance {
     }
 }
 
+/// The random order of a shuffled chaser: the steps (positions among the
+/// compiled steps) of the current pass.
+#[derive(Debug, Clone, Default)]
+pub struct Shuffled {
+    order: Vec<usize>,
+    /// Place in `order`.
+    at: usize,
+    seed: u32,
+    pass: u32,
+    /// Last step of the pass before: this one does not start with it.
+    after: Option<usize>,
+}
+
+impl Shuffled {
+    /// A new pass: after the last of the one before.
+    fn next_pass(&mut self, n: usize) {
+        self.after = self.order.last().copied();
+        self.pass = self.pass.wrapping_add(1);
+        shuffle_order(self.seed, self.pass, n, self.after, &mut self.order);
+        self.at = 0;
+    }
+
+    /// The step after the current one; a new pass at the end.
+    fn forward(&mut self, n: usize) -> usize {
+        if self.at + 1 < self.order.len() {
+            self.at += 1;
+        } else {
+            self.next_pass(n);
+        }
+        self.order.get(self.at).copied().unwrap_or(0)
+    }
+
+    /// The step before the current one, wrapping to the end of this pass (the
+    /// older passes are not kept).
+    fn back(&mut self) -> usize {
+        self.at = self
+            .at
+            .checked_sub(1)
+            .unwrap_or_else(|| self.order.len().saturating_sub(1));
+        self.order.get(self.at).copied().unwrap_or(0)
+    }
+
+    /// Puts the current place on `step`, if this pass has it.
+    fn locate(&mut self, step: usize) {
+        if let Some(at) = self.order.iter().position(|&s| s == step) {
+            self.at = at;
+        }
+    }
+
+    fn position(&self) -> ShufflePosition {
+        let n = |v: usize| u32::try_from(v).unwrap_or(u32::MAX);
+        ShufflePosition {
+            seed: self.seed,
+            pass: self.pass,
+            at: n(self.at),
+            after: self.after.map(n),
+        }
+    }
+}
+
+/// Where a chaser is: its step and when it began, the direction it goes in,
+/// and its random order if it is shuffled.
 #[derive(Debug, Clone)]
-pub struct ChaserState {
-    pub chaser: Arc<CompiledChaser>,
+pub struct StepCursor {
+    /// Position among the compiled steps.
     pub step: usize,
     pub step_start_us: u64,
     pub step_start_beat: u64,
     pub forward: bool,
+    shuffled: Option<Shuffled>,
+}
+
+impl StepCursor {
+    /// At the first step of `chaser`, with the random order of its first
+    /// pass if it is shuffled. The order is allocated here, once.
+    pub fn new(chaser: &CompiledChaser, seed: u32, now_us: u64, beat: u64) -> StepCursor {
+        let n = chaser.steps.len();
+        let forward = chaser.direction == Direction::Forward;
+        let mut cursor = StepCursor {
+            step: if forward { 0 } else { n.saturating_sub(1) },
+            step_start_us: now_us,
+            step_start_beat: beat,
+            forward,
+            shuffled: None,
+        };
+        if chaser.shuffle {
+            let mut order = Vec::with_capacity(n);
+            shuffle_order(seed, 0, n, None, &mut order);
+            cursor.step = order.first().copied().unwrap_or(0);
+            cursor.shuffled = Some(Shuffled {
+                order,
+                at: 0,
+                seed,
+                pass: 0,
+                after: None,
+            });
+        }
+        cursor
+    }
+
+    /// Puts a restored chaser on `step`, in the random order it was in (if
+    /// the state has one and the chaser is still shuffled). Not in the tick.
+    pub fn restore(&mut self, chaser: &CompiledChaser, step: usize, at: Option<&ShufflePosition>) {
+        self.step = step;
+        let Some(at) = at.filter(|_| chaser.shuffle) else {
+            return;
+        };
+        let n = chaser.steps.len();
+        let after = at
+            .after
+            .and_then(|a| usize::try_from(a).ok())
+            .filter(|&a| a < n);
+        let mut order = Vec::with_capacity(n);
+        shuffle_order(at.seed, at.pass, n, after, &mut order);
+        let mut sh = Shuffled {
+            order,
+            at: usize::try_from(at.at).unwrap_or(0).min(n.saturating_sub(1)),
+            seed: at.seed,
+            pass: at.pass,
+            after,
+        };
+        // The step wins if the saved place no longer matches.
+        if sh.order.get(sh.at).copied() != Some(step) {
+            sh.locate(step);
+        }
+        self.shuffled = Some(sh);
+    }
+
+    /// Where the random order is, to keep it in the runtime state.
+    pub fn shuffle_position(&self) -> Option<ShufflePosition> {
+        self.shuffled.as_ref().map(Shuffled::position)
+    }
+
+    /// Puts the cursor on `step` of the current pass, as the editor's step
+    /// click does.
+    fn moved_to(&mut self, step: usize) {
+        self.step = step;
+        if let Some(sh) = &mut self.shuffled {
+            sh.locate(step);
+        }
+    }
+
+    /// Sets the cursor up again for an edited chaser: the random order is
+    /// rebuilt if the steps or the shuffling changed. Not in the tick.
+    pub fn rebind(&mut self, chaser: &CompiledChaser, seed: u32) {
+        let n = chaser.steps.len();
+        self.step = self.step.min(n.saturating_sub(1));
+        if !chaser.shuffle {
+            self.shuffled = None;
+        } else if let Some(sh) = &mut self.shuffled {
+            if sh.order.len() != n {
+                shuffle_order(
+                    sh.seed,
+                    sh.pass,
+                    n,
+                    sh.after.filter(|&a| a < n),
+                    &mut sh.order,
+                );
+                sh.at = 0;
+                sh.locate(self.step);
+            }
+        } else {
+            let mut order = Vec::with_capacity(n);
+            shuffle_order(seed, 0, n, None, &mut order);
+            let mut sh = Shuffled {
+                order,
+                at: 0,
+                seed,
+                pass: 0,
+                after: None,
+            };
+            sh.locate(self.step);
+            self.shuffled = Some(sh);
+        }
+    }
+
+    /// A step on or back by hand. Shuffled chasers always loop; the others
+    /// wrap only in a loop run mode and otherwise stay on their first or
+    /// last step (`None`).
+    fn by_hand(&mut self, chaser: &CompiledChaser, forward: bool) -> Option<usize> {
+        let n = chaser.steps.len();
+        let next = if let Some(sh) = &mut self.shuffled {
+            Some(if forward { sh.forward(n) } else { sh.back() })
+        } else {
+            let wraps = chaser.run_mode == RunMode::Loop;
+            if forward {
+                if self.step + 1 < n {
+                    Some(self.step + 1)
+                } else {
+                    wraps.then_some(0)
+                }
+            } else {
+                self.step
+                    .checked_sub(1)
+                    .or_else(|| wraps.then(|| n.saturating_sub(1)))
+            }
+        };
+        if let Some(step) = next {
+            self.step = step;
+        }
+        next
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ChaserState {
+    pub chaser: Arc<CompiledChaser>,
+    pub cur: StepCursor,
 }
 
 #[derive(Debug, Clone)]
@@ -497,7 +699,7 @@ impl Playback {
             PlaybackKind::Chaser(c) => c
                 .chaser
                 .steps
-                .get(c.step)
+                .get(c.cur.step)
                 .and_then(|s| u32::try_from(s.index).ok()),
             PlaybackKind::CueList(c) => c.current.and_then(|i| u32::try_from(i).ok()),
             _ => None,
@@ -509,7 +711,7 @@ impl Playback {
     pub fn playing(&self, out: &mut Vec<FunctionId>) {
         match &self.kind {
             PlaybackKind::Chaser(c) => {
-                if let Some(step) = c.chaser.steps.get(c.step) {
+                if let Some(step) = c.chaser.steps.get(c.cur.step) {
                     out.push(step.source);
                     if let StepContent::Collection(c) = &step.content {
                         out.extend_from_slice(&c.members);
@@ -628,17 +830,13 @@ impl Playback {
                 self.spawn(pool, s, ctx);
             }
             PlaybackKind::Chaser(state) => {
-                let first = match state.chaser.direction {
-                    Direction::Forward => 0,
-                    Direction::Backward => state.chaser.steps.len().saturating_sub(1),
-                };
-                state.step = first;
-                state.forward = state.chaser.direction == Direction::Forward;
-                state.step_start_us = ctx.now_us;
+                let first = state.cur.step;
+                state.cur.forward = state.chaser.direction == Direction::Forward;
+                state.cur.step_start_us = ctx.now_us;
                 let beat = ctx.beat_at(ctx.now_us);
-                state.step_start_beat = beat;
+                state.cur.step_start_beat = beat;
                 if let Some(step) = state.chaser.steps.get(first) {
-                    state.step_start_beat = beat_origin(step.hold, beat);
+                    state.cur.step_start_beat = beat_origin(step.hold, beat);
                     let content = step.content.clone();
                     self.enter_step(pool, &content, ctx);
                 }
@@ -767,23 +965,10 @@ impl Playback {
         forward: bool,
     ) -> bool {
         let ctx = &self.local(ctx);
-        let PlaybackKind::Chaser(state) = &self.kind else {
+        let PlaybackKind::Chaser(state) = &mut self.kind else {
             return false;
         };
-        let n = state.chaser.steps.len();
-        let wraps = state.chaser.run_mode == RunMode::Loop;
-        let next = if forward {
-            if state.step + 1 < n {
-                Some(state.step + 1)
-            } else {
-                wraps.then_some(0)
-            }
-        } else {
-            state
-                .step
-                .checked_sub(1)
-                .or_else(|| wraps.then(|| n.saturating_sub(1)))
-        };
+        let next = state.cur.by_hand(&state.chaser, forward);
         match next {
             Some(pos) => {
                 self.chaser_enter(pool, ctx, pos);
@@ -805,9 +990,10 @@ impl Playback {
         };
         let content = step.content.clone();
         let fade = step.fade.to_micros(ctx.music.bpm());
-        state.step = pos;
-        state.step_start_us = ctx.now_us;
-        state.step_start_beat = beat_origin(step.hold, ctx.beat_at(ctx.now_us));
+        let start = beat_origin(step.hold, ctx.beat_at(ctx.now_us));
+        state.cur.moved_to(pos);
+        state.cur.step_start_us = ctx.now_us;
+        state.cur.step_start_beat = start;
         self.release_all(ctx, Some(fade));
         self.enter_step(pool, &content, ctx);
         true
@@ -907,22 +1093,26 @@ impl Playback {
         let PlaybackKind::Chaser(state) = &mut self.kind else {
             return false;
         };
-        if state.chaser.advance == ChaserAdvance::Manual {
+        // A counted reference, not a copy: the cursor is borrowed beside it.
+        let chaser = Arc::clone(&state.chaser);
+        let chaser = &*chaser;
+        if chaser.advance == ChaserAdvance::Manual {
             return false;
         }
-        let n = state.chaser.steps.len();
-        let Some(step) = state.chaser.steps.get(state.step) else {
+        let cur = &mut state.cur;
+        let n = chaser.steps.len();
+        let Some(step) = chaser.steps.get(cur.step) else {
             return false;
         };
         let (due, beat_based) = match step.hold {
             TimeValue::Ms(ms) => (
-                ctx.now_us >= state.step_start_us.saturating_add(u64::from(ms) * 1000),
+                ctx.now_us >= cur.step_start_us.saturating_add(u64::from(ms) * 1000),
                 false,
             ),
             TimeValue::Beats(b) => {
                 let len = beats_to_fixed(b);
                 (
-                    ctx.beat_at(ctx.now_us) >= state.step_start_beat.saturating_add(len),
+                    ctx.beat_at(ctx.now_us) >= cur.step_start_beat.saturating_add(len),
                     true,
                 )
             }
@@ -930,26 +1120,31 @@ impl Playback {
         if !due {
             return false;
         }
-        let next = match (state.chaser.run_mode, state.forward) {
-            (RunMode::Loop, true) => Some((state.step + 1) % n.max(1)),
-            (RunMode::Loop, false) => {
-                Some(state.step.checked_sub(1).unwrap_or(n.saturating_sub(1)))
-            }
-            (RunMode::SingleShot, true) => (state.step + 1 < n).then_some(state.step + 1),
-            (RunMode::SingleShot, false) => state.step.checked_sub(1),
-            (RunMode::PingPong, fwd) => {
-                if n <= 1 {
-                    Some(0)
-                } else if fwd && state.step + 1 >= n {
-                    state.forward = false;
-                    Some(state.step - 1)
-                } else if !fwd && state.step == 0 {
-                    state.forward = true;
-                    Some(1)
-                } else if fwd {
-                    Some(state.step + 1)
-                } else {
-                    Some(state.step - 1)
+        // Shuffled: always loops, in the random order.
+        let next = if let Some(sh) = &mut cur.shuffled {
+            Some(sh.forward(n))
+        } else {
+            match (chaser.run_mode, cur.forward) {
+                (RunMode::Loop, true) => Some((cur.step + 1) % n.max(1)),
+                (RunMode::Loop, false) => {
+                    Some(cur.step.checked_sub(1).unwrap_or(n.saturating_sub(1)))
+                }
+                (RunMode::SingleShot, true) => (cur.step + 1 < n).then_some(cur.step + 1),
+                (RunMode::SingleShot, false) => cur.step.checked_sub(1),
+                (RunMode::PingPong, fwd) => {
+                    if n <= 1 {
+                        Some(0)
+                    } else if fwd && cur.step + 1 >= n {
+                        cur.forward = false;
+                        Some(cur.step - 1)
+                    } else if !fwd && cur.step == 0 {
+                        cur.forward = true;
+                        Some(1)
+                    } else if fwd {
+                        Some(cur.step + 1)
+                    } else {
+                        Some(cur.step - 1)
+                    }
                 }
             }
         };
@@ -957,33 +1152,31 @@ impl Playback {
         if beat_based {
             if let TimeValue::Beats(b) = step.hold {
                 let len = beats_to_fixed(b).max(1);
-                let late = ctx
-                    .beat_at(ctx.now_us)
-                    .saturating_sub(state.step_start_beat);
+                let late = ctx.beat_at(ctx.now_us).saturating_sub(cur.step_start_beat);
                 // Whole steps gone by: normally one. More when the step was
                 // shortened while running (or is shorter than a tick): they
                 // are skipped, staying on the grid.
                 let gone = (late / len).max(1).saturating_mul(len);
-                state.step_start_beat = state.step_start_beat.saturating_add(gone);
+                cur.step_start_beat = cur.step_start_beat.saturating_add(gone);
             }
-            state.step_start_us = ctx.now_us;
+            cur.step_start_us = ctx.now_us;
         } else {
             let hold = step.hold.to_micros(ctx.music.bpm()).max(1);
-            state.step_start_us = state.step_start_us.saturating_add(hold);
-            if ctx.now_us.saturating_sub(state.step_start_us) > hold {
-                state.step_start_us = ctx.now_us;
+            cur.step_start_us = cur.step_start_us.saturating_add(hold);
+            if ctx.now_us.saturating_sub(cur.step_start_us) > hold {
+                cur.step_start_us = ctx.now_us;
             }
             // The next step may count in beats: from the same boundary, on
             // the beat grid.
             let hold = next
-                .and_then(|nx| state.chaser.steps.get(nx))
+                .and_then(|nx| chaser.steps.get(nx))
                 .map_or(TimeValue::ZERO, |s| s.hold);
-            state.step_start_beat = beat_origin(hold, ctx.beat_at(state.step_start_us));
+            cur.step_start_beat = beat_origin(hold, ctx.beat_at(cur.step_start_us));
         }
         match next {
             Some(nx) => {
-                state.step = nx;
-                let Some(next_step) = state.chaser.steps.get(nx) else {
+                cur.step = nx;
+                let Some(next_step) = chaser.steps.get(nx) else {
                     return true;
                 };
                 let content = next_step.content.clone();
