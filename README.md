@@ -7,14 +7,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kernel-machine/KLight/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/kernel-machine/KLight?label=download"></a>
+  <a href="https://github.com/kernel-machine/KLight/releases"><img alt="Download" src="https://img.shields.io/github/v/release/kernel-machine/KLight?include_prereleases&label=download"></a>
   <a href="https://github.com/kernel-machine/KLight/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kernel-machine/KLight/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
-  <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-orange">
+  <img alt="Status: release candidate" src="https://img.shields.io/badge/status-release%20candidate-yellow">
 </p>
 
 > [!WARNING]
-> **KLight is in its very first steps.** It may still have bugs and has not
+> **KLight is a release candidate.** It may still have bugs and has not
 > been proven in real shows yet. Use it with care at live events: try your
 > show well in advance and keep a backup plan for the lights.
 
@@ -134,11 +134,13 @@ with no lights connected.
 ## Download
 
 > [!NOTE]
-> **The installers will be released soon.** Until then, the release page may
-> still be empty.
+> **KLight 1.0.0-rc.1 is a release candidate.** It is feature complete and
+> ready to be tried, but it has not been proven in real shows yet. Tell us
+> what you find.
 
 Get the installer for your system from the
-[latest release](https://github.com/kernel-machine/KLight/releases/latest):
+[releases page](https://github.com/kernel-machine/KLight/releases)
+(files are named after the version, for example `KLight_1.0.0-rc.1_x64-setup.exe`):
 
 | System | File |
 | --- | --- |

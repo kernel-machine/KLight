@@ -1,7 +1,7 @@
 [package]
 name = "klight-desktop"
 # Not the KLight version: that is `version` in tauri.conf.json.
-version = "0.1.0"
+version = "1.0.0-rc.1"
 edition = "2021"
 publish = false
 description = "KLight desktop shell: starts supervisor + engine and shows the same UI remote clients use."
