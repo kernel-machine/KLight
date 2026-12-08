@@ -1938,7 +1938,7 @@ dependencies = [
 
 [[package]]
 name = "klight-desktop"
-version = "0.1.0"
+version = "1.0.0-rc1"
 dependencies = [
  "rfd",
  "tauri",

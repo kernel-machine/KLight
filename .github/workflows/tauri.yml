@@ -12,6 +12,7 @@ name: Desktop app
 #   updates the draft.
 # - already published: nothing is released; to release again, raise the version.
 # - lower than a published release: the run fails.
+# A version with a suffix (1.0.0-rc1) is marked as a pre-release.
 # A draft becomes public (and its tag is created) only when someone presses
 # "Publish release" on GitHub. Running the workflow by hand on main retries a
 # release whose build failed.
@@ -176,6 +177,9 @@ jobs:
               echo "deleting the earlier draft $id"
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
             done
+          # A version with a suffix (1.0.0-rc1) is a pre-release on GitHub.
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
           cat > notes.md <<'EOF'
           ## Downloads
 
@@ -191,6 +195,7 @@ jobs:
           gh release create "v$VERSION" dist/*/* \
             --repo "$GITHUB_REPOSITORY" \
             --draft \
+            "${prerelease[@]}" \
             --target "$GITHUB_SHA" \
             --title "KLight $VERSION" \
             --notes-file notes.md \
