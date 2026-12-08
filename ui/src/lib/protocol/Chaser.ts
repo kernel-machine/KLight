@@ -24,9 +24,7 @@ advance: ChaserAdvance,
  */
 shuffle: boolean, 
 /**
- * Beats a change by hand waits for: Next, Previous and go to step on a
- * running chaser take place on the next multiple of this many beats of
- * the show (a multiple of 4 is a bar start when the tempo comes from
- * Link or OS2L). `None`: at once.
+ * Changes by hand wait for the beat: Next, Previous and go to step on a
+ * running chaser take place on the next beat of the show. Off: at once.
  */
-quantize: number | null, };
+on_beat: boolean, };

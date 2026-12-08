@@ -1161,7 +1161,7 @@ fn an_armed_change_does_not_allocate_while_it_waits() {
                     hold: TimeValue::Beats(1.0),
                     advance: ChaserAdvance::Manual,
                     shuffle: true,
-                    quantize: Some(16.0),
+                    on_beat: true,
                     ..Default::default()
                 }),
             },
@@ -1182,7 +1182,7 @@ fn an_armed_change_does_not_allocate_while_it_waits() {
             },
         },
     );
-    ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
+    ok(&mut e, 0, Command::SetBpm { bpm: 20.0 });
     ok(&mut e, 0, Command::StartFunction { id: FunctionId(6) });
     let mut t = 0u64;
     for _ in 0..20 {
@@ -1192,11 +1192,11 @@ fn an_armed_change_does_not_allocate_while_it_waits() {
     ok(&mut e, t, Command::WidgetPress { id: WidgetId(1) });
     ok(&mut e, t, Command::WidgetRelease { id: WidgetId(1) });
     // The tick that publishes the armed state may allocate; those after it
-    // may not (16 beats are 8 s, over 300 ticks of 22.7 ms).
+    // may not (at 20 BPM a beat is 3 s, over 100 ticks of 22.7 ms).
     t += 22_727;
     e.tick(t);
     let allocations = count(|| {
-        for _ in 0..300 {
+        for _ in 0..100 {
             t += 22_727;
             e.tick(t);
         }
@@ -1249,7 +1249,7 @@ fn a_container_of_shuffled_chasers_does_not_allocate_while_it_waits() {
         chase(23, &[20, 21, 22], 1.0, &|c| {
             c.advance = ChaserAdvance::Manual;
             c.shuffle = true;
-            c.quantize = Some(16.0);
+            c.on_beat = true;
             c.fade = TimeValue::ZERO;
         }),
     ] {
@@ -1270,7 +1270,7 @@ fn a_container_of_shuffled_chasers_does_not_allocate_while_it_waits() {
             },
         },
     );
-    ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
+    ok(&mut e, 0, Command::SetBpm { bpm: 20.0 });
     ok(&mut e, 0, Command::StartFunction { id: FunctionId(23) });
     let mut t = 0u64;
     for _ in 0..20 {
@@ -1278,18 +1278,18 @@ fn a_container_of_shuffled_chasers_does_not_allocate_while_it_waits() {
         e.tick(t);
     }
     let mut allocations = 0;
-    // Rounds: just after a bar of 4 (8 s: 16 beats), arm a change and wait
+    // Rounds: just after a beat (3 s at 20 BPM), arm a change and wait
     // for it. The first rounds fill the pool of scene instances (unmeasured);
     // later ones count the ticks while the change waits.
     for round in 0..8 {
-        t = (t / 8_000_000 + 1) * 8_000_000 + 100_000;
+        t = (t / 3_000_000 + 1) * 3_000_000 + 100_000;
         e.tick(t);
         ok(&mut e, t, Command::WidgetPress { id: WidgetId(1) });
         ok(&mut e, t, Command::WidgetRelease { id: WidgetId(1) });
         t += 22_727;
         e.tick(t);
         let waited = count(|| {
-            for _ in 0..300 {
+            for _ in 0..100 {
                 t += 22_727;
                 e.tick(t);
             }

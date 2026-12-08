@@ -507,7 +507,7 @@ impl StepCursor {
     }
 }
 
-/// A change by hand waiting for its beat (SPEC §7.5, *quantize*).
+/// A change by hand waiting for its beat (SPEC §7.5, *on beat*).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Pending {
     /// Go to the step first (position among the compiled steps).

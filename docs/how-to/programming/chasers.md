@@ -26,12 +26,11 @@ has chasers as steps. Cue lists cannot be steps.
    **▶**, **◀** or click a step (*by hand*); by hand, the holds do not apply.
    *Shuffle* plays all the steps once per pass in a new random order and
    loops (mode and direction then do not apply); the first step of a pass is
-   never the one that ended the pass before. *Change on beat* makes **▶**, **◀**
-   and clicks on a step wait for the next 1, 2, 4, 8 or 16 beats of the show
-   (4 is the start of the next bar when the tempo comes from Link or OS2L):
-   the button blinks while the change is waiting, and several presses add up.
-   *At once* changes right away. Starting a stopped chaser is never delayed. The time of one pass at the current
-   tempo is shown.
+   never the one that ended the pass before. *Change on the beat* makes **▶**,
+   **◀** and clicks on a step wait for the next beat of the show: the button
+   blinks while the change is waiting, and several presses add up. Off, they
+   change right away. Starting a stopped chaser is never delayed. The time of
+   one pass at the current tempo is shown.
 2. **Timeline**: every step as long as it lasts. While the chaser runs, the
    current step is marked and a click on any step jumps there. While it is
    stopped, a click picks a step and previews it.

@@ -20,7 +20,7 @@ const CUES: FunctionId = FunctionId(20);
 const LIST: WidgetId = WidgetId(1);
 const MS: u64 = 1000;
 
-fn rig(quantize: Option<f32>) -> Engine {
+fn rig(on_beat: bool) -> Engine {
     let mut e = engine(test_show());
     for (id, t) in [(1, fixture(DIM1)), (2, fixture(DIM2)), (3, fixture(RGB))] {
         ok(
@@ -41,7 +41,7 @@ fn rig(quantize: Option<f32>) -> Engine {
             .collect(),
         hold: TimeValue::Beats(1.0),
         advance: ChaserAdvance::Manual,
-        quantize,
+        on_beat,
         ..Default::default()
     };
     let cues = CueList {
@@ -97,7 +97,7 @@ fn step(e: &mut Engine, now: u64, id: FunctionId, forward: bool) {
 
 #[test]
 fn next_starts_a_stopped_chaser_then_steps_and_previous_goes_back() {
-    let mut e = rig(None);
+    let mut e = rig(false);
     step(&mut e, 0, CHASE, true);
     e.tick(10 * MS);
     assert_eq!(position(&e, CHASE), Some(0));
@@ -111,7 +111,7 @@ fn next_starts_a_stopped_chaser_then_steps_and_previous_goes_back() {
 
 #[test]
 fn it_steps_a_cue_list_like_go_and_back() {
-    let mut e = rig(None);
+    let mut e = rig(false);
     step(&mut e, 0, CUES, true);
     e.tick(10 * MS);
     assert_eq!(position(&e, CUES), Some(0));
@@ -125,19 +125,20 @@ fn it_steps_a_cue_list_like_go_and_back() {
 
 #[test]
 fn a_chaser_that_changes_on_the_beat_waits_for_it() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     step(&mut e, 0, CHASE, true);
     e.tick(10 * MS);
+    // At 120 BPM the next beat is at 1 s.
     step(&mut e, 650 * MS, CHASE, true);
-    e.tick(1_990 * MS);
+    e.tick(990 * MS);
     assert_eq!(position(&e, CHASE), Some(0));
-    e.tick(2_000 * MS);
+    e.tick(1_000 * MS);
     assert_eq!(position(&e, CHASE), Some(1));
 }
 
 #[test]
 fn other_functions_have_no_steps_and_unknown_ones_are_not_found() {
-    let mut e = rig(None);
+    let mut e = rig(false);
     let refused = err(
         &mut e,
         0,
@@ -166,7 +167,7 @@ fn other_functions_have_no_steps_and_unknown_ones_are_not_found() {
 
 #[test]
 fn pressing_the_cue_list_widget_is_next_for_a_chaser_too() {
-    let mut e = rig(None);
+    let mut e = rig(false);
     ok(
         &mut e,
         0,

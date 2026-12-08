@@ -684,7 +684,7 @@ fn chaser_switching_settings_and_step_list_mappings_roundtrip() {
             }],
             advance: ChaserAdvance::Manual,
             shuffle: true,
-            quantize: Some(4.0),
+            on_beat: true,
             ..Default::default()
         }),
     });

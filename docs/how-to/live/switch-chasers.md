@@ -21,8 +21,8 @@ the container is on them.
      plays all the chasers once, and the first of a pass is never the one
      that closed the pass before, so you never get the same look twice in a
      row. At the end the list starts again by itself.
-   - **Change on beat** → *4* to change on the next bar, or 1, 2, 8 or 16
-     beats. With *At once* a press changes right away.
+   - **Change on the beat** on, so that a press changes on the next beat of
+     the music. Off, a press changes right away.
 
 The **Fade** of the container is the crossfade between two chasers: the first
 step of the new chaser fades in while the old one fades out.
@@ -44,15 +44,15 @@ chaser cannot include itself: the picker does not offer them.
 
 ## 4. Play
 
-Press Next near the end of a bar: **▶** blinks (and so does the pad, if your
-controller shows it) while the change waits for the beat, and the new chaser
-comes in exactly on the next bar. Pressing it more than once before that skips
-more chasers; **◀** goes back one.
+Press Next: **▶** blinks (and so does the pad, if your controller shows it)
+while the change waits for the beat, and the new chaser comes in exactly on
+the next beat. Pressing it more than once before that skips more chasers;
+**◀** goes back one. To change on a bar, press just before it.
 
 The beats are those of the show: take the tempo from your DJ software with
-[Ableton Link](/how-to/tempo/ableton-link) or [OS2L](/how-to/tempo/os2l) and the changes fall on the bars of
-the music. With a manual tempo or a tap they fall on its beats counted from the
-first one.
+[Ableton Link](/how-to/tempo/ableton-link) or [OS2L](/how-to/tempo/os2l) and
+the changes fall on the beats of the music. With a manual tempo or a tap they
+fall on its beats.
 
 ## Good to know
 

@@ -180,7 +180,8 @@ pub struct CompiledChaser {
     /// Steps of the longest chaser among its steps that are chasers: room for
     /// the random order of the one playing, reserved when it starts.
     pub max_inner_steps: usize,
-    /// Length in fixed point beats changes by hand wait for; `None`: at once.
+    /// Length in fixed point beats changes by hand wait for (one beat for a
+    /// chaser that changes on the beat); `None`: at once.
     pub quantize: Option<u64>,
 }
 
@@ -940,7 +941,7 @@ fn compile_chaser(
         run_mode: ch.run_mode,
         advance: ch.advance,
         shuffle: ch.shuffle,
-        quantize: ch.quantize.map(beats_to_fixed).filter(|&q| q > 0),
+        quantize: ch.on_beat.then(|| beats_to_fixed(1.0)),
     }
 }
 

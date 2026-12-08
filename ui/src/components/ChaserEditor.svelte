@@ -10,7 +10,7 @@
   import { livePreview } from '../lib/livePreview';
   import { editQueue } from '../lib/queue';
   import { chaserStepError, chaserTimes } from '../lib/core';
-  import { FUNCTION_CATEGORIES, beatChoices, chaserStepTypes, colorToHex, formatBeats, formatTime, functionColor } from '../lib/show';
+  import { FUNCTION_CATEGORIES, chaserStepTypes, colorToHex, formatBeats, formatTime, functionColor } from '../lib/show';
   import TimeSelect from './TimeSelect.svelte';
   import StepTime from './StepTime.svelte';
   import FunctionIcon from './FunctionIcon.svelte';
@@ -228,8 +228,6 @@
   const refusedSteps = $derived(
     app.s.show!.functions.filter((g) => g.kind.type === 'chaser' && chaserStepError(app.s.show!, f.id, g.id) !== null).map((g) => g.id),
   );
-  /** Whole beats and bars the core offers as time lengths, up to 16 beats. */
-  const quantizeChoices = beatChoices().filter((b) => b >= 1 && b <= 16);
   const RUN_MODES: Array<[Chaser['run_mode'], string]> = [['Loop', 'Loop'], ['SingleShot', 'Single shot'], ['PingPong', 'Ping-pong']];
 </script>
 
@@ -284,12 +282,9 @@
     <input type="checkbox" checked={chaser.shuffle} aria-label="Shuffle" onchange={(e) => { const shuffle = e.currentTarget.checked; update(() => ({ shuffle })); }} />
     Shuffle
   </label>
-  <label class="row" title="Next, Previous and clicks on a step wait for the next multiple of this many beats">
-    Change on beat
-    <select value={chaser.quantize === null ? -1 : chaser.quantize} aria-label="Change on beat" onchange={(e) => { const v = Number(e.currentTarget.value); update(() => ({ quantize: v < 0 ? null : v })); }}>
-      <option value={-1}>At once</option>
-      {#each quantizeChoices as b (b)}<option value={b}>{formatBeats(b)}</option>{/each}
-    </select>
+  <label class="row" title="Next, Previous and clicks on a step wait for the next beat">
+    <input type="checkbox" checked={chaser.on_beat} aria-label="Change on the beat" onchange={(e) => { const on_beat = e.currentTarget.checked; update(() => ({ on_beat })); }} />
+    Change on the beat
   </label>
   <label class="row" title={chaser.shuffle ? 'A shuffled chaser always loops' : undefined}>
     Mode

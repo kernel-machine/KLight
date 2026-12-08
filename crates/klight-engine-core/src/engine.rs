@@ -3722,11 +3722,6 @@ fn check_function(f: &Function) -> Result<(), CommandError> {
             if c.steps.iter().any(|s| s.scene == f.id) {
                 return Err(CommandError::invalid("chaser cannot reference itself"));
             }
-            if c.quantize.is_some_and(|q| !q.is_finite() || q <= 0.0) {
-                return Err(CommandError::invalid(
-                    "a chaser changes on a whole number of beats greater than 0",
-                ));
-            }
             Ok(())
         }
         // Members of the wrong type are dropped with a warning when compiled.

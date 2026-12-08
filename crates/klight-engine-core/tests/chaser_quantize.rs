@@ -1,5 +1,5 @@
 //! Next, Previous and go to step of a chaser that changes on the beat wait for
-//! the next multiple of its `quantize` beats of the show (SPEC §7.5, §8.4).
+//! the next beat of the show (SPEC §7.5, §8.4).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -33,7 +33,7 @@ fn button(id: WidgetId, action: ButtonAction) -> Widget {
     }
 }
 
-fn chaser(quantize: Option<f32>, advance: ChaserAdvance, shuffle: bool) -> Function {
+fn chaser(on_beat: bool, advance: ChaserAdvance, shuffle: bool) -> Function {
     Function {
         id: CHASE,
         folder: None,
@@ -49,15 +49,15 @@ fn chaser(quantize: Option<f32>, advance: ChaserAdvance, shuffle: bool) -> Funct
             hold: TimeValue::Beats(1.0),
             advance,
             shuffle,
-            quantize,
+            on_beat,
             ..Default::default()
         }),
     }
 }
 
-/// A manual chaser of four steps that changes every 4 beats (a bar), at
-/// 120 BPM: a bar is 2 s.
-fn rig(quantize: Option<f32>) -> Engine {
+/// A manual chaser of four steps that changes on the beat, at 30 BPM: a
+/// beat is 2 s.
+fn rig(on_beat: bool) -> Engine {
     let mut e = engine(test_show());
     for (id, t) in [(1, fixture(DIM1)), (2, fixture(DIM2)), (3, fixture(RGB))] {
         ok(
@@ -72,7 +72,7 @@ fn rig(quantize: Option<f32>) -> Engine {
         &mut e,
         0,
         Command::SetFunction {
-            function: chaser(quantize, ChaserAdvance::Manual, false),
+            function: chaser(on_beat, ChaserAdvance::Manual, false),
         },
     );
     ok(
@@ -84,7 +84,7 @@ fn rig(quantize: Option<f32>) -> Engine {
             },
         },
     );
-    ok(&mut e, 0, Command::SetBpm { bpm: 120.0 });
+    ok(&mut e, 0, Command::SetBpm { bpm: 30.0 });
     ok(&mut e, 0, Command::StartFunction { id: CHASE });
     e.tick(10 * MS);
     e
@@ -123,9 +123,8 @@ fn light(e: &Engine, id: WidgetId) -> WidgetLight {
 }
 
 #[test]
-fn next_waits_for_the_next_bar() {
-    let mut e = rig(Some(4.0));
-    // 650 ms is 1.3 beats.
+fn next_waits_for_the_next_beat() {
+    let mut e = rig(true);
     press(&mut e, NEXT, 650 * MS);
     e.tick(660 * MS);
     assert_eq!(position(&e), 0, "armed, not done");
@@ -133,7 +132,7 @@ fn next_waits_for_the_next_bar() {
     e.tick(1_990 * MS);
     assert_eq!(position(&e), 0);
     e.tick(2_000 * MS);
-    assert_eq!(position(&e), 1, "on the bar");
+    assert_eq!(position(&e), 1, "on the beat");
     assert!(e.snapshot().state.active.iter().all(|a| !a.pending));
     // Nothing is left armed.
     e.tick(9_000 * MS);
@@ -142,7 +141,7 @@ fn next_waits_for_the_next_bar() {
 
 #[test]
 fn a_press_on_the_boundary_waits_for_the_next_one() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     press(&mut e, NEXT, 2_000 * MS);
     e.tick(2_010 * MS);
     assert_eq!(position(&e), 0);
@@ -154,11 +153,11 @@ fn a_press_on_the_boundary_waits_for_the_next_one() {
 
 #[test]
 fn presses_add_up_and_previous_cancels_next() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     press(&mut e, NEXT, 300 * MS);
     press(&mut e, NEXT, 500 * MS);
     e.tick(2_000 * MS);
-    assert_eq!(position(&e), 2, "two steps at the bar");
+    assert_eq!(position(&e), 2, "two steps on the beat");
 
     press(&mut e, NEXT, 2_100 * MS);
     press(&mut e, PREV, 2_200 * MS);
@@ -169,7 +168,7 @@ fn presses_add_up_and_previous_cancels_next() {
 
 #[test]
 fn previous_waits_too_and_wraps() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     press(&mut e, PREV, 300 * MS);
     e.tick(1_999 * MS);
     assert_eq!(position(&e), 0);
@@ -179,7 +178,7 @@ fn previous_waits_too_and_wraps() {
 
 #[test]
 fn going_to_a_step_waits_and_a_later_next_moves_from_it() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     ok(
         &mut e,
         300 * MS,
@@ -216,7 +215,7 @@ fn going_to_a_step_waits_and_a_later_next_moves_from_it() {
 
 #[test]
 fn a_step_that_does_not_exist_is_refused_at_once() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     let refused = err(
         &mut e,
         300 * MS,
@@ -235,7 +234,7 @@ fn a_step_that_does_not_exist_is_refused_at_once() {
 
 #[test]
 fn a_go_to_a_step_removed_while_armed_is_dropped() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     ok(
         &mut e,
         300 * MS,
@@ -244,8 +243,8 @@ fn a_go_to_a_step_removed_while_armed_is_dropped() {
             index: 3,
         },
     );
-    // The chaser loses its last two steps before the bar.
-    let mut shorter = chaser(Some(4.0), ChaserAdvance::Manual, false);
+    // The chaser loses its last two steps before the beat.
+    let mut shorter = chaser(true, ChaserAdvance::Manual, false);
     if let FunctionKind::Chaser(c) = &mut shorter.kind {
         c.steps.truncate(2);
     }
@@ -260,19 +259,20 @@ fn a_go_to_a_step_removed_while_armed_is_dropped() {
 
 #[test]
 fn a_tempo_change_while_armed_still_lands_on_the_beat_of_the_show() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     press(&mut e, NEXT, 650 * MS);
-    // At 240 BPM a beat is 250 ms: beat 4 is 2.7 beats (675 ms) after 650 ms.
+    // At 240 BPM a beat is 250 ms: beat 1 is 0.675 beats (169 ms) after
+    // 650 ms.
     ok(&mut e, 650 * MS, Command::SetBpm { bpm: 240.0 });
-    e.tick(1_300 * MS);
+    e.tick(810 * MS);
     assert_eq!(position(&e), 0);
-    e.tick(1_340 * MS);
+    e.tick(830 * MS);
     assert_eq!(position(&e), 1);
 }
 
 #[test]
 fn a_chaser_at_double_speed_still_follows_the_beats_of_the_show() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     ok(
         &mut e,
         100 * MS,
@@ -290,7 +290,7 @@ fn a_chaser_at_double_speed_still_follows_the_beats_of_the_show() {
 
 #[test]
 fn an_armed_change_resumes_a_paused_chaser() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     press(&mut e, PAUSE, 100 * MS);
     e.tick(200 * MS);
     assert_eq!(light(&e, PAUSE), WidgetLight::Paused);
@@ -303,8 +303,8 @@ fn an_armed_change_resumes_a_paused_chaser() {
 }
 
 #[test]
-fn without_quantize_a_press_acts_at_once() {
-    let mut e = rig(None);
+fn off_the_beat_a_press_acts_at_once() {
+    let mut e = rig(false);
     press(&mut e, NEXT, 650 * MS);
     e.tick(660 * MS);
     assert_eq!(position(&e), 1);
@@ -312,7 +312,7 @@ fn without_quantize_a_press_acts_at_once() {
 
 #[test]
 fn next_on_a_stopped_chaser_starts_it_at_once() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     ok(&mut e, 100 * MS, Command::StopFunction { id: CHASE });
     e.tick(5_000 * MS);
     press(&mut e, NEXT, 5_100 * MS);
@@ -335,7 +335,7 @@ fn next_on_a_stopped_chaser_starts_it_at_once() {
 
 #[test]
 fn stopping_the_chaser_drops_the_armed_change() {
-    let mut e = rig(Some(4.0));
+    let mut e = rig(true);
     press(&mut e, NEXT, 650 * MS);
     ok(&mut e, 700 * MS, Command::StopFunction { id: CHASE });
     e.tick(5_000 * MS);
@@ -345,33 +345,15 @@ fn stopping_the_chaser_drops_the_armed_change() {
 }
 
 #[test]
-fn a_quantize_of_zero_or_not_a_number_is_refused() {
-    let mut e = rig(None);
-    for q in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-        let refused = err(
-            &mut e,
-            0,
-            Command::SetFunction {
-                function: chaser(Some(q), ChaserAdvance::Manual, false),
-            },
-        );
-        assert!(
-            matches!(refused, CommandError::InvalidValue { .. }),
-            "{q}: {refused:?}"
-        );
-    }
-}
-
-#[test]
-fn shuffled_and_armed_the_presses_land_on_the_bar() {
-    let mut e = rig(Some(4.0));
+fn shuffled_and_armed_the_presses_land_on_the_beat() {
+    let mut e = rig(true);
     ok(&mut e, 11 * MS, Command::StopFunction { id: CHASE });
     e.tick(12 * MS);
     ok(
         &mut e,
         13 * MS,
         Command::SetFunction {
-            function: chaser(Some(4.0), ChaserAdvance::Manual, true),
+            function: chaser(true, ChaserAdvance::Manual, true),
         },
     );
     ok(&mut e, 14 * MS, Command::StartFunction { id: CHASE });
@@ -381,7 +363,7 @@ fn shuffled_and_armed_the_presses_land_on_the_bar() {
         let bar_start = bar * 2_000 * MS;
         press(&mut e, NEXT, bar_start - 700 * MS);
         e.tick(bar_start - 10 * MS);
-        assert_eq!(*seen.last().unwrap(), position(&e), "not before the bar");
+        assert_eq!(*seen.last().unwrap(), position(&e), "not before the beat");
         e.tick(bar_start);
         seen.push(position(&e));
     }

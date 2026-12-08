@@ -205,11 +205,13 @@ fn a_single_shot_inside_ends_dark_until_the_container_moves_on() {
 }
 
 #[test]
-fn a_shuffled_container_changed_on_the_bar_visits_every_chaser_and_loops() {
+fn a_shuffled_container_changed_on_the_beat_visits_every_chaser_and_loops() {
     let mut e = rig(|c| {
         c.shuffle = true;
-        c.quantize = Some(4.0);
+        c.on_beat = true;
     });
+    // A beat of 2 s.
+    ok(&mut e, 0, Command::SetBpm { bpm: 30.0 });
     ok(&mut e, 0, Command::StartFunction { id: BOX });
     e.tick(10 * MS);
     let mut seen = vec![active(&e).position.unwrap()];
