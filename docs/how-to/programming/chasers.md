@@ -11,7 +11,8 @@ in milliseconds or in beats, so it follows the music.
 3. Choose **Add steps**.
 
 **Add steps…** in the editor adds more later. The same scene can be a step
-more than once. A step can also be another chaser, but not the chaser itself, nor one that
+more than once. A step can also be another chaser (see [Switch between
+chasers](/how-to/live/switch-chasers)), but not the chaser itself, nor one that
 has chasers as steps. Cue lists cannot be steps.
 
 ## The editor

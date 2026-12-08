@@ -76,6 +76,7 @@ export default defineConfig({
             items: [
               { text: 'Build a virtual console', link: '/how-to/live/virtual-console' },
               { text: 'Faders and fader banks', link: '/how-to/live/faders' },
+              { text: 'Switch between chasers', link: '/how-to/live/switch-chasers' },
               { text: 'Change the show during a show', link: '/how-to/live/sandbox' },
               { text: 'Quick control with the Simple Desk', link: '/how-to/live/simple-desk' },
             ],

@@ -56,7 +56,8 @@ The actions:
 | Release bank / Release all faders | gives channel faders back, see [Faders](/how-to/live/faders) |
 
 A **cue list** widget plays a cue list or a chaser with **◀**, **▶** and **■**
-buttons (previous, next, stop); each can be mapped to a controller key..
+buttons (previous, next, stop); each can be mapped to a controller key. See
+[Switch between chasers](/how-to/live/switch-chasers)..
 
 A chaser that loops wraps at its ends with *Next step*; one that does not
 stays on the first or last step. *Speed* lights while the function runs at

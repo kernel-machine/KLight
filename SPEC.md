@@ -38,7 +38,7 @@ Order of priorities when they conflict:
 - Tracking cue lists, hot backup, Ableton Link, automatic music
   synchronisation: see §17 (the architecture must allow for them).
 - User scripts (possibly a WASM sandbox in the future, never JS in the engine).
-- Import of QLC+ `.qxw` workspaces (after v1).
+- Import of QLC+ `.qxw` workspaces (after v1). A QLC+ chaser of chasers maps onto a chaser with chaser steps (§7.5); deeper nesting would need a decision first.
 
 ---
 
