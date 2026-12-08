@@ -134,13 +134,13 @@ with no lights connected.
 ## Download
 
 > [!NOTE]
-> **KLight 1.0.0-rc1 is a release candidate.** It is feature complete and
+> **KLight 1.0.0-rc.1 is a release candidate.** It is feature complete and
 > ready to be tried, but it has not been proven in real shows yet. Tell us
 > what you find.
 
 Get the installer for your system from the
 [releases page](https://github.com/kernel-machine/KLight/releases)
-(files are named after the version, for example `KLight_1.0.0-rc1_x64-setup.exe`):
+(files are named after the version, for example `KLight_1.0.0-rc.1_x64-setup.exe`):
 
 | System | File |
 | --- | --- |

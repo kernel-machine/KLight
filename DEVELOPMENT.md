@@ -188,6 +188,13 @@ Attached files: `KLight_<version>_x64-setup.exe` (Windows),
 `KLight_<version>_aarch64.dmg` (macOS, Apple Silicon only) and
 `KLight_<version>_amd64.deb` (Linux). They are not signed.
 
+A version with a suffix is a pre-release: write it with a dotted number,
+`1.0.0-rc.1`, `1.0.0-rc.2`, because semver compares `rc10` as text and it would
+sort before `rc2`. Inside the `.deb` the workflow writes it the Debian way,
+`1.0.0~rc.1`, so that `1.0.0` installs over it as an upgrade. On Windows a
+local `cargo tauri build` of a pre-release fails at the MSI step (WiX accepts
+only numeric suffixes): build with `cargo tauri build --bundles nsis`.
+
 ## Fixture library
 
 The QLC+ fixture definitions (about 1800 `.qxf` files) and controller profiles

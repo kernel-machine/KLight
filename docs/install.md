@@ -1,11 +1,12 @@
 # Install
 
-::: tip The installers will be released soon
-Until then, the release page may still be empty.
+::: tip Release candidate
+The current version is a release candidate (marked *Pre-release* on GitHub):
+it may still have bugs and has not been proven in real shows yet.
 :::
 
-Get the installer for your system from the
-[latest release](https://github.com/kernel-machine/KLight/releases/latest):
+Get the installer for your system from the newest release on the
+[releases page](https://github.com/kernel-machine/KLight/releases):
 
 | System | File |
 | --- | --- |

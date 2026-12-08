@@ -13,7 +13,7 @@ name: Desktop app
 # - already published: nothing is released; to release again, raise the version.
 # - lower than a published release: the run fails.
 # - the draft is made only when the CI workflow of the same commit is green.
-# A version with a suffix (1.0.0-rc1) is marked as a pre-release.
+# A version with a suffix (1.0.0-rc.1) is marked as a pre-release.
 # A draft becomes public (and its tag is created) only when someone presses
 # "Publish release" on GitHub. Running the workflow by hand on main retries a
 # release whose build failed.
@@ -141,6 +141,26 @@ jobs:
         shell: bash
         run: cargo tauri build --bundles ${{ matrix.bundles }}
         working-directory: src-tauri
+      # Debian reads 1.0.0-rc.1 as 1.0.0 with package revision "rc.1", which
+      # sorts after 1.0.0: the final .deb would look like a downgrade. Debian
+      # writes pre-releases with "~" (1.0.0~rc.1 < 1.0.0), and Tauri has no
+      # option for it, so the package version is rewritten. The file name
+      # keeps the GitHub version.
+      - name: Debian version for a pre-release
+        if: runner.os == 'Linux' && contains(needs.version.outputs.version, '-')
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          deb_version=${VERSION/-/\~}
+          for deb in src-tauri/target/release/bundle/deb/*.deb; do
+            dir=$(mktemp -d)
+            dpkg-deb -R "$deb" "$dir"
+            sed -i "s/^Version: .*/Version: $deb_version/" "$dir/DEBIAN/control"
+            dpkg-deb --root-owner-group -b "$dir" "$deb"
+            dpkg-deb -f "$deb" Version
+            [ "$(dpkg-deb -f "$deb" Version)" = "$deb_version" ]
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: klight-desktop-${{ runner.os }}
@@ -169,10 +189,19 @@ jobs:
         timeout-minutes: 90
         run: |
           missing=0
+          errors=0
           while true; do
-            state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
-              --commit "$GITHUB_SHA" --event push --json status,conclusion \
-              --jq '.[0] // empty | "\(.status) \(.conclusion)"') || state=""
+            # An API error is not "no run yet": report it, and give up if it
+            # keeps happening.
+            if ! state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
+                --commit "$GITHUB_SHA" --event push --json status,conclusion \
+                --jq '.[0] // empty | "\(.status) \(.conclusion)"' 2>gh-err.txt); then
+              errors=$((errors + 1))
+              echo "::warning::cannot read the CI runs: $(cat gh-err.txt)"
+              if [ "$errors" -gt 5 ]; then echo "::error::cannot read the CI runs: $(cat gh-err.txt)"; exit 1; fi
+              sleep 30; continue
+            fi
+            errors=0
             case $state in
               "completed success") echo "CI is green"; break ;;
               completed*) echo "::error::the CI of this commit ended: ${state#completed }; no release"; exit 1 ;;
@@ -202,7 +231,7 @@ jobs:
               echo "deleting the earlier draft $id"
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
             done
-          # A version with a suffix (1.0.0-rc1) is a pre-release on GitHub.
+          # A version with a suffix (1.0.0-rc.1) is a pre-release on GitHub.
           prerelease=()
           if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
           cat > notes.md <<'EOF'
