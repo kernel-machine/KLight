@@ -55,6 +55,9 @@ The actions:
 | Palette (toggle) / Palette (flash) | applies a palette to a group, see below |
 | Release bank / Release all faders | gives channel faders back, see [Faders](/how-to/live/faders) |
 
+A **cue list** widget plays a cue list or a chaser with **◀**, **▶** and **■**
+buttons (previous, next, stop); each can be mapped to a controller key..
+
 A chaser that loops wraps at its ends with *Next step*; one that does not
 stays on the first or last step. *Speed* lights while the function runs at
 that factor; to go back, use a second *Speed* button set to ×1.

@@ -96,6 +96,19 @@
   }
   const playing = $derived(!!active);
 
+  // A cue list widget steps through a cue list or a chaser: where it is now.
+  const stepped = $derived(widget.kind.type === 'cue_list' && widget.function !== null ? (app.s.show?.functions.find((f) => f.id === widget.function) ?? null) : null);
+  const stepText = $derived.by(() => {
+    const pos = active?.position;
+    if (pos === undefined || pos === null) return '—';
+    if (stepped?.kind.type !== 'chaser') return `Cue ${pos + 1}`;
+    const step = stepped.kind.steps[pos];
+    const played = app.s.show?.functions.find((f) => f.id === step?.scene);
+    return `Step ${pos + 1}/${stepped.kind.steps.length}${played ? ` · ${played.name}` : ''}`;
+  });
+  /** A change waits for its beat (a chaser that changes on the beat). */
+  const armed = $derived(active?.pending ?? false);
+
   // Pages: the current one belongs to the core, so every client shows the same.
   const paged = $derived(widget.kind.type === 'frame' || widget.kind.type === 'solo_frame' ? widget.kind : null);
   const page = $derived(app.s.runtime?.state.frame_pages.find((f) => f.frame === widget.id)?.page ?? 0);
@@ -179,7 +192,7 @@
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       return;
     }
-    if (widget.kind.type === 'button' || widget.kind.type === 'cue_list' || widget.kind.type === 'speed_dial') {
+    if (widget.kind.type === 'button' || widget.kind.type === 'speed_dial') {
       let answer!: (ok: boolean) => void;
       if (!held.press(e.pointerId, new Promise((r) => (answer = r)))) return;
       pressedId = widget.id;
@@ -398,8 +411,12 @@
     {/if}
   {:else if widget.kind.type === 'cue_list'}
     <div class="label">{p.label}</div>
-    <div class="big">GO</div>
-    <div class="val">{active?.position !== undefined && active?.position !== null ? `Cue ${active.position + 1}` : '—'}</div>
+    <div class="val strong" aria-label="Current step of {p.label || 'cue list'}">{stepText}</div>
+    <div class="steps" role="group" aria-label="Controls of {p.label || 'cue list'}" onpointerdown={(e) => !design && e.stopPropagation()}>
+      <button disabled={design || widget.function === null} aria-label="Previous of {p.label || 'cue list'}" title="Previous" onclick={() => run({ type: 'step_function', id: widget.function!, forward: false })}>◀</button>
+      <button class:blink={armed} class:lit={armed} disabled={design || widget.function === null} aria-label="Next of {p.label || 'cue list'}" title={armed ? 'A change is waiting for its beat' : 'Next'} onclick={() => run({ type: 'step_function', id: widget.function!, forward: true })}>▶</button>
+      <button class:lit={playing} disabled={design || !playing} aria-label="Stop {p.label || 'cue list'}" title="Stop" onclick={() => run({ type: 'stop_function', id: widget.function! })}>■</button>
+    </div>
   {:else if widget.kind.type === 'clock'}
     <div class="label">{p.label}</div>
     <div class="big">{now.toLocaleTimeString()}</div>
@@ -440,7 +457,12 @@
   .mark.now { border: 2px solid var(--muted); }
   .knob-box { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
   .w.xy_pad { border-color: var(--c); }
-  .w.button, .w.cue_list, .w.speed_dial { cursor: pointer; border-color: var(--c); }
+  .w.button, .w.speed_dial { cursor: pointer; border-color: var(--c); }
+  .w.cue_list { border-color: var(--c); }
+  .steps { display: flex; gap: 6px; justify-content: center; padding: 2px 6px 4px; }
+  .steps button { padding: 0 10px; line-height: 22px; }
+  .steps button.lit { background: var(--c); color: #000; font-weight: 700; }
+  .steps button.blink { animation: blink 0.5s steps(2, jump-none) infinite; }
   .w.button.on { background: var(--c); color: #000; font-weight: 700; }
   .w.button.blink { animation: blink 0.5s steps(2, jump-none) infinite; }
   @keyframes blink { to { filter: brightness(0.45); } }

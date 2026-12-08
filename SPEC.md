@@ -645,6 +645,24 @@ function stops.
   are powers of two are exact: an effect in beats that goes 1 → 2 → 1 with
   the changes on beats is back on the beat grid.
 
+**Cue list widget.** A `CueList` widget is bound to a cue list **or a chaser**
+(the picker offers both). It shows the function's name and where it is (`Cue
+3`, or `Step 2/5 · name of the step's function`) and has three buttons:
+**Previous**, **Next** and **Stop**. Previous and Next send `StepFunction {
+id, forward }`, which does what the Next and Previous buttons do (a cue list
+does Back or Go; a chaser steps through its list, waits for the beat if it
+has `quantize`, and Next on a stopped function starts it); Stop sends
+`StopFunction`. `StepFunction` is a runtime command: allowed in Show mode,
+not undoable, not saved, mirrored in the sandbox like `CueGo`. Next blinks
+(paused light) while a change waits for its beat. The body of the widget does
+nothing when clicked. Each control is mappable to MIDI/OS2L/keyboard
+(`InputTarget::StepList { widget, control }`, `control` being `previous`,
+`next` or `stop`; edge triggered like the page buttons, ignored when the
+widget is not visible); a mapping of the whole widget (`InputTarget::Widget`)
+keeps meaning Next, so shows saved before still work. On a controller, Next
+and Previous are lit as paused (blinking) while a change waits for its beat
+and Stop while the function runs (§10.1).
+
 **Animation widget.** An `AnimationWidget` bound to a movement or matrix
 effect controls it live: Start/Stop, its speed (as above) and, for a
 movement, **size** (scale of width and height, 0..2) and **opening** (the

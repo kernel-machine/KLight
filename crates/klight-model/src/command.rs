@@ -371,6 +371,14 @@ pub enum Command {
         id: FunctionId,
         index: u32,
     },
+    /// One step on or back of a chaser or a cue list, as the Next and
+    /// Previous buttons do (a chaser that changes on the beat waits for it;
+    /// Next on a stopped function starts it). The step buttons of the cue
+    /// list widget send it.
+    StepFunction {
+        id: FunctionId,
+        forward: bool,
+    },
     ProgrammerSet {
         target: Target,
         value: AttributeValue,

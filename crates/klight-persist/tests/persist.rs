@@ -664,3 +664,44 @@ fn the_sandbox_log_has_its_own_file_and_survives_a_restart() {
     assert!(klight_persist::load_sandbox_log(&path).unwrap().is_none());
     klight_persist::remove_sandbox_log(&path);
 }
+
+#[test]
+fn chaser_switching_settings_and_step_list_mappings_roundtrip() {
+    use klight_model::function::ChaserAdvance;
+    use klight_model::input_map::{InputMapping, InputMessage, InputTarget, StepControl};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.json");
+    let mut show = sample_show();
+    show.functions.push(Function {
+        id: FunctionId(900),
+        folder: None,
+        name: "container".into(),
+        kind: FunctionKind::Chaser(Chaser {
+            steps: vec![ChaserStep {
+                scene: FunctionId(901),
+                hold: None,
+                fade: None,
+            }],
+            advance: ChaserAdvance::Manual,
+            shuffle: true,
+            quantize: Some(4.0),
+            ..Default::default()
+        }),
+    });
+    show.input_mappings.push(InputMapping {
+        id: MappingId(900),
+        device: "pad".into(),
+        message: InputMessage::MidiNote {
+            channel: 0,
+            note: 41,
+        },
+        target: InputTarget::StepList {
+            widget: WidgetId(7),
+            control: StepControl::Next,
+        },
+    });
+    save_show(&path, &show, 3).unwrap();
+    let loaded = load_show(&path).unwrap();
+    assert_eq!(loaded.show.functions, show.functions);
+    assert_eq!(loaded.show.input_mappings, show.input_mappings);
+}

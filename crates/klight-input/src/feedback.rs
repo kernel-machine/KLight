@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use klight_fixtures::qxi::InputProfileDef;
+use klight_model::input_map::StepControl;
 use klight_model::input_map::{InputMessage, InputTarget, LedBehavior};
 use klight_model::vc::{step_page, sync_light, widget_light, WidgetKind, WidgetLight};
 use klight_model::{AnimationControl, Rgb8, RuntimeSnapshot, Show};
@@ -909,6 +910,21 @@ fn mapping_light(
                 .and_then(|w| w.bound_function());
             let running = f.is_some_and(|f| rt.state.active.iter().any(|a| a.id == f));
             (WidgetState::from(running), Rgb8::new(255, 255, 255))
+        }
+        // Next and Previous blink while a change waits for its beat; Stop is
+        // lit while the function runs.
+        InputTarget::StepList { widget, control } => {
+            let f = show
+                .virtual_console
+                .find(widget)
+                .and_then(|w| w.bound_function());
+            let a = f.and_then(|f| rt.state.active.iter().find(|a| a.id == f));
+            let state = match control {
+                StepControl::Stop => WidgetState::from(a.is_some()),
+                _ if a.is_some_and(|a| a.pending) => WidgetState::Armed,
+                _ => WidgetState::Inactive,
+            };
+            (state, Rgb8::new(255, 255, 255))
         }
         InputTarget::GrandMaster => return None,
     };

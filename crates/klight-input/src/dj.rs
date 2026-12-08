@@ -195,6 +195,9 @@ fn press(show: &Show, target: &InputTarget) -> Option<Command> {
                 .is_some_and(|w| w.is_channel_fader());
             return holds.then_some(Command::ReleaseWidgetChannels { widget: *fader });
         }
+        InputTarget::StepList { widget, control } => {
+            return crate::mapping::step_command(show, *widget, *control)
+        }
         InputTarget::Animation { widget, control } => {
             let (f, kind) = animated(show, *widget)?;
             if !control.applies_to(kind) {

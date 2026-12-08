@@ -5,7 +5,7 @@
   import { editQueue } from '../lib/queue';
   import { animationControls, widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, nextId } from '../lib/show';
-  import type { AnimationControl, Arrangement, ButtonAction, DuplicateStep, FaderBankBinding, InputMessage, InputTarget, SliderMode, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
+  import type { AnimationControl, Arrangement, ButtonAction, DuplicateStep, FaderBankBinding, InputMessage, InputTarget, SliderMode, StepControl, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
   import FrameFromScenes from '../components/FrameFromScenes.svelte';
   import FunctionPickerDialog from '../components/FunctionPickerDialog.svelte';
@@ -261,10 +261,14 @@
 
   // ---- MIDI mapping of the selected widget (same mappings as the Devices screen)
   const mappingsOf = (id: number) => mappingsOfWidget(show.input_mappings, id);
-  type LearnKind = 'widget' | 'fader_release' | 'frame_page_next' | 'frame_page_previous' | AnimationControl;
-  const isControl = (k: LearnKind): k is AnimationControl => !['widget', 'fader_release', 'frame_page_next', 'frame_page_previous'].includes(k);
+  type LearnKind = 'widget' | 'fader_release' | 'frame_page_next' | 'frame_page_previous' | AnimationControl | `step_${StepControl}`;
+  const isStep = (k: LearnKind): k is `step_${StepControl}` => k.startsWith('step_');
+  const isControl = (k: LearnKind): k is AnimationControl => !['widget', 'fader_release', 'frame_page_next', 'frame_page_previous'].includes(k) && !isStep(k);
   /** What a mapping of the selected widget drives, when it is not the widget itself. */
   const MAPPING_PREFIX: Partial<Record<InputTarget['type'], string>> = { fader_release: 'Release: ', frame_page_next: 'Next page: ', frame_page_previous: 'Previous page: ' };
+  /** The step controls of a cue list widget, as the learn buttons name them. */
+  const STEP_CONTROLS: Array<[StepControl, string]> = [['previous', 'Previous'], ['next', 'Next'], ['stop', 'Stop']];
+  const mappingPrefix = (t: InputTarget) => (t.type === 'step_list' ? `${STEP_CONTROLS.find(([c]) => c === t.control)?.[1] ?? ''}: ` : MAPPING_PREFIX[t.type] ?? '');
   /** What is being learned: the widget and which of its controls. */
   let learningFor = $state<string | null>(null);
   let learnAbort: AbortController | null = null;
@@ -275,7 +279,7 @@
     learningFor = `${w.id}:${kind}:${how}`;
     app.learningWidget = w.id;
     learnAbort = new AbortController();
-    const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : isControl(kind) ? { type: 'animation', widget: w.id, control: kind } : { type: kind, frame: w.id };
+    const target: InputTarget = kind === 'widget' ? { type: 'widget', id: w.id } : kind === 'fader_release' ? { type: kind, fader: w.id } : isStep(kind) ? { type: 'step_list', widget: w.id, control: kind.slice(5) as StepControl } : isControl(kind) ? { type: 'animation', widget: w.id, control: kind } : { type: kind, frame: w.id };
     try {
       await (learnRun = (how === 'key' ? learnKey : learnMapping)(target, { signal: learnAbort.signal }));
     } finally {
@@ -518,7 +522,7 @@
             <FunctionPickerDialog
               title="Function of {w.props.label}"
               single
-              only={w.kind.type === 'animation' ? ['movement_effect', 'matrix_effect'] : undefined}
+              only={w.kind.type === 'animation' ? ['movement_effect', 'matrix_effect'] : w.kind.type === 'cue_list' ? ['cue_list', 'chaser'] : undefined}
               initial={fn?.id ?? null}
               empty="There are no functions yet."
               confirmLabel={() => 'Assign'}
@@ -532,7 +536,7 @@
           <div class="midi col">
             <b>MIDI and keys</b>
             {#each mappingsOf(w.id) as m (m.id)}
-              <div class="row"><span class="grow">{MAPPING_PREFIX[m.target.type] ?? ''}{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}>×</button></div>
+              <div class="row"><span class="grow">{mappingPrefix(m.target)}{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}>×</button></div>
             {:else}
               <span class="muted">Not mapped</span>
             {/each}
@@ -551,6 +555,11 @@
                   {#if !c.level}
                     <button title="Binds a key of the keyboard, used in Show mode" disabled={learningFor !== null} onclick={() => learnMidi(w, c.control, 'key')}>Key: {c.label.toLowerCase()}</button>
                   {/if}
+                {/each}
+              {:else if w.kind.type === 'cue_list'}
+                {#each STEP_CONTROLS as [control, label] (control)}
+                  <button disabled={learningFor !== null} onclick={() => learnMidi(w, `step_${control}`)}>Learn {label.toLowerCase()}</button>
+                  <button title="Binds a key of the keyboard, used in Show mode" disabled={learningFor !== null} onclick={() => learnMidi(w, `step_${control}`, 'key')}>Key: {label.toLowerCase()}</button>
                 {/each}
               {:else}
               <button disabled={learningFor !== null} onclick={() => learnMidi(w)}>MIDI learn</button>

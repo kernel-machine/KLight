@@ -737,6 +737,16 @@ impl VirtualConsole {
                     None => format!("{what} of widget {} (not on the console)", widget.0),
                 }
             }
+            InputTarget::StepList { widget, control } => {
+                let what = control.label();
+                match self.find(*widget) {
+                    Some(w) if !w.props.label.is_empty() => {
+                        format!("{what} of \"{}\"{}", w.props.label, self.location(*widget))
+                    }
+                    Some(_) => format!("{what} of widget {}{}", widget.0, self.location(*widget)),
+                    None => format!("{what} of widget {} (not on the console)", widget.0),
+                }
+            }
             InputTarget::GrandMaster => "Grand master".into(),
             InputTarget::Blackout => "Blackout".into(),
             InputTarget::TapTempo => "Tap tempo".into(),

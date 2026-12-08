@@ -159,6 +159,7 @@ export type { SliderMode } from "./SliderMode";
 export type { Spread } from "./Spread";
 export type { StageLayout } from "./StageLayout";
 export type { StagePlacement } from "./StagePlacement";
+export type { StepControl } from "./StepControl";
 export type { StrobeValue } from "./StrobeValue";
 export type { SyncSource } from "./SyncSource";
 export type { SyncState } from "./SyncState";

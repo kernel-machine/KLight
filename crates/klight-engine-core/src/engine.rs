@@ -995,6 +995,7 @@ impl Engine {
             | Command::CueBack { id }
             | Command::CuePause { id }
             | Command::CueGoTo { id, .. }
+            | Command::StepFunction { id, .. }
             | Command::ChaserGoTo { id, .. } => ControlKey::Function(*id),
             Command::WidgetPress { id }
             | Command::WidgetRelease { id }
@@ -2580,11 +2581,12 @@ impl Engine {
                 },
                 Command::WidgetRelease { .. },
             ) => self.remove_palette(id),
+            // The whole widget: Next, of a cue list or a chaser.
             (WidgetKind::CueList, Command::WidgetPress { .. }) => {
                 let f = w
                     .function
-                    .ok_or_else(|| CommandError::invalid("widget has no cue list"))?;
-                self.cue_go(f)?;
+                    .ok_or_else(|| CommandError::invalid("widget has no function"))?;
+                self.step_function(f, true)?;
             }
             (WidgetKind::Slider { mode }, Command::WidgetSetValue { value, .. }) => {
                 let v = finite01(value, "value")?;
@@ -2840,6 +2842,7 @@ impl Engine {
                     return Err(CommandError::not_found(format!("cue {index}")));
                 }
             }
+            Command::StepFunction { id, forward } => self.step_function(id, forward)?,
             Command::ChaserGoTo { id, index } => {
                 let is_chaser = matches!(
                     self.show.function(id).map(|f| &f.kind),

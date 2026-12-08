@@ -718,6 +718,7 @@ pub fn targets(show: &Show, cmd: &Command) -> Option<SandboxItem> {
         | Command::CueBack { id }
         | Command::CuePause { id }
         | Command::CueGoTo { id, .. }
+        | Command::StepFunction { id, .. }
         | Command::ChaserGoTo { id, .. } => Some(SandboxItem::Function { id: *id }),
         Command::WidgetPress { id }
         | Command::WidgetRelease { id }

@@ -297,6 +297,27 @@ pub struct Mapper {
     dj: DjControls,
 }
 
+/// The command a control of a cue list widget sends: it steps through the
+/// function it is bound to, or stops it.
+pub(crate) fn step_command(
+    show: &Show,
+    widget: WidgetId,
+    control: klight_model::input_map::StepControl,
+) -> Option<Command> {
+    let w = show.virtual_console.find(widget)?;
+    if !matches!(w.kind, WidgetKind::CueList) {
+        return None;
+    }
+    let id = w.bound_function()?;
+    Some(match control {
+        klight_model::input_map::StepControl::Previous => {
+            Command::StepFunction { id, forward: false }
+        }
+        klight_model::input_map::StepControl::Next => Command::StepFunction { id, forward: true },
+        klight_model::input_map::StepControl::Stop => Command::StopFunction { id },
+    })
+}
+
 /// The effect an animation widget is bound to, with its kind.
 pub(crate) fn animated(show: &Show, widget: WidgetId) -> Option<(FunctionId, &FunctionKind)> {
     let w = show.virtual_console.find(widget)?;
@@ -371,7 +392,8 @@ pub fn target_is_live(target: &InputTarget, visible: &BTreeSet<WidgetId>) -> boo
         | InputTarget::FramePageNext { frame: id }
         | InputTarget::FramePagePrevious { frame: id }
         | InputTarget::FaderRelease { fader: id }
-        | InputTarget::Animation { widget: id, .. } => visible.contains(id),
+        | InputTarget::Animation { widget: id, .. }
+        | InputTarget::StepList { widget: id, .. } => visible.contains(id),
         _ => true,
     }
 }
@@ -650,6 +672,11 @@ impl Mapper {
                 InputTarget::FramePagePrevious { frame } => {
                     if edge(&mut self.pressed).0 {
                         out.push(Command::FramePagePrevious { frame: *frame });
+                    }
+                }
+                InputTarget::StepList { widget, control } => {
+                    if edge(&mut self.pressed).0 {
+                        out.extend(step_command(show, *widget, *control));
                     }
                 }
                 InputTarget::Animation { widget, control } => {
