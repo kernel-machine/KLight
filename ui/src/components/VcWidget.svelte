@@ -415,7 +415,7 @@
     <div class="steps" role="group" aria-label="Controls of {p.label || 'cue list'}" onpointerdown={(e) => !design && e.stopPropagation()}>
       <button disabled={design || widget.function === null} aria-label="Previous of {p.label || 'cue list'}" title="Previous" onclick={() => run({ type: 'step_function', id: widget.function!, forward: false })}>◀</button>
       <button class:blink={armed} class:lit={armed} disabled={design || widget.function === null} aria-label="Next of {p.label || 'cue list'}" title={armed ? 'A change is waiting for its beat' : 'Next'} onclick={() => run({ type: 'step_function', id: widget.function!, forward: true })}>▶</button>
-      <button class:lit={active?.paused} class:blink={active?.paused} disabled={design || !playing} aria-label="Pause {p.label || 'cue list'}" title="Pause" onclick={() => run({ type: 'cue_pause', id: widget.function! })}>⏸</button>
+      <button class:lit={active?.paused} class:blink={active?.paused} disabled={design || !playing} aria-label="Pause {p.label || 'cue list'}" title="Pause" onclick={() => run({ type: 'cue_pause', id: widget.function! })}>❚❚</button>
       <button class:lit={playing} disabled={design || !playing} aria-label="Stop {p.label || 'cue list'}" title="Stop" onclick={() => run({ type: 'stop_function', id: widget.function! })}>■</button>
     </div>
   {:else if widget.kind.type === 'clock'}
@@ -460,8 +460,9 @@
   .w.xy_pad { border-color: var(--c); }
   .w.button, .w.speed_dial { cursor: pointer; border-color: var(--c); }
   .w.cue_list { border-color: var(--c); }
-  .steps { display: flex; gap: 6px; justify-content: center; padding: 2px 6px 4px; }
-  .steps button { padding: 0 10px; line-height: 22px; }
+  /* The step buttons share the width and the height left under the name, so they are easy to hit. */
+  .steps { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; gap: 6px; padding: 4px 6px 6px; }
+  .steps button { flex: 1; min-width: 0; min-height: 32px; padding: 0; font-size: 20px; line-height: 1; }
   .steps button.lit { background: var(--c); color: #000; font-weight: 700; }
   .steps button.blink { animation: blink 0.5s steps(2, jump-none) infinite; }
   .w.button.on { background: var(--c); color: #000; font-weight: 700; }
