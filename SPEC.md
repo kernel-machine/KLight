@@ -38,7 +38,7 @@ Order of priorities when they conflict:
 - Tracking cue lists, hot backup, Ableton Link, automatic music
   synchronisation: see §17 (the architecture must allow for them).
 - User scripts (possibly a WASM sandbox in the future, never JS in the engine).
-- Import of QLC+ `.qxw` workspaces (after v1).
+- Import of QLC+ `.qxw` workspaces (after v1). A QLC+ chaser of chasers maps onto a chaser with chaser steps (§7.5); deeper nesting would need a decision first.
 
 ---
 
@@ -352,7 +352,8 @@ consoles (grandMA, MagicQ), with a simple interface.
   channel set by hand wins over the older values, and applying a new intention
   or palette releases the channels it writes.
 - `Chaser` — sequence of steps with times, direction, mode. A step references a
-  scene, a movement effect, a matrix effect or a collection. An effect runs while
+  scene, a movement effect, a matrix effect, a collection or a chaser (see
+  below). An effect runs while
   its step is current, from the start of its cycle, in the effects layer (§8.2).
   The step fade is the crossfade of scenes (also those of a collection step):
   effects start and stop at once.
@@ -361,6 +362,42 @@ consoles (grandMA, MagicQ), with a simple interface.
   a step (its place in the show's list, as the runtime position), starting it if
   needed: the step fades in with its own fade and lasts its full hold from then
   (a hold in beats counts from the beat grid, §8.4).
+  A step that is a chaser plays that chaser inside the step, on its own steps
+  and times (its direction, run mode, shuffle and advance): its first step
+  fades in with the fade of the outer step, and when the outer chaser leaves
+  the step everything fades out as for any step. One level only: a chaser
+  cannot be one of its own steps, a chaser that has chaser steps cannot be a
+  step, and a chaser that is a step of another cannot get chaser steps
+  (`SetFunction` is refused with a typed error; `Show::chaser_step_error` is
+  the rule, also used by the editor's picker). A show file that breaks it
+  loads with a warning and the step is dropped. A single shot chaser that has
+  gone through its steps leaves the step dark until the outer chaser moves on;
+  one set to advance by hand stays on its first step. Next, Previous,
+  `ChaserGoTo`, pause, speed and level act on the outer chaser. The running
+  functions list the chaser inside and its current step (`playing`). A
+  restored state starts the inner chaser again from its start. A chaser step
+  holds its place for the outer chaser's hold, or until Next if it advances
+  by hand (the container of a DJ set).
+  `advance` is `timed` (default) or `manual`: a chaser by hand never leaves a
+  step on its own (its holds are ignored, its fades still run) and moves only
+  with Next, Previous or `ChaserGoTo`.
+  `shuffle` plays all the steps once per pass in a new random order, and
+  loops: the direction and run mode do not apply. The first step of a pass is
+  never the last one of the pass before (so Next never gives the same step
+  twice in a row, unless there is only one). The order of a pass is a function
+  of a seed (taken when the chaser starts) and the pass number, kept in
+  `shuffle` of the `ActiveFunction`, so that a restored state and the sandbox
+  go on with the same steps.
+  `on_beat` (default off, *Change on the beat* in the editor) makes the
+  changes by hand wait: Next, Previous and `ChaserGoTo` on a **running**
+  chaser take place on the next beat of the **show** (not of the chaser's
+  own clock, which speed and pause move), strictly after the press (§8.4).
+  Presses before that beat
+  add up (Next, Next is two steps; Previous cancels a Next); a `ChaserGoTo`
+  replaces what was waiting, and Next or Previous after it move from the step
+  it goes to. A paused chaser changes at the beat and resumes. Starting a
+  stopped chaser, with Next or `ChaserGoTo`, is not delayed. Stopping the
+  chaser drops the change; a restored state does not have one armed.
 - `CueList` — cues with times, Go/Back/Pause, current cue. Cues play in
   list order; their numbers are labels that stay increasing: a cue inserted
   between two takes the roundest number between them (a whole number if there
@@ -512,7 +549,7 @@ Types for v1 (parity with QLC+):
 **Behaviours** (e.g. SoloFrame exclusivity, cue advance) are core rules, not UI rules.
 
 Only these widgets act on a function: buttons that act on one (`Toggle`,
-`Flash`, `Restart`, `Pause`, `Next`, `Previous`, `Speed`), playback,
+`Flash`, `Restart`, `Pause`, `Speed`), playback,
 submaster and speed sliders, knobs without an area, `CueListWidget` and
 `AnimationWidget` (`uses_function`, core). Design mode offers the function only
 there. Any other widget keeps the function it had, which does nothing until a
@@ -534,17 +571,19 @@ like any button, allowed in Show mode, not undoable, not saved):
   fades it out from where it is frozen. A function that is not running is an
   error. The button is lit as **paused**
   (`WidgetLight::Paused`) while the function is paused and off otherwise.
-- **Next** / **Previous**: the next or previous step of a chaser, or cue of a
-  cue list, without the cue list widget. A chaser steps through its list in
+- **Next / Previous** (`StepFunction`, sent by the cue list widget, there is
+  no button action for them): the next or previous step of a chaser, or cue of a
+  cue list. A chaser steps through its list in
   order and wraps only when it loops (a single shot or a ping-pong chaser stays
-  on the first and the last step); the step fades in with its own fade and
+  on the first and the last step); a shuffled chaser follows its random order
+  and always wraps, Previous going back in the order of the current pass
+  (past its first step, to the last of that pass); the step fades in with its own fade and
   lasts its full hold (a hold in beats counts from the beat grid, §8.4). On a
   paused chaser it resumes: from the step it goes to,
   or from where it was on the first or last step it stays on; the step it
   leaves fades out from where it was frozen. A cue list does what its Go and
   Back do (Next on a stopped one starts it; Previous on the first cue stays
-  there). Next on a stopped function in a `SoloFrame` stops the other children
-  like `Toggle`. Any other kind
+  there). Any other kind
   of function, or Previous on a function that is not running, is an error.
 - **Speed**: sets the speed of the running function to the button's factor
   (`speed` in the widget properties, default 1; the UI offers ¼, ½, 1, 2, 4).
@@ -605,6 +644,26 @@ function stops.
   are powers of two are exact: an effect in beats that goes 1 → 2 → 1 with
   the changes on beats is back on the beat grid.
 
+**Cue list widget.** A `CueList` widget is bound to a cue list **or a chaser**
+(the picker offers both). It shows the function's name and where it is (`Cue
+3`, or `Step 2/5 · name of the step's function`; a shuffled chaser counts
+its place in the current pass) and has four buttons: **Previous**, **Next**,
+**Pause** and **Stop**; Previous, Pause and Stop are disabled while the
+function is stopped. Previous and Next send
+`StepFunction { id, forward }` (see *Next / Previous* above: a cue list
+does Back or Go; a chaser steps through its list, waits for the beat if it
+has `on_beat`, and Next on a stopped function starts it); Pause sends
+`CuePause` (it pauses or resumes any function) and Stop `StopFunction`. `StepFunction` is a runtime command: allowed in Show mode,
+not undoable, not saved, mirrored in the sandbox like `CueGo`. Next blinks
+(paused light) while a change waits for its beat. The body of the widget does
+nothing when clicked. Each control is mappable to MIDI/OS2L/keyboard
+(`InputTarget::StepList { widget, control }`, `control` being `previous`,
+`next`, `pause` or `stop`; edge triggered like the page buttons, ignored when the
+widget is not visible); a mapping of the whole widget (`InputTarget::Widget`)
+keeps meaning Next. On a controller, Next is lit as paused (blinking) while a
+change waits for its beat, Pause while the function is paused and Stop while
+it runs (§10.1).
+
 **Animation widget.** An `AnimationWidget` bound to a movement or matrix
 effect controls it live: Start/Stop, its speed (as above) and, for a
 movement, **size** (scale of width and height, 0..2) and **opening** (the
@@ -630,8 +689,8 @@ only for a fan) and a **Reset**.
   control }`), the continuous ones with soft takeover like faders (§10.1);
   colors are not continuous: they are set from palette color presets.
 
-A button is **lit** while its function runs (`Restart`, `Next` and `Previous`
-are momentary and never lit; `Pause` is described above). It is also lit while a running
+A button is **lit** while its function runs (`Restart` is momentary and never
+lit; `Pause` is described above). It is also lit while a running
 chaser step or collection plays its function (paused state if that one is
 paused), both on screen and on controller LEDs; pressing it still starts or
 stops the function itself.
@@ -989,6 +1048,9 @@ value to what the layers below give (a 16-bit channel as one value).
 - If the chosen source is lost, the clock **keeps running at the last known
   BPM** (freewheel) and reports it in the status bar; it never stops.
 - Chasers and effects with times in beats stay locked to the phase.
+- **Changes by hand on the beat.** A chaser with `on_beat` takes Next,
+  Previous and `ChaserGoTo` on the next beat of the show's beat count, the
+  same count the bars come from (§7.5).
 - **On the beat grid.** A chaser step or an effect cycle timed in beats starts
   counting on the grid: when the function starts or restarts, when a step is
   entered by hand (Next, Previous, `ChaserGoTo`) and when it follows a step in

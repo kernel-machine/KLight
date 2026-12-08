@@ -9,12 +9,17 @@
     label,
     value,
     zero = false,
+    disabled = false,
+    title,
     onchange,
   }: {
     label: string;
     value: TimeValue;
     /** Offers no time at all, as for a fade. */
     zero?: boolean;
+    disabled?: boolean;
+    /** Why it is disabled, or what it does. */
+    title?: string;
     onchange: (t: TimeValue) => void;
   } = $props();
 
@@ -28,9 +33,9 @@
   }
 </script>
 
-<label class="row">
+<label class="row" {title}>
   {label}
-  <select aria-label={label} value={current} onchange={(e) => pick(Number(e.currentTarget.value))}>
+  <select aria-label={label} {disabled} value={current} onchange={(e) => pick(Number(e.currentTarget.value))}>
     {#if current < 0}<option value={-1} disabled>{formatTime(value)}</option>{/if}
     {#each choices as b, i (b)}<option value={i}>{b === 0 ? '0' : formatBeats(b)}</option>{/each}
   </select>

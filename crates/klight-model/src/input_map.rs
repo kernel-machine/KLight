@@ -92,6 +92,35 @@ pub fn key_refusal(code: &str, ctrl: bool, alt: bool) -> Option<String> {
     reserved.then(|| format!("{code} is kept by the browser or the system"))
 }
 
+/// A control of a cue list widget, which steps through a cue list or a chaser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum StepControl {
+    Previous,
+    Next,
+    Pause,
+    Stop,
+}
+
+impl StepControl {
+    pub const ALL: [StepControl; 4] = [
+        StepControl::Previous,
+        StepControl::Next,
+        StepControl::Pause,
+        StepControl::Stop,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            StepControl::Previous => "Previous",
+            StepControl::Next => "Next",
+            StepControl::Pause => "Pause",
+            StepControl::Stop => "Stop",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -121,6 +150,12 @@ pub enum InputTarget {
         widget: WidgetId,
         control: crate::overrides::AnimationControl,
     },
+    /// Previous, Next or Stop of a cue list widget (the widget itself mapped
+    /// with `Widget` keeps meaning Next).
+    StepList {
+        widget: WidgetId,
+        control: StepControl,
+    },
 }
 
 impl InputTarget {
@@ -131,7 +166,8 @@ impl InputTarget {
             | InputTarget::FramePageNext { frame: id }
             | InputTarget::FramePagePrevious { frame: id }
             | InputTarget::FaderRelease { fader: id }
-            | InputTarget::Animation { widget: id, .. } => Some(*id),
+            | InputTarget::Animation { widget: id, .. }
+            | InputTarget::StepList { widget: id, .. } => Some(*id),
             InputTarget::GrandMaster
             | InputTarget::Blackout
             | InputTarget::TapTempo

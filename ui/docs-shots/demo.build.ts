@@ -113,11 +113,8 @@ function consoleLayout(made: Widget[]): Widget[] {
     effects,
     widget({ type: 'label' }, 'Demo · Act 1', 760, 30, 220, 30),
     widget({ type: 'clock' }, 'Clock', 1000, 20, 160, 60),
-    frame('Act 1', 20, 150, 340, 194, [
-      widget({ type: 'cue_list' }, 'Act 1', 10, 24, 320, 90, 7),
-      button('Previous', 'Back', 10, 114, 7),
-      button('Next', 'Next cue', 120, 114, 7),
-      button('Pause', 'Pause', 230, 114, 7),
+    frame('Act 1', 20, 150, 340, 134, [
+      widget({ type: 'cue_list' }, 'Act 1', 10, 24, 320, 100, 7),
     ]),
     frame('Faders', 380, 150, 490, 274, [
       fader('Playback', 'Warm', 10, 1),

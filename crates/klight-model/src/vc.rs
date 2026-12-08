@@ -33,8 +33,7 @@ pub fn sync_light(tempo: &TempoStatus) -> WidgetLight {
 }
 
 /// Light of a widget. A blackout button follows the blackout, a pause button
-/// is lit while its function is paused, and restart, next and previous
-/// buttons are never lit. Other widgets are
+/// is lit while its function is paused, and a restart button is never lit. Other widgets are
 /// lit while their [function](Widget::bound_function) runs; a button that
 /// starts it ([`ButtonAction::Toggle`] or [`ButtonAction::Flash`]) is also lit
 /// while a running chaser or collection plays it. The function's own state wins
@@ -73,7 +72,7 @@ pub fn widget_light(
     match widget.kind {
         // Momentary: they act, they do not show a state.
         WidgetKind::Button {
-            action: ButtonAction::Restart | ButtonAction::Next | ButtonAction::Previous,
+            action: ButtonAction::Restart,
         } => return WidgetLight::Off,
         // Lit while the function runs at its factor.
         WidgetKind::Button {
@@ -148,10 +147,6 @@ pub enum ButtonAction {
     Restart,
     /// Pauses the running function where it is, or resumes it.
     Pause,
-    /// The next step of a chaser or cue of a cue list.
-    Next,
-    /// The previous step of a chaser or cue of a cue list.
-    Previous,
     /// Applies the widget's palette to its group, press again removes it
     /// (the live palettes layer).
     Palette,
@@ -420,8 +415,6 @@ impl WidgetKind {
                         | ButtonAction::Flash
                         | ButtonAction::Restart
                         | ButtonAction::Pause
-                        | ButtonAction::Next
-                        | ButtonAction::Previous
                         | ButtonAction::Speed
                 )
             }
@@ -726,6 +719,16 @@ impl VirtualConsole {
                     None => format!("{what} of widget {} (not on the console)", widget.0),
                 }
             }
+            InputTarget::StepList { widget, control } => {
+                let what = control.label();
+                match self.find(*widget) {
+                    Some(w) if !w.props.label.is_empty() => {
+                        format!("{what} of \"{}\"{}", w.props.label, self.location(*widget))
+                    }
+                    Some(_) => format!("{what} of widget {}{}", widget.0, self.location(*widget)),
+                    None => format!("{what} of widget {} (not on the console)", widget.0),
+                }
+            }
             InputTarget::GrandMaster => "Grand master".into(),
             InputTarget::Blackout => "Blackout".into(),
             InputTarget::TapTempo => "Tap tempo".into(),
@@ -849,6 +852,8 @@ mod tests {
             paused,
             speed: 1.0,
             playing: step_function.into_iter().collect(),
+            shuffle: None,
+            pending: false,
         }
     }
 

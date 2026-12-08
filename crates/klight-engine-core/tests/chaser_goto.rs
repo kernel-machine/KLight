@@ -49,6 +49,7 @@ fn rig(steps: Vec<ChaserStep>) -> klight_engine_core::Engine {
                     fade: TimeValue::ZERO,
                     direction: Direction::Forward,
                     run_mode: RunMode::Loop,
+                    ..Default::default()
                 }),
             },
         },

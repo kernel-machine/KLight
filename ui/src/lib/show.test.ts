@@ -308,6 +308,15 @@ describe('mappingConflicts', () => {
   });
 });
 
+describe('mappingConflicts of a cue list widget', () => {
+  const note = { type: 'midi_note', channel: 0, note: 36 } as const;
+  it('counts the step controls as that widget, each its own target', () => {
+    const stepped: InputMapping[] = [{ id: 9, device: 'pad', message: note, target: { type: 'step_list', widget: 4, control: 'next' } }];
+    expect(mappingConflicts(stepped, 'pad', note, { type: 'step_list', widget: 4, control: 'next' })).toEqual({ same: true, others: [] });
+    expect(mappingConflicts(stepped, 'pad', note, { type: 'step_list', widget: 4, control: 'stop' }).others.map((x) => x.id)).toEqual([9]);
+  });
+});
+
 describe('frameKind', () => {
   const child = (page: number): Widget => ({ id: page + 10, kind: { type: 'label' }, props: { x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 } }, function: null, children: [] });
   const frame = (kind: Widget['kind'], pages: number[]): Widget => ({ ...child(0), id: 1, kind, children: pages.map(child) });

@@ -7,7 +7,7 @@
 | Speed of a running function | ×1/16 to ×16 |
 | Faders in a fader bank | up to 64 |
 | Copies made by *Duplicate row…* | up to 64 |
-| What a chaser step can play | scenes, movement effects, matrix effects and collections |
+| What a chaser step can play | scenes, movement effects, matrix effects, collections and chasers |
 | What a collection can play | scenes, movement effects and matrix effects |
 | Refresh rate of an Open DMX output | 1 to 43 Hz, 30 Hz by default |
 | Art-Net port | UDP 6454 |

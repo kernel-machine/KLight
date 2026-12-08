@@ -212,8 +212,9 @@ pub enum RunMode {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ChaserStep {
     /// Function played by this step, of one of the types in
-    /// [`FunctionCategory::CHASER_STEPS`]. (Named after scenes, the first of
-    /// them, so that existing show files keep loading.)
+    /// [`FunctionCategory::CHASER_STEPS`] (a chaser, if it is not this one and
+    /// has no chaser steps). (Named after scenes, the first of them, so that
+    /// existing show files keep loading.)
     pub scene: FunctionId,
     /// Overrides of the chaser defaults.
     #[serde(default)]
@@ -222,7 +223,19 @@ pub struct ChaserStep {
     pub fade: Option<TimeValue>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// How a chaser goes from one step to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum ChaserAdvance {
+    /// After the hold of each step.
+    #[default]
+    Timed,
+    /// Only by hand (Next, Previous, go to step): the holds are ignored.
+    Manual,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct Chaser {
     pub steps: Vec<ChaserStep>,
@@ -235,6 +248,17 @@ pub struct Chaser {
     pub direction: Direction,
     #[serde(default)]
     pub run_mode: RunMode,
+    /// Timed (default) or by hand only.
+    #[serde(default)]
+    pub advance: ChaserAdvance,
+    /// Each pass plays all the steps in a new random order. It always loops:
+    /// direction and run mode do not apply.
+    #[serde(default)]
+    pub shuffle: bool,
+    /// Changes by hand wait for the beat: Next, Previous and go to step on a
+    /// running chaser take place on the next beat of the show. Off: at once.
+    #[serde(default)]
+    pub on_beat: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
@@ -531,11 +555,14 @@ pub enum FunctionCategory {
 
 impl FunctionCategory {
     /// Types of function a chaser step can play.
-    pub const CHASER_STEPS: [FunctionCategory; 4] = [
+    pub const CHASER_STEPS: [FunctionCategory; 5] = [
         FunctionCategory::Scene,
         FunctionCategory::MovementEffect,
         FunctionCategory::MatrixEffect,
         FunctionCategory::Collection,
+        // Only one that has no chaser steps itself, and not the chaser itself:
+        // see `Show::chaser_step_error`.
+        FunctionCategory::Chaser,
     ];
 
     /// Types of function a collection can play: the ones that contain no

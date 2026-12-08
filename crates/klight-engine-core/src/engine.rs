@@ -43,11 +43,12 @@ use crate::live::{self, LivePalette};
 use crate::music::MusicClock;
 use crate::playback::{
     scale, speed_rate, ChaserState, Ctx, CueState, FnClock, Layer, Playback, PlaybackKind,
-    SceneInstance,
+    SceneInstance, StepCursor,
 };
 use crate::raw::{self, apply_raw_channels, RawChannel, RawUniverse};
 use crate::scene_edit::{add_scene_members, remove_scene_member};
 use crate::shared::{EngineShared, FaderMeter, UniverseOutput};
+use crate::shuffle::seed_for;
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
@@ -381,6 +382,11 @@ impl Engine {
                         paused: p.clock.is_paused(),
                         speed: p.clock.speed(),
                         playing,
+                        pending: p.has_pending(),
+                        shuffle: match &p.kind {
+                            PlaybackKind::Chaser(c) => c.cur.shuffle_position(),
+                            _ => None,
+                        },
                     }
                 })
                 .collect(),
@@ -584,11 +590,21 @@ impl Engine {
                     p.show_now(&mut self.rt.pool, &StepContent::Scene(new), &ctx);
                 }
                 (PlaybackKind::Chaser(state), CompiledFunction::Chaser(new)) => {
-                    state.step = state.step.min(new.steps.len().saturating_sub(1));
-                    let content = new.steps.get(state.step).map(|s| s.content.clone());
+                    // The chaser inside the step goes on if the step still
+                    // plays the same one.
+                    let before = state.chaser.steps.get(state.cur.step).map(|s| s.source);
+                    state.cur.rebind(&new, seed_for(p.id, now, p.order));
+                    state.reserve_inner(new.max_inner_steps);
+                    let step = new.steps.get(state.cur.step);
+                    let content = step.map(|s| s.content.clone());
+                    let keep = (before.is_some() && before == step.map(|s| s.source))
+                        .then(|| state.inner_step())
+                        .flatten();
                     state.chaser = new;
                     match content {
-                        Some(content) => p.show_now(&mut self.rt.pool, &content, &ctx),
+                        Some(content) => {
+                            p.show_now_keeping(&mut self.rt.pool, &content, keep, &ctx)
+                        }
                         None => p.instances.clear(),
                     }
                 }
@@ -979,6 +995,7 @@ impl Engine {
             | Command::CueBack { id }
             | Command::CuePause { id }
             | Command::CueGoTo { id, .. }
+            | Command::StepFunction { id, .. }
             | Command::ChaserGoTo { id, .. } => ControlKey::Function(*id),
             Command::WidgetPress { id }
             | Command::WidgetRelease { id }
@@ -1774,6 +1791,11 @@ impl Engine {
             Command::SetFunction { function } => {
                 check_function(&function)?;
                 self.edit(|s| {
+                    if let FunctionKind::Chaser(c) = &function.kind {
+                        if let Some(why) = s.chaser_steps_error(function.id, c) {
+                            return Err(CommandError::invalid(why));
+                        }
+                    }
                     if let FunctionKind::MovementEffect(m) = &function.kind {
                         if let Some(area) = m.area {
                             if m.relative {
@@ -2240,13 +2262,11 @@ impl Engine {
                 if c.steps.is_empty() {
                     return Err(CommandError::invalid("chaser has no valid steps"));
                 }
-                PlaybackKind::Chaser(ChaserState {
-                    chaser: c,
-                    step: 0,
-                    step_start_us: now,
-                    step_start_beat: started_beat,
-                    forward: true,
-                })
+                PlaybackKind::Chaser(Box::new(ChaserState::new(
+                    c.clone(),
+                    StepCursor::new(&c, seed_for(id, now, order), now, started_beat),
+                    seed_for(id, now, order),
+                )))
             }
             CompiledFunction::CueList(l) => PlaybackKind::CueList(CueState {
                 list: l,
@@ -2495,22 +2515,6 @@ impl Engine {
                         .ok_or_else(|| CommandError::invalid("button has no function"))?;
                     self.set_function_speed(f, w.props.speed)?;
                 }
-                ButtonAction::Next | ButtonAction::Previous => {
-                    let f = w
-                        .function
-                        .ok_or_else(|| CommandError::invalid("button has no function"))?;
-                    let forward = matches!(action, ButtonAction::Next);
-                    // Next starts a stopped function: like Toggle, alone in a
-                    // solo frame.
-                    let steps = matches!(
-                        self.compiled.function(f),
-                        Some(CompiledFunction::Chaser(_) | CompiledFunction::CueList(_))
-                    );
-                    if forward && steps && !self.is_active(f) {
-                        self.stop_solo_siblings(id);
-                    }
-                    self.step_function(f, forward)?;
-                }
                 ButtonAction::Palette | ButtonAction::PaletteFlash => {
                     let fade = self.palette_fade(id)?;
                     self.stop_solo_siblings(id);
@@ -2561,11 +2565,12 @@ impl Engine {
                 },
                 Command::WidgetRelease { .. },
             ) => self.remove_palette(id),
+            // The whole widget: Next, of a cue list or a chaser.
             (WidgetKind::CueList, Command::WidgetPress { .. }) => {
                 let f = w
                     .function
-                    .ok_or_else(|| CommandError::invalid("widget has no cue list"))?;
-                self.cue_go(f)?;
+                    .ok_or_else(|| CommandError::invalid("widget has no function"))?;
+                self.step_function(f, true)?;
             }
             (WidgetKind::Slider { mode }, Command::WidgetSetValue { value, .. }) => {
                 let v = finite01(value, "value")?;
@@ -2821,6 +2826,7 @@ impl Engine {
                     return Err(CommandError::not_found(format!("cue {index}")));
                 }
             }
+            Command::StepFunction { id, forward } => self.step_function(id, forward)?,
             Command::ChaserGoTo { id, index } => {
                 let is_chaser = matches!(
                     self.show.function(id).map(|f| &f.kind),
@@ -2829,11 +2835,15 @@ impl Engine {
                 if !is_chaser {
                     return Err(CommandError::not_found(format!("chaser {}", id.0)));
                 }
-                if !self.is_active(id) {
+                // A chaser that was stopped starts on the step at once.
+                let immediate = !self.is_active(id);
+                if immediate {
                     self.start_function(id)?;
                 }
                 let ok = self
-                    .with_playback(id, |p, pool, ctx| p.chaser_goto(pool, ctx, index as usize))
+                    .with_playback(id, |p, pool, ctx| {
+                        p.chaser_goto(pool, ctx, index as usize, immediate)
+                    })
                     .unwrap_or(false);
                 if !ok {
                     return Err(CommandError::not_found(format!("chaser step {index}")));
@@ -3101,7 +3111,10 @@ impl Engine {
             }
             // An effect runs from the start of its function or chaser step.
             let (start_us, start_beat, t) = match &p.kind {
-                PlaybackKind::Chaser(c) => (c.step_start_us, c.step_start_beat, p.render_time(now)),
+                PlaybackKind::Chaser(c) => {
+                    let (us, beat) = c.current_start();
+                    (us, beat, p.render_time(now))
+                }
                 _ => (p.started_us, p.started_beat, p.render_time(now)),
             };
             let beat = p.render_beat(now, &self.rt.music);
@@ -3151,20 +3164,18 @@ impl Engine {
                     None
                 }
                 PlaybackKind::Collection(c) => Some(c),
-                PlaybackKind::Chaser(state) => {
-                    match state.chaser.steps.get(state.step).map(|s| &s.content) {
-                        Some(StepContent::Movement(m)) => {
-                            movement(m, effects);
-                            None
-                        }
-                        Some(StepContent::Matrix(m)) => {
-                            matrix(m, effects);
-                            None
-                        }
-                        Some(StepContent::Collection(c)) => Some(c),
-                        Some(StepContent::Scene(_)) | None => None,
+                PlaybackKind::Chaser(state) => match state.current_content() {
+                    Some(StepContent::Movement(m)) => {
+                        movement(m, effects);
+                        None
                     }
-                }
+                    Some(StepContent::Matrix(m)) => {
+                        matrix(m, effects);
+                        None
+                    }
+                    Some(StepContent::Collection(c)) => Some(c),
+                    Some(StepContent::Scene(_) | StepContent::Chaser(_)) | None => None,
+                },
                 PlaybackKind::Scene(_) | PlaybackKind::CueList(_) => None,
             };
             if let Some(c) = collection {
@@ -3438,7 +3449,7 @@ impl Engine {
                         .find(|(_, s)| s.index == pos as usize)
                         .map(|(i, s)| (i, s.content.clone()));
                     if let Some((i, content)) = found {
-                        state.step = i;
+                        state.cur.restore(&state.chaser, i, a.shuffle.as_ref());
                         p.show_now(pool, &content, &ctx);
                     }
                 }

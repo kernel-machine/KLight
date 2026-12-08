@@ -1131,6 +1131,7 @@ mod tests {
             fade: TimeValue::ZERO,
             direction: Direction::Forward,
             run_mode: RunMode::Loop,
+            ..Default::default()
         };
         let t = chaser_times(&chaser, 120.0);
         let summary: Vec<(f64, f64, bool, bool)> = t

@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use klight_fixtures::qxi::InputProfileDef;
+use klight_model::input_map::StepControl;
 use klight_model::input_map::{InputMessage, InputTarget, LedBehavior};
 use klight_model::vc::{step_page, sync_light, widget_light, WidgetKind, WidgetLight};
 use klight_model::{AnimationControl, Rgb8, RuntimeSnapshot, Show};
@@ -910,6 +911,23 @@ fn mapping_light(
             let running = f.is_some_and(|f| rt.state.active.iter().any(|a| a.id == f));
             (WidgetState::from(running), Rgb8::new(255, 255, 255))
         }
+        // Next blinks while a change waits for its beat, Pause while the
+        // function is paused; Stop is lit while it runs; Previous stays dark.
+        InputTarget::StepList { widget, control } => {
+            let f = show
+                .virtual_console
+                .find(widget)
+                .and_then(|w| w.bound_function());
+            let a = f.and_then(|f| rt.state.active.iter().find(|a| a.id == f));
+            let state = match control {
+                StepControl::Stop => WidgetState::from(a.is_some()),
+                StepControl::Pause if a.is_some_and(|a| a.paused) => WidgetState::Armed,
+                StepControl::Pause | StepControl::Previous => WidgetState::Inactive,
+                StepControl::Next if a.is_some_and(|a| a.pending) => WidgetState::Armed,
+                StepControl::Next => WidgetState::Inactive,
+            };
+            (state, Rgb8::new(255, 255, 255))
+        }
         InputTarget::GrandMaster => return None,
     };
     Some(Light { state, color, dark })
@@ -1240,6 +1258,8 @@ colors = [ { value = 0, color = "#000000" }, { value = 5, color = "#ff0000" }, {
             paused,
             speed: 1.0,
             playing: vec![FunctionId(step)],
+            shuffle: None,
+            pending: false,
         };
         let mut rt = RuntimeSnapshot::default();
         rt.state.active = vec![playing(1, false)];

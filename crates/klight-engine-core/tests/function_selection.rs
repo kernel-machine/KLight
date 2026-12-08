@@ -43,6 +43,7 @@ fn rig() -> Engine {
             fade: TimeValue::ZERO,
             direction: Default::default(),
             run_mode: Default::default(),
+            ..Default::default()
         }),
     };
     ok(&mut e, 0, Command::SetFunction { function: chaser });

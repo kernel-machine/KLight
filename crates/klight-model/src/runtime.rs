@@ -166,6 +166,27 @@ pub struct ActiveFunction {
     /// members of a collection (itself running, or as that step).
     #[serde(default)]
     pub playing: Vec<FunctionId>,
+    /// Where a shuffled chaser is in its random order, so that a restored
+    /// state or the sandbox plays on with the same steps.
+    #[serde(default)]
+    pub shuffle: Option<ShufflePosition>,
+    /// A change by hand is armed, waiting for its beat (not restored).
+    #[serde(default)]
+    pub pending: bool,
+}
+
+/// The random order of a shuffled chaser (SPEC §7.5): the order of a pass is
+/// a function of `seed` and `pass`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ShufflePosition {
+    pub seed: u32,
+    pub pass: u32,
+    /// Place in the order of this pass.
+    pub at: u32,
+    /// Last step of the pass before, which this one does not start with.
+    #[serde(default)]
+    pub after: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

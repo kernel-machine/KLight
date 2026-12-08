@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::fixture_def::{FixtureDefinition, ModeDef};
-use crate::function::{Function, FunctionFolder};
+use crate::function::{Chaser, Function, FunctionFolder, FunctionKind};
 use crate::ids::{
     AreaId, DefinitionKey, FixtureId, FolderId, FunctionId, GroupId, PaletteId, UniverseId,
     WidgetId,
@@ -87,6 +87,50 @@ impl Default for Show {
 }
 
 impl Show {
+    /// Why `candidate` cannot be a step of the chaser `chaser`, if it cannot
+    /// (SPEC §7.5): a chaser cannot be one of its own steps; a chaser played
+    /// as a step cannot contain chasers (one level only), so a chaser that has
+    /// chaser steps cannot be a step, and a chaser that is a step of another
+    /// cannot get chaser steps. Candidates that are not chasers are never
+    /// refused here. The editor's step picker and the engine both ask this.
+    pub fn chaser_step_error(
+        &self,
+        chaser: FunctionId,
+        candidate: FunctionId,
+    ) -> Option<&'static str> {
+        if candidate == chaser {
+            return Some("a chaser cannot be one of its own steps");
+        }
+        let Some(FunctionKind::Chaser(inner)) = self.function(candidate).map(|f| &f.kind) else {
+            return None;
+        };
+        let has_chasers = |c: &Chaser| {
+            c.steps.iter().any(|s| {
+                matches!(
+                    self.function(s.scene).map(|f| &f.kind),
+                    Some(FunctionKind::Chaser(_))
+                )
+            })
+        };
+        if has_chasers(inner) {
+            return Some("a chaser played as a step cannot contain chasers");
+        }
+        let is_a_step = self.functions.iter().any(|f| {
+            f.id != chaser
+                && matches!(&f.kind, FunctionKind::Chaser(c) if c.steps.iter().any(|s| s.scene == chaser))
+        });
+        is_a_step.then_some("a chaser that is a step of another chaser cannot contain chasers")
+    }
+
+    /// The first reason a step of `chaser` (a chaser being edited, with the
+    /// id it has or will have) cannot be played, by [`Show::chaser_step_error`].
+    pub fn chaser_steps_error(&self, id: FunctionId, chaser: &Chaser) -> Option<&'static str> {
+        chaser
+            .steps
+            .iter()
+            .find_map(|s| self.chaser_step_error(id, s.scene))
+    }
+
     /// A mapping lives as long as its widget. After a change of the console,
     /// `before` being the widgets it had, removes the mappings of the widgets
     /// that are gone, and those found waiting for a widget that is new: ids are

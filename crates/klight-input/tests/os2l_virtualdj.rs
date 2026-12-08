@@ -89,6 +89,8 @@ fn apply(rt: &mut RuntimeSnapshot, show: &Show, commands: &[Command]) {
                         paused: false,
                         speed: 1.0,
                         playing: Vec::new(),
+                        shuffle: None,
+                        pending: false,
                     })
                     .into_iter()
                     .collect();

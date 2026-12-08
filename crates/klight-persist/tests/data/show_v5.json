@@ -500,14 +500,14 @@
           },
           {
             "id": 12,
-            "kind": { "type": "button", "action": "Next" },
+            "kind": { "type": "button", "action": "Restart" },
             "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
             "function": 1,
             "children": []
           },
           {
             "id": 13,
-            "kind": { "type": "button", "action": "Previous" },
+            "kind": { "type": "button", "action": "Restart" },
             "props": { "x": 0, "y": 0, "width": 70, "height": 220, "label": "", "color": null },
             "function": 1,
             "children": []

@@ -205,10 +205,11 @@ describe('mappingsOfWidget', () => {
       t({ type: 'animation', widget: 4, control: 'level' }),
       t({ type: 'frame_page_next', frame: 4 }),
       t({ type: 'frame_page_previous', frame: 4 }),
+      t({ type: 'step_list', widget: 4, control: 'next' }),
       t({ type: 'widget', id: 5 }),
       t({ type: 'blackout' }),
     ];
-    expect(mappingsOfWidget(ms, 4)).toHaveLength(5);
+    expect(mappingsOfWidget(ms, 4)).toHaveLength(6);
     expect(mappingsOfWidget(ms, 5)).toHaveLength(1);
     expect(mappingsOfWidget(ms, 9)).toHaveLength(0);
   });

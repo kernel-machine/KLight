@@ -35,7 +35,7 @@ pub use fixture_def::{
     Rgb8,
 };
 pub use function::{
-    ChannelRef, Chaser, ChaserStep, Collection, Cue, CueFollow, CueList, Function,
+    ChannelRef, Chaser, ChaserAdvance, ChaserStep, Collection, Cue, CueFollow, CueList, Function,
     FunctionCategory, FunctionFolder, FunctionKind, MatrixAlgorithm, MatrixAxis, MatrixControls,
     MatrixEffect, MovementEffect, MovementMirror, Scene, SceneValue, Spread, Target, TimeValue,
     Timing, ValueSource,
@@ -51,7 +51,8 @@ pub use patch::{
 pub use runtime::{
     beat_flash, clamp_focus, focus_from_pad, knob_from_zoom, pad_from_focus, zoom_from_knob,
     ActiveFunction, AreaFocus, BeatFlash, ChannelFader, ChannelOverride, ProgrammerEntry,
-    RuntimeSnapshot, RuntimeState, SyncSource, SyncState, TempoSource, TempoStatus, MIN_FOCUS_ZOOM,
+    RuntimeSnapshot, RuntimeState, ShufflePosition, SyncSource, SyncState, TempoSource,
+    TempoStatus, MIN_FOCUS_ZOOM,
 };
 pub use sandbox::{SandboxItem, SandboxLog};
 pub use show::{Show, ShowSettings, SCHEMA_VERSION};

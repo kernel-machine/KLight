@@ -88,6 +88,14 @@ pub fn beats_to_fixed(beats: f32) -> u64 {
     }
 }
 
+/// The first multiple of `len` (fixed point) strictly after `beat`: where a
+/// change that waits for the next beat, bar... of the show takes place. A
+/// press exactly on a boundary waits for the next one.
+pub fn next_boundary(beat: u64, len: u64) -> u64 {
+    let len = len.max(1);
+    (beat - beat % len).saturating_add(len)
+}
+
 /// The beat (fixed point) nearest to `beat` on the grid of a time `len`
 /// beats long: the whole beats, or the multiples of `len` if it is shorter.
 /// A step or a cycle that starts counting there falls on the beats, and on
@@ -498,6 +506,17 @@ impl MusicClock {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_next_boundary_is_strictly_after() {
+        use super::{next_boundary, BEAT};
+        assert_eq!(next_boundary(0, 4 * BEAT), 4 * BEAT);
+        assert_eq!(next_boundary(BEAT + BEAT / 3, 4 * BEAT), 4 * BEAT);
+        assert_eq!(next_boundary(4 * BEAT, 4 * BEAT), 8 * BEAT);
+        assert_eq!(next_boundary(4 * BEAT - 1, 4 * BEAT), 4 * BEAT);
+        assert_eq!(next_boundary(5, 0), 6);
+        assert_eq!(next_boundary(u64::MAX, 4 * BEAT), u64::MAX);
+    }
+
     use super::*;
 
     #[test]

@@ -46,7 +46,6 @@ The actions:
 | Flash | plays the function while held |
 | Restart | plays it again from the start (a chaser from its first step); starts it if stopped |
 | Pause | freezes it where it is; the next press goes on from the same point |
-| Next step / Previous step | a chaser moves one step; a cue list does Go or Back |
 | Speed | plays the function at ×¼, ½, 1, 2 or 4 the tempo, without losing its place |
 | Blackout | switches the blackout on or off |
 | Stop all | stops everything that plays |
@@ -55,9 +54,18 @@ The actions:
 | Palette (toggle) / Palette (flash) | applies a palette to a group, see below |
 | Release bank / Release all faders | gives channel faders back, see [Faders](/how-to/live/faders) |
 
-A chaser that loops wraps at its ends with *Next step*; one that does not
-stays on the first or last step. *Speed* lights while the function runs at
-that factor; to go back, use a second *Speed* button set to ×1.
+*Speed* lights while the function runs at that factor; to go back, use a
+second *Speed* button set to ×1.
+
+### Cue list widget
+
+A **cue list** widget plays a cue list or a chaser. It shows where it is and has
+**◀** previous, **▶** next, **❚❚** pause and **■** stop buttons; each one can be
+mapped to a controller key (select the widget, then *Learn next*, *Key:
+next*…). A cue list does Back and Go; a chaser moves one step, and wraps at
+its ends if it loops (one that does not stays on the first or last step). Next
+on a stopped function starts it. See
+[Switch between chasers](/how-to/live/switch-chasers).
 
 ### Palette buttons
 

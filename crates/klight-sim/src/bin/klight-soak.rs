@@ -315,6 +315,7 @@ fn main() {
             fade: TimeValue::Ms(200),
             direction: Direction::Forward,
             run_mode: RunMode::PingPong,
+            ..Default::default()
         }),
     });
     show.functions.push(Function {

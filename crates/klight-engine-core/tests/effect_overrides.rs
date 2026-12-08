@@ -84,6 +84,7 @@ fn rig() -> Engine {
         fade: TimeValue::ZERO,
         direction: Direction::Forward,
         run_mode: RunMode::Loop,
+        ..Default::default()
     });
     for f in [
         scene(SCENE.0, vec![explicit(fixture(DIM1), intensity(1.0))], 0),

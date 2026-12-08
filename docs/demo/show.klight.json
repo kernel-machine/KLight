@@ -1679,7 +1679,7 @@
           "x": 20,
           "y": 150,
           "width": 340,
-          "height": 194,
+          "height": 134,
           "label": "Act 1",
           "color": null,
           "page": 0,
@@ -1711,110 +1711,8 @@
               "x": 10,
               "y": 24,
               "width": 320,
-              "height": 90,
+              "height": 100,
               "label": "Act 1",
-              "color": null,
-              "page": 0,
-              "area": null,
-              "glide": {
-                "ms": 0
-              },
-              "focus": null,
-              "show_zoom": true,
-              "channel": null,
-              "release_fade": {
-                "ms": 0
-              },
-              "palette": null,
-              "group": null,
-              "fade": {
-                "ms": 0
-              },
-              "speed": 1
-            },
-            "function": 7,
-            "children": []
-          },
-          {
-            "id": 12,
-            "kind": {
-              "type": "button",
-              "action": "Previous"
-            },
-            "props": {
-              "x": 10,
-              "y": 114,
-              "width": 100,
-              "height": 70,
-              "label": "Back",
-              "color": null,
-              "page": 0,
-              "area": null,
-              "glide": {
-                "ms": 0
-              },
-              "focus": null,
-              "show_zoom": true,
-              "channel": null,
-              "release_fade": {
-                "ms": 0
-              },
-              "palette": null,
-              "group": null,
-              "fade": {
-                "ms": 0
-              },
-              "speed": 1
-            },
-            "function": 7,
-            "children": []
-          },
-          {
-            "id": 13,
-            "kind": {
-              "type": "button",
-              "action": "Next"
-            },
-            "props": {
-              "x": 120,
-              "y": 114,
-              "width": 100,
-              "height": 70,
-              "label": "Next cue",
-              "color": null,
-              "page": 0,
-              "area": null,
-              "glide": {
-                "ms": 0
-              },
-              "focus": null,
-              "show_zoom": true,
-              "channel": null,
-              "release_fade": {
-                "ms": 0
-              },
-              "palette": null,
-              "group": null,
-              "fade": {
-                "ms": 0
-              },
-              "speed": 1
-            },
-            "function": 7,
-            "children": []
-          },
-          {
-            "id": 14,
-            "kind": {
-              "type": "button",
-              "action": "Pause"
-            },
-            "props": {
-              "x": 230,
-              "y": 114,
-              "width": 100,
-              "height": 70,
-              "label": "Pause",
               "color": null,
               "page": 0,
               "area": null,

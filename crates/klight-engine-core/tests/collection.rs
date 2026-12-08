@@ -48,6 +48,7 @@ fn chaser(id: u32, steps: &[u32], fade_ms: u32, run_mode: RunMode) -> Function {
             fade: TimeValue::Ms(fade_ms),
             direction: Direction::Forward,
             run_mode,
+            ..Default::default()
         }),
     )
 }

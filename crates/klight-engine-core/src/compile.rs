@@ -6,9 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use klight_fixtures::{profile::to16, Converter, FixtureProfile, Resolved};
-use klight_model::function::{Direction, RunMode};
+use klight_model::function::{ChaserAdvance, Direction, RunMode};
 use klight_model::patch::ColorCalibration;
 use klight_model::UNIVERSE_SIZE;
+
+use crate::music::beats_to_fixed;
 use klight_model::{
     attributes::{kind_of_attribute, AttributeKind},
     validate, Attribute, AttributeValue, ChannelRef, Chaser, Collection, CueFollow, CueList,
@@ -137,15 +139,19 @@ pub enum StepContent {
     Matrix(Arc<CompiledMatrix>),
     /// Its scenes take the step's crossfade as their timing.
     Collection(Arc<CompiledCollection>),
+    /// A chaser that plays inside the step, on its own steps and times (SPEC
+    /// §7.5). It has no chaser steps of its own.
+    Chaser(Arc<CompiledChaser>),
 }
 
 impl StepContent {
-    /// The scenes the step plays.
+    /// The scenes the step plays. A chaser plays the scenes of its own steps,
+    /// which are not listed here: they change as it goes.
     pub fn scenes(&self) -> &[Arc<CompiledScene>] {
         match self {
             StepContent::Scene(s) => std::slice::from_ref(s),
             StepContent::Collection(c) => &c.scenes,
-            StepContent::Movement(_) | StepContent::Matrix(_) => &[],
+            StepContent::Movement(_) | StepContent::Matrix(_) | StepContent::Chaser(_) => &[],
         }
     }
 }
@@ -167,6 +173,16 @@ pub struct CompiledChaser {
     pub steps: Vec<CompiledStep>,
     pub direction: Direction,
     pub run_mode: RunMode,
+    /// Timed or by hand: a chaser by hand never leaves a step on its own.
+    pub advance: ChaserAdvance,
+    /// Each pass plays the steps in a new random order.
+    pub shuffle: bool,
+    /// Steps of the longest chaser among its steps that are chasers: room for
+    /// the random order of the one playing, reserved when it starts.
+    pub max_inner_steps: usize,
+    /// Length in fixed point beats changes by hand wait for (one beat for a
+    /// chaser that changes on the beat); `None`: at once.
+    pub quantize: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -463,7 +479,18 @@ impl CompiledShow {
         // Containers after what they contain, which they reuse: collections
         // after scenes and effects, chasers after collections.
         let mut functions: Vec<_> = show.functions.iter().collect();
+        // A chaser that has chasers as steps comes last of all.
+        let has_chaser_steps = |f: &klight_model::Function| match &f.kind {
+            FunctionKind::Chaser(ch) => ch.steps.iter().any(|st| {
+                matches!(
+                    show.function(st.scene).map(|g| &g.kind),
+                    Some(FunctionKind::Chaser(_))
+                )
+            }),
+            _ => false,
+        };
         functions.sort_by_key(|f| match f.kind.category() {
+            FunctionCategory::Chaser if has_chaser_steps(f) => 3,
             FunctionCategory::Chaser => 2,
             FunctionCategory::Collection => 1,
             _ => 0,
@@ -794,7 +821,9 @@ fn compile_function(
 ) -> Option<CompiledFunction> {
     Some(match kind {
         FunctionKind::Scene(s) => CompiledFunction::Scene(Arc::new(c.compile_scene(show, s))),
-        FunctionKind::Chaser(ch) => CompiledFunction::Chaser(Arc::new(compile_chaser(c, ch))),
+        FunctionKind::Chaser(ch) => {
+            CompiledFunction::Chaser(Arc::new(compile_chaser(show, c, id, ch)))
+        }
         FunctionKind::CueList(cl) => {
             CompiledFunction::CueList(Arc::new(compile_cue_list(show, c, cl)))
         }
@@ -853,7 +882,12 @@ fn step_scene(scene: &CompiledScene, fade: TimeValue) -> Arc<CompiledScene> {
     })
 }
 
-fn compile_chaser(c: &mut CompiledShow, ch: &Chaser) -> CompiledChaser {
+fn compile_chaser(
+    show: &Show,
+    c: &mut CompiledShow,
+    id: FunctionId,
+    ch: &Chaser,
+) -> CompiledChaser {
     let mut steps = Vec::new();
     for (index, step) in ch.steps.iter().enumerate() {
         let fade = step.fade.unwrap_or(ch.fade);
@@ -868,7 +902,15 @@ fn compile_chaser(c: &mut CompiledShow, ch: &Chaser) -> CompiledChaser {
                 }
                 Some(StepContent::Collection(Arc::new(col)))
             }
-            Some(CompiledFunction::Chaser(_) | CompiledFunction::CueList(_)) | None => None,
+            // One level only: a chaser with chaser steps is not a step.
+            Some(CompiledFunction::Chaser(inner)) => match show.chaser_step_error(id, step.scene) {
+                Some(why) => {
+                    c.warn(format!("chaser step {}: {why}", step.scene.0));
+                    continue;
+                }
+                None => Some(StepContent::Chaser(inner.clone())),
+            },
+            Some(CompiledFunction::CueList(_)) | None => None,
         };
         match content {
             Some(content) => steps.push(CompiledStep {
@@ -884,10 +926,22 @@ fn compile_chaser(c: &mut CompiledShow, ch: &Chaser) -> CompiledChaser {
             )),
         }
     }
+    let max_inner_steps = steps
+        .iter()
+        .filter_map(|s| match &s.content {
+            StepContent::Chaser(inner) => Some(inner.steps.len()),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
     CompiledChaser {
         steps,
+        max_inner_steps,
         direction: ch.direction,
         run_mode: ch.run_mode,
+        advance: ch.advance,
+        shuffle: ch.shuffle,
+        quantize: ch.on_beat.then(|| beats_to_fixed(1.0)),
     }
 }
 

@@ -9,8 +9,8 @@
   import { app, client, notify, pref, run, setPref } from '../lib/app.svelte';
   import { livePreview } from '../lib/livePreview';
   import { editQueue } from '../lib/queue';
-  import { chaserTimes } from '../lib/core';
-  import { FUNCTION_CATEGORIES, chaserStepTypes, colorToHex, formatTime, functionColor } from '../lib/show';
+  import { chaserStepError, chaserTimes } from '../lib/core';
+  import { FUNCTION_CATEGORIES, chaserStepTypes, colorToHex, formatBeats, formatTime, functionColor } from '../lib/show';
   import TimeSelect from './TimeSelect.svelte';
   import StepTime from './StepTime.svelte';
   import FunctionIcon from './FunctionIcon.svelte';
@@ -224,6 +224,10 @@
     return c ? colorToHex(c) : 'var(--muted)';
   };
   const seconds = (ms: number) => `${(ms / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} s`;
+  /** Chasers that cannot be a step of this one (itself, or ones with chaser steps), by the core's rule. */
+  const refusedSteps = $derived(
+    app.s.show!.functions.filter((g) => g.kind.type === 'chaser' && chaserStepError(app.s.show!, f.id, g.id) !== null).map((g) => g.id),
+  );
   const RUN_MODES: Array<[Chaser['run_mode'], string]> = [['Loop', 'Loop'], ['SingleShot', 'Single shot'], ['PingPong', 'Ping-pong']];
 </script>
 
@@ -265,18 +269,32 @@
 
 <!-- The chaser's times and play mode, with what they last at this tempo. -->
 <section class="card settings" aria-label="Chaser settings">
-  <TimeSelect label="Hold" value={chaser.hold} onchange={(hold) => update(() => ({ hold }))} />
+  <TimeSelect label="Hold" disabled={chaser.advance === 'manual'} title={chaser.advance === 'manual' ? 'Steps change by hand: there is no hold' : undefined} value={chaser.hold} onchange={(hold) => update(() => ({ hold }))} />
   {#if times && 'beats' in chaser.hold}<span class="muted small">{seconds(times.hold_ms)} at {Math.round(bpm)} BPM</span>{/if}
   <TimeSelect label="Fade" zero value={chaser.fade} onchange={(fade) => update(() => ({ fade }))} />
   <label class="row">
+    Advance
+    <select value={chaser.advance} aria-label="Advance" onchange={(e) => { const advance = e.currentTarget.value as Chaser['advance']; update(() => ({ advance })); }}>
+      <option value="timed">Timed</option><option value="manual">By hand</option>
+    </select>
+  </label>
+  <label class="row" title="Every pass plays all the steps in a new random order, and loops">
+    <input type="checkbox" checked={chaser.shuffle} aria-label="Shuffle" onchange={(e) => { const shuffle = e.currentTarget.checked; update(() => ({ shuffle })); }} />
+    Shuffle
+  </label>
+  <label class="row" title="Next, Previous and clicks on a step wait for the next beat">
+    <input type="checkbox" checked={chaser.on_beat} aria-label="Change on the beat" onchange={(e) => { const on_beat = e.currentTarget.checked; update(() => ({ on_beat })); }} />
+    Change on the beat
+  </label>
+  <label class="row" title={chaser.shuffle ? 'A shuffled chaser always loops' : undefined}>
     Mode
-    <select value={chaser.run_mode} aria-label="Run mode" onchange={(e) => { const run_mode = e.currentTarget.value as Chaser['run_mode']; update(() => ({ run_mode })); }}>
+    <select value={chaser.run_mode} disabled={chaser.shuffle} aria-label="Run mode" onchange={(e) => { const run_mode = e.currentTarget.value as Chaser['run_mode']; update(() => ({ run_mode })); }}>
       {#each RUN_MODES as [v, label] (v)}<option value={v}>{label}</option>{/each}
     </select>
   </label>
-  <label class="row">
+  <label class="row" title={chaser.shuffle ? 'A shuffled chaser plays in a random order' : undefined}>
     Direction
-    <select value={chaser.direction} aria-label="Direction" onchange={(e) => { const direction = e.currentTarget.value as Chaser['direction']; update(() => ({ direction })); }}>
+    <select value={chaser.direction} disabled={chaser.shuffle} aria-label="Direction" onchange={(e) => { const direction = e.currentTarget.value as Chaser['direction']; update(() => ({ direction })); }}>
       <option value="Forward">Forward</option><option value="Backward">Backward</option>
     </select>
   </label>
@@ -347,7 +365,7 @@
           {#if played && played.kind.type !== 'scene'}<span class="muted type">{typeLabel(played)}</span>{/if}
           {#if now_}<span class="playing">Playing</span>{/if}
         </button>
-        <span class="time">Hold <StepTime label="Hold of step {i + 1}" own={s.hold} fallback={chaser.hold} onchange={(hold) => setStep(chaser.steps, i, { hold })} /></span>
+        <span class="time">Hold <StepTime label="Hold of step {i + 1}" disabled={chaser.advance === 'manual'} own={s.hold} fallback={chaser.hold} onchange={(hold) => setStep(chaser.steps, i, { hold })} /></span>
         <span class="time">Fade <StepTime label="Fade of step {i + 1}" own={s.fade} fallback={chaser.fade} zero onchange={(fade) => setStep(chaser.steps, i, { fade })} /></span>
         <button class="icon" onclick={() => duplicateStep(chaser.steps, i)} aria-label="Duplicate step {i + 1}" title="Duplicate">⧉</button>
         <button class="icon" onclick={() => remove(chaser.steps, i)} aria-label="Remove step {i + 1}" title="Remove">×</button>
@@ -368,6 +386,7 @@
   <FunctionPickerDialog
     title="Add steps to {f.name}"
     only={stepTypes}
+    exclude={refusedSteps}
     empty="There is nothing a step can play yet."
     confirmLabel={(n) => `Add ${n} step${n === 1 ? '' : 's'}`}
     onconfirm={addSteps}
