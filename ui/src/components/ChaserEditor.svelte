@@ -271,7 +271,7 @@
 
 <!-- The chaser's times and play mode, with what they last at this tempo. -->
 <section class="card settings" aria-label="Chaser settings">
-  <TimeSelect label="Hold" disabled={chaser.advance === 'manual'} value={chaser.hold} onchange={(hold) => update(() => ({ hold }))} />
+  <TimeSelect label="Hold" disabled={chaser.advance === 'manual'} title={chaser.advance === 'manual' ? 'Steps change by hand: there is no hold' : undefined} value={chaser.hold} onchange={(hold) => update(() => ({ hold }))} />
   {#if times && 'beats' in chaser.hold}<span class="muted small">{seconds(times.hold_ms)} at {Math.round(bpm)} BPM</span>{/if}
   <TimeSelect label="Fade" zero value={chaser.fade} onchange={(fade) => update(() => ({ fade }))} />
   <label class="row">
@@ -291,13 +291,13 @@
       {#each quantizeChoices as b (b)}<option value={b}>{formatBeats(b)}</option>{/each}
     </select>
   </label>
-  <label class="row">
+  <label class="row" title={chaser.shuffle ? 'A shuffled chaser always loops' : undefined}>
     Mode
     <select value={chaser.run_mode} disabled={chaser.shuffle} aria-label="Run mode" onchange={(e) => { const run_mode = e.currentTarget.value as Chaser['run_mode']; update(() => ({ run_mode })); }}>
       {#each RUN_MODES as [v, label] (v)}<option value={v}>{label}</option>{/each}
     </select>
   </label>
-  <label class="row">
+  <label class="row" title={chaser.shuffle ? 'A shuffled chaser plays in a random order' : undefined}>
     Direction
     <select value={chaser.direction} disabled={chaser.shuffle} aria-label="Direction" onchange={(e) => { const direction = e.currentTarget.value as Chaser['direction']; update(() => ({ direction })); }}>
       <option value="Forward">Forward</option><option value="Backward">Backward</option>

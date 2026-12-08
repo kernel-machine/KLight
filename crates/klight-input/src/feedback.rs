@@ -911,8 +911,8 @@ fn mapping_light(
             let running = f.is_some_and(|f| rt.state.active.iter().any(|a| a.id == f));
             (WidgetState::from(running), Rgb8::new(255, 255, 255))
         }
-        // Next and Previous blink while a change waits for its beat; Stop is
-        // lit while the function runs.
+        // Next blinks while a change waits for its beat, Pause while the
+        // function is paused; Stop is lit while it runs; Previous stays dark.
         InputTarget::StepList { widget, control } => {
             let f = show
                 .virtual_console
@@ -922,9 +922,9 @@ fn mapping_light(
             let state = match control {
                 StepControl::Stop => WidgetState::from(a.is_some()),
                 StepControl::Pause if a.is_some_and(|a| a.paused) => WidgetState::Armed,
-                StepControl::Pause => WidgetState::Inactive,
-                _ if a.is_some_and(|a| a.pending) => WidgetState::Armed,
-                _ => WidgetState::Inactive,
+                StepControl::Pause | StepControl::Previous => WidgetState::Inactive,
+                StepControl::Next if a.is_some_and(|a| a.pending) => WidgetState::Armed,
+                StepControl::Next => WidgetState::Inactive,
             };
             (state, Rgb8::new(255, 255, 255))
         }

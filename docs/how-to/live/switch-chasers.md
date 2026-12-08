@@ -35,10 +35,12 @@ chaser cannot include itself: the picker does not offer them.
 1. In the [virtual console](/how-to/live/virtual-console), add a **Cue
    list** and choose your container as its function.
 2. The widget shows where you are (*Step 2/5 · name of the chaser*) and has
-   three buttons: **◀** previous, **▶** next, **■** stop.
+   four buttons: **◀** previous, **▶** next, **❚❚** pause, **■** stop. A
+   shuffled container counts where it is in the current pass.
 3. Select the widget and use **Learn next**, **Learn previous**, **Learn
-   pause** and **Learn stop** to map them to a pad of your controller, or **Key: next** to bind a
-   key of the keyboard. Next on a stopped container starts it.
+   pause** and **Learn stop** to map them to pads of your controller, or
+   **Key: next** and the others to bind keys of the keyboard. Next on a
+   stopped container starts it.
 
 ## 4. Play
 

@@ -647,8 +647,10 @@ function stops.
 
 **Cue list widget.** A `CueList` widget is bound to a cue list **or a chaser**
 (the picker offers both). It shows the function's name and where it is (`Cue
-3`, or `Step 2/5 · name of the step's function`) and has four buttons:
-**Previous**, **Next**, **Pause** and **Stop**. Previous and Next send
+3`, or `Step 2/5 · name of the step's function`; a shuffled chaser counts
+its place in the current pass) and has four buttons: **Previous**, **Next**,
+**Pause** and **Stop**; Previous, Pause and Stop are disabled while the
+function is stopped. Previous and Next send
 `StepFunction { id, forward }` (see *Next / Previous* above: a cue list
 does Back or Go; a chaser steps through its list, waits for the beat if it
 has `quantize`, and Next on a stopped function starts it); Pause sends

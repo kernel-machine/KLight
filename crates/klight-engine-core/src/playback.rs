@@ -1278,11 +1278,13 @@ impl Playback {
         state.pending = Pending::default();
         let chaser = Arc::clone(&state.chaser);
         let cur = &mut state.cur;
-        if let Some(pos) = p.goto {
+        // A step gone to can have been removed by an edit while it waited.
+        let goto = p.goto.filter(|&pos| pos < chaser.steps.len());
+        if let Some(pos) = goto {
             cur.moved_to(pos);
         }
         let forward = p.delta >= 0;
-        let mut moved = p.goto.is_some();
+        let mut moved = goto.is_some();
         for _ in 0..p.delta.unsigned_abs() {
             if cur.by_hand(&chaser, forward).is_none() {
                 break;

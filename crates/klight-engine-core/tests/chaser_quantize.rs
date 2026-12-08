@@ -234,6 +234,31 @@ fn a_step_that_does_not_exist_is_refused_at_once() {
 }
 
 #[test]
+fn a_go_to_a_step_removed_while_armed_is_dropped() {
+    let mut e = rig(Some(4.0));
+    ok(
+        &mut e,
+        300 * MS,
+        Command::ChaserGoTo {
+            id: CHASE,
+            index: 3,
+        },
+    );
+    // The chaser loses its last two steps before the bar.
+    let mut shorter = chaser(Some(4.0), ChaserAdvance::Manual, false);
+    if let FunctionKind::Chaser(c) = &mut shorter.kind {
+        c.steps.truncate(2);
+    }
+    ok(&mut e, 500 * MS, Command::SetFunction { function: shorter });
+    e.tick(2_000 * MS);
+    assert_eq!(position(&e), 0, "it stays on a step that exists");
+    assert!(!e.snapshot().state.active[0].pending);
+    press(&mut e, NEXT, 2_100 * MS);
+    e.tick(4_000 * MS);
+    assert_eq!(position(&e), 1);
+}
+
+#[test]
 fn a_tempo_change_while_armed_still_lands_on_the_beat_of_the_show() {
     let mut e = rig(Some(4.0));
     press(&mut e, NEXT, 650 * MS);

@@ -1,4 +1,4 @@
-//! Previous, Next and Stop of a cue list widget on a controller (SPEC §7.6,
+//! Previous, Next, Pause and Stop of a cue list widget on a controller (SPEC §7.6,
 //! *Cue list widget*): one command per press, on the widget's function.
 #![allow(
     clippy::unwrap_used,
@@ -156,6 +156,8 @@ fn next_blinks_while_a_change_waits_and_stop_is_lit_while_it_runs() {
     };
     let armed = t.update(&show, &rt, "pad", &p, on, 100);
     assert!(armed.contains(&vec![0x90, NEXT, 127]), "{armed:?}");
+    // Only Next blinks, as on the widget.
+    assert!(!armed.contains(&vec![0x90, PREV, 127]), "{armed:?}");
     // Stopped: Stop goes dark.
     let stopped = RuntimeSnapshot {
         seq: 2,
