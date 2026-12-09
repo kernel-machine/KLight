@@ -4,6 +4,7 @@
 //! every 250 ms for the supervisor; logs go to stderr and to rotating files.
 
 mod args;
+mod crash;
 mod host;
 mod profiles;
 mod sandbox;
@@ -44,6 +45,9 @@ fn main() {
         std::process::exit(if ok { 0 } else { 1 });
     }
     let _log_guard = init_logging(args.log_dir.as_deref());
+    if let Some(dir) = &args.crash_dir {
+        crash::install(dir.clone());
+    }
     if let Err(e) = run(args) {
         tracing::error!("fatal: {e}");
         std::process::exit(1);
@@ -580,6 +584,7 @@ fn run(args: Args) -> Result<(), String> {
         .map_err(|e| format!("cannot start API on {}: {e}", args.bind))?;
     let _ = link.set(server.link());
     tracing::info!("KLight engine running; show {}", args.show.display());
+    crash::test_trigger();
 
     // Supervisor gone (stdin closed) => clean shutdown with final save.
     let stdin_closed = Arc::new(tokio::sync::Notify::new());
@@ -626,6 +631,7 @@ fn run(args: Args) -> Result<(), String> {
         }
     });
     tracing::info!("shutting down");
+    crash::log_suppressed();
 
     runtime.block_on(server.shutdown());
     // The sandbox thread stops; its log stays to be offered at the next start.
