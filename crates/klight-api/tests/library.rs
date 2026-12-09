@@ -212,6 +212,9 @@ async fn start_with(
         show_path: Arc::new(RwLock::new("show.json".into())),
         startup_show_path: "show.json".into(),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),

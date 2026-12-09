@@ -23,6 +23,8 @@ use klight_model::{
 use serde::Serialize;
 use tokio::sync::{mpsc, oneshot};
 
+mod crash;
+
 use crate::library::{LibraryError, LiveLibrary};
 use crate::protocol::*;
 
@@ -54,6 +56,30 @@ pub struct ApiConfig {
     pub startup_show_path: PathBuf,
     /// Visible warning when the active show was recovered from a backup.
     pub show_recovery: Arc<RwLock<Option<ShowRecovery>>>,
+    /// Where crash records are (SPEC §12.2); none: no crash reports.
+    pub crash_dir: Option<PathBuf>,
+    /// Where the engine log files are, for the log tail of a report.
+    pub log_dir: Option<PathBuf>,
+    /// Number of crash records and the newest one's time, kept up to date by
+    /// the engine and by the handlers that delete; read for `SystemStatus`.
+    pub crashes: Arc<CrashTally>,
+}
+
+/// What `SystemStatus` says about the crash records (SPEC §12.2).
+#[derive(Debug, Default)]
+pub struct CrashTally {
+    pub count: AtomicU32,
+    /// Unix ms of the newest record; 0 when there is none.
+    pub latest_ms: AtomicU64,
+}
+
+impl CrashTally {
+    /// Reads the crash folder again (a directory listing: not on the tick).
+    pub fn refresh(&self, dir: &std::path::Path) {
+        let (n, latest) = klight_persist::crash::tally(dir);
+        self.count.store(n, Ordering::Relaxed);
+        self.latest_ms.store(latest.unwrap_or(0), Ordering::Relaxed);
+    }
 }
 
 pub type StatusFn = Arc<dyn Fn() -> SystemStatus + Send + Sync>;
@@ -479,6 +505,15 @@ pub async fn serve(
         .route("/ws", get(ws_handler))
         .route("/api/health", get(health))
         .route("/api/settings", get(settings_get).put(settings_put))
+        .route(
+            "/api/crash-reports",
+            get(crash::list).delete(crash::delete_all),
+        )
+        .route(
+            "/api/crash-reports/{id}",
+            get(crash::get_one).delete(crash::delete_one),
+        )
+        .route("/api/crash-reports/{id}/download", get(crash::download))
         .route("/api/library", get(library))
         .route("/api/library/definition", get(library_definition))
         .route("/api/library/qxf", get(library_qxf))
@@ -1758,6 +1793,9 @@ fn status_with_clients(s: &AppState) -> SystemStatus {
         st.sandbox.orphaned = st.sandbox.owner.is_some_and(|o| s.hub.client(o).is_none());
     }
     st.show_path = Some(current_show_path(s).display().to_string());
+    st.crash_reports = s.config.crashes.count.load(Ordering::Relaxed);
+    st.crash_latest_ms =
+        Some(s.config.crashes.latest_ms.load(Ordering::Relaxed)).filter(|&t| t > 0);
     st.show_recovery = s
         .config
         .show_recovery
@@ -1793,6 +1831,9 @@ mod show_management_tests {
                 transaction_lock: Arc::new(Mutex::new(())),
                 startup_show_path,
                 show_recovery: Arc::new(RwLock::new(None)),
+                crash_dir: None,
+                log_dir: None,
+                crashes: Arc::default(),
             }),
             hooks: ApiHooks {
                 status: Arc::new(SystemStatus::default),

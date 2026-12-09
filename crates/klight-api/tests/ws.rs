@@ -57,6 +57,9 @@ async fn connect_command_ack_and_updates() {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
@@ -215,6 +218,9 @@ async fn the_levels_below_channel_faders_are_sent_to_clients() {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
@@ -285,6 +291,9 @@ async fn takeovers_are_sent_as_soon_as_they_change() {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     let waiting = Arc::new(AtomicBool::new(false));
     let hooks = ApiHooks {
@@ -377,6 +386,9 @@ async fn keys_held_by_a_client_are_released_when_it_disconnects() {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     type Seen = Vec<(String, [bool; 3], bool)>;
     let seen: Arc<Mutex<Seen>> = Arc::default();
@@ -457,6 +469,9 @@ async fn one_code_held_with_two_sets_of_modifiers_is_released_twice() {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     type Seen = Vec<(String, [bool; 3], bool)>;
     let seen: Arc<Mutex<Seen>> = Arc::default();
@@ -546,6 +561,9 @@ async fn probes_are_forwarded_and_ended_when_the_client_goes() {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
     let hooks = ApiHooks {
@@ -791,6 +809,9 @@ async fn the_owner_of_a_sandbox_works_in_it_and_the_others_stay_on_the_live() {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
@@ -1030,6 +1051,9 @@ async fn buttons_held_by_a_client_are_released_when_it_disconnects() {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
@@ -1096,6 +1120,9 @@ fn held_buttons_config() -> ApiConfig {
         show_path: Arc::new(RwLock::new(std::path::PathBuf::from("show.json"))),
         startup_show_path: std::path::PathBuf::from("show.json"),
         show_recovery: Arc::new(RwLock::new(None)),
+        crash_dir: None,
+        log_dir: None,
+        crashes: Arc::default(),
     }
 }
 

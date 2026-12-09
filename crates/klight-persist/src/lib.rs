@@ -8,6 +8,7 @@
 //! * Loading never panics; a damaged file falls back to the newest valid backup.
 
 pub mod autosave;
+pub mod crash;
 pub mod migrate;
 
 use std::fs::{self, OpenOptions};

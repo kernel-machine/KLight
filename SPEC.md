@@ -92,7 +92,9 @@ Order of priorities when they conflict:
   show. Must be able to run without any UI attached.
 - **klight-supervisor**: minimal process. Starts the engine, checks a
   heartbeat, restarts it if it dies or hangs, restoring the last saved state
-  (including the runtime state: active cues, fader values).
+  (including the runtime state: active cues, fader values). Each restart
+  caused by an error exit, a signal or a hang also writes a crash record
+  (§12.2).
 - **Desktop UI**: Tauri app that starts supervisor + engine as child
   processes and connects through the API like any other client.
 - **Remote clients**: the same web UI served by the engine, opened from a
@@ -1563,6 +1565,12 @@ same press and release.
   nothing is written), `DELETE /api/library/user/{id}`. Only the local
   full-permission client may save or delete (the files belong to the machine,
   like show management); every client may read.
+- **Crash reports** (§12.2): `GET /api/crash-reports`,
+  `GET /api/crash-reports/{id}` (the text and the pre-filled issue URL),
+  `GET /api/crash-reports/{id}/download` (plain text attachment),
+  `DELETE /api/crash-reports/{id}` and `DELETE /api/crash-reports`. All of
+  them are for the local full-permission client only; `SystemStatus` carries
+  only the number of reports.
 
 ---
 
@@ -1598,6 +1606,52 @@ same press and release.
   dialog in the desktop app, never typed (in a browser it can only be
   reloaded or cleared); a popup says the folder is being read, and the result (fixtures found, files skipped) stays under the
   setting. **Reload** reads the same folder again (after adding files).
+
+### 12.2 Crash reports
+
+When KLight fails, the user has what is needed to report it in one click, and
+nothing leaves the computer unless the user chooses to send it. There is no
+network, no server and no telemetry.
+
+- **Records, not dumps.** A crash record is one small JSON file
+  (`<crash-dir>/<id>.json`, `--crash-dir`, `<data>/crashes` in the desktop
+  app). The engine writes a `panic` record from a panic hook (caught or not);
+  the supervisor writes an `exit` record (error exit or signal) or a `hang`
+  record (killed because the heartbeat stopped). A clean exit writes nothing.
+  Native crashes appear only as an `exit` record with the signal. When a
+  panic ended the engine (a panic record of the same process at most 10 s
+  before the exit), the supervisor adds the exit to that record instead of
+  writing a second one: one failure is one report.
+- **No I/O on the tick thread.** On the thread `klight-tick` the hook builds
+  the record and hands it to a writer thread through a bounded channel; on any
+  other thread it writes at once. At most 5 panic records are written per
+  engine process; the engine keeps the newest 20 records.
+- **The report is built when it is read:** the record plus the tail of the
+  engine log files (`--log-dir`) around the time of the crash. The user's
+  home directory is shown as `~`. It never holds the show file, any show
+  content or IP addresses; it holds the version, the system, the panic message
+  and place, the backtrace, the context and the log tail.
+- **Context.** The engine's housekeeping keeps what it is doing: the number of
+  fixtures and universes, one line per output (universe, kind, state), whether
+  a sandbox is open and whether Ableton Link is joined. The panic hook reads it
+  without waiting; for the supervisor's records the engine writes it, when it
+  changes, to `<crash-dir>/.context.json` with its pid, and only the record of
+  that pid takes it.
+- **Signature.** Each report has eight hex digits that are the same for the
+  same failure: a hash of the kind, the source file and line (without the
+  column and the build folders) and the first line of the message with its
+  digits taken out; for `exit` the exit text. It is in the report and at the
+  end of the issue title, so a search on GitHub finds an issue already opened.
+  The UI lists one row per signature with the number of repeats; dismissing
+  the row deletes them all.
+- **Access.** The endpoints of §11 are for the local full-permission client
+  only. Dismissing a report deletes its record.
+- **Sending.** The UI can copy the report, download it as a text file, or open
+  a GitHub issue pre-filled with a summary (version, system, error, first
+  frames) and the last 30 log lines, at most 7000 characters of URL. The full
+  report is copied to the clipboard first. The user reads everything on GitHub
+  before submitting. In the desktop app only an issue URL of the project
+  repository can be opened.
 
 ---
 
@@ -1742,6 +1796,15 @@ value its channel is given by the layers below (sent by the core); it is lit
 while taken and has a **Release** button under it. *Fader bank* in the design
 toolbar creates a bank (§7.6); its sizes and choices come from the core.
 
+On the engine's own computer a **Crash report** badge appears in the status
+bar when there are crash records (§12.2); it opens a dialog to read, copy,
+download, report on GitHub or dismiss them. When the UI loads and there is a
+report newer than the last one the user saw (listed in the dialog) or put
+off, a banner at the top offers it (**View report**, **Later**). It is decided
+once per load, from the first status (`crash_latest_ms`): a crash while the
+UI is in use, during a show, only lights the badge, and no dialog ever opens
+by itself. The last time seen is a local preference of that browser.
+
 Purely local preferences (zoom, theme, the grid of the console, which
 controller groups of the Devices screen are open) stay in the
 client, and so do the selection and the clipboard of the console. The current page of
@@ -1777,7 +1840,9 @@ Every feature is complete only with its tests. Levels:
    the OS2L stream, incoming MIDI SysEx. No input must cause a panic.
 5. **Chaos tests** (`klight-sim`): fake drivers that disconnect, slow down
    or return random errors; clients that disconnect in the middle of a
-   command; killing the engine and checking the restore by the supervisor.
+   command; killing the engine and checking the restore by the supervisor,
+   and that the kill leaves a crash report that the API lists, reads and
+   deletes (§12.2).
 6. **Soak tests**: realistic show for 24–48 h with the real clock; check
    stable memory, no lost ticks or frames and the tick timing. Nightly in CI
    (short 30-minute version on PRs).

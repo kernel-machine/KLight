@@ -14,8 +14,8 @@ pub use library::{
 };
 pub use protocol::*;
 pub use server::{
-    serve, ApiConfig, ApiHooks, ApiServer, ClientLink, KeyInFn, LearnFn, MidiInFn, PortsFn,
-    SandboxControl, StatusFn, TakeoversFn, TokenGrant, UserProfileHooks,
+    serve, ApiConfig, ApiHooks, ApiServer, ClientLink, CrashTally, KeyInFn, LearnFn, MidiInFn,
+    PortsFn, SandboxControl, StatusFn, TakeoversFn, TokenGrant, UserProfileHooks,
 };
 pub use settings::{AppSettings, SettingsStore, SettingsView};
 

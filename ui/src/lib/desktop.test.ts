@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { inDesktop, isMonitorWindow, onShowRequested, openMonitorWindow, pickOpenPath, pickSavePath, setMonitorAlwaysOnTop, startupMark, takePendingShow } from './desktop';
+import { inDesktop, isMonitorWindow, openExternal, onShowRequested, openMonitorWindow, pickOpenPath, pickSavePath, setMonitorAlwaysOnTop, startupMark, takePendingShow } from './desktop';
 
 type Internals = { invoke: (c: string, a?: Record<string, unknown>) => Promise<unknown> };
 // The tests run in Node: the page's `window` is stubbed.
@@ -10,6 +10,24 @@ afterEach(() => {
 });
 
 describe('desktop shell bridge', () => {
+  it('opens an issue page through the shell in the desktop app', async () => {
+    const invoke = vi.fn().mockResolvedValue(null);
+    shell({ invoke });
+    expect(await openExternal('https://github.com/x')).toBe(true);
+    expect(invoke).toHaveBeenCalledWith('open_issue_url', { url: 'https://github.com/x' });
+    shell({ invoke: vi.fn().mockRejectedValue('refused') });
+    expect(await openExternal('https://evil.example')).toBe(false);
+  });
+
+  it('opens an issue page in a new tab in a browser', async () => {
+    const open = vi.fn();
+    vi.stubGlobal('window', { open });
+    expect(await openExternal('https://github.com/x')).toBe(true);
+    expect(open).toHaveBeenCalledWith('https://github.com/x', '_blank', 'noopener');
+    vi.stubGlobal('window', {});
+    expect(await openExternal('https://github.com/x')).toBe(false);
+  });
+
   it('does nothing in a plain browser', async () => {
     shell();
     expect(inDesktop()).toBe(false);

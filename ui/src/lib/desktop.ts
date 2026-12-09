@@ -1,8 +1,9 @@
 // The desktop shell (Tauri) is optional: the same UI runs in any browser.
-// The shell exposes seven commands to this page (`src-tauri/build.rs`,
+// The shell exposes eight commands to this page (`src-tauri/build.rs`,
 // `src-tauri/capabilities/default.json`): two about the monitor window, the
 // system "save as", "open" and "choose a folder" dialogs, the show the app
-// was asked to open, and the startup log.
+// was asked to open, the startup log, and opening a crash report's GitHub
+// issue in the browser.
 // Nothing else of Tauri is used, so there is no npm dependency on it.
 
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -93,6 +94,27 @@ export async function pickFolderPath(defaultPath?: string, title?: string): Prom
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Opens a GitHub issue page (a crash report) in the system browser: through
+ * the shell in the desktop app, which accepts only the project's issue URL, or
+ * in a new tab otherwise. False if it could not be opened.
+ */
+export async function openExternal(url: string): Promise<boolean> {
+  const invoke = invoker();
+  if (invoke) {
+    try {
+      await invoke('open_issue_url', { url });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (typeof window === 'undefined' || typeof window.open !== 'function') return false;
+  // A blocked popup gives null (noopener makes some browsers give null always).
+  window.open(url, '_blank', 'noopener');
+  return true;
 }
 
 /** The path that makes the UI show only the monitor, full window (the engine

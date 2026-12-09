@@ -13,11 +13,12 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 mod engine_args;
+mod issue_url;
 mod progress;
 mod show_file;
 mod startup_log;
 mod webkit_env;
-use engine_args::engine_args;
+use engine_args::{engine_args, supervisor_args};
 use startup_log::StartupLog;
 
 /// The window of the monitor (the main one is "main").
@@ -174,6 +175,7 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
     command
         .arg("--engine")
         .arg(sidecar("klight-engine"))
+        .args(supervisor_args(&data))
         .args(engine_args(&resources, &data, &show, &logs))
         .stdin(Stdio::null())
         // The engine's startup progress, for the loading screen (`engine_progress`).
@@ -190,6 +192,17 @@ fn start_supervisor(app: &tauri::AppHandle) -> std::io::Result<Child> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     command.spawn()
+}
+
+/// Opens the pre-filled GitHub issue of a crash report in the system browser.
+/// Refuses any address but the project's new-issue page, so the page cannot use
+/// this to open anything else.
+#[tauri::command]
+fn open_issue_url(url: String) -> Result<(), String> {
+    if !issue_url::allowed(&url) {
+        return Err("only the KLight issue page can be opened".into());
+    }
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Opens the monitor in a window of its own, or brings the open one forward.
@@ -329,7 +342,8 @@ fn main() {
             pick_open_path,
             pick_folder_path,
             take_pending_show,
-            startup_mark
+            startup_mark,
+            open_issue_url
         ])
         // Managed before anything can ask for a show (macOS may deliver
         // `RunEvent::Opened` early): a request is never lost for lack of a slot.

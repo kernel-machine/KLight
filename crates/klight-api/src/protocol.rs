@@ -479,6 +479,39 @@ pub struct SystemStatus {
     pub link: Option<LinkInfo>,
     #[serde(default)]
     pub sandbox: SandboxStatus,
+    /// Crash records waiting to be read (SPEC §12.2).
+    #[serde(default)]
+    pub crash_reports: u32,
+    /// Time of the newest crash record (Unix ms): the UI offers a report
+    /// newer than the last one the user saw (SPEC §13).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub crash_latest_ms: Option<u64>,
+}
+
+/// One crash record in the list (SPEC §12.2); the backtrace is not in it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct CrashReportInfo {
+    pub id: String,
+    #[cfg_attr(feature = "ts", ts(type = "'panic' | 'exit' | 'hang'"))]
+    pub kind: klight_persist::crash::CrashKind,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub at_ms: u64,
+    pub message: Option<String>,
+    pub location: Option<String>,
+    pub exit: Option<String>,
+    /// The same for the same failure: repeats are grouped by it.
+    pub signature: String,
+}
+
+/// The text of one crash report and the pre-filled GitHub issue for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct CrashReportText {
+    pub id: String,
+    pub text: String,
+    pub issue_url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

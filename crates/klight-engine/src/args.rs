@@ -29,6 +29,8 @@ pub const USAGE: &str = "usage: klight-engine [options]
                         (with --qlcplus-profiles: also how the QLC+ ones convert), then exit
   --token <tok>[:perm]  remote client token; perm = full|playback|readonly (repeatable)
   --log-dir <dir>       write rotating log files to this directory
+  --crash-dir <dir>     leave a crash record here when the engine panics (and
+                        read the reports from here; default: none)
   --exit-on-stdin-close shut down cleanly when stdin closes (used by the supervisor)";
 
 #[derive(Debug, Clone)]
@@ -49,6 +51,7 @@ pub struct Args {
     pub check_profiles: Option<PathBuf>,
     pub tokens: Vec<TokenGrant>,
     pub log_dir: Option<PathBuf>,
+    pub crash_dir: Option<PathBuf>,
     pub exit_on_stdin_close: bool,
 }
 
@@ -71,6 +74,7 @@ impl Args {
             check_profiles: None,
             tokens: Vec::new(),
             log_dir: None,
+            crash_dir: None,
             exit_on_stdin_close: false,
         };
         while let Some(flag) = it.next() {
@@ -106,6 +110,7 @@ impl Args {
                     a.check_profiles = Some(PathBuf::from(value("--check-profiles")?))
                 }
                 "--log-dir" => a.log_dir = Some(PathBuf::from(value("--log-dir")?)),
+                "--crash-dir" => a.crash_dir = Some(PathBuf::from(value("--crash-dir")?)),
                 "--token" => {
                     let v = value("--token")?;
                     let (token, perm) = v.split_once(':').unwrap_or((v.as_str(), "full"));
@@ -157,6 +162,9 @@ mod tests {
         let c = Args::parse(["--check-profiles", "p.toml"].into_iter().map(String::from)).unwrap();
         assert_eq!(c.check_profiles, Some(PathBuf::from("p.toml")));
         assert!(Args::parse(["--check-profiles"].into_iter().map(String::from)).is_err());
+        let d = Args::parse(["--crash-dir", "c"].into_iter().map(String::from)).unwrap();
+        assert_eq!(d.crash_dir, Some(PathBuf::from("c")));
+        assert!(Args::parse(["--crash-dir"].into_iter().map(String::from)).is_err());
         assert!(Args::parse(["--bogus"].into_iter().map(String::from)).is_err());
     }
 }
