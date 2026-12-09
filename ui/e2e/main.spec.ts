@@ -895,7 +895,7 @@ test('the function of a virtual console button is picked in a dialog', async ({ 
   await page.getByRole('treeitem', { name: /^Movement \d+/ }).click();
   await expect(cycle.locator('option:checked')).toHaveText('16 beats');
   await page.getByRole('treeitem', { name: /^Matrix \d+/ }).click();
-  await expect(cycle.locator('option:checked')).toHaveText('1/8 beat');
+  await expect(matrixStep.locator('option:checked')).toHaveText('1/8 beat');
   await page.getByRole('button', { name: 'Virtual Console' }).click();
   await page.locator('.w.button').last().click();
   await page.getByRole('button', { name: 'Remove function' }).click();
