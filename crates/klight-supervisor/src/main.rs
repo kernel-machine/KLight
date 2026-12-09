@@ -5,11 +5,11 @@
 //! process of the system.
 //!
 //! Usage: `klight-supervisor [--engine <path>] [--timeout-ms <n>]
-//! [--startup-grace-ms <n>] -- <engine args>`
+//! [--startup-grace-ms <n>] [--crash-dir <dir>] -- <engine args>`
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ struct Config {
     heartbeat_timeout: Duration,
     startup_grace: Duration,
     engine_args: Vec<String>,
+    /// Where crash records go (SPEC §12.2); also handed to the engine.
+    crash_dir: Option<PathBuf>,
 }
 
 fn default_engine() -> PathBuf {
@@ -41,6 +43,7 @@ fn parse_args() -> Result<Config, String> {
         // disk (with the antivirus looking at each file): be patient.
         startup_grace: Duration::from_secs(60),
         engine_args: Vec::new(),
+        crash_dir: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -61,6 +64,9 @@ fn parse_args() -> Result<Config, String> {
                     .parse()
                     .map_err(|e| format!("{e}"))?;
                 c.startup_grace = Duration::from_millis(v.max(500));
+            }
+            "--crash-dir" => {
+                c.crash_dir = Some(PathBuf::from(it.next().ok_or("--crash-dir needs a value")?))
             }
             "--" => {
                 c.engine_args = it.collect();
@@ -214,6 +220,11 @@ fn spawn(cfg: &Config, restore: bool, after_crash: bool, beats: &Beats) -> std::
         cmd.arg("--show-pointer-source")
             .arg(path.to_string_lossy().as_ref());
     }
+    if let Some(dir) = &cfg.crash_dir {
+        if !cfg.engine_args.iter().any(|a| a == "--crash-dir") {
+            cmd.arg("--crash-dir").arg(dir);
+        }
+    }
     if restore && !cfg.engine_args.iter().any(|a| a == "--restore") {
         cmd.arg("--restore");
     }
@@ -233,6 +244,80 @@ fn spawn(cfg: &Config, restore: bool, after_crash: bool, beats: &Beats) -> std::
     Ok(child)
 }
 
+/// Why an engine process ended without being asked to.
+enum Reason {
+    Exited(ExitStatus),
+    QueryFailed(String),
+    Hung(Duration),
+}
+
+impl std::fmt::Display for Reason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Reason::Exited(status) => write!(f, "engine exited with {status}"),
+            Reason::QueryFailed(e) => write!(f, "cannot query engine: {e}"),
+            Reason::Hung(silent) => {
+                write!(
+                    f,
+                    "no heartbeat for {} ms: engine killed",
+                    silent.as_millis()
+                )
+            }
+        }
+    }
+}
+
+/// `signal 9 (SIGKILL)` for a process ended by a signal (Unix), otherwise the
+/// status as the system words it.
+fn exit_text(status: &ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = status.signal() {
+            return match signal_name(sig) {
+                Some(name) => format!("signal {sig} ({name})"),
+                None => format!("signal {sig}"),
+            };
+        }
+    }
+    status.to_string()
+}
+
+#[cfg(unix)]
+fn signal_name(sig: i32) -> Option<&'static str> {
+    // The numbers common to Linux and macOS, plus the ones that differ.
+    match sig {
+        4 => Some("SIGILL"),
+        6 => Some("SIGABRT"),
+        9 => Some("SIGKILL"),
+        11 => Some("SIGSEGV"),
+        7 if cfg!(target_os = "linux") => Some("SIGBUS"),
+        10 if cfg!(target_os = "macos") => Some("SIGBUS"),
+        _ => None,
+    }
+}
+
+/// Leaves a crash record for an engine that died or was killed (SPEC §12.2).
+/// A failure is logged; the restart goes on anyway.
+fn record_crash(dir: &Path, reason: &Reason, pid: u32, run: Duration, n: u32) {
+    use klight_persist::crash::{now_ms, write_record, CrashKind, CrashRecord};
+    let kind = match reason {
+        Reason::Hung(_) => CrashKind::Hang,
+        _ => CrashKind::Exit,
+    };
+    let mut r = CrashRecord::new(kind, now_ms(), pid, n, env!("CARGO_PKG_VERSION"));
+    let ms = |d: Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+    r.run_ms = Some(ms(run));
+    match reason {
+        Reason::Exited(status) => r.exit = Some(exit_text(status)),
+        Reason::QueryFailed(e) => r.exit = Some(format!("cannot query engine: {e}")),
+        Reason::Hung(silent) => r.silent_ms = Some(ms(*silent)),
+    }
+    if let Err(e) = write_record(dir, &r) {
+        log(&format!("cannot write the crash record: {e}"));
+    }
+}
+
 fn main() {
     let cfg = match parse_args() {
         Ok(c) => c,
@@ -245,6 +330,9 @@ fn main() {
     let mut backoff = Duration::from_millis(200);
     // An engine has run and died: the next one continues where it was.
     let mut after_crash = false;
+    // Supervisor records use ids from 100 up; the engine's panic records use
+    // 0 to 4 with the same pid, so the two never collide.
+    let mut crashes = 100u32;
 
     loop {
         let started = Instant::now();
@@ -269,18 +357,22 @@ fn main() {
                         log("engine exited normally");
                         return;
                     }
-                    break format!("engine exited with {status}");
+                    break Reason::Exited(status);
                 }
                 Ok(None) => {}
-                Err(e) => break format!("cannot query engine: {e}"),
+                Err(e) => break Reason::QueryFailed(e.to_string()),
             }
             if let Some(silent) = overdue(&cfg, started.elapsed(), beats.since_last()) {
                 let _ = child.kill();
                 let _ = child.wait();
-                break format!("no heartbeat for {} ms: engine killed", silent.as_millis());
+                break Reason::Hung(silent);
             }
         };
         log(&format!("{reason}; restarting with state restore"));
+        if let Some(dir) = &cfg.crash_dir {
+            record_crash(dir, &reason, child.id(), started.elapsed(), crashes);
+            crashes = crashes.wrapping_add(1);
+        }
         // Quick crash loops back off; a long healthy run resets the backoff.
         if started.elapsed() > Duration::from_secs(30) {
             backoff = Duration::from_millis(200);
@@ -305,6 +397,7 @@ mod tests {
             heartbeat_timeout: Duration::from_secs(3),
             startup_grace: Duration::from_secs(60),
             engine_args: Vec::new(),
+            crash_dir: None,
         }
     }
 
@@ -339,6 +432,27 @@ mod tests {
             beats.since_last().is_some(),
             "the beat after the panic was lost"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_signal_is_named() {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(exit_text(&ExitStatus::from_raw(9)), "signal 9 (SIGKILL)");
+        assert_eq!(exit_text(&ExitStatus::from_raw(11)), "signal 11 (SIGSEGV)");
+        assert_eq!(exit_text(&ExitStatus::from_raw(6)), "signal 6 (SIGABRT)");
+        assert_eq!(exit_text(&ExitStatus::from_raw(15)), "signal 15");
+        // Exit code 101 is the raw status 101 << 8.
+        assert_eq!(
+            exit_text(&ExitStatus::from_raw(101 << 8)),
+            "exit status: 101"
+        );
+    }
+
+    #[test]
+    fn the_restart_message_for_a_hang_is_unchanged() {
+        let r = Reason::Hung(Duration::from_millis(3500));
+        assert_eq!(r.to_string(), "no heartbeat for 3500 ms: engine killed");
     }
 
     #[test]
