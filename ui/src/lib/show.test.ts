@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { beatFlash } from './beat';
-import { channelMap, colorSequence, describeInputTarget, frameFromFunctions, foldersIn, frameKind, functionsIn, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
+import { channelMap, colorSequence, describeInputTarget, frameFromFunctions, foldersIn, frameKind, functionsIn, functionsUnder, functionColor, groupFixtureIds, groupRows, groupWithFixtures, groupsWithoutFixtures, conflictsWith, mappingConflicts, maxSequenceColors, nextFreeAddress, parseTime, parseSeconds, formatSeconds, formatBeats, formatTime, beatChoices, movementBeatChoices, timeChoiceIndex, hexToColor, colorToHex } from './show';
 import { sceneValueColor } from './core';
 import type { InputMapping, InputTarget, Show, VirtualConsole, Widget } from './protocol';
 
@@ -358,6 +358,9 @@ describe('times', () => {
   });
   it('offers beat lengths from 1/32 to 32, doubling', () => {
     expect(beatChoices()).toEqual([1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16, 32]);
+  });
+  it('offers movement cycles from 1/2 to 512 beats, doubling', () => {
+    expect(movementBeatChoices()).toEqual([1 / 2, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512]);
   });
   it('finds a time among the choices, or not', () => {
     const steps = beatChoices();
