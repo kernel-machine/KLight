@@ -106,6 +106,7 @@ export default defineConfig({
               { text: 'Save and open shows', link: '/how-to/show/saving' },
               { text: 'Recover from a backup', link: '/how-to/show/backups' },
               { text: 'Undo and redo', link: '/how-to/show/undo' },
+              { text: 'Report a crash', link: '/how-to/show/report-a-crash' },
             ],
           },
         ],
