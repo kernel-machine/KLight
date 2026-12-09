@@ -181,6 +181,25 @@ pub fn list_records(dir: &Path) -> Vec<CrashRecord> {
     out
 }
 
+/// Deletes every record file, damaged ones included. Returns how many.
+pub fn remove_all_records(dir: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut n = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || !name.ends_with(".json") {
+            continue;
+        }
+        match fs::remove_file(entry.path()) {
+            Ok(()) => n += 1,
+            Err(e) => tracing::warn!("could not delete crash record {name}: {e}"),
+        }
+    }
+    n
+}
+
 /// Number of record files, without reading them (cheap: a directory listing).
 pub fn count_records(dir: &Path) -> u32 {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -436,6 +455,18 @@ mod tests {
         write_record(d.path(), &sample(1, 0)).unwrap();
         fs::write(d.path().join("2-1-0.json"), b"{not json").unwrap();
         assert_eq!(list_records(d.path()).len(), 1);
+    }
+
+    #[test]
+    fn remove_all_clears_damaged_files_too() {
+        let d = tempfile::tempdir().unwrap();
+        write_record(d.path(), &sample(1, 0)).unwrap();
+        fs::write(d.path().join("2-1-0.json"), b"{not json").unwrap();
+        fs::write(d.path().join("notes.txt"), b"keep").unwrap();
+        assert_eq!(count_records(d.path()), 2);
+        assert_eq!(remove_all_records(d.path()), 2);
+        assert_eq!(count_records(d.path()), 0);
+        assert!(d.path().join("notes.txt").exists());
     }
 
     #[test]

@@ -23,4 +23,8 @@ show_recovery: ShowRecovery | null,
 /**
  * Ableton Link; `None` when the engine was built without it.
  */
-link: LinkInfo | null, sandbox: SandboxStatus, };
+link: LinkInfo | null, sandbox: SandboxStatus, 
+/**
+ * Crash records waiting to be read (SPEC §12.2).
+ */
+crash_reports: number, };

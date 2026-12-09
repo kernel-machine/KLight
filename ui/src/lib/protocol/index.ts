@@ -49,6 +49,8 @@ export type { CommandResult } from "./CommandResult";
 export type { CommandSource } from "./CommandSource";
 export type { ControlKey } from "./ControlKey";
 export type { CoveredValue } from "./CoveredValue";
+export type { CrashReportInfo } from "./CrashReportInfo";
+export type { CrashReportText } from "./CrashReportText";
 export type { Cue } from "./Cue";
 export type { CueFollow } from "./CueFollow";
 export type { CueList } from "./CueList";

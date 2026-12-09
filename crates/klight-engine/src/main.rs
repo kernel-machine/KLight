@@ -325,14 +325,28 @@ fn run(args: Args) -> Result<(), String> {
 
     // Housekeeping: resync outputs when the show changes; heartbeat.
     let stop = Arc::new(AtomicBool::new(false));
+    let crash_count = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let housekeeping = {
         let (stop, shared, devices) = (stop.clone(), shared.clone(), devices.clone());
+        let (crash_dir, crash_count) = (args.crash_dir.clone(), crash_count.clone());
         std::thread::Builder::new()
             .name("klight-housekeeping".into())
             .spawn(move || {
                 let mut seen = shared.show_seq.load(Ordering::Relaxed);
                 let mut last_ticks = 0u64;
+                let mut round = 0u32;
                 while !stop.load(Ordering::Relaxed) {
+                    // Every ~2 s: how many crash records wait (a directory
+                    // listing, never on the tick thread).
+                    if round.is_multiple_of(8) {
+                        if let Some(dir) = &crash_dir {
+                            crash_count.store(
+                                klight_persist::crash::count_records(dir),
+                                Ordering::Relaxed,
+                            );
+                        }
+                    }
+                    round = round.wrapping_add(1);
                     let seq = shared.show_seq.load(Ordering::Relaxed);
                     if seq != seen {
                         seen = seq;
@@ -434,6 +448,7 @@ fn run(args: Args) -> Result<(), String> {
                     peers: l.peers,
                 }),
                 sandbox: Default::default(),
+                crash_reports: 0,
             }
         })
     };
@@ -572,6 +587,9 @@ fn run(args: Args) -> Result<(), String> {
         show_path,
         startup_show_path,
         show_recovery,
+        crash_dir: args.crash_dir.clone(),
+        log_dir: args.log_dir.clone(),
+        crash_count: crash_count.clone(),
     };
     let server = runtime
         .block_on(klight_api::serve(
