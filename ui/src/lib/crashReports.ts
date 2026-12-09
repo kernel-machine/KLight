@@ -46,6 +46,24 @@ export function kindLabel(kind: CrashReportInfo['kind']): string {
   return kind === 'panic' ? 'Panic' : kind === 'hang' ? 'Engine hung' : 'Engine stopped';
 }
 
+/** Reports of the same failure (same signature), newest first. */
+export interface ReportGroup {
+  signature: string;
+  latest: CrashReportInfo;
+  ids: string[];
+}
+
+/** Groups repeats of one failure under its newest report, keeping the order of the list. */
+export function groupReports(reports: CrashReportInfo[]): ReportGroup[] {
+  const groups = new Map<string, ReportGroup>();
+  for (const r of reports) {
+    const g = groups.get(r.signature);
+    if (g) g.ids.push(r.id);
+    else groups.set(r.signature, { signature: r.signature, latest: r, ids: [r.id] });
+  }
+  return [...groups.values()];
+}
+
 /** The one line shown for a report in the list. */
 export function summaryLine(r: Pick<CrashReportInfo, 'message' | 'exit' | 'location'>): string {
   const line = (r.message ?? r.exit ?? '').split('\n')[0]?.trim() ?? '';

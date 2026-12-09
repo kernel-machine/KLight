@@ -3,4 +3,8 @@
 /**
  * One crash record in the list (SPEC §12.2); the backtrace is not in it.
  */
-export type CrashReportInfo = { id: string, kind: 'panic' | 'exit' | 'hang', at_ms: number, message: string | null, location: string | null, exit: string | null, };
+export type CrashReportInfo = { id: string, kind: 'panic' | 'exit' | 'hang', at_ms: number, message: string | null, location: string | null, exit: string | null, 
+/**
+ * The same for the same failure: repeats are grouped by it.
+ */
+signature: string, };

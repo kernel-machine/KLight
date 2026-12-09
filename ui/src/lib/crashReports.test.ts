@@ -6,6 +6,7 @@ import {
   dismissAllReports,
   dismissReport,
   downloadUrl,
+  groupReports,
   kindLabel,
   listReports,
   loadReport,
@@ -90,5 +91,22 @@ describe('Report on GitHub', () => {
   it('says when the browser could not be opened', async () => {
     const note = await reportOnGitHub(report, { copy: async () => {}, open: async () => false });
     expect(note).toBe(OPEN_FAILED);
+  });
+});
+
+describe('grouping', () => {
+  const info = (id: string, signature: string) =>
+    ({ id, signature, kind: 'panic', at_ms: 0, message: null, location: null, exit: null }) as const;
+
+  it('puts repeats of a failure under its newest report, in list order', () => {
+    const groups = groupReports([info('c', 'aa'), info('b', 'bb'), info('a', 'aa')]);
+    expect(groups.map((g) => [g.latest.id, g.ids])).toEqual([
+      ['c', ['c', 'a']],
+      ['b', ['b']],
+    ]);
+  });
+
+  it('gives nothing for no reports', () => {
+    expect(groupReports([])).toEqual([]);
   });
 });

@@ -309,12 +309,26 @@ fn signal_name(sig: i32) -> Option<&'static str> {
 /// Leaves a crash record for an engine that died or was killed (SPEC §12.2).
 /// A failure is logged; the restart goes on anyway.
 fn record_crash(dir: &Path, reason: &Reason, pid: u32, run: Duration, n: u32) {
-    use klight_persist::crash::{now_ms, write_record, CrashKind, CrashRecord};
-    let kind = match reason {
-        Reason::Hung(_) => CrashKind::Hang,
-        _ => CrashKind::Exit,
+    use klight_persist::crash::{
+        now_ms, panic_before_exit, read_context, write_record, CrashKind, CrashRecord,
     };
-    let mut r = CrashRecord::new(kind, now_ms(), pid, n, env!("CARGO_PKG_VERSION"));
+    let at = now_ms();
+    // An engine ended by a panic already left its record: the exit is added
+    // to it, so one failure is one report.
+    let joined = match reason {
+        Reason::Hung(_) => None,
+        _ => panic_before_exit(dir, pid, at),
+    };
+    let mut r = joined.unwrap_or_else(|| {
+        let kind = match reason {
+            Reason::Hung(_) => CrashKind::Hang,
+            _ => CrashKind::Exit,
+        };
+        CrashRecord::new(kind, at, pid, n, env!("CARGO_PKG_VERSION"))
+    });
+    if r.context.is_none() {
+        r.context = read_context(dir, pid);
+    }
     let ms = |d: Duration| u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
     r.run_ms = Some(ms(run));
     match reason {

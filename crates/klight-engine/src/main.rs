@@ -58,6 +58,40 @@ fn main() {
 /// Unlike `println!` it never panics: with nobody reading stdout any more the
 /// show goes on. The first failure is logged, the next ones are not (a
 /// heartbeat fails four times a second).
+/// What the engine is doing, for the crash records (SPEC §12.2): counts and
+/// kinds only, nothing of the show's content.
+fn crash_context(
+    shared: &klight_engine_core::EngineShared,
+    devices: &Mutex<DeviceManager>,
+    inputs: &klight_input::InputManager,
+    sandbox: &sandbox::SandboxHost,
+) -> klight_persist::crash::CrashContext {
+    use klight_api::SandboxControl;
+    let show = shared.show.load();
+    let ids = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let mut outputs: Vec<_> = devices
+        .lock()
+        .map(|d| d.statuses())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|o| {
+            let state = format!("{:?}", o.driver.state).to_lowercase();
+            (
+                o.universe.0,
+                format!("{} {:?} {state}", o.universe.0, o.kind),
+            )
+        })
+        .collect();
+    outputs.sort();
+    klight_persist::crash::CrashContext {
+        fixtures: ids(show.fixtures.len()),
+        universes: ids(show.universes.len()),
+        outputs: outputs.into_iter().map(|(_, o)| o).collect(),
+        sandbox: sandbox.status().open,
+        link: inputs.link_status().map(|l| l.enabled),
+    }
+}
+
 fn tell_supervisor(line: &str) {
     static FAILED: AtomicBool = AtomicBool::new(false);
     use std::io::Write;
@@ -329,6 +363,7 @@ fn run(args: Args) -> Result<(), String> {
     let housekeeping = {
         let (stop, shared, devices) = (stop.clone(), shared.clone(), devices.clone());
         let (crash_dir, crash_count) = (args.crash_dir.clone(), crash_count.clone());
+        let (inputs, sandbox) = (inputs.clone(), sandbox.clone());
         std::thread::Builder::new()
             .name("klight-housekeeping".into())
             .spawn(move || {
@@ -344,6 +379,7 @@ fn run(args: Args) -> Result<(), String> {
                                 klight_persist::crash::count_records(dir),
                                 Ordering::Relaxed,
                             );
+                            crash::set_context(crash_context(&shared, &devices, &inputs, &sandbox));
                         }
                     }
                     round = round.wrapping_add(1);

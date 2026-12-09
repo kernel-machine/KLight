@@ -123,6 +123,9 @@ async fn list_read_download_and_delete() {
     assert_eq!(v[1]["id"], old.as_str());
     assert_eq!(v[0]["kind"], "exit");
     assert!(v[0].get("backtrace").is_none());
+    // The same failure twice: one signature, for the UI to group them.
+    assert_eq!(v[0]["signature"].as_str().unwrap().len(), 8);
+    assert_eq!(v[0]["signature"], v[1]["signature"]);
 
     let one = call(s.addr, "GET", format!("/api/crash-reports/{new}")).await;
     assert_eq!(one.status, 200);

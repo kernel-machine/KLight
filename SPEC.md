@@ -1618,7 +1618,10 @@ network, no server and no telemetry.
   app). The engine writes a `panic` record from a panic hook (caught or not);
   the supervisor writes an `exit` record (error exit or signal) or a `hang`
   record (killed because the heartbeat stopped). A clean exit writes nothing.
-  Native crashes appear only as an `exit` record with the signal.
+  Native crashes appear only as an `exit` record with the signal. When a
+  panic ended the engine (a panic record of the same process at most 10 s
+  before the exit), the supervisor adds the exit to that record instead of
+  writing a second one: one failure is one report.
 - **No I/O on the tick thread.** On the thread `klight-tick` the hook builds
   the record and hands it to a writer thread through a bounded channel; on any
   other thread it writes at once. At most 5 panic records are written per
@@ -1627,7 +1630,20 @@ network, no server and no telemetry.
   engine log files (`--log-dir`) around the time of the crash. The user's
   home directory is shown as `~`. It never holds the show file, any show
   content or IP addresses; it holds the version, the system, the panic message
-  and place, the backtrace and the log tail.
+  and place, the backtrace, the context and the log tail.
+- **Context.** The engine's housekeeping keeps what it is doing: the number of
+  fixtures and universes, one line per output (universe, kind, state), whether
+  a sandbox is open and whether Ableton Link is joined. The panic hook reads it
+  without waiting; for the supervisor's records the engine writes it, when it
+  changes, to `<crash-dir>/.context.json` with its pid, and only the record of
+  that pid takes it.
+- **Signature.** Each report has eight hex digits that are the same for the
+  same failure: a hash of the kind, the source file and line (without the
+  column and the build folders) and the first line of the message with its
+  digits taken out; for `exit` the exit text. It is in the report and at the
+  end of the issue title, so a search on GitHub finds an issue already opened.
+  The UI lists one row per signature with the number of repeats; dismissing
+  the row deletes them all.
 - **Access.** The endpoints of §11 are for the local full-permission client
   only. Dismissing a report deletes its record.
 - **Sending.** The UI can copy the report, download it as a text file, or open

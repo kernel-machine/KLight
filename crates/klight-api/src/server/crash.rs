@@ -147,6 +147,7 @@ pub(super) async fn list(
             records
                 .into_iter()
                 .map(|r| CrashReportInfo {
+                    signature: crash::signature(&r),
                     id: r.id,
                     kind: r.kind,
                     at_ms: r.at_ms,

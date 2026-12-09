@@ -7,10 +7,10 @@
 use std::panic::{self, PanicHookInfo};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use crossbeam_channel::{bounded, Sender};
-use klight_persist::crash::{self, CrashKind, CrashRecord};
+use klight_persist::crash::{self, CrashContext, CrashKind, CrashRecord};
 
 /// Panic records written per engine process; later panics are only counted.
 const MAX_RECORDS_PER_RUN: u32 = 5;
@@ -20,6 +20,26 @@ const TICK_THREAD: &str = "klight-tick";
 static PANICS: AtomicU32 = AtomicU32::new(0);
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 static WRITER: OnceLock<Sender<CrashRecord>> = OnceLock::new();
+/// What the engine is doing, for the records (updated by housekeeping).
+static CONTEXT: Mutex<Option<CrashContext>> = Mutex::new(None);
+
+/// Keeps the context for the panic records and, when it changed, writes it to
+/// the crash folder for the supervisor's ones. Housekeeping only: it does I/O.
+pub fn set_context(context: CrashContext) {
+    let Some(dir) = DIR.get() else { return };
+    {
+        let mut slot = CONTEXT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if slot.as_ref() == Some(&context) {
+            return;
+        }
+        *slot = Some(context.clone());
+    }
+    if let Err(e) = crash::write_context(dir, std::process::id(), &context) {
+        tracing::warn!("cannot write the crash context: {e}");
+    }
+}
 
 /// Installs the hook, starts the writer thread and prunes old records.
 pub fn install(dir: PathBuf) {
@@ -96,6 +116,8 @@ fn on_panic(info: &PanicHookInfo<'_>) {
         .location()
         .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
     r.backtrace = Some(std::backtrace::Backtrace::force_capture().to_string());
+    // Never waits: housekeeping may hold it, or have panicked holding it.
+    r.context = CONTEXT.try_lock().ok().and_then(|c| c.clone());
     if thread.name() == Some(TICK_THREAD) {
         match WRITER.get() {
             Some(tx) => {

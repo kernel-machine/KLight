@@ -73,6 +73,112 @@ pub struct CrashRecord {
     pub silent_ms: Option<u64>,
     /// How long the engine had run.
     pub run_ms: Option<u64>,
+    /// What the engine was doing (counts and kinds only, never names or
+    /// addresses); missing when it was not known yet.
+    #[serde(default)]
+    pub context: Option<CrashContext>,
+}
+
+/// The state of the engine that helps to read a crash (SPEC §12.2). It holds
+/// no show content: only counts, the kinds of output and on/off flags.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CrashContext {
+    pub fixtures: u32,
+    pub universes: u32,
+    /// One entry per universe output: `1 ArtNet ok`.
+    pub outputs: Vec<String>,
+    /// A sandbox was open (SPEC §8.5).
+    pub sandbox: bool,
+    /// Ableton Link joined; `None` when the engine is built without it.
+    pub link: Option<bool>,
+}
+
+/// File in the crash directory holding the context of the running engine,
+/// for the supervisor's records. Starts with a dot: never listed as a record.
+const CONTEXT_FILE: &str = ".context.json";
+
+#[derive(Serialize, Deserialize)]
+struct ContextFile {
+    pid: u32,
+    context: CrashContext,
+}
+
+/// Writes the context of the engine `pid` (housekeeping, never the tick).
+pub fn write_context(dir: &Path, pid: u32, context: &CrashContext) -> Result<(), PersistError> {
+    let file = ContextFile {
+        pid,
+        context: context.clone(),
+    };
+    let bytes = serde_json::to_vec(&file).map_err(|e| PersistError::Json(e.to_string()))?;
+    write_atomic(&dir.join(CONTEXT_FILE), &bytes)
+}
+
+/// The last context written by the engine `pid`, if that engine wrote one.
+pub fn read_context(dir: &Path, pid: u32) -> Option<CrashContext> {
+    let bytes = fs::read(dir.join(CONTEXT_FILE)).ok()?;
+    let file: ContextFile = serde_json::from_slice(&bytes).ok()?;
+    (file.pid == pid).then_some(file.context)
+}
+
+/// A panic within this long before the engine ended is what ended it.
+const PANIC_EXIT_WINDOW_MS: u64 = 10_000;
+
+/// The panic record of the engine `pid` written at most a few seconds before
+/// `exit_ms`: an engine ended by a panic gives one report, not two.
+pub fn panic_before_exit(dir: &Path, pid: u32, exit_ms: u64) -> Option<CrashRecord> {
+    list_records(dir).into_iter().find(|r| {
+        r.kind == CrashKind::Panic
+            && r.pid == pid
+            && r.exit.is_none()
+            && r.at_ms <= exit_ms
+            && exit_ms - r.at_ms <= PANIC_EXIT_WINDOW_MS
+    })
+}
+
+/// FNV-1a, 64 bit: stable across versions and platforms, unlike `std`'s hasher.
+fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// The source place without the column and the build machine's folders.
+fn place(location: &str) -> String {
+    let path = location.replace('\\', "/");
+    let mut parts = path.rsplitn(3, ':');
+    let _col = parts.next();
+    let (line, file) = match (parts.next(), parts.next()) {
+        (Some(line), Some(file)) => (line, file),
+        _ => return path,
+    };
+    let short: Vec<&str> = file.rsplit('/').take(3).collect();
+    let short: Vec<&str> = short.into_iter().rev().collect();
+    format!("{}:{line}", short.join("/"))
+}
+
+/// Eight hex digits that are the same for the same failure: the kind, the
+/// source place and the first line of the message with numbers taken out
+/// (indexes and values change, the bug does not). Lets the UI group repeats
+/// and GitHub search find an issue already opened.
+pub fn signature(r: &CrashRecord) -> String {
+    let first = |s: &Option<String>| {
+        s.as_deref()
+            .and_then(|m| m.lines().next())
+            .unwrap_or("")
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '#' } else { c })
+            .collect::<String>()
+    };
+    let key = match r.kind {
+        CrashKind::Panic => format!(
+            "panic|{}|{}",
+            r.location.as_deref().map(place).unwrap_or_default(),
+            first(&r.message)
+        ),
+        CrashKind::Exit => format!("exit|{}", r.exit.as_deref().unwrap_or("")),
+        CrashKind::Hang => "hang".to_owned(),
+    };
+    format!("{:08x}", fnv1a(&key) >> 32)
 }
 
 impl CrashRecord {
@@ -93,6 +199,7 @@ impl CrashRecord {
             exit: None,
             silent_ms: None,
             run_ms: None,
+            context: None,
         }
     }
 }
@@ -328,6 +435,7 @@ pub fn redact(text: &str, home: Option<&Path>) -> String {
 fn header(r: &CrashRecord) -> String {
     let mut s = String::new();
     s.push_str(&format!("Kind: {}\n", r.kind.as_str()));
+    s.push_str(&format!("Signature: {}\n", signature(r)));
     s.push_str(&format!("Time: {} (Unix ms)\n", r.at_ms));
     s.push_str(&format!("Version: {}\n", r.version));
     s.push_str(&format!("System: {} {}\n", r.os, r.arch));
@@ -349,6 +457,25 @@ fn header(r: &CrashRecord) -> String {
     }
     if let Some(v) = r.run_ms {
         s.push_str(&format!("Ran for: {v} ms\n"));
+    }
+    if let Some(c) = &r.context {
+        s.push_str(&format!(
+            "Show: {} fixtures in {} universes\n",
+            c.fixtures, c.universes
+        ));
+        if !c.outputs.is_empty() {
+            s.push_str(&format!("Outputs: {}\n", c.outputs.join(", ")));
+        }
+        s.push_str(&format!(
+            "Sandbox: {}\n",
+            if c.sandbox { "open" } else { "closed" }
+        ));
+        if let Some(on) = c.link {
+            s.push_str(&format!(
+                "Ableton Link: {}\n",
+                if on { "on" } else { "off" }
+            ));
+        }
     }
     s
 }
@@ -389,10 +516,11 @@ pub fn issue_title(r: &CrashRecord) -> String {
         .next()
         .unwrap_or("");
     let detail: String = detail.chars().take(80).collect();
+    let sig = signature(r);
     if detail.is_empty() {
-        format!("Crash: {what} (v{})", r.version)
+        format!("Crash: {what} (v{}) [{sig}]", r.version)
     } else {
-        format!("Crash: {what}: {detail}")
+        format!("Crash: {what}: {detail} [{sig}]")
     }
 }
 
@@ -616,7 +744,7 @@ mod tests {
         assert_eq!(
             text,
             "KLight crash report\n===================\n\
-             Kind: exit\nTime: 7 (Unix ms)\nVersion: 0.1.0\nSystem: linux x86_64\n\
+             Kind: exit\nSignature: a9b4d279\nTime: 7 (Unix ms)\nVersion: 0.1.0\nSystem: linux x86_64\n\
              Process: 9\nExit: signal 9 (SIGKILL)\nRan for: 1500 ms\n\
              \nLog (last 1 lines)\n-------------------\nhello ~\n"
         );
@@ -628,5 +756,82 @@ mod tests {
         r.message = Some("x".repeat(300) + "\nsecond");
         let t = issue_title(&r);
         assert!(t.len() < 120 && !t.contains('\n'));
+    }
+
+    #[test]
+    fn the_signature_ignores_numbers_columns_and_build_folders() {
+        let mut a = sample(1, 0);
+        a.message = Some("index 5 out of range for slice of length 3".into());
+        a.location = Some("/home/runner/work/KLight/crates/klight-io/src/artnet.rs:120:9".into());
+        let mut b = sample(2, 1);
+        b.message = Some("index 7 out of range for slice of length 4\nmore".into());
+        b.location = Some("C:\\build\\crates\\klight-io\\src\\artnet.rs:120:17".into());
+        assert_eq!(signature(&a), signature(&b));
+        assert_eq!(signature(&a).len(), 8);
+        // Another line is another bug.
+        b.location = Some("/x/crates/klight-io/src/artnet.rs:121:9".into());
+        assert_ne!(signature(&a), signature(&b));
+        // The same text in another kind is another failure.
+        let mut e = sample(3, 0);
+        e.kind = CrashKind::Exit;
+        e.exit = Some("signal 11 (SIGSEGV)".into());
+        let mut e2 = e.clone();
+        e2.at_ms = 99;
+        assert_eq!(signature(&e), signature(&e2));
+        assert_ne!(signature(&e), signature(&a));
+        assert!(issue_title(&a).ends_with(&format!("[{}]", signature(&a))));
+        assert!(render_report(&a, &[], None).contains(&format!("Signature: {}", signature(&a))));
+    }
+
+    #[test]
+    fn the_context_is_read_back_only_for_its_engine() {
+        let d = tempfile::tempdir().unwrap();
+        let c = CrashContext {
+            fixtures: 12,
+            universes: 2,
+            outputs: vec!["1 ArtNet ok".into(), "2 EnttecPro degraded".into()],
+            sandbox: true,
+            link: Some(false),
+        };
+        write_context(d.path(), 7, &c).unwrap();
+        assert_eq!(read_context(d.path(), 7), Some(c.clone()));
+        assert_eq!(read_context(d.path(), 8), None);
+        // It is not a record.
+        assert_eq!(count_records(d.path()), 0);
+        assert!(list_records(d.path()).is_empty());
+        assert_eq!(remove_all_records(d.path()), 0);
+        let mut r = sample(1, 0);
+        r.context = Some(c);
+        let text = render_report(&r, &[], None);
+        assert!(text.contains("Show: 12 fixtures in 2 universes"), "{text}");
+        assert!(text.contains("Outputs: 1 ArtNet ok, 2 EnttecPro degraded"));
+        assert!(text.contains("Sandbox: open"));
+        assert!(text.contains("Ableton Link: off"));
+    }
+
+    #[test]
+    fn an_old_record_without_context_still_reads() {
+        let d = tempfile::tempdir().unwrap();
+        let r = sample(1, 0);
+        let mut v = serde_json::to_value(&r).unwrap();
+        v.as_object_mut().unwrap().remove("context");
+        fs::write(d.path().join(format!("{}.json", r.id)), v.to_string()).unwrap();
+        assert_eq!(read_record(d.path(), &r.id).unwrap(), r);
+    }
+
+    #[test]
+    fn the_panic_that_ended_an_engine_is_found_by_pid_and_time() {
+        let d = tempfile::tempdir().unwrap();
+        let r = sample(100_000, 0); // pid 42
+        write_record(d.path(), &r).unwrap();
+        assert_eq!(panic_before_exit(d.path(), 42, 103_000), Some(r.clone()));
+        assert_eq!(panic_before_exit(d.path(), 43, 103_000), None);
+        // A panic caught long before is not what ended the engine.
+        assert_eq!(panic_before_exit(d.path(), 42, 200_000), None);
+        // Nor one already joined to an exit.
+        let mut joined = r;
+        joined.exit = Some("signal 6 (SIGABRT)".into());
+        write_record(d.path(), &joined).unwrap();
+        assert_eq!(panic_before_exit(d.path(), 42, 103_000), None);
     }
 }

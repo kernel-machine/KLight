@@ -20,7 +20,8 @@ badge only tells you that a report is waiting. Other devices on the network
 
 ## Read and send a report
 
-1. Click the badge. The reports are listed, newest first.
+1. Click the badge. The reports are listed, newest first. The same failure
+   seen more than once is one row, with how many times it happened.
 2. Pick one to read it.
 3. Send it in one of these ways:
    - **Report on GitHub** copies the whole report to the clipboard and opens
@@ -29,15 +30,22 @@ badge only tells you that a report is waiting. Other devices on the network
    - **Download** saves the report as a text file, to attach to an issue or an
      email.
    - **Copy** puts the report on the clipboard.
-4. **Dismiss** deletes the report (**Dismiss all** deletes them all).
+4. **Dismiss** deletes the report and its repeats (**Dismiss all** deletes
+   them all).
 
-You see everything on the GitHub page before you submit it.
+You see everything on the GitHub page before you submit it. The issue title
+ends with a code in brackets, such as `[a3f9c1d2]`: the same failure always
+gets the same code. Search the issues for it first: if someone already
+reported it, add a comment there instead of opening a new issue.
 
 ## What the report contains
 
 - the KLight version, the operating system and the processor type,
 - what failed: the error message and where it happened, or the signal that
   ended the engine, and the technical trace,
+- what the engine was doing: how many fixtures and universes the show has,
+  the kind and state of each output, whether a sandbox was open and whether
+  Ableton Link was on,
 - the last lines of the engine log.
 
 It does not contain your show, the names of fixtures, groups or cues, or

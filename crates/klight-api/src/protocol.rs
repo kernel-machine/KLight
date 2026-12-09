@@ -496,6 +496,8 @@ pub struct CrashReportInfo {
     pub message: Option<String>,
     pub location: Option<String>,
     pub exit: Option<String>,
+    /// The same for the same failure: repeats are grouped by it.
+    pub signature: String,
 }
 
 /// The text of one crash report and the pre-filled GitHub issue for it.

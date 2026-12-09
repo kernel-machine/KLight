@@ -9,6 +9,7 @@
     dismissAllReports,
     dismissReport,
     downloadUrl,
+    groupReports,
     kindLabel,
     listReports,
     loadReport,
@@ -19,6 +20,8 @@
   let { onclose }: { onclose: () => void } = $props();
 
   let reports = $state<CrashReportInfo[]>([]);
+  // One row per failure: repeats are counted, not listed.
+  const groups = $derived(groupReports(reports));
   let selected = $state<string | null>(null);
   let detail = $state<CrashReportText | null>(null);
   let error = $state<string | null>(null);
@@ -39,7 +42,11 @@
       selected = null;
       detail = null;
     }
-    if (!selected && reports[0]) await select(reports[0].id);
+    if (selected && !groups.some((g) => g.latest.id === selected)) {
+      selected = null;
+      detail = null;
+    }
+    if (!selected && groups[0]) await select(groups[0].latest.id);
   }
 
   async function select(id: string) {
@@ -68,10 +75,12 @@
     if (detail) note = await reportOnGitHub(detail);
   }
 
+  // Dismisses the failure: every repeat of it.
   async function dismiss() {
-    if (!selected) return;
+    const group = groups.find((g) => g.latest.id === selected);
+    if (!group) return;
     try {
-      await dismissReport(selected);
+      for (const id of group.ids) await dismissReport(id);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -100,10 +109,14 @@
   {:else}
     <div class="layout">
       <ul class="list" aria-label="Crash reports">
-        {#each reports as r (r.id)}
+        {#each groups as g (g.signature)}
+          {@const r = g.latest}
           <li>
             <button class="item" class:on={r.id === selected} onclick={() => select(r.id)}>
-              <span class="kind">{kindLabel(r.kind)}</span>
+              <span class="kind">
+                {kindLabel(r.kind)}
+                {#if g.ids.length > 1}<span class="muted times">{g.ids.length} times</span>{/if}
+              </span>
               <span class="muted when">{when(r.at_ms)}</span>
               <span class="line">{summaryLine(r)}</span>
             </button>
@@ -114,8 +127,8 @@
     </div>
   {/if}
   <p class="muted privacy">
-    Nothing is sent automatically. The report contains the version, the system, the error and the last log lines,
-    and no show content.
+    Nothing is sent automatically. The report contains the version, the system, the error, the number of fixtures and
+    universes, the kinds of output and the last log lines, and no show content.
   </p>
   {#if note}<div class="muted" role="status">{note}</div>{/if}
   {#snippet footer()}
@@ -138,6 +151,7 @@
   .item { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; }
   .item.on { border-color: var(--accent, #4a9eff); }
   .kind { font-weight: 600; }
+  .times { font-weight: 400; font-size: 12px; margin-left: 6px; }
   .when { font-size: 12px; }
   .line { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .text { flex: 1; min-width: 0; margin: 0; padding: 8px; overflow: auto; max-height: 50vh; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre; background: var(--bg, #111); border: 1px solid var(--border); border-radius: 6px; }
