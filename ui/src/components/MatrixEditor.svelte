@@ -47,6 +47,7 @@
   const ALGORITHMS: Array<{ type: MatrixAlgorithm['type']; label: string; title: string; make: () => MatrixAlgorithm }> = [
     { type: 'solid', label: 'Solid', title: 'One color on every cell', make: () => ({ type: 'solid', color: red }) },
     { type: 'chase', label: 'Chase', title: 'A line of color running across the grid', make: () => ({ type: 'chase', color: red, background: black, width: 1 }) },
+    { type: 'stripes', label: 'Stripes', title: 'Alternating lit and dark lines; every step moves them one line', make: () => ({ type: 'stripes', color: red, background: black, width: 1, gap: 1 }) },
     { type: 'wave', label: 'Wave', title: 'A wave of brightness', make: () => ({ type: 'wave', color: blue, wavelength: 4 }) },
     { type: 'gradient', label: 'Gradient', title: 'Two colors blending, scrolling', make: () => ({ type: 'gradient', from: red, to: blue }) },
     { type: 'fill', label: 'Fill', title: 'The grid fills with the color, one line at a time', make: () => ({ type: 'fill', color: red, background: black }) },
@@ -55,7 +56,7 @@
     { type: 'text', label: 'Text', title: 'Text scrolling across the grid', make: () => ({ type: 'text', text: 'KLIGHT', color: red }) },
   ];
   /** Algorithms that move along an axis. */
-  const ALONG = new Set<MatrixAlgorithm['type']>(['chase', 'wave', 'gradient', 'fill', 'rainbow']);
+  const ALONG = new Set<MatrixAlgorithm['type']>(['chase', 'stripes', 'wave', 'gradient', 'fill', 'rainbow']);
   const COLOR_NAMES: Record<string, string> = { color: 'Color', background: 'Background', from: 'From', to: 'To' };
   const LEVEL_NAMES: Record<string, string> = { color: 'Level', background: 'Background level', from: 'From', to: 'To' };
   const CONTROLS: Array<{ value: MatrixControls; label: string; title: string }> = [
@@ -158,6 +159,19 @@
             <span>Width</span>
             <input type="range" min="1" max="16" step="1" aria-label="Chase width" value={a.width} oninput={(e) => setField('width', Number(e.currentTarget.value))} onchange={commit} />
             <span class="pct">{Math.min(16, Math.max(1, a.width))} {a.width === 1 ? 'cell' : 'cells'}</span>
+          </label>
+        {/if}
+        {#if draft.algorithm.type === 'stripes'}
+          {@const a = draft.algorithm}
+          <label class="fx-field level">
+            <span>Width</span>
+            <input type="range" min="1" max="16" step="1" aria-label="Stripe width" value={a.width} oninput={(e) => setField('width', Number(e.currentTarget.value))} onchange={commit} />
+            <span class="pct">{Math.min(16, Math.max(1, a.width))} {a.width === 1 ? 'line' : 'lines'}</span>
+          </label>
+          <label class="fx-field level">
+            <span>Gap</span>
+            <input type="range" min="1" max="16" step="1" aria-label="Stripe gap" value={a.gap} oninput={(e) => setField('gap', Number(e.currentTarget.value))} onchange={commit} />
+            <span class="pct">{Math.min(16, Math.max(1, a.gap))} {a.gap === 1 ? 'line' : 'lines'}</span>
           </label>
         {/if}
         {#if ALONG.has(draft.algorithm.type)}

@@ -20,6 +20,7 @@ group](/how-to/patch/add-fixtures#make-a-group)).
    | --- | --- |
    | Solid | one color everywhere |
    | Chase | a line runs across the grid; it can be wider than one cell (*Width*) |
+   | Stripes | lit and dark lines alternate (*Width* and *Gap*); every step moves them one line, so with one and one they swap |
    | Wave | a smooth wave of color |
    | Gradient | colors blend across the grid |
    | Fill | fills the grid one line at a time |
@@ -27,7 +28,7 @@ group](/how-to/patch/add-fixtures#make-a-group)).
    | Twinkle | lights a share of the cells at random |
    | Text | writes text on the grid |
 
-   Chase, wave, gradient and fill move across the **Columns**, the **Rows** or
+   Chase, stripes, wave, gradient and fill move across the **Columns**, the **Rows** or
    **From the center**, in rings.
 
 **Colors** has the colors of the pattern; they stay when you change pattern.

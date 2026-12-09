@@ -377,6 +377,59 @@ fn a_chase_lights_as_many_cells_as_its_width_and_wraps_around() {
     assert_eq!(row(0, 0.0), [t, f, f, f, f, f, f, f]);
 }
 
+fn stripes(width: u8, gap: u8) -> MatrixAlgorithm {
+    MatrixAlgorithm::Stripes {
+        color: RED,
+        background: Color::BLACK,
+        width,
+        gap,
+    }
+}
+
+#[test]
+fn stripes_alternate_lit_and_dark_lines_and_a_step_moves_them_by_one() {
+    let row = |width, gap, phase| lit(&effect(stripes(width, gap)), 8, 1, phase)[0].clone();
+    let t = true;
+    let f = false;
+    // One and one: the lines swap with every step (a cycle is two steps).
+    assert_eq!(row(1, 1, 0.0), [t, f, t, f, t, f, t, f]);
+    assert_eq!(row(1, 1, 0.5), [f, t, f, t, f, t, f, t]);
+    // Wider stripes and gaps repeat across the grid and move one line a step.
+    assert_eq!(row(2, 1, 0.0), [t, t, f, t, t, f, t, t]);
+    assert_eq!(row(2, 1, 1.0 / 3.0), [f, t, t, f, t, t, f, t]);
+    assert_eq!(row(1, 3, 0.25), [f, t, f, f, f, t, f, f]);
+    // The sizes are held to 1..16, as a chase width is.
+    assert_eq!(row(0, 0, 0.0), row(1, 1, 0.0));
+}
+
+#[test]
+fn stripes_follow_the_axis() {
+    // Down the rows, a line is a whole row.
+    let mut e = effect(stripes(1, 1));
+    e.axis = MatrixAxis::Vertical;
+    let grid = lit(&e, 3, 4, 0.0);
+    assert_eq!(grid[0], [true; 3]);
+    assert_eq!(grid[1], [false; 3]);
+    assert_eq!(grid[2], [true; 3]);
+    assert_eq!(grid[3], [false; 3]);
+}
+
+#[test]
+fn stripes_without_sizes_in_a_file_are_one_line_each() {
+    let a: MatrixAlgorithm = serde_json::from_str(
+        r#"{"type":"stripes","color":{"r":1.0,"g":0.0,"b":0.0},"background":{"r":0.0,"g":0.0,"b":0.0}}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        a,
+        MatrixAlgorithm::Stripes {
+            width: 1,
+            gap: 1,
+            ..
+        }
+    ));
+}
+
 #[test]
 fn a_chase_without_a_width_in_an_old_show_is_one_cell() {
     let a: MatrixAlgorithm = serde_json::from_str(
