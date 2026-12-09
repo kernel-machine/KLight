@@ -112,6 +112,7 @@ export async function openExternal(url: string): Promise<boolean> {
     }
   }
   if (typeof window === 'undefined' || typeof window.open !== 'function') return false;
+  // A blocked popup gives null (noopener makes some browsers give null always).
   window.open(url, '_blank', 'noopener');
   return true;
 }

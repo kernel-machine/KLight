@@ -75,6 +75,15 @@ fn parse_args() -> Result<Config, String> {
             other => return Err(format!("unknown argument '{other}'")),
         }
     }
+    // Only given to the engine, after `--`: the same folder serves both.
+    if c.crash_dir.is_none() {
+        c.crash_dir = c
+            .engine_args
+            .iter()
+            .position(|a| a == "--crash-dir")
+            .and_then(|i| c.engine_args.get(i + 1))
+            .map(PathBuf::from);
+    }
     Ok(c)
 }
 

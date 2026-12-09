@@ -249,9 +249,33 @@ fn read_tail(path: &Path) -> Option<String> {
     Some(text)
 }
 
-/// The last `max_lines` lines of the engine log around `until_ms`: the 2 newest
-/// `klight-engine.log*` files, skipping those modified more than 60 s after
-/// the crash (a much later run). Best effort: an unreadable log gives no lines.
+/// Unix ms of a leading `YYYY-MM-DDTHH:MM:SS` UTC timestamp (the `tracing`
+/// format), if the line starts with one.
+fn line_time_ms(line: &str) -> Option<u64> {
+    let n = |r: std::ops::Range<usize>| line.get(r)?.parse::<i64>().ok();
+    if line.as_bytes().get(10) != Some(&b'T') {
+        return None;
+    }
+    let (y, m, d) = (n(0..4)?, n(5..7)?, n(8..10)?);
+    let (h, mi, sec) = (n(11..13)?, n(14..16)?, n(17..19)?);
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from(((days * 24 + h) * 60 + mi) * 60 + sec)
+        .ok()?
+        .checked_mul(1000)
+}
+
+/// The last `max_lines` lines of the engine log up to the crash at `until_ms`
+/// (plus a few seconds): the log file of the crash, found as the oldest one
+/// modified since then, and the one before it. Lines are cut at the first
+/// timestamp after the crash, so a report opened later, when the engine has
+/// gone on writing, still ends where the crash did. Best effort: an unreadable
+/// log gives no lines.
 pub fn log_tail(log_dir: &Path, until_ms: u64, max_lines: usize) -> Vec<String> {
     let Ok(entries) = fs::read_dir(log_dir) else {
         return Vec::new();
@@ -260,15 +284,27 @@ pub fn log_tail(log_dir: &Path, until_ms: u64, max_lines: usize) -> Vec<String> 
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with(LOG_FILE_PREFIX))
         .filter_map(|e| Some((modified_ms(&e.path())?, e.path())))
-        .filter(|(m, _)| *m <= until_ms.saturating_add(LOG_SLACK_MS))
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
-    files.truncate(2);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let cover = until_ms.saturating_sub(LOG_SLACK_MS);
+    let idx = files
+        .iter()
+        .position(|(m, _)| *m >= cover)
+        .unwrap_or(files.len().saturating_sub(1));
+    let start = idx.saturating_sub(1);
+    let end = (start + 2).min(files.len());
     let mut lines: Vec<String> = Vec::new();
-    for (_, path) in files.iter().rev() {
+    for (_, path) in files.get(start..end).unwrap_or(&[]) {
         if let Some(text) = read_tail(path) {
             lines.extend(text.lines().map(str::to_owned));
         }
+    }
+    let limit = until_ms.saturating_add(5_000);
+    if let Some(cut) = lines
+        .iter()
+        .position(|l| line_time_ms(l).is_some_and(|t| t > limit))
+    {
+        lines.truncate(cut);
     }
     let skip = lines.len().saturating_sub(max_lines);
     lines.split_off(skip)
@@ -284,7 +320,9 @@ pub fn redact(text: &str, home: Option<&Path>) -> String {
     if h.is_empty() {
         return text.to_owned();
     }
-    text.replace(h, "~")
+    // Windows paths show up with either separator.
+    let slashed = h.replace('\\', "/");
+    text.replace(h, "~").replace(&slashed, "~")
 }
 
 fn header(r: &CrashRecord) -> String {
@@ -518,9 +556,26 @@ mod tests {
         let now = now_ms() + 1000;
         assert_eq!(log_tail(d.path(), now, 100), vec!["a", "b", "c", "d", "e"]);
         assert_eq!(log_tail(d.path(), now, 2), vec!["d", "e"]);
-        // A crash long before the files were written: their log is not its log.
-        assert!(log_tail(d.path(), 1000, 100).is_empty());
         assert!(log_tail(Path::new("/nonexistent/klight-logs"), now, 5).is_empty());
+    }
+
+    #[test]
+    fn log_tail_stops_at_the_crash_even_when_read_later() {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(
+            d.path().join("klight-engine.log.2026-01-01"),
+            "2026-01-01T10:00:00.1Z INFO before\n2026-01-01T10:00:30.0Z INFO crash\n\
+             2026-01-01T10:04:00.0Z INFO after the restart\n",
+        )
+        .unwrap();
+        // 2026-01-01T10:00:31Z
+        assert_eq!(
+            line_time_ms("2026-01-01T10:00:31.5Z x"),
+            Some(1_767_261_631_000)
+        );
+        let log = log_tail(d.path(), 1_767_261_631_000, 100);
+        assert_eq!(log.len(), 2, "{log:?}");
+        assert!(log[1].ends_with("crash"));
     }
 
     #[test]
