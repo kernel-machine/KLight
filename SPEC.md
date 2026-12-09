@@ -495,7 +495,8 @@ consoles (grandMA, MagicQ), with a simple interface.
     and 1 for solid. The editor shows the count. (Files that name the old
     `period` load it as the time per step, with no migration.);
   - **run mode**: loop, single shot (one cycle, then the effect stops),
-    ping-pong;
+    ping-pong (forth and back, turning on the last step and on the first
+    without playing either twice: 1 2 3 4 3 2 1 2 ...);
   - **fade in / fade out of the level**: from nothing when it starts, back to
     nothing when the matrix itself is stopped (also at the end of a single
     shot).

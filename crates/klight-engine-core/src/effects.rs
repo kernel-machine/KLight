@@ -617,10 +617,12 @@ fn text_pixel(text: &str, width: u16, height: u16, offset: u32, x: u16, y: u16) 
 /// of a ping-pong (a phase of 1 would be the start again).
 const LAST: f64 = 1.0 - 1e-9;
 
-/// Phase (0..1) of a matrix effect at cycle position `turns`: a single shot
-/// stays on its last frame after one cycle, ping-pong plays every other cycle
-/// backwards.
-pub fn matrix_phase(turns: f64, direction: Direction, run_mode: RunMode) -> f32 {
+/// Phase (0..1) of a matrix effect at cycle position `turns`, for a cycle of
+/// `steps` steps: a single shot stays on its last frame after one cycle,
+/// ping-pong plays the steps forth and back, turning on the last step and on
+/// the first without playing either twice (1 2 3 4 3 2 1 2 ...), so a round
+/// lasts `2 * steps - 2` steps.
+pub fn matrix_phase(turns: f64, direction: Direction, run_mode: RunMode, steps: u32) -> f32 {
     let sign = if direction == Direction::Backward {
         -1.0
     } else {
@@ -629,9 +631,19 @@ pub fn matrix_phase(turns: f64, direction: Direction, run_mode: RunMode) -> f32 
     let turns = match run_mode {
         RunMode::Loop => turns,
         RunMode::SingleShot => turns.clamp(0.0, LAST),
+        RunMode::PingPong if steps < 2 => 0.0,
         RunMode::PingPong => {
-            let u = turns.rem_euclid(2.0);
-            (if u > 1.0 { 2.0 - u } else { u }).min(LAST)
+            let n = f64::from(steps);
+            let round = 2.0 * n - 2.0;
+            let s = (turns * n).rem_euclid(round);
+            if s < n {
+                s / n
+            } else {
+                // On the way back, each step counted from its end, so the
+                // phase stays inside the step (never on the next one).
+                let k = s.floor();
+                (round - k + (1.0 - (s - k)).min(1.0 - 1e-6)) / n
+            }
         }
     };
     ((turns * sign).rem_euclid(1.0)) as f32
@@ -898,7 +910,12 @@ pub fn render_matrix(
     layer: &mut Layer,
 ) {
     let e = &m.effect;
-    let phase = matrix_phase(turns, e.direction, e.run_mode);
+    let phase = matrix_phase(
+        turns,
+        e.direction,
+        e.run_mode,
+        e.algorithm.steps(e.axis, m.width, m.height),
+    );
     let changed = overrides.and_then(|o| overridden_algorithm(&e.algorithm, o));
     let algorithm = changed.as_ref().unwrap_or(&e.algorithm);
     let level = scale(

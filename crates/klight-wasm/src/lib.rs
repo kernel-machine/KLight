@@ -998,7 +998,7 @@ impl MatrixView {
     /// the end of its first cycle, as it does on the lights).
     pub fn cell_colors(&self, turns: f64) -> Vec<f32> {
         let e = &self.effect;
-        let phase = matrix_phase(turns, e.direction, e.run_mode);
+        let phase = matrix_phase(turns, e.direction, e.run_mode, self.steps());
         self.layout
             .positions
             .iter()
