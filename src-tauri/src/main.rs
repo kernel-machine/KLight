@@ -16,6 +16,7 @@ mod engine_args;
 mod progress;
 mod show_file;
 mod startup_log;
+mod webkit_env;
 use engine_args::engine_args;
 use startup_log::StartupLog;
 
@@ -267,6 +268,9 @@ async fn pick_open_path(
 }
 
 fn main() {
+    // Before anything else, while the process has one thread: without it the
+    // window aborts on Linux with the NVIDIA driver.
+    webkit_env::apply();
     // Created first: every line of the startup log counts from here.
     let startup = StartupLog::new();
     let app = tauri::Builder::default()
