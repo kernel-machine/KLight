@@ -179,12 +179,29 @@ impl Beats {
 /// first heartbeat it has the startup grace (loading the show and the
 /// fixture library from a cold disk after boot takes a while), after it only
 /// the heartbeat timeout.
-fn overdue(cfg: &Config, running_for: Duration, since_beat: Option<Duration>) -> Option<Duration> {
+///
+/// Only the silence since the supervisor last woke up counts (`awake_for`):
+/// a system sleep stops the engine and the supervisor together, and on
+/// Windows the monotonic clock goes on counting while asleep, so without
+/// this a healthy engine would look hung on every wake-up.
+fn overdue(
+    cfg: &Config,
+    running_for: Duration,
+    since_beat: Option<Duration>,
+    awake_for: Duration,
+) -> Option<Duration> {
     let (silent, limit) = match since_beat {
         None => (running_for, cfg.startup_grace),
         Some(since) => (since, cfg.heartbeat_timeout),
     };
-    (silent > limit).then_some(silent)
+    (silent.min(awake_for) > limit).then_some(silent)
+}
+
+/// Whether the supervisor itself was stopped (a system sleep, the computer
+/// frozen under load) between two checks: a pause longer than the heartbeat
+/// timeout is not the engine's fault.
+fn was_stopped(cfg: &Config, between_checks: Duration) -> bool {
+    between_checks > cfg.heartbeat_timeout
 }
 
 fn restart_args(args: &[String]) -> (Vec<String>, Option<PathBuf>) {
@@ -372,8 +389,20 @@ fn main() {
                 continue;
             }
         };
+        let mut awake_since = started;
+        let mut last_check = Instant::now();
         let reason = loop {
             std::thread::sleep(Duration::from_millis(100));
+            let now = Instant::now();
+            let between_checks = now.saturating_duration_since(last_check);
+            last_check = now;
+            if was_stopped(&cfg, between_checks) {
+                awake_since = now;
+                log(&format!(
+                    "supervisor stopped for {} ms (system sleep?): heartbeat wait restarted",
+                    between_checks.as_millis()
+                ));
+            }
             match child.try_wait() {
                 Ok(Some(status)) => {
                     if status.success() {
@@ -385,7 +414,12 @@ fn main() {
                 Ok(None) => {}
                 Err(e) => break Reason::QueryFailed(e.to_string()),
             }
-            if let Some(silent) = overdue(&cfg, started.elapsed(), beats.since_last()) {
+            if let Some(silent) = overdue(
+                &cfg,
+                started.elapsed(),
+                beats.since_last(),
+                awake_since.elapsed(),
+            ) {
                 let _ = child.kill();
                 let _ = child.wait();
                 break Reason::Hung(silent);
@@ -481,9 +515,10 @@ mod tests {
     #[test]
     fn a_start_without_beats_has_the_grace_not_the_timeout() {
         let cfg = config();
-        assert_eq!(overdue(&cfg, Duration::from_secs(20), None), None);
+        let awake = Duration::from_secs(100);
+        assert_eq!(overdue(&cfg, Duration::from_secs(20), None, awake), None);
         assert_eq!(
-            overdue(&cfg, Duration::from_secs(61), None),
+            overdue(&cfg, Duration::from_secs(61), None, awake),
             Some(Duration::from_secs(61))
         );
     }
@@ -491,12 +526,39 @@ mod tests {
     #[test]
     fn after_the_first_beat_the_heartbeat_timeout_applies() {
         let cfg = config();
+        let awake = Duration::from_secs(100);
         let beat = Some(Duration::from_secs(4));
-        assert_eq!(overdue(&cfg, Duration::from_secs(5), beat), beat);
+        assert_eq!(overdue(&cfg, Duration::from_secs(5), beat, awake), beat);
         assert_eq!(
-            overdue(&cfg, Duration::from_secs(5), Some(Duration::from_secs(1))),
+            overdue(
+                &cfg,
+                Duration::from_secs(5),
+                Some(Duration::from_secs(1)),
+                awake
+            ),
             None
         );
+    }
+
+    /// The log of the field report: 169 s without a beat, all of it asleep.
+    #[test]
+    fn the_silence_before_a_wake_up_is_not_counted() {
+        let cfg = config();
+        let beat = Some(Duration::from_millis(169_271));
+        let run = Duration::from_secs(335);
+        assert_eq!(overdue(&cfg, run, beat, Duration::from_millis(100)), None);
+        // An engine that stays silent once awake is still caught.
+        assert_eq!(overdue(&cfg, run, beat, Duration::from_millis(3100)), beat);
+        // The same while starting: the grace counts from the wake-up.
+        assert_eq!(overdue(&cfg, run, None, Duration::from_secs(10)), None);
+    }
+
+    #[test]
+    fn only_a_pause_longer_than_the_timeout_is_a_stop() {
+        let cfg = config();
+        assert!(!was_stopped(&cfg, Duration::from_millis(150)));
+        assert!(!was_stopped(&cfg, Duration::from_secs(3)));
+        assert!(was_stopped(&cfg, Duration::from_millis(3001)));
     }
 
     #[test]
