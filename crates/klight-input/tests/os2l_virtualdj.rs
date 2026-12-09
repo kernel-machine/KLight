@@ -357,7 +357,7 @@ fn messages_that_arrive_together_each_switch() {
         kind: FunctionKind::MatrixEffect(MatrixEffect {
             group: GroupId(1),
             algorithm: MatrixAlgorithm::Rainbow { spread: 1.0 },
-            period: TimeValue::Beats(4.0),
+            step: TimeValue::Beats(4.0),
             direction: function::Direction::Forward,
             axis: function::MatrixAxis::Horizontal,
             controls: function::MatrixControls::Color,

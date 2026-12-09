@@ -24,6 +24,14 @@ impl Default for TimeValue {
 impl TimeValue {
     pub const ZERO: TimeValue = TimeValue::Ms(0);
 
+    /// This time repeated `n` times (a cycle of `n` steps). Saturates.
+    pub fn times(self, n: u32) -> TimeValue {
+        match self {
+            TimeValue::Ms(ms) => TimeValue::Ms(ms.saturating_mul(n)),
+            TimeValue::Beats(b) => TimeValue::Beats(b * n as f32),
+        }
+    }
+
     /// Beat lengths offered for the times that follow the tempo (chaser steps
     /// and fades, effect cycles): from 1/32 to 32 beats, doubling.
     pub const BEAT_CHOICES: [f32; 11] = [
@@ -492,13 +500,65 @@ pub enum MatrixAxis {
     Radial,
 }
 
+impl MatrixAxis {
+    /// Lines of a `width` x `height` grid along this axis: its columns, its
+    /// rows, or for the radial axis its rings (the center is the first).
+    pub fn lines(self, width: u16, height: u16) -> u32 {
+        match self {
+            MatrixAxis::Horizontal => u32::from(width.max(1)),
+            MatrixAxis::Vertical => u32::from(height.max(1)),
+            MatrixAxis::Radial => {
+                let cx = (f32::from(width.max(1)) - 1.0) / 2.0;
+                let cy = (f32::from(height.max(1)) - 1.0) / 2.0;
+                cx.hypot(cy).floor() as u32 + 1
+            }
+        }
+    }
+}
+
+impl MatrixAlgorithm {
+    /// Steps in one cycle of this algorithm on a `width` x `height` grid,
+    /// moving along `axis`: one per line for chase, wave, gradient and
+    /// rainbow, one per line plus the empty grid for fill, one per column of
+    /// text (and of the grid it scrolls across), eight redraws for twinkle,
+    /// one for solid. Never 0.
+    pub fn steps(&self, axis: MatrixAxis, width: u16, height: u16) -> u32 {
+        match self {
+            MatrixAlgorithm::Solid { .. } => 1,
+            MatrixAlgorithm::Chase { .. }
+            | MatrixAlgorithm::Wave { .. }
+            | MatrixAlgorithm::Gradient { .. }
+            | MatrixAlgorithm::Rainbow { .. } => axis.lines(width, height),
+            MatrixAlgorithm::Fill { .. } => axis.lines(width, height) + 1,
+            MatrixAlgorithm::Text { text, .. } => {
+                let chars = u32::try_from(text.chars().count()).unwrap_or(u32::MAX / 8);
+                chars
+                    .saturating_mul(4)
+                    .saturating_add(u32::from(width))
+                    .max(1)
+            }
+            MatrixAlgorithm::Twinkle { .. } => 8,
+        }
+    }
+}
+
+impl MatrixEffect {
+    /// Duration of one whole cycle on a `width` x `height` grid.
+    pub fn cycle(&self, width: u16, height: u16) -> TimeValue {
+        self.step
+            .times(self.algorithm.steps(self.axis, width, height))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct MatrixEffect {
     pub group: GroupId,
     pub algorithm: MatrixAlgorithm,
-    /// Duration of one animation cycle.
-    pub period: TimeValue,
+    /// Duration of one step of the animation (see
+    /// [`MatrixAlgorithm::steps`]); the cycle is as long as all its steps.
+    #[serde(alias = "period")]
+    pub step: TimeValue,
     #[serde(default)]
     pub direction: Direction,
     #[serde(default)]
@@ -613,6 +673,39 @@ pub struct Function {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_matrix_cycle_lasts_as_many_steps_as_its_algorithm_has_on_the_grid() {
+        let red = Color {
+            r: 1.0,
+            g: 0.0,
+            b: 0.0,
+        };
+        let chase = MatrixAlgorithm::Chase {
+            color: red,
+            background: Color::BLACK,
+            width: 1,
+        };
+        let fill = MatrixAlgorithm::Fill {
+            color: red,
+            background: Color::BLACK,
+        };
+        assert_eq!(chase.steps(MatrixAxis::Horizontal, 8, 2), 8);
+        assert_eq!(chase.steps(MatrixAxis::Vertical, 8, 2), 2);
+        assert_eq!(chase.steps(MatrixAxis::Radial, 5, 5), 3);
+        assert_eq!(fill.steps(MatrixAxis::Horizontal, 8, 2), 9);
+        assert_eq!(
+            MatrixAlgorithm::Solid { color: red }.steps(MatrixAxis::Horizontal, 8, 2),
+            1
+        );
+        let text = MatrixAlgorithm::Text {
+            text: "AB".into(),
+            color: red,
+        };
+        assert_eq!(text.steps(MatrixAxis::Horizontal, 8, 2), 16);
+        assert_eq!(TimeValue::Ms(250).times(8), TimeValue::Ms(2000));
+        assert_eq!(TimeValue::Beats(0.5).times(4), TimeValue::Beats(2.0));
+    }
 
     #[test]
     fn beats_to_micros() {

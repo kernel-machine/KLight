@@ -1148,9 +1148,7 @@ impl Playback {
             PlaybackKind::Movement(m) => {
                 Some((m.effect.period, m.effect.run_mode, m.effect.fade_out))
             }
-            PlaybackKind::Matrix(m) => {
-                Some((m.effect.period, m.effect.run_mode, m.effect.fade_out))
-            }
+            PlaybackKind::Matrix(m) => Some((m.cycle(), m.effect.run_mode, m.effect.fade_out)),
             _ => None,
         }
     }

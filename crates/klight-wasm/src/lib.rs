@@ -1020,6 +1020,14 @@ impl MatrixView {
     pub fn colors(&self, turns: f64) -> Vec<f32> {
         self.cell_colors(turns)
     }
+
+    /// Steps in one cycle of the effect on this grid (the cycle lasts that
+    /// many times its time per step).
+    pub fn steps(&self) -> u32 {
+        let e = &self.effect;
+        e.algorithm
+            .steps(e.axis, self.layout.width, self.layout.height)
+    }
 }
 
 // ---------------------------------------------------------------- stage
@@ -1644,7 +1652,7 @@ mod tests {
                     background: Color::BLACK,
                     width: 4,
                 },
-                period: TimeValue::Ms(1000),
+                step: TimeValue::Ms(1000),
                 direction: Direction::Forward,
                 axis: MatrixAxis::Horizontal,
                 controls: MatrixControls::Color,

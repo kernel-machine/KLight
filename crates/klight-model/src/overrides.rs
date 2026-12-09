@@ -334,7 +334,7 @@ mod tests {
                 background: Color::BLACK,
                 width: 4,
             },
-            period: crate::TimeValue::Ms(1000),
+            step: crate::TimeValue::Ms(1000),
             direction: crate::function::Direction::Forward,
             axis: crate::MatrixAxis::Horizontal,
             controls: MatrixControls::Color,

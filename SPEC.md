@@ -487,6 +487,13 @@ consoles (grandMA, MagicQ), with a simple interface.
     brightness of the pattern, its brightest component, as intensity; the
     color channels are left to the scenes). Intensity merges HTP (§8.3), so a
     scene that also sets it raises the floor of the effect;
+  - **time per step**: the effect is timed by the length of one step, not
+    of the whole cycle; the cycle lasts as many steps as the algorithm has
+    on the grid of the group (core: `MatrixAlgorithm::steps`): one per line
+    along the axis for chase, wave, gradient and rainbow, that plus one for
+    fill, one per column of text plus the grid width for text, 8 for twinkle
+    and 1 for solid. The editor shows the count. (Files that name the old
+    `period` load it as the time per step, with no migration.);
   - **run mode**: loop, single shot (one cycle, then the effect stops),
     ping-pong;
   - **fade in / fade out of the level**: from nothing when it starts, back to

@@ -9,9 +9,10 @@ import type { TimeValue } from "./TimeValue";
 
 export type MatrixEffect = { group: GroupId, algorithm: MatrixAlgorithm, 
 /**
- * Duration of one animation cycle.
+ * Duration of one step of the animation (see
+ * [`MatrixAlgorithm::steps`]); the cycle is as long as all its steps.
  */
-period: TimeValue, direction: Direction, axis: MatrixAxis, 
+step: TimeValue, direction: Direction, axis: MatrixAxis, 
 /**
  * What the effect drives on the lights: their color, or only their
  * intensity.

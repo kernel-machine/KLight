@@ -628,6 +628,10 @@ export class Matrix {
     for (let i = 0; i + 2 < a.length; i += 3) out.push({ r: a[i]!, g: a[i + 1]!, b: a[i + 2]! });
     return out;
   }
+  /** Steps in one cycle of the effect on its grid (the cycle is that many times its time per step). */
+  steps(): number {
+    return this.v.steps();
+  }
   free() {
     this.v.free();
   }

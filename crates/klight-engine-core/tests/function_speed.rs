@@ -31,6 +31,15 @@ fn function(id: FunctionId, name: &str, kind: FunctionKind) -> Function {
     }
 }
 
+/// The time of a step of a chase over the four pixels of the bar, for a
+/// cycle of `period`.
+fn per_pixel(period: TimeValue) -> TimeValue {
+    match period {
+        TimeValue::Ms(ms) => TimeValue::Ms(ms / 4),
+        TimeValue::Beats(b) => TimeValue::Beats(b / 4.0),
+    }
+}
+
 fn chase_effect(period: TimeValue) -> FunctionKind {
     FunctionKind::MatrixEffect(MatrixEffect {
         group: G_PIXELS,
@@ -43,7 +52,7 @@ fn chase_effect(period: TimeValue) -> FunctionKind {
             background: Color::BLACK,
             width: 1,
         },
-        period,
+        step: per_pixel(period),
         direction: Direction::Forward,
         axis: MatrixAxis::Horizontal,
         controls: MatrixControls::Color,

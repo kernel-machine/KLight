@@ -258,6 +258,13 @@ pub struct CompiledMatrix {
     pub effect: MatrixEffect,
 }
 
+impl CompiledMatrix {
+    /// Duration of one whole cycle on this grid.
+    pub fn cycle(&self) -> TimeValue {
+        self.effect.cycle(self.width, self.height)
+    }
+}
+
 /// What a collection plays, all together.
 #[derive(Debug, Clone, Default)]
 pub struct CompiledCollection {

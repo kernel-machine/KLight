@@ -66,7 +66,7 @@ fn show() -> Show {
                 background: Color::BLACK,
                 width: 1,
             },
-            period: TimeValue::Ms(1000),
+            step: TimeValue::Ms(1000),
             direction: Direction::Forward,
             axis: MatrixAxis::Horizontal,
             controls: MatrixControls::Color,

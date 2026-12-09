@@ -3151,7 +3151,7 @@ impl Engine {
                     remaining,
                 );
                 let level = scale(p.level, f32_to16(size));
-                render_matrix(m, of(m.function), turns(e.period), level, channels, layer);
+                render_matrix(m, of(m.function), turns(m.cycle()), level, channels, layer);
             };
             let effects = &mut self.rt.effects;
             let collection = match &p.kind {

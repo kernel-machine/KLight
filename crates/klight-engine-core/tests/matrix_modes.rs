@@ -26,7 +26,7 @@ fn effect(algorithm: MatrixAlgorithm) -> MatrixEffect {
     MatrixEffect {
         group: G_PIXELS,
         algorithm,
-        period: TimeValue::Ms(1000),
+        step: TimeValue::Ms(250),
         direction: Direction::Forward,
         axis: MatrixAxis::Horizontal,
         controls: MatrixControls::Color,

@@ -641,16 +641,16 @@ pub fn matrix_phase(turns: f64, direction: Direction, run_mode: RunMode) -> f32 
 /// column or the row, or for the radial axis its distance from the center
 /// of the grid, in rings (the center is the first).
 fn along_axis(axis: MatrixAxis, width: u16, height: u16, x: u16, y: u16) -> (f32, f32) {
+    let len = axis.lines(width, height) as f32;
     match axis {
-        MatrixAxis::Horizontal => (f32::from(x), f32::from(width.max(1))),
-        MatrixAxis::Vertical => (f32::from(y), f32::from(height.max(1))),
+        MatrixAxis::Horizontal => (f32::from(x), len),
+        MatrixAxis::Vertical => (f32::from(y), len),
         MatrixAxis::Radial => {
             let (cx, cy) = (
                 (f32::from(width.max(1)) - 1.0) / 2.0,
                 (f32::from(height.max(1)) - 1.0) / 2.0,
             );
-            let distance = (f32::from(x) - cx).hypot(f32::from(y) - cy);
-            (distance, cx.hypot(cy).floor() + 1.0)
+            ((f32::from(x) - cx).hypot(f32::from(y) - cy), len)
         }
     }
 }

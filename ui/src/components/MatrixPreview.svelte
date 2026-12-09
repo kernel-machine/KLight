@@ -6,7 +6,14 @@
 
   let { efx, layout, labels, bpm }: { efx: MatrixEffect; layout: GroupLayout; labels: string[]; bpm: number } = $props();
   let turns = $state(0);
-  const periodMs = $derived('ms' in efx.period ? efx.period.ms : (efx.period.beats * 60000) / Math.max(1, bpm));
+  // The engine's own algorithms (WebAssembly).
+  const matrix = $derived(new Matrix(efx, layout));
+  $effect(() => {
+    const m = matrix;
+    return () => m.free();
+  });
+  const stepMs = $derived('ms' in efx.step ? efx.step.ms : (efx.step.beats * 60000) / Math.max(1, bpm));
+  const periodMs = $derived(stepMs * matrix.steps());
 
   $effect(() => {
     let raf = 0;
@@ -19,12 +26,6 @@
     return () => cancelAnimationFrame(raf);
   });
 
-  // The engine's own algorithms (WebAssembly).
-  const matrix = $derived(new Matrix(efx, layout));
-  $effect(() => {
-    const m = matrix;
-    return () => m.free();
-  });
   const colors = $derived(matrix.colors(turns).map(colorToHex));
 </script>
 

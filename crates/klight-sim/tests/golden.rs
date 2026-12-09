@@ -124,7 +124,7 @@ fn golden_chaser_and_effects() {
                                 color: Color::BLUE,
                                 wavelength: 4.0,
                             },
-                            period: TimeValue::Beats(2.0),
+                            step: TimeValue::Beats(0.5),
                             direction: Direction::Forward,
                             axis: MatrixAxis::Horizontal,
                             controls: MatrixControls::Color,

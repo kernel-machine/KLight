@@ -56,7 +56,7 @@ fn matrix(algorithm: MatrixAlgorithm) -> FunctionKind {
     FunctionKind::MatrixEffect(MatrixEffect {
         group: G_PIXELS,
         algorithm,
-        period: TimeValue::Ms(4000),
+        step: TimeValue::Ms(4000),
         direction: Direction::Forward,
         axis: MatrixAxis::Horizontal,
         controls: MatrixControls::Color,
