@@ -64,6 +64,27 @@ The bank is named after what it moves, and each fader after its light,
 channel or function. They are ordinary widgets: rename them as you like.
 Select a frame first to put the bank inside it, on the page it is showing.
 
+## Move a group of moving heads by hand
+
+A **Position pad** sets the pan and tilt of every light of a group with one
+gesture.
+
+1. In Design mode, press **Position pad** in the toolbar. It needs at least one
+   group.
+2. Choose its **Group** in the properties. Only lights with a pan and a tilt
+   channel move; the others are left out with a warning.
+3. Leave Design mode and drag on the pad: across is pan, up is tilt.
+
+It works like a channel fader: it does nothing until you move it, then it
+*takes* the pan and tilt channels (the pad lights up) and they stay where you
+put them over scenes, effects and the programmer. Press **↺** to give them
+back, or use *Release bank* / *Release all*. A **Release fade** makes them
+glide back.
+
+The pad covers the whole range of each channel, so the position does not follow
+the orientation of the lights: for a pad that points in a direction, use a
+focus pad on an area.
+
 ## On a MIDI controller
 
 Select a fader in Design mode, choose **MIDI learn** and move the physical

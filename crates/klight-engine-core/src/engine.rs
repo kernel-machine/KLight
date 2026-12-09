@@ -695,11 +695,11 @@ impl Engine {
     /// After a recompile: a fader keeps its channels only if it still drives
     /// exactly the same ones.
     fn rebind_faders(&mut self, old: &CompiledShow) {
-        fn targets(c: &CompiledShow, widget: WidgetId) -> Option<&[FaderTarget]> {
+        fn targets(c: &CompiledShow, widget: WidgetId) -> Option<(&[FaderTarget], &[FaderTarget])> {
             c.faders
                 .iter()
                 .find(|f| f.widget == widget)
-                .map(|f| f.targets.as_slice())
+                .map(|f| (f.targets.as_slice(), f.tilt.as_slice()))
         }
         let compiled = &self.compiled;
         // Whatever a changed fader holds, releasing included.
@@ -860,6 +860,34 @@ impl Engine {
         Ok(())
     }
 
+    /// A position pad was moved: it takes the pan of its group at `x` and the
+    /// tilt at `y`.
+    fn move_position_pad(&mut self, widget: WidgetId, x: f32, y: f32) -> Result<(), CommandError> {
+        let compiled = self.compiled.clone();
+        let pad = compiled
+            .faders
+            .iter()
+            .find(|f| f.widget == widget)
+            .filter(|f| !f.targets.is_empty() && !f.tilt.is_empty())
+            .ok_or_else(|| CommandError::invalid("the pad has no group with pan and tilt"))?;
+        for (targets, value) in [(&pad.targets, x), (&pad.tilt, y)] {
+            for t in targets {
+                let Some(universe) = compiled
+                    .universe_index(t.universe)
+                    .and_then(|i| self.rt.raw.get_mut(i))
+                else {
+                    continue;
+                };
+                if t.fine == NO_ADDR {
+                    raw::take_byte(universe, t.coarse, (value * 255.0).round() as u8, widget);
+                } else {
+                    raw::take_pair(universe, t.coarse, t.fine, f32_to16(value), widget);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Releases channel faders, each in its release fade. Those an operator
     /// holds are left alone by a source of lower priority; it is told so when
     /// that leaves it nothing to release.
@@ -904,14 +932,14 @@ impl Engine {
             .virtual_console
             .find(widget)
             .ok_or_else(|| CommandError::not_found(widget))?;
-        if !w.is_channel_fader() && w.kind.page_layout().is_none() {
+        if !w.holds_channels() && w.kind.page_layout().is_none() {
             return Err(CommandError::invalid(
-                "the widget is not a channel fader or a frame",
+                "the widget is not a channel fader, a position pad or a frame",
             ));
         }
         let mut out = Vec::new();
         w.for_each(&mut |w| {
-            if w.is_channel_fader() {
+            if w.holds_channels() {
                 out.push(w.id);
             }
         });
@@ -2595,6 +2623,10 @@ impl Engine {
                         self.set_playback_level(f, v)?;
                     }
                 }
+            }
+            (WidgetKind::XyPad, Command::WidgetSetPosition { x, y, .. }) if w.is_position_pad() => {
+                let (x, y) = (finite01(x, "x")?, finite01(y, "y")?);
+                self.move_position_pad(id, x, y)?;
             }
             (WidgetKind::XyPad, Command::WidgetSetPosition { x, y, .. }) => {
                 let (x, y) = (finite01(x, "x")?, finite01(y, "y")?);

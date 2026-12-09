@@ -70,12 +70,12 @@
     saveVc((widgets) => mapTree(widgets, (w) => (w.id === id ? f(w) : w)));
   }
 
-  function add(kind: WidgetKind, label: string, width = 100, height = 70) {
+  function add(kind: WidgetKind, label: string, width = 100, height = 70, extra: Partial<Widget['props']> = {}) {
     const id = nextId(allWidgets(vc.widgets));
     const w: Widget = {
       id,
       kind,
-      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 } },
+      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 }, ...extra },
       function: null,
       children: [],
     };
@@ -367,6 +367,13 @@
 </script>
 
 {#snippet areaProps(w: Widget)}
+  {#if w.kind.type === 'xy_pad' && w.props.area === null}
+    <label>Group <select aria-label="Pan and tilt of group" value={w.props.group ?? ''} onchange={(e) => setProps(w.id, { group: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
+      <option value="">— none —</option>{#each show.groups ?? [] as g (g.id)}<option value={g.id}>{g.name}</option>{/each}</select></label>
+    {#if w.props.group !== null}
+      {#key w.id}<TimeSelect label="Release fade" zero value={w.props.release_fade} onchange={(release_fade) => setProps(w.id, { release_fade })} />{/key}
+    {/if}
+  {/if}
   <label>Area <select aria-label="Focus area" value={w.props.area ?? ''} onchange={(e) => setProps(w.id, { area: e.currentTarget.value === '' ? null : Number(e.currentTarget.value) })}>
     <option value="">{w.kind.type === 'knob' ? 'Playback level' : '— none —'}</option>{#each show.areas ?? [] as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></label>
   <label>Glide <select aria-label="Focus glide" value={JSON.stringify(w.props.glide)} onchange={(e) => setProps(w.id, { glide: JSON.parse(e.currentTarget.value) as TimeValue })}>
@@ -402,6 +409,7 @@
       <button onclick={() => add({ type: 'slider', mode: 'Playback' }, 'Fader', 70, 220)}>Slider</button>
       <button onclick={() => add({ type: 'knob' }, 'Knob', 100, 130)}>Knob</button>
       <button onclick={() => add({ type: 'xy_pad' }, 'Focus', 220, 160)} disabled={!(show.areas ?? []).length} title="Moves the live focus of an area (create areas in Fixtures)">Focus pad</button>
+      <button onclick={() => add({ type: 'xy_pad' }, 'Position', 220, 160, { group: show.groups?.[0]?.id ?? null })} disabled={!(show.groups ?? []).length} title="Sets the pan and tilt of a group of moving heads by hand">Position pad</button>
       <button onclick={() => add({ type: 'cue_list' }, 'Cue list', 140, 90)}>Cue list</button>
       <button onclick={() => add({ type: 'frame', pages: 1, circular: false, page_names: [] }, 'Frame', 360, 240)}>Frame</button>
       <button onclick={() => add({ type: 'solo_frame', pages: 1, circular: false, page_names: [] }, 'Solo frame', 360, 240)}>Solo frame</button>

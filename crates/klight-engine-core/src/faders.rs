@@ -43,6 +43,9 @@ pub struct Underneath {
 pub struct CompiledFader {
     pub widget: WidgetId,
     pub targets: Vec<FaderTarget>,
+    /// The tilt channels of a position pad (its `targets` are the pan ones);
+    /// empty for a fader.
+    pub tilt: Vec<FaderTarget>,
     /// What the first target is (`None`: a raw address nothing is patched on).
     pub underneath: Option<Underneath>,
     pub release_fade: TimeValue,
@@ -243,26 +246,53 @@ pub(crate) fn compile_faders(show: &Show, compiled: &mut CompiledShow) {
     let mut faders = Vec::new();
     let mut warnings = Vec::new();
     show.virtual_console.for_each(&mut |w| {
-        if !w.is_channel_fader() {
+        if !w.holds_channels() {
             return;
         }
-        let resolution = match &w.props.channel {
+        let mut resolve_or_warn = |binding: Option<&ChannelBinding>| match binding {
             None => Resolution::default(),
             Some(binding) => resolve(show, compiled, binding).unwrap_or_else(|e| {
                 warnings.push(format!("console fader {}: {e}", w.id.0));
                 Resolution::default()
             }),
         };
-        if !resolution.left_out.is_empty() {
-            warnings.push(format!(
-                "console fader {}: without that channel: {}",
-                w.id.0,
-                resolution.left_out.join(", ")
-            ));
+        let (resolution, tilt) = match (w.is_position_pad(), w.props.group) {
+            (true, Some(group)) => {
+                let axis = |attribute| ChannelBinding::GroupChannel {
+                    group,
+                    attribute,
+                    index: 0,
+                };
+                (
+                    resolve_or_warn(Some(&axis(Attribute::Pan))),
+                    resolve_or_warn(Some(&axis(Attribute::Tilt))),
+                )
+            }
+            _ => (
+                resolve_or_warn(w.props.channel.as_ref()),
+                Resolution::default(),
+            ),
+        };
+        for r in [&resolution, &tilt] {
+            if !r.left_out.is_empty() {
+                warnings.push(format!(
+                    "console fader {}: without that channel: {}",
+                    w.id.0,
+                    r.left_out.join(", ")
+                ));
+            }
         }
+        // A pad moves nothing unless it can set both axes.
+        let (targets, tilt) =
+            if w.is_position_pad() && (resolution.targets.is_empty() || tilt.targets.is_empty()) {
+                (Vec::new(), Vec::new())
+            } else {
+                (resolution.targets, tilt.targets)
+            };
         faders.push(CompiledFader {
             widget: w.id,
-            targets: resolution.targets,
+            targets,
+            tilt,
             underneath: resolution.underneath,
             release_fade: w.props.release_fade,
         });

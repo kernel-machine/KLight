@@ -13,6 +13,7 @@ up on the right. In **Show mode** the widgets play and the layout is locked.
 | Slider | plays a function, sets its speed, or sets DMX channels |
 | Knob | a rotary slider |
 | Focus pad | moves the focus of an area |
+| Position pad | sets the pan and tilt of a group by hand (a pad with a group and no area) |
 | Cue list | GO, Back and the cue playing, for a cue list |
 | Frame | holds widgets, with optional pages |
 | Solo frame | a frame where one button plays at a time |

@@ -765,6 +765,24 @@ and blackout still apply to intensity channels, position limits to pan and tilt.
   a restart (a release that was fading stays released), not part of the show,
   not undoable, allowed in Show mode.
 
+**Position pad.** An `XYPad` with a `group` and no `area` sets the pan and tilt
+of the members of the group by hand. It is a channel fader for two channels
+(§7.6, same raw channel layer, same rules):
+- Across (`x`, 0..1) is the **pan** channel, up (`y`, 0..1) the **tilt**
+  channel of every member, over their whole DMX range (0..1 → 0..65535 for a
+  16-bit channel). Orientation is not applied, as for any raw channel; the
+  position limits still apply (§8.2). Pointing in a direction is the focus of
+  an area, not this.
+- It is taken on the first `WidgetSetPosition`, and released like a channel
+  fader: its ↺ button, `ReleaseWidgetChannels`, *Release bank*, *Release all*,
+  with its `release_fade`. A release moves each channel from its value to what
+  the layers below give. It appears among the faders of the runtime state
+  (`taken`).
+- A member without pan or tilt is left out with a warning; a group without
+  either, or none, leaves the pad driving nothing: a move is refused. Removing
+  the group unbinds the pad and frees its channels.
+- An `XYPad` with an `area` is a focus pad (above) and ignores `group`.
+
 **Fader names.** A slider says what it moves. When a console edit changes that
 (its channel binding, its function, or its mode) the core gives it the name of
 what it moves now, in the same undo step: "fixture · channel" for a channel of a
