@@ -18,6 +18,11 @@ cues that were playing (see [Built to never go dark](/concepts/safety)). The
 badge only tells you that a report is waiting. Other devices on the network
 (a tablet, a phone) never show it.
 
+The next time you open KLight, a banner at the top also says that a report is
+ready, with **View report** and **Later**. It appears once for each new
+report, and never in the middle of a show: a crash while you are using KLight
+only lights the badge.
+
 ## Read and send a report
 
 1. Click the badge. The reports are listed, newest first. The same failure

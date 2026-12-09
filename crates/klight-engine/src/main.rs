@@ -359,10 +359,10 @@ fn run(args: Args) -> Result<(), String> {
 
     // Housekeeping: resync outputs when the show changes; heartbeat.
     let stop = Arc::new(AtomicBool::new(false));
-    let crash_count = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let crashes = Arc::new(klight_api::CrashTally::default());
     let housekeeping = {
         let (stop, shared, devices) = (stop.clone(), shared.clone(), devices.clone());
-        let (crash_dir, crash_count) = (args.crash_dir.clone(), crash_count.clone());
+        let (crash_dir, crashes) = (args.crash_dir.clone(), crashes.clone());
         let (inputs, sandbox) = (inputs.clone(), sandbox.clone());
         std::thread::Builder::new()
             .name("klight-housekeeping".into())
@@ -375,10 +375,7 @@ fn run(args: Args) -> Result<(), String> {
                     // listing, never on the tick thread).
                     if round.is_multiple_of(8) {
                         if let Some(dir) = &crash_dir {
-                            crash_count.store(
-                                klight_persist::crash::count_records(dir),
-                                Ordering::Relaxed,
-                            );
+                            crashes.refresh(dir);
                             crash::set_context(crash_context(&shared, &devices, &inputs, &sandbox));
                         }
                     }
@@ -485,6 +482,7 @@ fn run(args: Args) -> Result<(), String> {
                 }),
                 sandbox: Default::default(),
                 crash_reports: 0,
+                crash_latest_ms: None,
             }
         })
     };
@@ -625,7 +623,7 @@ fn run(args: Args) -> Result<(), String> {
         show_recovery,
         crash_dir: args.crash_dir.clone(),
         log_dir: args.log_dir.clone(),
-        crash_count: crash_count.clone(),
+        crashes: crashes.clone(),
     };
     let server = runtime
         .block_on(klight_api::serve(

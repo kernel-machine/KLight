@@ -40,6 +40,21 @@ export function showCrashBadge(count: number | undefined, local: boolean): boole
   return local && (count ?? 0) > 0;
 }
 
+/** Preference holding the time of the newest report the user has seen or put off. */
+export const CRASH_SEEN_KEY = 'crashSeenMs';
+
+/**
+ * Whether the banner offers the newest report: only on the engine's own
+ * computer, and only for a report newer than the last one seen or put off.
+ */
+export function offerReport(latestMs: number | null | undefined, seenMs: number | null | undefined, local: boolean): boolean {
+  return local && latestMs != null && latestMs > (seenMs ?? 0);
+}
+
+/** The newest time among listed reports, to remember as seen. */
+export const newestReportMs = (reports: Pick<CrashReportInfo, 'at_ms'>[]): number | null =>
+  reports.length ? Math.max(...reports.map((r) => r.at_ms)) : null;
+
 export const crashBadgeLabel = (count: number) => (count === 1 ? 'Crash report' : `${count} crash reports`);
 
 export function kindLabel(kind: CrashReportInfo['kind']): string {

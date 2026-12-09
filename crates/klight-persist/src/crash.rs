@@ -309,17 +309,27 @@ pub fn remove_all_records(dir: &Path) -> usize {
 
 /// Number of record files, without reading them (cheap: a directory listing).
 pub fn count_records(dir: &Path) -> u32 {
+    tally(dir).0
+}
+
+/// Number of record files and the time of the newest one, from the file
+/// names alone (`<at_ms>-<pid>-<n>.json`): a directory listing, no reads.
+pub fn tally(dir: &Path) -> (u32, Option<u64>) {
     let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
+        return (0, None);
     };
-    let n = entries
-        .flatten()
-        .filter(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            !name.starts_with('.') && name.ends_with(".json")
-        })
-        .count();
-    u32::try_from(n).unwrap_or(u32::MAX)
+    let mut n = 0u32;
+    let mut latest: Option<u64> = None;
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || !name.ends_with(".json") {
+            continue;
+        }
+        n = n.saturating_add(1);
+        let at = name.split('-').next().and_then(|t| t.parse::<u64>().ok());
+        latest = latest.max(at);
+    }
+    (n, latest)
 }
 
 /// Keeps the newest `keep` records and deletes the others.
@@ -781,6 +791,18 @@ mod tests {
         assert_ne!(signature(&e), signature(&a));
         assert!(issue_title(&a).ends_with(&format!("[{}]", signature(&a))));
         assert!(render_report(&a, &[], None).contains(&format!("Signature: {}", signature(&a))));
+    }
+
+    #[test]
+    fn tally_counts_and_finds_the_newest_from_names() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(tally(d.path()), (0, None));
+        write_record(d.path(), &sample(300, 0)).unwrap();
+        write_record(d.path(), &sample(1200, 0)).unwrap();
+        fs::write(d.path().join("junk.json"), b"{").unwrap();
+        fs::write(d.path().join(".context.json"), b"{}").unwrap();
+        assert_eq!(tally(d.path()), (3, Some(1200)));
+        assert_eq!(tally(Path::new("/nonexistent/klight-crash")), (0, None));
     }
 
     #[test]

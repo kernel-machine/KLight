@@ -3,7 +3,6 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 
 use axum::extract::{ConnectInfo, State};
 use axum::http::{header, StatusCode};
@@ -99,9 +98,7 @@ fn check(addr: SocketAddr, s: &AppState) -> Result<PathBuf, Fail> {
 }
 
 fn refresh_count(s: &AppState, dir: &Path) {
-    s.config
-        .crash_count
-        .store(crash::count_records(dir), Ordering::Relaxed);
+    s.config.crashes.refresh(dir);
 }
 
 async fn blocking<T: Send + 'static>(

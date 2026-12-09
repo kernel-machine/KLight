@@ -482,6 +482,11 @@ pub struct SystemStatus {
     /// Crash records waiting to be read (SPEC §12.2).
     #[serde(default)]
     pub crash_reports: u32,
+    /// Time of the newest crash record (Unix ms): the UI offers a report
+    /// newer than the last one the user saw (SPEC §13).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub crash_latest_ms: Option<u64>,
 }
 
 /// One crash record in the list (SPEC §12.2); the backtrace is not in it.

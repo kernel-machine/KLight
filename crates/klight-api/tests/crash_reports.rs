@@ -3,10 +3,10 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, RwLock};
 
-use klight_api::{serve, ApiConfig, ApiHooks, LiveLibrary, Permission, SystemStatus};
+use klight_api::{serve, ApiConfig, ApiHooks, CrashTally, LiveLibrary, Permission, SystemStatus};
 use klight_engine_core::{Engine, EngineConfig};
 use klight_model::Show;
 use klight_persist::crash::{write_record, CrashKind, CrashRecord};
@@ -41,7 +41,7 @@ async fn call(addr: std::net::SocketAddr, method: &'static str, path: String) ->
 struct Setup {
     addr: std::net::SocketAddr,
     crashes: std::path::PathBuf,
-    count: Arc<AtomicU32>,
+    count: Arc<CrashTally>,
     _dir: tempfile::TempDir,
 }
 
@@ -55,7 +55,7 @@ async fn start(local: Permission, with_dir: bool) -> Setup {
         "line one\nline two\n",
     )
     .unwrap();
-    let count = Arc::new(AtomicU32::new(0));
+    let count = Arc::new(CrashTally::default());
     let engine = Engine::new(Show::new("t"), EngineConfig::default());
     let (ctx, _crx) = crossbeam_channel::bounded(8);
     let (_rtx, rrx) = crossbeam_channel::bounded(8);
@@ -73,7 +73,7 @@ async fn start(local: Permission, with_dir: bool) -> Setup {
         show_recovery: Arc::new(RwLock::new(None)),
         crash_dir: with_dir.then(|| crashes.clone()),
         log_dir: Some(logs),
-        crash_count: count.clone(),
+        crashes: count.clone(),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),
@@ -150,15 +150,19 @@ async fn list_read_download_and_delete() {
     );
     assert_eq!(dl.body, text);
 
-    s.count.store(2, Ordering::Relaxed);
+    s.count.count.store(2, Ordering::Relaxed);
     let del = call(s.addr, "DELETE", format!("/api/crash-reports/{old}")).await;
     assert_eq!(del.status, 204);
-    assert_eq!(s.count.load(Ordering::Relaxed), 1);
+    assert_eq!(s.count.count.load(Ordering::Relaxed), 1);
+    // The newest record is left: its time is what the UI compares.
+    let newest: u64 = new.split('-').next().unwrap().parse().unwrap();
+    assert_eq!(s.count.latest_ms.load(Ordering::Relaxed), newest);
     let again = call(s.addr, "DELETE", format!("/api/crash-reports/{old}")).await;
     assert_eq!(again.status, 404);
     let all = call(s.addr, "DELETE", "/api/crash-reports".into()).await;
     assert_eq!(all.status, 204);
-    assert_eq!(s.count.load(Ordering::Relaxed), 0);
+    assert_eq!(s.count.count.load(Ordering::Relaxed), 0);
+    assert_eq!(s.count.latest_ms.load(Ordering::Relaxed), 0);
     let list = call(s.addr, "GET", "/api/crash-reports".into()).await;
     assert_eq!(list.body.trim(), "[]");
 }

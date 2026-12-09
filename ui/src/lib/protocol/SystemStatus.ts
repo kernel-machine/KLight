@@ -27,4 +27,9 @@ link: LinkInfo | null, sandbox: SandboxStatus,
 /**
  * Crash records waiting to be read (SPEC §12.2).
  */
-crash_reports: number, };
+crash_reports: number, 
+/**
+ * Time of the newest crash record (Unix ms): the UI offers a report
+ * newer than the last one the user saw (SPEC §13).
+ */
+crash_latest_ms: number | null, };

@@ -3,13 +3,16 @@
   // it, open a pre-filled GitHub issue, or dismiss it. Nothing is sent unless
   // the user opens the issue and submits it there.
   import Dialog from './Dialog.svelte';
+  import { pref, setPref } from '../lib/app.svelte';
   import type { CrashReportInfo, CrashReportText } from '../lib/protocol';
   import {
     copyText,
     dismissAllReports,
     dismissReport,
     downloadUrl,
+    CRASH_SEEN_KEY,
     groupReports,
+    newestReportMs,
     kindLabel,
     listReports,
     loadReport,
@@ -34,6 +37,9 @@
     try {
       reports = await listReports();
       error = null;
+      // What is listed has been seen: the banner does not offer it again.
+      const newest = newestReportMs(reports);
+      if (newest !== null && newest > pref<number>(CRASH_SEEN_KEY, 0)) setPref(CRASH_SEEN_KEY, newest);
     } catch (e) {
       error = (e as Error).message;
     }

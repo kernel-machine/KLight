@@ -29,7 +29,7 @@ async fn start(ui: &std::path::Path) -> std::net::SocketAddr {
         show_recovery: Arc::new(RwLock::new(None)),
         crash_dir: None,
         log_dir: None,
-        crash_count: Arc::default(),
+        crashes: Arc::default(),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),

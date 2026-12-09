@@ -7,6 +7,7 @@
   import { inDesktop, onShowRequested, openMonitorWindow } from './lib/desktop';
   import Notices from './components/Notices.svelte';
   import SandboxBanner from './components/SandboxBanner.svelte';
+  import CrashBanner from './components/CrashBanner.svelte';
   import ShowManager from './components/ShowManager.svelte';
   import DialogHost from './components/DialogHost.svelte';
   import Fixtures from './screens/Fixtures.svelte';
@@ -96,7 +97,7 @@
     </div>
   </header>
   <!-- A grid row of its own, empty (no height) when there is nothing to say. -->
-  <div><SandboxBanner /></div>
+  <div><SandboxBanner /><CrashBanner /></div>
   <div class="body">
   <main>
     {#if !app.s.show}

@@ -8,6 +8,8 @@ import {
   downloadUrl,
   groupReports,
   kindLabel,
+  newestReportMs,
+  offerReport,
   listReports,
   loadReport,
   reportOnGitHub,
@@ -108,5 +110,22 @@ describe('grouping', () => {
 
   it('gives nothing for no reports', () => {
     expect(groupReports([])).toEqual([]);
+  });
+});
+
+describe('banner', () => {
+  it('offers a report newer than the one seen, on the local computer only', () => {
+    expect(offerReport(2000, null, true)).toBe(true);
+    expect(offerReport(2000, 1000, true)).toBe(true);
+    expect(offerReport(2000, 2000, true)).toBe(false);
+    expect(offerReport(2000, 3000, true)).toBe(false);
+    expect(offerReport(2000, null, false)).toBe(false);
+    expect(offerReport(null, null, true)).toBe(false);
+    expect(offerReport(undefined, null, true)).toBe(false);
+  });
+
+  it('remembers the newest listed report as seen', () => {
+    expect(newestReportMs([{ at_ms: 5 }, { at_ms: 9 }, { at_ms: 7 }])).toBe(9);
+    expect(newestReportMs([])).toBeNull();
   });
 });

@@ -214,7 +214,7 @@ async fn start_with(
         show_recovery: Arc::new(RwLock::new(None)),
         crash_dir: None,
         log_dir: None,
-        crash_count: Arc::default(),
+        crashes: Arc::default(),
     };
     let hooks = ApiHooks {
         status: Arc::new(SystemStatus::default),

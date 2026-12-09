@@ -1798,7 +1798,12 @@ toolbar creates a bank (§7.6); its sizes and choices come from the core.
 
 On the engine's own computer a **Crash report** badge appears in the status
 bar when there are crash records (§12.2); it opens a dialog to read, copy,
-download, report on GitHub or dismiss them.
+download, report on GitHub or dismiss them. When the UI loads and there is a
+report newer than the last one the user saw (listed in the dialog) or put
+off, a banner at the top offers it (**View report**, **Later**). It is decided
+once per load, from the first status (`crash_latest_ms`): a crash while the
+UI is in use, during a show, only lights the badge, and no dialog ever opens
+by itself. The last time seen is a local preference of that browser.
 
 Purely local preferences (zoom, theme, the grid of the console, which
 controller groups of the Devices screen are open) stay in the
