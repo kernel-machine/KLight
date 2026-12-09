@@ -6,6 +6,9 @@
   import { modeBadge } from '../lib/sandbox';
   import { saveStatus } from '../lib/saveStatus';
   import { onMount } from 'svelte';
+  import { isLocalClient } from '../lib/localClient';
+  import { crashBadgeLabel, showCrashBadge } from '../lib/crashReports';
+  import CrashReportsDialog from './CrashReportsDialog.svelte';
 
   const st = $derived(app.s.status);
   const rt = $derived(app.s.runtime?.state);
@@ -44,6 +47,9 @@
   // Input activity lamp: lit for a moment whenever a controller sends a message.
   const activity = useActivity(() => st?.inputs ?? []);
 
+  let crashOpen = $state(false);
+  const crashes = $derived(st?.crash_reports ?? 0);
+
   const outClass = (state: string) => (state === 'ok' ? 'ok' : state === 'connecting' ? 'warn' : 'danger');
 </script>
 
@@ -62,6 +68,11 @@
           ? ` · ${new Date(st.show_recovery.modified_ms).toLocaleString()}`
           : ''}
       </span>
+    {/if}
+    {#if showCrashBadge(crashes, isLocalClient())}
+      <button class="badge warn crash" title="The engine failed: open the report" onclick={() => (crashOpen = true)}>
+        {crashBadgeLabel(crashes)}
+      </button>
     {/if}
     {#each st.outputs as o (o.universe)}
       <span class="badge {outClass(o.state)}" title={o.last_error ?? ''}>
@@ -98,6 +109,10 @@
     <span class="badge warn" title={app.s.runtime.warnings.join('\n')}>{app.s.runtime.warnings.length} warnings</span>
   {/if}
 </footer>
+
+{#if crashOpen}
+  <CrashReportsDialog onclose={() => (crashOpen = false)} />
+{/if}
 
 <style>
   .lamp { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--border); margin-right: 4px; vertical-align: middle; transition: background 0.1s, box-shadow 0.1s; }
