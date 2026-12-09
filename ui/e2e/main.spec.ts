@@ -869,6 +869,8 @@ test('the function of a virtual console button is picked in a dialog', async ({ 
   };
   const step = page.getByLabel('Hold', { exact: true });
   const cycle = page.getByLabel('Cycle', { exact: true });
+  // A matrix effect is timed per step, not per cycle.
+  const matrixStep = page.getByLabel('Step', { exact: true });
   await choose('Step A');
   await expect(step).toHaveCount(0);
   await expect(cycle).toHaveCount(0);
@@ -876,10 +878,12 @@ test('the function of a virtual console button is picked in a dialog', async ({ 
   await cycle.selectOption({ label: '16 beats' });
   await expect(cycle.locator('option:checked')).toHaveText('16 beats');
   await choose('Matrix');
-  await cycle.selectOption({ label: '1/8 beat' });
-  await expect(cycle.locator('option:checked')).toHaveText('1/8 beat');
+  await expect(cycle).toHaveCount(0);
+  await matrixStep.selectOption({ label: '1/8 beat' });
+  await expect(matrixStep.locator('option:checked')).toHaveText('1/8 beat');
   await choose('Chaser');
   await expect(cycle).toHaveCount(0);
+  await expect(matrixStep).toHaveCount(0);
   await step.selectOption({ label: '8 beats' });
   // Two quick edits are both kept.
   await page.getByLabel('Fade', { exact: true }).selectOption({ label: '2 beats' });
@@ -891,7 +895,7 @@ test('the function of a virtual console button is picked in a dialog', async ({ 
   await page.getByRole('treeitem', { name: /^Movement \d+/ }).click();
   await expect(cycle.locator('option:checked')).toHaveText('16 beats');
   await page.getByRole('treeitem', { name: /^Matrix \d+/ }).click();
-  await expect(cycle.locator('option:checked')).toHaveText('1/8 beat');
+  await expect(matrixStep.locator('option:checked')).toHaveText('1/8 beat');
   await page.getByRole('button', { name: 'Virtual Console' }).click();
   await page.locator('.w.button').last().click();
   await page.getByRole('button', { name: 'Remove function' }).click();

@@ -260,7 +260,7 @@ fn a_matrix_effect_in_beats_starts_its_cycle_on_the_nearest_beat() {
                             background: Color::BLACK,
                             width: 1,
                         },
-                        period: TimeValue::Beats(2.0),
+                        step: TimeValue::Beats(2.0),
                         direction: Direction::Forward,
                         axis: MatrixAxis::Horizontal,
                         controls: MatrixControls::Color,

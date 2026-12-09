@@ -187,7 +187,7 @@ fn a_color_palette_overrides_a_running_color_effect() {
             background: Color::BLACK,
             width: 1,
         },
-        period: TimeValue::Ms(4000),
+        step: TimeValue::Ms(1000),
         direction: Direction::Forward,
         axis: MatrixAxis::Horizontal,
         controls: MatrixControls::Color,

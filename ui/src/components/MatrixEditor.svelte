@@ -6,7 +6,7 @@
   // draft follows the engine without undoing edits still on their way.
   import { untrack } from 'svelte';
   import { app } from '../lib/app.svelte';
-  import { colorLevel, groupLayout } from '../lib/core';
+  import { colorLevel, groupLayout, Matrix } from '../lib/core';
   import { fxDraft } from '../lib/fxDraft.svelte';
   import { carryColors } from '../lib/matrixColors';
   import { colorToHex, hexToColor } from '../lib/show';
@@ -30,6 +30,13 @@
   });
   const group = $derived(show.groups.find((g) => g.id === draft?.group));
   const layout = $derived(groupLayout(show, group));
+  const cycleSteps = $derived.by(() => {
+    if (!draft) return 1;
+    const m = new Matrix(draft, layout);
+    const n = m.steps();
+    m.free();
+    return n;
+  });
   const labels = $derived(
     (group?.members ?? []).map((m) => `${show.fixtures.find((f) => f.id === m.fixture)?.name ?? m.fixture}${m.head ? ` #${m.head + 1}` : ''}`),
   );
@@ -187,7 +194,7 @@
       </section>
       {/if}
 
-      <FxTiming value={draft} onchange={(patch) => { Object.assign(draft!, patch); commit(); }} />
+      <FxTiming value={draft} steps={cycleSteps} onchange={(patch) => { Object.assign(draft!, patch); commit(); }} />
     </div>
   </div>
 {/if}

@@ -351,7 +351,7 @@ fn main() {
                 color: Color::RED,
                 wavelength: 3.0,
             },
-            period: TimeValue::Ms(1500),
+            step: TimeValue::Ms(1500),
             direction: Direction::Forward,
             axis: MatrixAxis::Horizontal,
             controls: MatrixControls::Color,

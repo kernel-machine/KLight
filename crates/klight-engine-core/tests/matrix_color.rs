@@ -92,7 +92,7 @@ fn matrix(color: Color) -> Function {
         kind: FunctionKind::MatrixEffect(MatrixEffect {
             group: MATRIX,
             algorithm: MatrixAlgorithm::Solid { color },
-            period: TimeValue::Ms(1000),
+            step: TimeValue::Ms(1000),
             direction: Direction::Forward,
             axis: MatrixAxis::Horizontal,
             controls: MatrixControls::Color,

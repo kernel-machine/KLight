@@ -26,7 +26,7 @@ fn effect(algorithm: MatrixAlgorithm) -> MatrixEffect {
     MatrixEffect {
         group: G_PIXELS,
         algorithm,
-        period: TimeValue::Ms(1000),
+        step: TimeValue::Ms(250),
         direction: Direction::Forward,
         axis: MatrixAxis::Horizontal,
         controls: MatrixControls::Color,
@@ -118,19 +118,47 @@ fn twinkle_lights_its_share_of_cells_and_changes_with_each_draw() {
 
 #[test]
 fn run_modes_of_the_phase() {
-    let p = |turns, mode| matrix_phase(turns, Direction::Forward, mode);
+    let p = |turns, mode| matrix_phase(turns, Direction::Forward, mode, 4);
     assert_eq!(p(1.25, RunMode::Loop), 0.25);
     // A single shot stays on its last frame.
     assert!(p(3.0, RunMode::SingleShot) > 0.999);
     assert_eq!(p(0.25, RunMode::SingleShot), 0.25);
     // Ping-pong comes back.
-    assert_eq!(p(1.75, RunMode::PingPong), 0.25);
-    assert!(
-        p(1.0, RunMode::PingPong) > 0.999,
-        "turns at the end, not the start"
+    // Four steps: 0 1 2 3 2 1 | 0 1 ... (the ends are played once).
+    let step = |turns| (p(turns, RunMode::PingPong) * 4.0).floor() as u32;
+    let seen: Vec<u32> = (0..12).map(|k| step((f64::from(k) + 0.5) / 4.0)).collect();
+    assert_eq!(seen, vec![0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1]);
+    // Exactly on the start of a step it is that step, going back too.
+    assert_eq!(step(1.0), 2);
+    assert_eq!(step(1.5), 0);
+    assert_eq!(
+        matrix_phase(7.0, Direction::Forward, RunMode::PingPong, 1),
+        0.0
     );
     // Backwards, a single shot ends near the start.
-    assert!(matrix_phase(3.0, Direction::Backward, RunMode::SingleShot) < 0.001);
+    assert!(matrix_phase(3.0, Direction::Backward, RunMode::SingleShot, 4) < 0.001);
+}
+
+/// Which heads of the pixel bar are lit (red channel on).
+fn lit_heads(e: &Engine) -> Vec<usize> {
+    (0..4).filter(|&h| head_rgb(e, h).0 > 0).collect()
+}
+
+#[test]
+fn a_ping_pong_chase_plays_each_end_once() {
+    let mut m = effect(chase());
+    m.run_mode = RunMode::PingPong;
+    let mut e = started(m);
+    // Four columns, 250 ms a step, sampled in the middle of each step: the
+    // last column is played once on the way out and the first once on the
+    // way back, not twice each.
+    let seen: Vec<usize> = (0..12)
+        .map(|k| {
+            e.tick((250 * k + 125) * MS);
+            lit_heads(&e).first().copied().unwrap_or(99)
+        })
+        .collect();
+    assert_eq!(seen, vec![0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1]);
 }
 
 fn started(m: MatrixEffect) -> Engine {

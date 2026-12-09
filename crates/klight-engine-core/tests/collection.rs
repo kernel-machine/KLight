@@ -86,7 +86,7 @@ fn add_effects(e: &mut Engine) {
             background: Color::BLACK,
             width: 1,
         },
-        period: TimeValue::Ms(400),
+        step: TimeValue::Ms(100),
         direction: Direction::Forward,
         axis: MatrixAxis::Horizontal,
         controls: MatrixControls::Color,

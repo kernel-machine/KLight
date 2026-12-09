@@ -1,6 +1,6 @@
 <script lang="ts">
   // The tempo settings of a function, outside its editor: step and fade of a
-  // chaser, cycle of a movement or matrix effect. Nothing for other types.
+  // chaser, cycle of a movement effect, step of a matrix effect. Nothing for other types.
   import { app, notify, run } from '../lib/app.svelte';
   import { editQueue } from '../lib/queue';
   import TimeSelect from './TimeSelect.svelte';
@@ -11,7 +11,7 @@
   // Each edit is applied to the latest version of the function: quick
   // successive changes must not overwrite each other.
   const enqueue = editQueue((e) => notify(String(e), 'error'));
-  function set(key: 'hold' | 'fade' | 'period', time: TimeValue) {
+  function set(key: 'hold' | 'fade' | 'period' | 'step', time: TimeValue) {
     const id = f.id;
     enqueue(() => {
       const current = app.s.show?.functions.find((x) => x.id === id);
@@ -24,6 +24,8 @@
 {#if f.kind.type === 'chaser'}
   <TimeSelect label="Hold" value={f.kind.hold} onchange={(t) => set('hold', t)} />
   <TimeSelect label="Fade" zero value={f.kind.fade} onchange={(t) => set('fade', t)} />
-{:else if f.kind.type === 'movement_effect' || f.kind.type === 'matrix_effect'}
+{:else if f.kind.type === 'movement_effect'}
   <TimeSelect label="Cycle" value={f.kind.period} onchange={(t) => set('period', t)} />
+{:else if f.kind.type === 'matrix_effect'}
+  <TimeSelect label="Step" value={f.kind.step} onchange={(t) => set('step', t)} />
 {/if}

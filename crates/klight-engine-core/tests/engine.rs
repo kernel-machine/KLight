@@ -864,7 +864,7 @@ fn chaser_with_effect_steps() -> klight_engine_core::Engine {
             background: Color::BLACK,
             width: 1,
         },
-        period: TimeValue::Ms(400),
+        step: TimeValue::Ms(100),
         direction: Direction::Forward,
         axis: MatrixAxis::Horizontal,
         controls: MatrixControls::Color,
@@ -978,7 +978,7 @@ fn editing_an_effect_changes_the_running_chaser_step_at_once() {
         panic!("matrix missing");
     };
     if let FunctionKind::MatrixEffect(m) = &mut matrix.kind {
-        m.period = TimeValue::Ms(200);
+        m.step = TimeValue::Ms(50);
     }
     ok(&mut e, 2_000_000, Command::SetFunction { function: matrix });
     e.tick(2_100_000);
@@ -1117,7 +1117,7 @@ fn matrix_chase_lights_one_column() {
                         background: Color::BLACK,
                         width: 1,
                     },
-                    period: TimeValue::Ms(400),
+                    step: TimeValue::Ms(100),
                     direction: Direction::Forward,
                     axis: MatrixAxis::Horizontal,
                     controls: MatrixControls::Color,
