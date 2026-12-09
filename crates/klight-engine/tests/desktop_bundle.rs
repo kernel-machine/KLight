@@ -5,6 +5,8 @@
 
 #[path = "../../../src-tauri/src/engine_args.rs"]
 mod engine_args;
+#[path = "../../../src-tauri/src/issue_url.rs"]
+mod issue_url;
 #[path = "../../../src-tauri/src/show_file.rs"]
 mod show_file;
 
@@ -135,4 +137,45 @@ fn a_relative_show_path_is_taken_from_where_the_launch_was_made() {
 fn the_engine_version_is_the_one_the_release_uses() {
     let cfg = tauri_config();
     assert_eq!(Some(klight_api::VERSION), cfg["version"].as_str());
+}
+
+#[test]
+fn the_supervisor_gets_the_crash_folder_in_the_app_data() {
+    let args = engine_args::supervisor_args(Path::new("/d"));
+    assert_eq!(
+        value_of(&args, "--crash-dir"),
+        Some(Path::new("/d").join("crashes").into())
+    );
+    // Before the `--` of the engine's arguments, which the supervisor reads.
+    assert!(!args.iter().any(|a| a == "--"));
+}
+
+#[test]
+fn only_the_project_issue_page_can_be_opened_in_the_browser() {
+    assert!(issue_url::allowed(
+        "https://github.com/kernel-machine/KLight/issues/new?labels=crash&title=a%20b&body=c"
+    ));
+    for refused in [
+        "https://github.com/kernel-machine/KLight/issues",
+        "https://github.com/kernel-machine/KLight/issues/new",
+        "https://github.com/other/KLight/issues/new?x=1",
+        "http://github.com/kernel-machine/KLight/issues/new?x=1",
+        "https://github.com.evil.example/kernel-machine/KLight/issues/new?x=1",
+        "file:///etc/passwd",
+        "https://github.com/kernel-machine/KLight/issues/new?x=1 y",
+        "https://github.com/kernel-machine/KLight/issues/new?x=1\n",
+        "",
+    ] {
+        assert!(!issue_url::allowed(refused), "{refused}");
+    }
+}
+
+#[test]
+fn the_shell_declares_and_allows_the_issue_command() {
+    let build = include_str!("../../../src-tauri/build.rs");
+    assert!(build.contains("\"open_issue_url\""));
+    let caps = include_str!("../../../src-tauri/capabilities/default.json");
+    assert!(caps.contains("allow-open-issue-url"));
+    let main = include_str!("../../../src-tauri/src/main.rs");
+    assert!(main.contains("supervisor_args(&data)"));
 }

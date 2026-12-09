@@ -44,3 +44,10 @@ pub fn engine_args(resources: &Path, data: &Path, show: &Path, logs: &Path) -> V
     args.push(logs.into());
     args
 }
+
+/// The supervisor's own arguments, before the `--` that starts the engine's:
+/// where crash records go (SPEC §12.2). The supervisor passes it on to the
+/// engine, so the one folder serves both.
+pub fn supervisor_args(data: &Path) -> Vec<OsString> {
+    vec!["--crash-dir".into(), data.join("crashes").into()]
+}

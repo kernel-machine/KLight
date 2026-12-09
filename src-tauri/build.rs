@@ -10,6 +10,7 @@ fn main() {
         "pick_folder_path",
         "take_pending_show",
         "startup_mark",
+        "open_issue_url",
     ]);
     if let Err(e) = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(app)) {
         eprintln!("tauri build failed: {e:#}");
