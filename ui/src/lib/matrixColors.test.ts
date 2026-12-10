@@ -9,6 +9,10 @@ const white: Color = { r: 1, g: 1, b: 1 };
 const green: Color = { r: 0, g: 1, b: 0 };
 
 describe('carryColors', () => {
+  it('keeps both colors from a chase to stripes', () => {
+    const next = carryColors({ type: 'chase', color: green, background: blue, width: 1 }, { type: 'stripes', color: red, background: black, width: 1, gap: 1 });
+    expect(next).toEqual({ type: 'stripes', color: green, background: blue, width: 1, gap: 1 });
+  });
   it('keeps both colors from a chase to a gradient', () => {
     const next = carryColors({ type: 'chase', color: green, background: blue, width: 1 }, { type: 'gradient', from: red, to: black });
     expect(next).toEqual({ type: 'gradient', from: green, to: blue });

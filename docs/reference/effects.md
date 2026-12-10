@@ -48,9 +48,10 @@ effects](/how-to/programming/matrix).
 | --- | --- |
 | Group | the lights, on the grid of the group |
 | The pattern controls | *Color* (color and intensity) or *Dimmer* (intensity only) |
-| Pattern | Solid, Chase, Wave, Gradient, Fill, Rainbow, Twinkle, Text |
-| Moves (chase, wave, gradient, fill) | *Columns*, *Rows*, *From the center* |
+| Pattern | Solid, Chase, Stripes, Wave, Gradient, Fill, Rainbow, Twinkle, Text |
+| Moves (chase, stripes, wave, gradient, fill) | *Columns*, *Rows*, *From the center* |
 | Width (chase) | 1 to 16 cells |
+| Width, Gap (stripes) | 1 to 16 lines each: lit lines, then dark ones |
 | Wavelength (wave) | 1 to 32 cells |
 | Rainbows (rainbow) | 0.25 to 4: how many fit the grid |
 | Density (twinkle) | 0 to 1: the share of cells lit |
@@ -61,7 +62,7 @@ effects](/how-to/programming/matrix).
 | Setting | Values |
 | --- | --- |
 | Cycle (movement) | the length of one cycle, from 1/2 to 512 beats (or seconds) |
-| Step (matrix) | the length of one step, in beats or seconds; a cycle lasts as many steps as the effect has on its grid: one per line (column, row or ring) for chase, wave, gradient and rainbow, one more for fill, one per column of text and of the grid for text, 8 for twinkle, 1 for solid |
+| Step (matrix) | the length of one step, in beats or seconds; a cycle lasts as many steps as the effect has on its grid: one per line (column, row or ring) for chase, wave, gradient and rainbow, one more for fill, width plus gap for stripes, one per column of text and of the grid for text, 8 for twinkle, 1 for solid |
 | Mode | *Loop*, *Single shot* (one cycle, then it stops), *Ping-pong* (forward, then back; the first and last step are played once at each turn) |
 | Direction | *Forward* or *Backward* |
 | Fade in | grows the effect when it starts (a movement from its center) |

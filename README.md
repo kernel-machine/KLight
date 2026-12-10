@@ -99,7 +99,7 @@ other. The cycle can be set in beats, so the movement follows the music.
 ### Matrix effects
 
 Turn LED bars, pixel strips and PARs into a grid and play patterns across it:
-solid colors, chases, waves, gradients, fills, rainbows, twinkles and scrolling
+solid colors, chases, stripes, waves, gradients, fills, rainbows, twinkles and scrolling
 text, by columns, by rows or from the center. The preview shows the grid live,
 and the cycle can be set in beats.
 
