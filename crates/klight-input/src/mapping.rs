@@ -643,7 +643,7 @@ impl Mapper {
                     let holds_channels = show
                         .virtual_console
                         .find(*fader)
-                        .is_some_and(|w| w.is_channel_fader());
+                        .is_some_and(|w| w.holds_channels());
                     if edge(&mut self.pressed).0 && holds_channels {
                         out.push(Command::ReleaseWidgetChannels { widget: *fader });
                     }

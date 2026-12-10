@@ -111,6 +111,7 @@ fn snapshot(seq: u64, page: u16, a: Of, b: Of) -> RuntimeSnapshot {
         .map(|(widget, f)| ChannelFader {
             widget,
             level: f.level,
+            tilt: 0.0,
             taken: f.taken,
             releases: f.releases,
         })
@@ -611,6 +612,49 @@ fn a_release_key_of_a_slider_that_no_longer_drives_channels_does_nothing() {
     };
     let mut r = Rig::new(show);
     assert_eq!(r.event(0, key(60, 127)), vec![]);
+}
+
+/// A position pad (an XY pad bound to a group) holds channels like a channel
+/// fader: its release key releases it, and its LED shows it taken.
+fn with_position_pad(mut show: Show) -> Show {
+    for w in &mut show.virtual_console.widgets {
+        if w.id == OUTSIDE {
+            w.kind = WidgetKind::XyPad;
+            w.props.group = Some(GroupId(1));
+        }
+    }
+    show
+}
+
+#[test]
+fn a_release_key_of_a_position_pad_releases_it() {
+    let mut r = Rig::new(with_position_pad(release_show()));
+    assert_eq!(r.event(0, key(61, 127)), vec![release(A), release(OUTSIDE)]);
+}
+
+#[test]
+fn the_led_of_a_position_pad_release_key_is_on_while_it_is_taken() {
+    let mut show = with_position_pad(release_show());
+    show.input_mappings = vec![InputMapping {
+        id: MappingId(1),
+        device: "pad".into(),
+        message: CC,
+        target: InputTarget::FaderRelease { fader: OUTSIDE },
+    }];
+    let mut tracker = FeedbackTracker::default();
+    let mut update = |seq, pad: Of| {
+        let mut rt = snapshot(seq, 0, FREE, FREE);
+        rt.state.faders.push(ChannelFader {
+            widget: OUTSIDE,
+            level: pad.level,
+            tilt: 0.0,
+            taken: pad.taken,
+            releases: pad.releases,
+        });
+        tracker.update(&show, &rt, "pad", &palette(), FeedbackTime::default(), 100)
+    };
+    assert_eq!(update(1, FREE), vec![vec![0xB0, 48, 0]]);
+    assert_eq!(update(2, taken(0.5)), vec![vec![0xB0, 48, 21]]);
 }
 
 #[test]

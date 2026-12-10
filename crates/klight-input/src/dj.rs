@@ -192,7 +192,7 @@ fn press(show: &Show, target: &InputTarget) -> Option<Command> {
             let holds = show
                 .virtual_console
                 .find(*fader)
-                .is_some_and(|w| w.is_channel_fader());
+                .is_some_and(|w| w.holds_channels());
             return holds.then_some(Command::ReleaseWidgetChannels { widget: *fader });
         }
         InputTarget::StepList { widget, control } => {
