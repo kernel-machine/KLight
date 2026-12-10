@@ -431,3 +431,42 @@ fn a_dimmer_range_outside_a_shutter_channel_is_flagged() {
     d.modes[0].channels.push(3);
     assert_eq!(check_definition(&d), Vec::new());
 }
+
+#[test]
+fn dimmer_ranges_survive_an_export_to_qlcplus() {
+    // QLC+ has no preset for them: the name carries the kind and direction.
+    let mut d = good();
+    let mut c = ch("Shutter", Attribute::Shutter);
+    let strobe = CapabilityKind::Strobe {
+        hz_min: None,
+        hz_max: None,
+    };
+    let dimmer = |reversed| CapabilityKind::Dimmer { reversed };
+    let named = |min, max, name: &str, kind| Capability {
+        min,
+        max,
+        name: name.into(),
+        kind,
+    };
+    c.capabilities = vec![
+        named(0, 9, "Closed", CapabilityKind::ShutterClosed),
+        named(10, 99, "Dimmer", dimmer(true)),
+        named(100, 149, "Fade", dimmer(false)),
+        named(150, 199, "Dimmer 0-100%", dimmer(true)),
+        named(200, 255, "Strobe", strobe),
+    ];
+    d.channels.push(c);
+    d.modes[0].channels.push(3);
+    let back = parse_qxf(&write_qxf(&d)).unwrap();
+    let kinds: Vec<_> = back.channels[3]
+        .capabilities
+        .iter()
+        .map(|c| c.kind.clone())
+        .collect();
+    let expected: Vec<_> = d.channels[3]
+        .capabilities
+        .iter()
+        .map(|c| c.kind.clone())
+        .collect();
+    assert_eq!(kinds, expected);
+}

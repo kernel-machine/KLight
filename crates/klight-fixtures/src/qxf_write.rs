@@ -7,6 +7,8 @@
 use std::fmt::Write as _;
 
 use klight_model::fixture_def::ServiceAction;
+
+use crate::shutter_dimmer::dimmer_range_name;
 use klight_model::{
     Attribute, Capability, CapabilityKind, ChannelByte, ChannelDef, FixtureDefinition, FixtureKind,
     ModeDef, Physical,
@@ -146,6 +148,29 @@ fn hex(c: klight_model::Rgb8) -> String {
     format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
 }
 
+/// The name a range is written with. A dimmer range has no QLC+ preset: the
+/// reader knows it, and its direction, by its name only, so a name that does
+/// not say both gets them ("Fade" → "Fade 0-100%", a reversed "Dimmer 0-100%"
+/// → "Dimmer 100-0%").
+fn written_name(cap: &Capability) -> String {
+    let CapabilityKind::Dimmer { reversed } = cap.kind else {
+        return cap.name.clone();
+    };
+    if dimmer_range_name(&cap.name.to_lowercase()) == Some(reversed) {
+        return cap.name.clone();
+    }
+    let words: String = cap
+        .name
+        .chars()
+        .filter(|c| !c.is_ascii_digit() && !matches!(c, '%' | '-' | '>' | '<'))
+        .collect();
+    let range = if reversed { "100-0%" } else { "0-100%" };
+    match words.split_whitespace().collect::<Vec<_>>().join(" ") {
+        w if w.is_empty() => range.to_owned(),
+        w => format!("{w} {range}"),
+    }
+}
+
 fn write_capability(out: &mut String, cap: &Capability) {
     let mut attrs = String::new();
     match &cap.kind {
@@ -185,8 +210,7 @@ fn write_capability(out: &mut String, cap: &Capability) {
             ServiceAction::Reset => attrs.push_str(" Preset=\"ResetAll\""),
             ServiceAction::Other => {}
         },
-        // QLC+ has no preset for a dimmer range: the reader knows it by its
-        // name ("dimmer" or "intensity").
+        // QLC+ has no preset for a dimmer range: see `written_name`.
         CapabilityKind::Generic | CapabilityKind::Open | CapabilityKind::Dimmer { .. } => {}
     }
     let _ = writeln!(
@@ -194,7 +218,7 @@ fn write_capability(out: &mut String, cap: &Capability) {
         "  <Capability Min=\"{}\" Max=\"{}\"{attrs}>{}</Capability>",
         cap.min,
         cap.max,
-        esc(&cap.name)
+        esc(&written_name(cap))
     );
 }
 

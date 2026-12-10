@@ -21,19 +21,16 @@ pub struct ShutterDimmer {
 
 impl ShutterDimmer {
     /// The dimmer range of a shared channel: a shutter channel with one, or a
-    /// dimmer channel that also strobes, opens or closes. `None` on any
-    /// other channel (a plain dimmer takes the level as it is).
+    /// dimmer channel that also strobes. `None` on any other channel: a plain
+    /// dimmer takes the level as it is, also when its ends are named "off"
+    /// or "full".
     pub fn of(ch: &ChannelDef) -> Option<Self> {
         let shared = match ch.attribute {
             Attribute::Shutter => true,
-            Attribute::Dimmer => ch.capabilities.iter().any(|c| {
-                matches!(
-                    c.kind,
-                    CapabilityKind::Strobe { .. }
-                        | CapabilityKind::ShutterOpen
-                        | CapabilityKind::ShutterClosed
-                )
-            }),
+            Attribute::Dimmer => ch
+                .capabilities
+                .iter()
+                .any(|c| matches!(c.kind, CapabilityKind::Strobe { .. })),
             _ => false,
         };
         if !shared {
@@ -93,11 +90,11 @@ impl ShutterDimmer {
         if byte < self.low || byte > self.high {
             return None;
         }
-        let span = f32::from(self.high - self.low);
+        let span = f32::from(self.high.saturating_sub(self.low));
         if span <= 0.0 {
             return Some(1.0);
         }
-        let t = f32::from(byte - self.low) / span;
+        let t = f32::from(byte.saturating_sub(self.low)) / span;
         Some(if self.reversed { 1.0 - t } else { t })
     }
 }
@@ -150,6 +147,10 @@ pub fn head_intensity(
 ) -> HeadIntensity {
     let channel = |s: &crate::Slot| def.channels.get(usize::from(s.channel));
     if let Some((slot, s)) = profile.find(head, Attribute::Dimmer) {
+        // A 16-bit dimmer is a dimmer: a shared channel is one byte.
+        if s.fine.is_some() {
+            return HeadIntensity::Dimmer { slot };
+        }
         return match channel(s).and_then(ShutterDimmer::of) {
             Some(range) => HeadIntensity::Shared { slot, range },
             None => HeadIntensity::Dimmer { slot },
@@ -389,5 +390,37 @@ mod tests {
                <Capability Min="129" Max="255">Stroboscope (rate 0 - 100%)</Capability>"#,
         );
         assert_eq!(d, None);
+    }
+
+    #[test]
+    fn a_dimmer_that_only_closes_or_opens_is_plain() {
+        // "Off" and "Full" at the ends of a dimmer are not a strobe.
+        let d = range_of(
+            "Intensity",
+            r#"<Capability Min="0" Max="0">Off</Capability>
+               <Capability Min="1" Max="250">Dimmer</Capability>
+               <Capability Min="251" Max="255">Full on</Capability>"#,
+        );
+        assert_eq!(d, None);
+    }
+
+    #[test]
+    fn a_16_bit_dimmer_is_never_shared() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Manufacturer>Test</Manufacturer><Model>Fine</Model><Type>Moving Head</Type>
+ <Channel Name="Dimmer"><Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="200">Dimmer</Capability>
+  <Capability Min="201" Max="255">Strobe slow to fast</Capability>
+ </Channel>
+ <Channel Name="Dimmer fine" Preset="IntensityMasterDimmerFine"/>
+ <Mode Name="2"><Channel Number="0">Dimmer</Channel><Channel Number="1">Dimmer fine</Channel></Mode>
+</FixtureDefinition>"#;
+        let def = crate::parse_qxf(xml).unwrap();
+        let profile = FixtureProfile::build(&def, def.modes.first().unwrap());
+        assert_eq!(
+            head_intensity(&def, &profile, 0),
+            HeadIntensity::Dimmer { slot: 0 }
+        );
     }
 }
