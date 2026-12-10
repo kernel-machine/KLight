@@ -33,9 +33,16 @@ impl TimeValue {
     }
 
     /// Beat lengths offered for the times that follow the tempo (chaser steps
-    /// and fades, effect cycles): from 1/32 to 32 beats, doubling.
+    /// and fades, matrix steps): from 1/32 to 32 beats, doubling.
     pub const BEAT_CHOICES: [f32; 11] = [
         0.03125, 0.0625, 0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0,
+    ];
+
+    /// Beat lengths offered for the cycle of a movement effect: from 1/2 to
+    /// 512 beats, doubling. A head never completes a movement faster than
+    /// that, and a slow sweep can take minutes.
+    pub const MOVEMENT_BEAT_CHOICES: [f32; 11] = [
+        0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0,
     ];
 
     /// Duration in microseconds at the given tempo. Invalid values (NaN,
@@ -350,6 +357,10 @@ fn default_chase_width() -> u8 {
     1
 }
 
+fn default_stripes_size() -> u8 {
+    1
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct MovementEffect {
@@ -436,6 +447,18 @@ pub enum MatrixAlgorithm {
         #[serde(default = "default_chase_width")]
         width: u8,
     },
+    /// Alternating stripes of lines along the axis: `width` lines of the
+    /// color, then `gap` lines of the background (1 to 16 each). Every step
+    /// moves them by one line, so with a width and a gap of one the lines swap
+    /// between lit and dark.
+    Stripes {
+        color: Color,
+        background: Color,
+        #[serde(default = "default_stripes_size")]
+        width: u8,
+        #[serde(default = "default_stripes_size")]
+        gap: u8,
+    },
     /// Sine wave of intensity across the X axis.
     Wave {
         color: Color,
@@ -521,7 +544,8 @@ impl MatrixAlgorithm {
     /// moving along `axis`: one per line for chase, wave, gradient and
     /// rainbow, one per line plus the empty grid for fill, one per column of
     /// text (and of the grid it scrolls across), eight redraws for twinkle,
-    /// one for solid. Never 0.
+    /// one for solid, and for stripes one per line of a stripe and of its gap
+    /// (the pattern then repeats). Never 0.
     pub fn steps(&self, axis: MatrixAxis, width: u16, height: u16) -> u32 {
         match self {
             MatrixAlgorithm::Solid { .. } => 1,
@@ -530,6 +554,11 @@ impl MatrixAlgorithm {
             | MatrixAlgorithm::Gradient { .. }
             | MatrixAlgorithm::Rainbow { .. } => axis.lines(width, height),
             MatrixAlgorithm::Fill { .. } => axis.lines(width, height) + 1,
+            MatrixAlgorithm::Stripes {
+                width: on,
+                gap: off,
+                ..
+            } => u32::from((*on).clamp(1, 16)) + u32::from((*off).clamp(1, 16)),
             MatrixAlgorithm::Text { text, .. } => {
                 let chars = u32::try_from(text.chars().count()).unwrap_or(u32::MAX / 8);
                 chars
@@ -675,6 +704,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_movement_cycle_is_picked_from_half_a_beat_to_512_doubling() {
+        let c = TimeValue::MOVEMENT_BEAT_CHOICES;
+        assert_eq!(c.first(), Some(&0.5));
+        assert_eq!(c.last(), Some(&512.0));
+        assert!(c.windows(2).all(|w| w[1] == w[0] * 2.0));
+    }
+
+    #[test]
     fn a_matrix_cycle_lasts_as_many_steps_as_its_algorithm_has_on_the_grid() {
         let red = Color {
             r: 1.0,
@@ -693,6 +730,17 @@ mod tests {
         assert_eq!(chase.steps(MatrixAxis::Horizontal, 8, 2), 8);
         assert_eq!(chase.steps(MatrixAxis::Vertical, 8, 2), 2);
         assert_eq!(chase.steps(MatrixAxis::Radial, 5, 5), 3);
+        let stripes = |width, gap| MatrixAlgorithm::Stripes {
+            color: red,
+            background: Color::BLACK,
+            width,
+            gap,
+        };
+        // One step per line of the pattern, whatever the grid; out-of-range
+        // sizes are held to 1..16 as the effect does.
+        assert_eq!(stripes(1, 1).steps(MatrixAxis::Horizontal, 8, 2), 2);
+        assert_eq!(stripes(3, 2).steps(MatrixAxis::Vertical, 8, 2), 5);
+        assert_eq!(stripes(0, 99).steps(MatrixAxis::Radial, 5, 5), 17);
         assert_eq!(fill.steps(MatrixAxis::Horizontal, 8, 2), 9);
         assert_eq!(
             MatrixAlgorithm::Solid { color: red }.steps(MatrixAxis::Horizontal, 8, 2),

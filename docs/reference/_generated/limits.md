@@ -3,7 +3,8 @@
 | What | Limit |
 | --- | --- |
 | Channels in a universe | 512 |
-| Beat lengths of chaser steps, fades and effect cycles | 1/32 to 32 beats, doubling |
+| Beat lengths of chaser steps, fades and matrix steps | 1/32 to 32 beats, doubling |
+| Beat lengths of a movement cycle | 1/2 to 512 beats, doubling |
 | Speed of a running function | ×1/16 to ×16 |
 | Faders in a fader bank | up to 64 |
 | Copies made by *Duplicate row…* | up to 64 |

@@ -4,6 +4,7 @@
   import { app, notify, run } from '../lib/app.svelte';
   import { editQueue } from '../lib/queue';
   import TimeSelect from './TimeSelect.svelte';
+  import { movementBeatChoices } from '../lib/show';
   import type { Function as Fn, TimeValue } from '../lib/protocol';
 
   let { f }: { f: Fn } = $props();
@@ -25,7 +26,7 @@
   <TimeSelect label="Hold" value={f.kind.hold} onchange={(t) => set('hold', t)} />
   <TimeSelect label="Fade" zero value={f.kind.fade} onchange={(t) => set('fade', t)} />
 {:else if f.kind.type === 'movement_effect'}
-  <TimeSelect label="Cycle" value={f.kind.period} onchange={(t) => set('period', t)} />
+  <TimeSelect label="Cycle" list={movementBeatChoices()} value={f.kind.period} onchange={(t) => set('period', t)} />
 {:else if f.kind.type === 'matrix_effect'}
   <TimeSelect label="Step" value={f.kind.step} onchange={(t) => set('step', t)} />
 {/if}

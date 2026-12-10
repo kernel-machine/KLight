@@ -1281,10 +1281,16 @@ pub fn collection_member_types() -> String {
     to_json(&FunctionCategory::COLLECTION_MEMBERS)
 }
 
-/// The beat lengths offered for chaser steps and fades and effect cycles.
+/// The beat lengths offered for chaser steps and fades and matrix steps.
 #[wasm_bindgen]
 pub fn beat_choices() -> Vec<f32> {
     TimeValue::BEAT_CHOICES.to_vec()
+}
+
+/// The beat lengths offered for the cycle of a movement effect.
+#[wasm_bindgen]
+pub fn movement_beat_choices() -> Vec<f32> {
+    TimeValue::MOVEMENT_BEAT_CHOICES.to_vec()
 }
 
 /// Most colors `color_sequence` can return.

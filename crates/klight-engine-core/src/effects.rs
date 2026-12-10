@@ -694,6 +694,7 @@ fn matrix_effect_color_of(
     let moves = matches!(
         algorithm,
         MatrixAlgorithm::Chase { .. }
+            | MatrixAlgorithm::Stripes { .. }
             | MatrixAlgorithm::Wave { .. }
             | MatrixAlgorithm::Gradient { .. }
             | MatrixAlgorithm::Fill { .. }
@@ -733,6 +734,9 @@ pub fn overridden_algorithm(a: &MatrixAlgorithm, o: &EffectOverrides) -> Option<
             *width = o.chase_width.unwrap_or(*width);
         }
         MatrixAlgorithm::Fill { color, background }
+        | MatrixAlgorithm::Stripes {
+            color, background, ..
+        }
         | MatrixAlgorithm::Twinkle {
             color, background, ..
         } => {
@@ -815,6 +819,23 @@ fn matrix_cell_color_along(
             let start = (phase * w).floor() as i32;
             let behind = (xf.floor() as i32 - start).rem_euclid(lines.max(1));
             if behind < i32::from((*band).clamp(1, 16)) {
+                *color
+            } else {
+                *background
+            }
+        }
+        MatrixAlgorithm::Stripes {
+            color,
+            background,
+            width: on,
+            gap: off,
+        } => {
+            // `width` lines lit, then `gap` dark, repeating; each step moves
+            // the pattern one line on.
+            let on = i32::from((*on).clamp(1, 16));
+            let period = on + i32::from((*off).clamp(1, 16));
+            let shift = (phase * period as f32).floor() as i32;
+            if (xf.floor() as i32 - shift).rem_euclid(period) < on {
                 *color
             } else {
                 *background

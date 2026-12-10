@@ -89,6 +89,7 @@ pub fn first_color(a: &MatrixAlgorithm) -> Option<Color> {
     match a {
         MatrixAlgorithm::Solid { color }
         | MatrixAlgorithm::Chase { color, .. }
+        | MatrixAlgorithm::Stripes { color, .. }
         | MatrixAlgorithm::Wave { color, .. }
         | MatrixAlgorithm::Text { color, .. }
         | MatrixAlgorithm::Fill { color, .. }
@@ -102,6 +103,7 @@ pub fn first_color(a: &MatrixAlgorithm) -> Option<Color> {
 pub fn second_color(a: &MatrixAlgorithm) -> Option<Color> {
     match a {
         MatrixAlgorithm::Chase { background, .. }
+        | MatrixAlgorithm::Stripes { background, .. }
         | MatrixAlgorithm::Fill { background, .. }
         | MatrixAlgorithm::Twinkle { background, .. } => Some(*background),
         MatrixAlgorithm::Gradient { to, .. } => Some(*to),

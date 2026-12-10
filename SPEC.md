@@ -468,18 +468,22 @@ consoles (grandMA, MagicQ), with a simple interface.
   where the lights of the group reach and warns when the shape goes beyond
   (for a relative effect, as if the scenes left the heads in the middle).
 - `MatrixEffect` — algorithms over a group with a 2D grid: solid color,
-  chase, waves, gradients, text, fill (the grid fills with the color over the
+  chase, stripes (alternating lit and dark lines), waves, gradients, text, fill (the grid fills with the color over the
   cycle), rainbow (every hue along the axis, scrolling with the cycle, 0.25
   to 4 rainbows across the grid; it is offered only with the color controls,
   and once chosen it rules the dimmer out; a file that has both plays it at
   full level),
   twinkle (a share of the cells lit at random, a new draw eight times
   per cycle, the same every time) (in Rust, in the core), and:
-  - **axis**: chase, wave, gradient, fill and rainbow move across the columns, across
+  - **axis**: chase, stripes, wave, gradient, fill and rainbow move across the columns, across
     the rows or out from the center of the grid, in rings (the center is the
     first, and backwards it goes inwards); text always scrolls left;
   - **chase width**: the chase lights a band of 1 to 16 lines (cells along
     its axis), which goes on from the first line when it passes the last;
+  - **stripes**: `width` lines of the color then `gap` lines of the
+    background (1 to 16 each, default 1), repeating along the axis; every step
+    moves the pattern one line on, so with one and one the lines swap between
+    lit and dark;
   - **controls**: the color (every cell gets the color of the pattern, at the
     effect's level of intensity; each light is given it as a scene would give
     it, §7.4: white and amber channels, cyan/magenta/yellow, the nearest slot
@@ -491,7 +495,7 @@ consoles (grandMA, MagicQ), with a simple interface.
     of the whole cycle; the cycle lasts as many steps as the algorithm has
     on the grid of the group (core: `MatrixAlgorithm::steps`): one per line
     along the axis for chase, wave, gradient and rainbow, that plus one for
-    fill, one per column of text plus the grid width for text, 8 for twinkle
+    fill, `width` plus `gap` for stripes, one per column of text plus the grid width for text, 8 for twinkle
     and 1 for solid. The editor shows the count. (Files that name the old
     `period` load it as the time per step, with no migration.);
   - **run mode**: loop, single shot (one cycle, then the effect stops),
@@ -511,8 +515,10 @@ consoles (grandMA, MagicQ), with a simple interface.
   fine channels included).
 - All times (chaser steps, effect duration and speed, fades) can be
   expressed **in milliseconds or in beats**, locked to the musical clock (§8.4).
-- In the UI, chaser step and fade times and effect cycles are **picked in
-  beats**, from 1/32 to 32, doubling (the fade also 0): in the FX screen and in
+- In the UI, chaser step and fade times and matrix steps are **picked in
+  beats**, from 1/32 to 32, doubling (the fade also 0); the cycle of a movement
+  effect from 1/2 to 512 beats, doubling (a head never completes a movement
+  faster, and a slow sweep can take minutes): in the FX screen and in
   the settings of a virtual console widget bound to the function, which edit the
   function itself. A time in milliseconds already in a show is kept until
   another one is picked.
