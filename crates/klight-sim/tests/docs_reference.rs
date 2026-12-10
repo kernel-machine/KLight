@@ -190,12 +190,22 @@ fn limits() {
         choices.last().copied().unwrap(),
     );
 
+    let movement = TimeValue::MOVEMENT_BEAT_CHOICES;
+    let (m_first, m_last) = (
+        movement.first().copied().unwrap(),
+        movement.last().copied().unwrap(),
+    );
+
     let mut md = String::from("| What | Limit |\n| --- | --- |\n");
     let mut row = |what: &str, limit: String| writeln!(md, "| {what} | {limit} |").unwrap();
     row("Channels in a universe", UNIVERSE_SIZE.to_string());
     row(
-        "Beat lengths of chaser steps, fades and effect cycles",
+        "Beat lengths of chaser steps, fades and matrix steps",
         format!("{} to {} beats, doubling", beats(first), beats(last)),
+    );
+    row(
+        "Beat lengths of a movement cycle",
+        format!("{} to {} beats, doubling", beats(m_first), beats(m_last)),
     );
     row(
         "Speed of a running function",

@@ -511,8 +511,10 @@ consoles (grandMA, MagicQ), with a simple interface.
   fine channels included).
 - All times (chaser steps, effect duration and speed, fades) can be
   expressed **in milliseconds or in beats**, locked to the musical clock (§8.4).
-- In the UI, chaser step and fade times and effect cycles are **picked in
-  beats**, from 1/32 to 32, doubling (the fade also 0): in the FX screen and in
+- In the UI, chaser step and fade times and matrix steps are **picked in
+  beats**, from 1/32 to 32, doubling (the fade also 0); the cycle of a movement
+  effect from 1/2 to 512 beats, doubling (a head never completes a movement
+  faster, and a slow sweep can take minutes): in the FX screen and in
   the settings of a virtual console widget bound to the function, which edit the
   function itself. A time in milliseconds already in a show is kept until
   another one is picked.
