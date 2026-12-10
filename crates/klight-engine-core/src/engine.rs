@@ -3918,6 +3918,26 @@ pub fn merge(
             v
         };
     }
+    // Shutter channels that hold a head's dimmer (SPEC §7.4): a strobe, open
+    // or closed value set by any layer wins; else the virtual dimmer, merged
+    // and scaled above, becomes a value of the dimmer range.
+    let dark = blackout || grand_master == 0;
+    let set = |ch: usize| over.get(ch).is_some() || layers.iter().any(|l| l.get(ch).is_some());
+    for (ch, lc) in channels.iter().enumerate() {
+        let Role::ShutterDimmer { vdim, range } = lc.role else {
+            continue;
+        };
+        let byte = if set(ch) {
+            dark.then(|| range.dark())
+        } else if set(vdim as usize) {
+            merged.get(vdim as usize).map(|&level| range.dmx(level))
+        } else {
+            dark.then(|| range.dark())
+        };
+        if let (Some(b), Some(out)) = (byte, merged.get_mut(ch)) {
+            *out = u16::from(b) * 257;
+        }
+    }
     for f in frames.iter_mut() {
         f.fill(0);
     }

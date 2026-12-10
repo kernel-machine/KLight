@@ -30,6 +30,16 @@ does the rest.
 | Gobo, prism | by name, when the fixture has it |
 
 Lights with no intensity channel get a virtual one: KLight scales their color.
+Some lights share one channel between the dimmer and blackout, strobe and
+open: a "Dimmer/Strobe" channel on many LED washes, or the shutter channel of
+spots such as the American DJ Auto Spot 150. KLight puts the intensity in the
+dimmer part of that channel, so a high level never turns into a strobe. A
+strobe, open or closed shutter asked for the same light wins over the
+intensity while it is set, because the channel cannot do both; blackout still
+closes it.
+
+A light whose shutter only opens, closes and strobes cannot be dimmed: KLight
+ignores the intensity and tells you so in the warnings.
 
 ## What it gives you
 

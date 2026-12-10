@@ -5,7 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use klight_fixtures::{profile::to16, Converter, FixtureProfile, Resolved};
+use klight_fixtures::shutter_dimmer::{head_intensity, HeadIntensity};
+use klight_fixtures::{profile::to16, Converter, FixtureProfile, Resolved, ShutterDimmer};
 use klight_model::function::{ChaserAdvance, Direction, RunMode};
 use klight_model::patch::ColorCalibration;
 use klight_model::UNIVERSE_SIZE;
@@ -39,6 +40,13 @@ pub enum Role {
     /// Additive color emitter, optionally governed by a virtual dimmer.
     Color {
         vdim: u32,
+    },
+    /// Shutter channel of a head whose intensity is a dimmer range of it
+    /// (SPEC §7.4): its virtual dimmer becomes a value of the range unless a
+    /// layer sets the shutter itself.
+    ShutterDimmer {
+        vdim: u32,
+        range: ShutterDimmer,
     },
     Other,
 }
@@ -409,38 +417,68 @@ impl CompiledShow {
             let mut heads = Vec::with_capacity(profile.heads.len());
             for (h, head) in profile.heads.iter().enumerate() {
                 let h16 = u16::try_from(h).unwrap_or(u16::MAX);
-                let has_color = head.slots.iter().any(|&s| {
-                    profile
-                        .slots
-                        .get(usize::from(s))
-                        .is_some_and(|s| s.attribute.is_additive_color())
-                });
                 let mut vdim = NO_CHANNEL;
-                if !profile.has(h16, Attribute::Dimmer) && has_color {
-                    vdim = u32::try_from(c.channels.len()).unwrap_or(NO_CHANNEL);
-                    c.channels.push(LogicalChannel {
-                        universe,
-                        coarse: NO_ADDR,
-                        fine: NO_ADDR,
-                        merge: Merge::Htp,
-                        role: Role::VirtualDimmer,
-                        default: u16::MAX,
-                        min: 0,
-                        max: u16::MAX,
-                        fadeable: true,
-                        fixture: fixture_idx,
-                        attribute: Attribute::Dimmer,
-                    });
-                    for &s in &head.slots {
-                        let ch = first_channel.saturating_add(u32::from(s));
-                        if let Some(lc) = c.channels.get_mut(ch as usize) {
-                            if let Role::Color { vdim: v } = &mut lc.role {
-                                if *v == NO_CHANNEL {
-                                    *v = vdim;
+                match head_intensity(def, &profile, h16) {
+                    // A dimmer range in a shared channel (SPEC §7.4): a
+                    // virtual dimmer that becomes a byte of the range.
+                    HeadIntensity::Shared { slot, range } => {
+                        let shared = first_channel.saturating_add(u32::from(slot));
+                        match c.channels.get(shared as usize).map(|lc| lc.role) {
+                            // A fixture-wide channel already taken by a head
+                            // before: the heads share its virtual dimmer.
+                            Some(Role::ShutterDimmer { vdim: v, .. }) => vdim = v,
+                            Some(_) => {
+                                vdim = u32::try_from(c.channels.len()).unwrap_or(NO_CHANNEL);
+                                c.channels.push(LogicalChannel {
+                                    universe,
+                                    coarse: NO_ADDR,
+                                    fine: NO_ADDR,
+                                    merge: Merge::Htp,
+                                    role: Role::VirtualDimmer,
+                                    // Dark until something gives it a level:
+                                    // the channel keeps its default meanwhile.
+                                    default: 0,
+                                    min: 0,
+                                    max: u16::MAX,
+                                    fadeable: true,
+                                    fixture: fixture_idx,
+                                    attribute: Attribute::Dimmer,
+                                });
+                                if let Some(lc) = c.channels.get_mut(shared as usize) {
+                                    lc.role = Role::ShutterDimmer { vdim, range };
+                                    lc.merge = Merge::Ltp;
+                                }
+                            }
+                            None => {}
+                        }
+                    }
+                    HeadIntensity::Virtual => {
+                        vdim = u32::try_from(c.channels.len()).unwrap_or(NO_CHANNEL);
+                        c.channels.push(LogicalChannel {
+                            universe,
+                            coarse: NO_ADDR,
+                            fine: NO_ADDR,
+                            merge: Merge::Htp,
+                            role: Role::VirtualDimmer,
+                            default: u16::MAX,
+                            min: 0,
+                            max: u16::MAX,
+                            fadeable: true,
+                            fixture: fixture_idx,
+                            attribute: Attribute::Dimmer,
+                        });
+                        for &s in &head.slots {
+                            let ch = first_channel.saturating_add(u32::from(s));
+                            if let Some(lc) = c.channels.get_mut(ch as usize) {
+                                if let Role::Color { vdim: v } = &mut lc.role {
+                                    if *v == NO_CHANNEL {
+                                        *v = vdim;
+                                    }
                                 }
                             }
                         }
                     }
+                    HeadIntensity::Dimmer { .. } | HeadIntensity::None => {}
                 }
                 heads.push(CompiledHead { vdim });
             }
@@ -1150,6 +1188,7 @@ fn compile_matrix(
 ) -> Option<CompiledMatrix> {
     let group = show.group(m.group)?;
     let mut cells = Vec::new();
+    let mut no_intensity: Vec<FixtureId> = Vec::new();
     // Same layout function the UI preview uses (klight-wasm).
     let layout = group.layout();
     let (width, height) = (layout.width, layout.height);
@@ -1165,14 +1204,20 @@ fn compile_matrix(
                 f.first_channel.saturating_add(u32::from(s))
             })
         };
-        let dimmer = find(Attribute::Dimmer);
-        let intensity = if dimmer != NO_CHANNEL {
-            dimmer
+        // The virtual dimmer of a head that has one (no dimmer channel, or a
+        // shared one), else its dimmer channel.
+        let vdim = f
+            .heads
+            .get(usize::from(member.head))
+            .map_or(NO_CHANNEL, |h| h.vdim);
+        let intensity = if vdim != NO_CHANNEL {
+            vdim
         } else {
-            f.heads
-                .get(usize::from(member.head))
-                .map_or(NO_CHANNEL, |h| h.vdim)
+            find(Attribute::Dimmer)
         };
+        if intensity == NO_CHANNEL {
+            no_intensity.push(member.fixture);
+        }
         let wheel_channel = find(Attribute::ColorWheel);
         let wheel = if wheel_channel == NO_CHANNEL {
             Vec::new()
@@ -1206,6 +1251,16 @@ fn compile_matrix(
             calibration: f.calibration,
             intensity,
         });
+    }
+    no_intensity.dedup();
+    for id in no_intensity {
+        let name = show
+            .fixture(id)
+            .map_or_else(|| format!("fixture {}", id.0), |f| f.name.clone());
+        c.warn(format!(
+            "{name} has no intensity channel: the matrix effect on group {} cannot dim it",
+            m.group.0
+        ));
     }
     Some(CompiledMatrix {
         function,
