@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::attributes::{AttributeValue, Color};
-use crate::fixture_def::{Attribute, CapabilityKind, ChannelByte};
+use crate::fixture_def::{Attribute, CapabilityKind, ChannelByte, ChannelDef};
 use crate::function::{
     ChannelRef, Chaser, Cue, CueFollow, CueList, FunctionKind, Scene, SceneValue, Target,
     TimeValue, ValueSource,
@@ -12,6 +12,7 @@ use crate::function::{
 use crate::ids::{FixtureId, FunctionId, UniverseId};
 use crate::patch::{PatchedFixture, UNIVERSE_SIZE};
 use crate::show::Show;
+use crate::shutter_dimmer::ShutterDimmer;
 use crate::validate;
 
 /// What is patched on one DMX address.
@@ -302,7 +303,28 @@ pub fn value_support(show: &Show, fixtures: &[FixtureId]) -> ValueSupport {
             .map(|(def, mode)| def.physical_for(mode))
             .unwrap_or_default();
         let zoom_span = physical.zoom_max_deg - physical.zoom_min_deg;
-        s.intensity |= has(Attribute::Dimmer) || attributes.iter().any(|a| a.is_additive_color());
+        let channels: Vec<&ChannelDef> = show
+            .definition_and_mode(f)
+            .map(|(def, mode)| {
+                mode.channels
+                    .iter()
+                    .filter_map(|&c| def.channels.get(usize::from(c)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // A dimmer with a fine byte is a plain dimmer, never a shared one.
+        let fine_dimmer = channels
+            .iter()
+            .any(|c| c.attribute == Attribute::Dimmer && c.byte == ChannelByte::Fine);
+        // A dimmer range in a shared channel, as the engine reads it.
+        let shared = channels
+            .iter()
+            .copied()
+            .filter(|c| !(fine_dimmer && c.attribute == Attribute::Dimmer))
+            .find(|c| ShutterDimmer::of(c).is_some());
+        s.intensity |= has(Attribute::Dimmer)
+            || attributes.iter().any(|a| a.is_additive_color())
+            || shared.is_some();
         s.color |= attributes.iter().any(|a| mixes_color(*a)) || has(Attribute::ColorWheel);
         let (pan, tilt) = (has(Attribute::Pan), has(Attribute::Tilt));
         if pan || tilt {
@@ -314,13 +336,13 @@ pub fn value_support(show: &Show, fixtures: &[FixtureId]) -> ValueSupport {
         s.gobo |= has(Attribute::Gobo);
         s.prism |= has(Attribute::Prism);
         s.zoom |= has(Attribute::Zoom) && zoom_span.is_finite() && zoom_span > 0.0;
-        // The channel the engine writes a strobe on: the first shutter.
-        let shutter = show.definition_and_mode(f).and_then(|(def, mode)| {
-            mode.channels
-                .iter()
-                .filter_map(|&c| def.channels.get(usize::from(c)))
-                .find(|c| c.attribute == Attribute::Shutter)
-        });
+        // The channel the engine writes a strobe on: the first shutter, else
+        // a dimmer channel that strobes.
+        let shutter = channels
+            .iter()
+            .copied()
+            .find(|c| c.attribute == Attribute::Shutter)
+            .or(shared);
         if let Some(shutter) = shutter {
             s.strobe_hz |= shutter.gives_strobe_hz();
             s.strobe_dmx |= !shutter.gives_strobe_hz();
@@ -971,6 +993,57 @@ mod tests {
         // Nothing selected, or no color at all: free.
         assert!(color_choices(&s, &[]).free);
         assert!(color_choices(&s, &[FixtureId(99)]).free);
+    }
+
+    #[test]
+    fn a_shared_dimmer_gives_intensity_and_strobe() {
+        use crate::fixture_def::{Capability, ChannelDef, FixtureDefinition, FixtureKind, ModeDef};
+        let cap = |min, max, kind| Capability {
+            min,
+            max,
+            name: String::new(),
+            kind,
+        };
+        let strobe = CapabilityKind::Strobe {
+            hz_min: None,
+            hz_max: None,
+        };
+        let shared = |attribute| ChannelDef {
+            name: "Shared".into(),
+            attribute,
+            byte: ChannelByte::Coarse,
+            default: 0,
+            capabilities: vec![
+                cap(0, 4, CapabilityKind::ShutterClosed),
+                cap(5, 131, CapabilityKind::Dimmer { reversed: false }),
+                cap(132, 255, strobe.clone()),
+            ],
+        };
+        let def = |model: &str, channel: ChannelDef| FixtureDefinition {
+            manufacturer: "G".into(),
+            model: model.into(),
+            kind: FixtureKind::Other,
+            modes: vec![ModeDef {
+                name: "m".into(),
+                channels: vec![0],
+                heads: vec![],
+                physical: None,
+            }],
+            channels: vec![channel],
+            physical: Default::default(),
+        };
+        // 2: a shutter with a dimmer range (an American DJ Auto Spot 150);
+        // 3: a dimmer channel that strobes, with no shutter channel.
+        let mut s = show(&[1, 20, 40]);
+        s.definitions.push(def("S", shared(Attribute::Shutter)));
+        s.definitions.push(def("D", shared(Attribute::Dimmer)));
+        s.fixtures[1].definition = crate::ids::DefinitionKey::new("G", "S");
+        s.fixtures[2].definition = crate::ids::DefinitionKey::new("G", "D");
+        for id in [2, 3] {
+            let support = value_support(&s, &[FixtureId(id)]);
+            assert!(support.intensity, "fixture {id}");
+            assert!(support.strobe_dmx, "fixture {id}");
+        }
     }
 
     #[test]

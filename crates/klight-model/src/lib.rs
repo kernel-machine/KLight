@@ -19,6 +19,7 @@ pub mod readdress;
 pub mod runtime;
 pub mod sandbox;
 pub mod show;
+pub mod shutter_dimmer;
 pub mod stage;
 pub mod tree;
 pub mod validate;
