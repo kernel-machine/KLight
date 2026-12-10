@@ -127,7 +127,10 @@ struct Runtime {
 #[derive(Debug, Clone, Copy)]
 struct FaderState {
     widget: WidgetId,
+    /// Where it was last moved to (a position pad: its pan).
     level: f32,
+    /// A position pad: where its tilt was last moved to.
+    tilt: f32,
     taken: bool,
     /// Times it lost its channels.
     releases: u32,
@@ -136,10 +139,21 @@ struct FaderState {
 }
 
 impl FaderState {
+    /// Where a saved fader (or pad) was, ignoring what is not a level.
+    fn set_position(&mut self, saved: &ChannelFader) {
+        if saved.level.is_finite() {
+            self.level = saved.level.clamp(0.0, 1.0);
+        }
+        if saved.tilt.is_finite() {
+            self.tilt = saved.tilt.clamp(0.0, 1.0);
+        }
+    }
+
     fn new(widget: WidgetId) -> Self {
         Self {
             widget,
             level: 0.0,
+            tilt: 0.0,
             taken: false,
             releases: 0,
             holds: false,
@@ -443,6 +457,7 @@ impl Engine {
                 .map(|f| ChannelFader {
                     widget: f.widget,
                     level: f.level,
+                    tilt: f.tilt,
                     taken: f.taken,
                     releases: f.releases,
                 })
@@ -885,6 +900,10 @@ impl Engine {
                 }
             }
         }
+        if let Some(s) = self.rt.faders.iter_mut().find(|s| s.widget == widget) {
+            s.level = x;
+            s.tilt = y;
+        }
         Ok(())
     }
 
@@ -1301,7 +1320,7 @@ impl Engine {
             c.faders
                 .iter()
                 .find(|f| f.widget == w)
-                .map(|f| f.targets.clone())
+                .map(|f| (f.targets.clone(), f.tilt.clone()))
         };
         for c in self.rt.raw.iter().flatten() {
             if let Some(w) = c.by {
@@ -1438,7 +1457,10 @@ impl Engine {
                             *c = RawChannel::FREE;
                         }
                     }
-                    self.rt.faders.iter_mut().for_each(|f| f.level = 0.0);
+                    self.rt.faders.iter_mut().for_each(|f| {
+                        f.level = 0.0;
+                        f.tilt = 0.0;
+                    });
                 }
                 r
             }
@@ -3387,7 +3409,7 @@ impl Engine {
                 .filter(|c| c.widget == Some(widget) && !c.releasing);
             for c in held {
                 let address = c.address.wrapping_sub(1);
-                let drives = f.targets.iter().any(|t| {
+                let drives = f.drives().any(|t| {
                     t.universe == c.universe && (t.coarse == address || t.fine == address)
                 });
                 let universe = compiled
@@ -3398,7 +3420,7 @@ impl Engine {
                     raw::take_byte(u, address, c.value, widget);
                 }
             }
-            for t in f.targets.iter().filter(|t| t.fine != NO_ADDR) {
+            for t in f.drives().filter(|t| t.fine != NO_ADDR) {
                 let Some(u) = compiled
                     .universe_index(t.universe)
                     .and_then(|i| self.rt.raw.get_mut(i))
@@ -3411,17 +3433,12 @@ impl Engine {
                 }
             }
         }
-        let level = live
-            .faders
-            .iter()
-            .find(|f| f.widget == widget)
-            .map(|f| f.level)
-            .filter(|l| l.is_finite());
-        if let (Some(level), Some(s)) = (
-            level,
+        let saved = live.faders.iter().find(|f| f.widget == widget);
+        if let (Some(saved), Some(s)) = (
+            saved,
             self.rt.faders.iter_mut().find(|s| s.widget == widget),
         ) {
-            s.level = level.clamp(0.0, 1.0);
+            s.set_position(saved);
         }
         self.sync_faders();
         self.dirty = true;
@@ -3510,7 +3527,7 @@ impl Engine {
             // A fader only gets back a channel it still drives.
             let drives = c.widget.is_none_or(|w| {
                 self.compiled_fader(w).is_some_and(|f| {
-                    f.targets.iter().any(|t| {
+                    f.drives().any(|t| {
                         t.universe == c.universe && (t.coarse == address || t.fine == address)
                     })
                 })
@@ -3531,7 +3548,7 @@ impl Engine {
         }
         let compiled = self.compiled.clone();
         for f in &compiled.faders {
-            for t in f.targets.iter().filter(|t| t.fine != NO_ADDR) {
+            for t in f.drives().filter(|t| t.fine != NO_ADDR) {
                 let Some(universe) = compiled
                     .universe_index(t.universe)
                     .and_then(|i| self.rt.raw.get_mut(i))
@@ -3546,9 +3563,7 @@ impl Engine {
         }
         for saved in &state.faders {
             if let Some(f) = self.rt.faders.iter_mut().find(|f| f.widget == saved.widget) {
-                if saved.level.is_finite() {
-                    f.level = saved.level.clamp(0.0, 1.0);
-                }
+                f.set_position(saved);
             }
         }
         warnings

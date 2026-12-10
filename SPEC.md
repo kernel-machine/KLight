@@ -776,11 +776,15 @@ of the members of the group by hand. It is a channel fader for two channels
 - It is taken on the first `WidgetSetPosition`, and released like a channel
   fader: its ↺ button, `ReleaseWidgetChannels`, *Release bank*, *Release all*,
   with its `release_fade`. A release moves each channel from its value to what
-  the layers below give. It appears among the faders of the runtime state
-  (`taken`).
+  the layers below give. A controller key mapped to its release releases it,
+  and its LED shows it taken. It appears among the faders of the runtime state:
+  `taken`, `level` (where pan was put) and `tilt` (where tilt was put), so
+  every client draws it where it is; restored after a restart and followed by
+  a sandbox like a fader (§8.5), both axes.
 - A member without pan or tilt is left out with a warning; a group without
   either, or none, leaves the pad driving nothing: a move is refused. Removing
-  the group unbinds the pad and frees its channels.
+  the group unbinds the pad and frees its channels. The core says which groups
+  can drive a pad (lights with both pan and tilt); the UI offers only those.
 - An `XYPad` with an `area` is a focus pad (above) and ignores `group`.
 
 **Fader names.** A slider says what it moves. When a console edit changes that

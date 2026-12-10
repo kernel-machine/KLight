@@ -46,9 +46,17 @@ pub struct CompiledFader {
     /// The tilt channels of a position pad (its `targets` are the pan ones);
     /// empty for a fader.
     pub tilt: Vec<FaderTarget>,
-    /// What the first target is (`None`: a raw address nothing is patched on).
+    /// What the first target is (`None`: a raw address nothing is patched on,
+    /// or a position pad, which has no single value below it).
     pub underneath: Option<Underneath>,
     pub release_fade: TimeValue,
+}
+
+impl CompiledFader {
+    /// Every channel it drives: its targets, and the tilt of a position pad.
+    pub fn drives(&self) -> impl Iterator<Item = &FaderTarget> {
+        self.targets.iter().chain(&self.tilt)
+    }
 }
 
 /// What a binding drives.
@@ -283,17 +291,18 @@ pub(crate) fn compile_faders(show: &Show, compiled: &mut CompiledShow) {
             }
         }
         // A pad moves nothing unless it can set both axes.
-        let (targets, tilt) =
-            if w.is_position_pad() && (resolution.targets.is_empty() || tilt.targets.is_empty()) {
-                (Vec::new(), Vec::new())
-            } else {
-                (resolution.targets, tilt.targets)
-            };
+        let (targets, tilt, underneath) = if !w.is_position_pad() {
+            (resolution.targets, tilt.targets, resolution.underneath)
+        } else if resolution.targets.is_empty() || tilt.targets.is_empty() {
+            (Vec::new(), Vec::new(), None)
+        } else {
+            (resolution.targets, tilt.targets, None)
+        };
         faders.push(CompiledFader {
             widget: w.id,
             targets,
             tilt,
-            underneath: resolution.underneath,
+            underneath,
             release_fade: w.props.release_fade,
         });
     });
@@ -301,6 +310,27 @@ pub(crate) fn compile_faders(show: &Show, compiled: &mut CompiledShow) {
     for w in warnings {
         compiled.warn(w);
     }
+}
+
+/// The groups a position pad can drive: those with lights that have both pan
+/// and tilt.
+pub fn position_pad_groups(show: &Show, compiled: &CompiledShow) -> Vec<GroupId> {
+    show.groups
+        .iter()
+        .map(|g| g.id)
+        .filter(|&group| {
+            [Attribute::Pan, Attribute::Tilt]
+                .into_iter()
+                .all(|attribute| {
+                    let binding = ChannelBinding::GroupChannel {
+                        group,
+                        attribute,
+                        index: 0,
+                    };
+                    resolve(show, compiled, &binding).is_ok_and(|r| !r.targets.is_empty())
+                })
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- choices

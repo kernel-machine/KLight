@@ -6,9 +6,14 @@ import type { WidgetId } from "./WidgetId";
  */
 export type ChannelFader = { widget: WidgetId, 
 /**
- * Where it was last moved to, 0..=1.
+ * Where it was last moved to, 0..=1 (a position pad: its pan).
  */
 level: number, 
+/**
+ * A position pad: where its tilt was last moved to, 0..=1 (0 for a
+ * fader).
+ */
+tilt: number, 
 /**
  * It holds its channels (and is lit).
  */
