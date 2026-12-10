@@ -3,7 +3,7 @@
   import { learnKey, learnMapping } from '../lib/learn';
   import { mappingsOfWidget } from '../lib/inputs';
   import { editQueue } from '../lib/queue';
-  import { animationControls, widgetUsesFunction } from '../lib/core';
+  import { animationControls, positionPadGroups, widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, nextId } from '../lib/show';
   import type { AnimationControl, Arrangement, ButtonAction, DuplicateStep, FaderBankBinding, InputMessage, InputTarget, SliderMode, StepControl, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
@@ -18,6 +18,8 @@
   import TimeSelect from '../components/TimeSelect.svelte';
 
   const show = $derived(app.s.show!);
+  /** Groups a position pad can drive (lights with pan and tilt), from the core. */
+  const padGroups = $derived(positionPadGroups(show));
   const vc = $derived(show.virtual_console);
   const design = $derived(app.s.runtime?.state.mode === 'Design' && app.s.permission === 'full');
   /** The only selected widget (the property panel shows it), if just one. */
@@ -369,7 +371,7 @@
 {#snippet areaProps(w: Widget)}
   {#if w.kind.type === 'xy_pad' && w.props.area === null}
     <label>Group <select aria-label="Pan and tilt of group" value={w.props.group ?? ''} onchange={(e) => setProps(w.id, { group: e.currentTarget.value ? Number(e.currentTarget.value) : null })}>
-      <option value="">— none —</option>{#each show.groups ?? [] as g (g.id)}<option value={g.id}>{g.name}</option>{/each}</select></label>
+      <option value="">— none —</option>{#each (show.groups ?? []).filter((g) => padGroups.includes(g.id) || g.id === w.props.group) as g (g.id)}<option value={g.id}>{g.name}</option>{/each}</select></label>
     {#if w.props.group !== null}
       {#key w.id}<TimeSelect label="Release fade" zero value={w.props.release_fade} onchange={(release_fade) => setProps(w.id, { release_fade })} />{/key}
     {/if}
@@ -409,7 +411,7 @@
       <button onclick={() => add({ type: 'slider', mode: 'Playback' }, 'Fader', 70, 220)}>Slider</button>
       <button onclick={() => add({ type: 'knob' }, 'Knob', 100, 130)}>Knob</button>
       <button onclick={() => add({ type: 'xy_pad' }, 'Focus', 220, 160)} disabled={!(show.areas ?? []).length} title="Moves the live focus of an area (create areas in Fixtures)">Focus pad</button>
-      <button onclick={() => add({ type: 'xy_pad' }, 'Position', 220, 160, { group: show.groups?.[0]?.id ?? null })} disabled={!(show.groups ?? []).length} title="Sets the pan and tilt of a group of moving heads by hand">Position pad</button>
+      <button onclick={() => add({ type: 'xy_pad' }, 'Position', 220, 160, { group: padGroups[0] ?? null })} disabled={!padGroups.length} title="Sets the pan and tilt of a group of moving heads by hand (needs a group with pan and tilt)">Position pad</button>
       <button onclick={() => add({ type: 'cue_list' }, 'Cue list', 140, 90)}>Cue list</button>
       <button onclick={() => add({ type: 'frame', pages: 1, circular: false, page_names: [] }, 'Frame', 360, 240)}>Frame</button>
       <button onclick={() => add({ type: 'solo_frame', pages: 1, circular: false, page_names: [] }, 'Solo frame', 360, 240)}>Solo frame</button>

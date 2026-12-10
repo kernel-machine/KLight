@@ -4,7 +4,7 @@
 //
 // Call `initCore()` once before using anything else.
 
-import init, { initSync, ShowView, resized_group, grid_error, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, widget_sandbox_item, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, open_dmx_refresh_from_text, open_dmx_max_hz, pose_matrix, pose_angles, layout_line, open_dmx_default_hz, check_definition, parse_qxf_definition, definition_to_qxf, user_definition_id, capability_presets, add_fine_channel, repeat_channels_as_heads, remove_definition_channel, remove_mode_channel, move_mode_channel } from './wasm/klight_wasm.js';
+import init, { initSync, ShowView, resized_group, grid_error, MovementView, MatrixView, StageView, color_level, pad_from_focus, knob_from_zoom, frame_can_step, widgets_never_shown_together, input_message_refusal, is_modifier_key, keyboard_device, key_is_bound, calibration_with_width, calibration_edges, calibration_with_edge, insert_cue_number, linear_to_hex, hex_to_linear, set_scene_channel, max_sequence_colors, color_sequence_json, beat_flash_bits, widget_light_code, sync_state, widget_uses_function, widget_is_position_pad, widget_sandbox_item, speed_at_fader, fader_at_speed, chaser_step_types, beat_choices, collection_member_types, artnet_default_universe, artnet_universe_from_text, artnet_universe_for_node, open_dmx_refresh_from_text, open_dmx_max_hz, pose_matrix, pose_angles, layout_line, open_dmx_default_hz, check_definition, parse_qxf_definition, definition_to_qxf, user_definition_id, capability_presets, add_fine_channel, repeat_channels_as_heads, remove_definition_channel, remove_mode_channel, move_mode_channel } from './wasm/klight_wasm.js';
 import type {
   AddressMove,
   InputMapping,
@@ -172,6 +172,11 @@ export function channelPresets(show: Show, universe: number, address: number): C
 /** The channels the heads of a group have, to bind channel faders to; from the core. */
 export function channelChoices(show: Show, group: number): ChannelChoice[] {
   return JSON.parse(view(show).view.channel_choices(group)) as ChannelChoice[];
+}
+
+/** The groups a position pad can drive (lights with pan and tilt); from the core. */
+export function positionPadGroups(show: Show): number[] {
+  return Array.from(view(show).view.position_pad_groups());
 }
 
 /** The channels of a fixture (a 16-bit one once), to bind channel faders to; from the core. */
@@ -525,6 +530,9 @@ export const syncState = (tempo: TempoStatus): SyncState => JSON.parse(sync_stat
 
 /** Whether a widget can be bound to a function (the engine's own rule). */
 export const widgetUsesFunction = (kind: WidgetKind, area: number | null): boolean => widget_uses_function(JSON.stringify(kind), area);
+
+/** Whether a widget is a position pad: it sets the pan and tilt of a group by hand (the engine's own rule). */
+export const widgetIsPositionPad = (widget: Widget): boolean => widget_is_position_pad(JSON.stringify(widget));
 
 /** What playing the widget acts on in a sandbox (SPEC §8.5): what marks it detached. From the core. */
 export const widgetSandboxItem = (widget: Widget): SandboxItem | null => {

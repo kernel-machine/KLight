@@ -10,7 +10,7 @@
   import { followLive } from '../lib/sandboxActions';
   import { HeldPress } from '../lib/heldPress';
   import { onDestroy } from 'svelte';
-  import { padFromFocus, knobFromZoom, widgetSandboxItem, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetSandboxItem, widgetIsPositionPad, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
 
   let {
     widget,
@@ -64,7 +64,7 @@
   // layers below give them (both from the core).
   const channelFader = $derived(widget.kind.type === 'slider' && widget.kind.mode === 'Channel');
   // An XY pad bound to a group (and no area) sets its pan and tilt the same way.
-  const positionPad = $derived(widget.kind.type === 'xy_pad' && p.area === null && p.group !== null);
+  const positionPad = $derived(widgetIsPositionPad(widget));
   const fader = $derived(channelFader || positionPad ? app.s.runtime?.state.faders.find((f) => f.widget === widget.id) : undefined);
   const taken = $derived(fader?.taken ?? false);
   // A speed fader sits where the function's speed is (1 in the middle).
@@ -134,9 +134,11 @@
     return areaIsDriven(app.s.show, state.active, p.area) ? '' : 'No movement on this area is playing';
   });
   let pad = $state<HTMLElement>();
-  let padDragging = false;
-  /** Where a position pad was last put: it has no state of its own to read. */
+  let padDragging = $state(false);
+  /** Where this client is putting a position pad while it drags it. */
   let padSent = $state<[number, number]>([0.5, 0.5]);
+  /** Where a position pad is: the core's, or this client's own while dragging. */
+  const padAt = $derived<[number, number]>(padDragging ? padSent : [fader?.level ?? 0.5, fader?.tilt ?? 0.5]);
   function padMove(e: PointerEvent) {
     const r = pad?.getBoundingClientRect();
     if (!r || !r.width || !r.height) return;
@@ -146,7 +148,7 @@
     run({ type: 'widget_set_position', id: widget.id, x, y });
   }
   function padDown(e: PointerEvent) {
-    if (design || (p.area === null && p.group === null)) return;
+    if (design || (p.area === null && !positionPad)) return;
     e.stopPropagation();
     padDragging = true;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -345,8 +347,8 @@
       role="slider"
       tabindex="0"
       aria-label={p.label || (positionPad ? 'Position pad' : 'Focus pad')}
-      aria-valuenow={Math.round(padTarget[0] * 100)}
-      aria-valuetext={positionPad ? (taken ? `Pan ${Math.round(padSent[0] * 100)}%, tilt ${Math.round(padSent[1] * 100)}%` : 'Not taken') : p.area === null ? 'No area' : `Focus ${Math.round(padTarget[0] * 100)}% across, ${Math.round(padTarget[1] * 100)}% up`}
+      aria-valuenow={Math.round((positionPad ? padAt : padTarget)[0] * 100)}
+      aria-valuetext={positionPad ? (taken ? `Pan ${Math.round(padAt[0] * 100)}%, tilt ${Math.round(padAt[1] * 100)}%` : 'Not taken') : p.area === null ? 'No area' : `Focus ${Math.round(padTarget[0] * 100)}% across, ${Math.round(padTarget[1] * 100)}% up`}
       onpointerdown={padDown}
       onpointermove={(e) => padDragging && padMove(e)}
       onpointerup={() => (padDragging = false)}
@@ -354,7 +356,7 @@
     >
       <span class="axis h"></span><span class="axis v"></span>
       {#if positionPad}
-        {#if taken}<span class="mark target" style="left:{padSent[0] * 100}%; top:{(1 - padSent[1]) * 100}%"></span>{/if}
+        {#if taken}<span class="mark target" style="left:{padAt[0] * 100}%; top:{(1 - padAt[1]) * 100}%"></span>{/if}
       {:else}
         <span class="mark now" style="left:{padNow[0] * 100}%; top:{(1 - padNow[1]) * 100}%"></span>
         <span class="mark target" style="left:{padTarget[0] * 100}%; top:{(1 - padTarget[1]) * 100}%"></span>

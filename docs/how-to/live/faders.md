@@ -69,17 +69,19 @@ Select a frame first to put the bank inside it, on the page it is showing.
 A **Position pad** sets the pan and tilt of every light of a group with one
 gesture.
 
-1. In Design mode, press **Position pad** in the toolbar. It needs at least one
-   group.
-2. Choose its **Group** in the properties. Only lights with a pan and a tilt
-   channel move; the others are left out with a warning.
+1. In Design mode, press **Position pad** in the toolbar. It needs a group of
+   lights with pan and tilt, and starts on the first one.
+2. Choose its **Group** in the properties: only groups with pan and tilt are
+   offered. Lights of the group without a pan and a tilt channel are left out
+   with a warning.
 3. Leave Design mode and drag on the pad: across is pan, up is tilt.
 
 It works like a channel fader: it does nothing until you move it, then it
 *takes* the pan and tilt channels (the pad lights up) and they stay where you
 put them over scenes, effects and the programmer. Press **↺** to give them
-back, or use *Release bank* / *Release all*. A **Release fade** makes them
-glide back.
+back, or use *Release bank* / *Release all*, or a controller key mapped to its
+release. A **Release fade** makes them glide back. Every screen shows the pad
+where it was put, and a restart keeps it there.
 
 The pad covers the whole range of each channel, so the position does not follow
 the orientation of the lights: for a pad that points in a direction, use a
