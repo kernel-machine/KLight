@@ -33,9 +33,16 @@ impl TimeValue {
     }
 
     /// Beat lengths offered for the times that follow the tempo (chaser steps
-    /// and fades, effect cycles): from 1/32 to 32 beats, doubling.
+    /// and fades, matrix steps): from 1/32 to 32 beats, doubling.
     pub const BEAT_CHOICES: [f32; 11] = [
         0.03125, 0.0625, 0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0,
+    ];
+
+    /// Beat lengths offered for the cycle of a movement effect: from 1/2 to
+    /// 512 beats, doubling. A head never completes a movement faster than
+    /// that, and a slow sweep can take minutes.
+    pub const MOVEMENT_BEAT_CHOICES: [f32; 11] = [
+        0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0,
     ];
 
     /// Duration in microseconds at the given tempo. Invalid values (NaN,
@@ -695,6 +702,14 @@ pub struct Function {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_movement_cycle_is_picked_from_half_a_beat_to_512_doubling() {
+        let c = TimeValue::MOVEMENT_BEAT_CHOICES;
+        assert_eq!(c.first(), Some(&0.5));
+        assert_eq!(c.last(), Some(&512.0));
+        assert!(c.windows(2).all(|w| w[1] == w[0] * 2.0));
+    }
 
     #[test]
     fn a_matrix_cycle_lasts_as_many_steps_as_its_algorithm_has_on_the_grid() {

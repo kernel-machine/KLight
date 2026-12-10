@@ -9,6 +9,7 @@
     label,
     value,
     zero = false,
+    list,
     disabled = false,
     title,
     onchange,
@@ -17,14 +18,16 @@
     value: TimeValue;
     /** Offers no time at all, as for a fade. */
     zero?: boolean;
+    /** The beat lengths to offer, when not the usual ones. */
+    list?: number[];
     disabled?: boolean;
     /** Why it is disabled, or what it does. */
     title?: string;
     onchange: (t: TimeValue) => void;
   } = $props();
 
-  const beats = beatChoices();
-  const choices = $derived(zero ? [0, ...beats] : beats);
+  const usual = beatChoices();
+  const choices = $derived(zero ? [0, ...(list ?? usual)] : (list ?? usual));
   const current = $derived(timeChoiceIndex(choices, value));
 
   function pick(index: number) {
