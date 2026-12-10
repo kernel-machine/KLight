@@ -289,6 +289,21 @@ pub fn capability_presets(attribute: Attribute) -> Vec<CapabilityPreset> {
                 ],
             ),
             preset(
+                "shutter-closed-dimmer-strobe-open",
+                "Closed, dimmer, strobe slow to fast, open",
+                vec![
+                    range(0, 4, "Closed", CapabilityKind::ShutterClosed),
+                    range(
+                        5,
+                        131,
+                        "Dimmer 0-100%",
+                        CapabilityKind::Dimmer { reversed: false },
+                    ),
+                    strobe(132, 252),
+                    range(253, 255, "Open", CapabilityKind::ShutterOpen),
+                ],
+            ),
+            preset(
                 "shutter-open-strobe",
                 "Open, strobe slow to fast",
                 vec![

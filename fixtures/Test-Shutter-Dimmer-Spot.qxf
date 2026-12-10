@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator><Name>kLight test</Name><Version>1</Version><Author>kLight</Author></Creator>
+ <Manufacturer>Test</Manufacturer>
+ <Model>Shutter Dimmer Spot</Model>
+ <Type>Moving Head</Type>
+ <!-- A lamp spot whose only intensity is a range of its shutter channel
+      (shaped after the American DJ Auto Spot 150). -->
+ <Channel Name="Pan" Preset="PositionPan"/>
+ <Channel Name="Tilt" Preset="PositionTilt"/>
+ <Channel Name="Colors">
+  <Group Byte="0">Colour</Group>
+  <Capability Min="0" Max="12" Preset="ColorMacro" Res1="#ffffff">Open</Capability>
+  <Capability Min="13" Max="25" Preset="ColorMacro" Res1="#0000ff">Blue</Capability>
+  <Capability Min="26" Max="38" Preset="ColorMacro" Res1="#ff0000">Red</Capability>
+ </Channel>
+ <Channel Name="Shutter / Dimmer">
+  <Group Byte="0">Shutter</Group>
+  <Capability Min="0" Max="4" Preset="ShutterClose">Blackout</Capability>
+  <Capability Min="5" Max="131">Dimmer 0-100%</Capability>
+  <Capability Min="132" Max="252" Preset="StrobeSlowToFast">Strobe slow-fast</Capability>
+  <Capability Min="253" Max="255" Preset="ShutterOpen">Open</Capability>
+ </Channel>
+ <Mode Name="4 Channel">
+  <Channel Number="0">Pan</Channel>
+  <Channel Number="1">Tilt</Channel>
+  <Channel Number="2">Colors</Channel>
+  <Channel Number="3">Shutter / Dimmer</Channel>
+ </Mode>
+ <Physical>
+  <Focus Type="Head" PanMax="540" TiltMax="270"/>
+ </Physical>
+</FixtureDefinition>

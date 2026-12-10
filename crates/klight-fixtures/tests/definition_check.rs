@@ -416,3 +416,18 @@ fn removing_and_moving_channels_keeps_modes_and_heads_consistent() {
     assert_eq!(remove_channel(&mut d, 9), Err(EditError::NoChannel(9)));
     assert!(!has_errors(&check_definition(&d)));
 }
+
+#[test]
+fn a_dimmer_range_outside_a_shutter_channel_is_flagged() {
+    let mut d = good();
+    d.channels[0].capabilities = vec![cap(0, 255, CapabilityKind::Dimmer { reversed: false })];
+    warning_at(&d, "channels[0].capabilities[0]");
+    d.channels[0].attribute = Attribute::Dimmer;
+    assert_eq!(check_definition(&d), Vec::new());
+    let mut c = ch("Shutter / Dimmer", Attribute::Shutter);
+    c.capabilities = vec![cap(0, 255, CapabilityKind::Dimmer { reversed: false })];
+    let mut d = good();
+    d.channels.push(c);
+    d.modes[0].channels.push(3);
+    assert_eq!(check_definition(&d), Vec::new());
+}

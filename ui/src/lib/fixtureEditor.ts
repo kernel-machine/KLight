@@ -21,7 +21,7 @@ const kinds = {
 export const FIXTURE_KINDS = Object.keys(kinds) as FixtureKind[];
 
 const capabilityKinds = {
-  Generic: true, Color: true, Gobo: true, ShutterOpen: true, ShutterClosed: true, Strobe: true, PrismOn: true, Open: true, Service: true,
+  Generic: true, Color: true, Gobo: true, ShutterOpen: true, ShutterClosed: true, Strobe: true, PrismOn: true, Open: true, Dimmer: true, Service: true,
 } satisfies Record<CapabilityKind['type'], true>;
 export const CAPABILITY_TYPES = Object.keys(capabilityKinds) as CapabilityKind['type'][];
 
@@ -34,6 +34,8 @@ export function capabilityKindOf(type: CapabilityKind['type']): CapabilityKind {
       return { type, hz_min: 1, hz_max: 20 };
     case 'Service':
       return { type, action: 'Reset' };
+    case 'Dimmer':
+      return { type, reversed: false };
     default:
       return { type } as CapabilityKind;
   }

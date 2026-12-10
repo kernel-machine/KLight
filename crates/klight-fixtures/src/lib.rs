@@ -12,6 +12,7 @@ pub mod profile;
 pub mod qxf;
 pub mod qxf_write;
 pub mod qxi;
+pub mod shutter_dimmer;
 pub mod stage;
 pub mod user_file;
 mod xml;
@@ -39,6 +40,7 @@ pub use profile::{FixtureProfile, HeadProfile, Slot};
 pub use qxf::parse_qxf;
 pub use qxf_write::write_qxf;
 pub use qxi::{parse_qxi, InputProfileDef};
+pub use shutter_dimmer::ShutterDimmer;
 pub use stage::{StageDecoder, StageHead};
 pub use user_file::{
     definition_from_json, definition_to_json, is_valid_user_id, user_definition_id, UserFileError,

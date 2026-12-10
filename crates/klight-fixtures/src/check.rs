@@ -97,6 +97,14 @@ fn check_capabilities(
             {
                 out.push(warning(field, "the color wheel slot has no color"));
             }
+            CapabilityKind::Dimmer { .. }
+                if !matches!(ch.attribute, Attribute::Shutter | Attribute::Dimmer) =>
+            {
+                out.push(warning(
+                    field,
+                    "a dimmer range is used only on a shutter or dimmer channel",
+                ));
+            }
             _ => {}
         }
     }

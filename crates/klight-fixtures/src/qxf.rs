@@ -10,6 +10,7 @@ use klight_model::{
     HeadDef, ModeDef, Physical, Rgb8,
 };
 
+use crate::shutter_dimmer::dimmer_range_name;
 use crate::xml::{self, Element};
 use crate::QxfError;
 
@@ -281,6 +282,17 @@ fn parse_capability(el: &Element, attribute: Attribute) -> Capability {
         },
         _ => infer_capability(attribute, &lname, color1, color2, el),
     };
+    // Some QLC+ files mark the dimmer range of a shutter "shutter open";
+    // its name tells the truth.
+    let kind = match (kind, attribute) {
+        (CapabilityKind::ShutterOpen, Attribute::Shutter | Attribute::Dimmer) => {
+            match dimmer_range_name(&lname) {
+                Some(reversed) => CapabilityKind::Dimmer { reversed },
+                None => CapabilityKind::ShutterOpen,
+            }
+        }
+        (kind, _) => kind,
+    };
 
     Capability {
         min,
@@ -324,16 +336,22 @@ fn infer_capability(
                 CapabilityKind::PrismOn
             }
         }
-        Attribute::Shutter => {
+        Attribute::Shutter | Attribute::Dimmer => {
+            let closed = lname.contains("close")
+                || lname.contains("blackout")
+                || lname.contains("black-out")
+                || lname == "off";
             if lname.contains("strob") {
                 CapabilityKind::Strobe {
                     hz_min: None,
                     hz_max: None,
                 }
-            } else if lname.contains("open") || lname == "on" {
-                CapabilityKind::ShutterOpen
-            } else if lname.contains("close") || lname.contains("blackout") || lname == "off" {
+            } else if let Some(reversed) = dimmer_range_name(lname) {
+                CapabilityKind::Dimmer { reversed }
+            } else if closed {
                 CapabilityKind::ShutterClosed
+            } else if lname.contains("open") || lname == "on" || lname.starts_with("full") {
+                CapabilityKind::ShutterOpen
             } else {
                 CapabilityKind::Generic
             }

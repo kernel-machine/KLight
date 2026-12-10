@@ -185,7 +185,9 @@ fn write_capability(out: &mut String, cap: &Capability) {
             ServiceAction::Reset => attrs.push_str(" Preset=\"ResetAll\""),
             ServiceAction::Other => {}
         },
-        CapabilityKind::Generic | CapabilityKind::Open => {}
+        // QLC+ has no preset for a dimmer range: the reader knows it by its
+        // name ("dimmer" or "intensity").
+        CapabilityKind::Generic | CapabilityKind::Open | CapabilityKind::Dimmer { .. } => {}
     }
     let _ = writeln!(
         out,

@@ -12,6 +12,7 @@ use klight_model::{Attribute, CapabilityKind, ChannelDef, Color, Orientation};
 
 use crate::convert::{dmx16_to_degrees, unorient_pan_tilt, Converter};
 use crate::profile::Slot;
+use crate::shutter_dimmer::{head_intensity, HeadIntensity};
 
 /// What one head looks like for a frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -200,18 +201,44 @@ pub fn decode_head(conv: &Converter, head: u16, channels: &[u8]) -> HeadLook {
     }
 
     // ---- Intensity ---------------------------------------------------------
-    if let Some(v) = read(Attribute::Dimmer) {
-        look.intensity = unit(v);
-    } else if !brightness_from_mix {
-        look.intensity = 1.0;
+    let intensity = head_intensity(conv.def, p, head);
+    match intensity {
+        HeadIntensity::Dimmer { .. } => {
+            if let Some(v) = read(Attribute::Dimmer) {
+                look.intensity = unit(v);
+            }
+        }
+        _ if brightness_from_mix => {}
+        _ => look.intensity = 1.0,
     }
 
     // ---- Shutter and strobe ------------------------------------------------
-    if let (Some((_, s)), Some(v)) = (p.find(head, Attribute::Shutter), read(Attribute::Shutter)) {
+    // The shared channel that holds the dimmer, and the shutter channel.
+    let shared = match intensity {
+        HeadIntensity::Shared { slot, .. } => p.slots.get(usize::from(slot)),
+        _ => None,
+    };
+    let shutter = p
+        .find(head, Attribute::Shutter)
+        .map(|(_, s)| s)
+        .filter(|s| shared.is_none_or(|d| d.offset != s.offset));
+    for (s, v) in [shared, shutter]
+        .into_iter()
+        .flatten()
+        .filter_map(|s| Some((s, read16(s, channels)?)))
+    {
         let byte = byte_of(v);
         if let Some(cap) = channel_of(s).and_then(|ch| capability_at(ch, byte)) {
             match cap.kind {
                 CapabilityKind::ShutterClosed => look.shutter_open = false,
+                // The head's intensity, from the dimmer range it shares.
+                CapabilityKind::Dimmer { .. } => {
+                    if let HeadIntensity::Shared { range, .. } = intensity {
+                        if let Some(level) = range.level_of(byte) {
+                            look.intensity = level;
+                        }
+                    }
+                }
                 CapabilityKind::Strobe { hz_min, hz_max } => {
                     // A definition that gives no rate (QLC+ "slow to fast")
                     // gets a nominal one across the range.

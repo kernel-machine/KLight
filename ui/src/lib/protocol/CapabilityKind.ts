@@ -5,4 +5,4 @@ import type { ServiceAction } from "./ServiceAction";
 /**
  * Meaning of a DMX range within a channel.
  */
-export type CapabilityKind = { "type": "Generic" } | { "type": "Color", color: Rgb8, color2: Rgb8 | null, } | { "type": "Gobo" } | { "type": "ShutterOpen" } | { "type": "ShutterClosed" } | { "type": "Strobe", hz_min: number | null, hz_max: number | null, } | { "type": "PrismOn" } | { "type": "Open" } | { "type": "Service", action: ServiceAction, };
+export type CapabilityKind = { "type": "Generic" } | { "type": "Color", color: Rgb8, color2: Rgb8 | null, } | { "type": "Gobo" } | { "type": "ShutterOpen" } | { "type": "ShutterClosed" } | { "type": "Strobe", hz_min: number | null, hz_max: number | null, } | { "type": "PrismOn" } | { "type": "Open" } | { "type": "Dimmer", reversed: boolean, } | { "type": "Service", action: ServiceAction, };

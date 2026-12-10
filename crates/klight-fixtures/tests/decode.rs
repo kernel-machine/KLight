@@ -9,6 +9,7 @@
 )]
 
 use klight_fixtures::convert::Resolved;
+use klight_fixtures::shutter_dimmer::{head_intensity, HeadIntensity};
 use klight_fixtures::{decode_head, Converter, FixtureProfile, HeadLook};
 use klight_model::patch::ColorCalibration;
 use klight_model::{AttributeValue, Color, FixtureDefinition, Orientation};
@@ -46,12 +47,25 @@ fn encode(conv: &Converter, head: u16, values: &[AttributeValue]) -> Vec<u8> {
     for v in values {
         conv.resolve(head, v, &mut out).unwrap();
     }
+    let shared = match head_intensity(conv.def, conv.profile, head) {
+        HeadIntensity::Shared { slot, range } => Some((slot, range)),
+        _ => None,
+    };
     for r in out {
-        if let Resolved::Slot { slot, value } = r {
-            let s = &conv.profile.slots[usize::from(slot)];
-            frame[usize::from(s.offset)] = (value >> 8) as u8;
-            if let Some(f) = s.fine {
-                frame[usize::from(f)] = (value & 0xff) as u8;
+        match r {
+            Resolved::Slot { slot, value } => {
+                let s = &conv.profile.slots[usize::from(slot)];
+                frame[usize::from(s.offset)] = (value >> 8) as u8;
+                if let Some(f) = s.fine {
+                    frame[usize::from(f)] = (value & 0xff) as u8;
+                }
+            }
+            // A shared dimmer: the engine puts the level in its range.
+            Resolved::VirtualDimmer { value } => {
+                if let Some((slot, range)) = shared {
+                    let s = &conv.profile.slots[usize::from(slot)];
+                    frame[usize::from(s.offset)] = range.dmx(value);
+                }
             }
         }
     }
@@ -330,4 +344,23 @@ fn a_strobe_without_hz_in_the_definition_gets_a_nominal_rate() {
     let fast = rate(250).unwrap();
     assert!(slow > 0.0 && fast > slow, "{slow} {fast}");
     assert_eq!(rate(255), None, "open again");
+}
+
+#[test]
+fn a_dimmer_range_of_the_shutter_is_the_intensity() {
+    // 0-4 blackout, 5-131 dimmer, 132-252 strobe, 253-255 open on its
+    // shutter channel (offset 3).
+    let def = by_name("Test-Shutter-Dimmer-Spot");
+    let mode = def.mode("4 Channel").unwrap();
+    let profile = FixtureProfile::build(&def, mode);
+    let c = conv(&def, &profile, Orientation::default(), None);
+    let look = |shutter: u8| {
+        let mut frame = vec![0u8; 4];
+        frame[3] = shutter;
+        decode_head(&c, 0, &frame)
+    };
+    assert!((look(68).intensity - 0.5).abs() < 0.01);
+    assert_eq!(look(131).intensity, 1.0);
+    assert_eq!(look(2).intensity, 0.0, "closed");
+    assert_eq!(look(254).intensity, 1.0, "open");
 }

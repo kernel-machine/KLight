@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator><Name>kLight test</Name><Version>1</Version><Author>kLight</Author></Creator>
+ <Manufacturer>Test</Manufacturer>
+ <Model>Shutter Only Spot</Model>
+ <Type>Moving Head</Type>
+ <!-- A spot that cannot be dimmed: its shutter only opens and strobes. -->
+ <Channel Name="Pan" Preset="PositionPan"/>
+ <Channel Name="Tilt" Preset="PositionTilt"/>
+ <Channel Name="Shutter">
+  <Group Byte="0">Shutter</Group>
+  <Capability Min="0" Max="130" Preset="ShutterOpen">Shutter open</Capability>
+  <Capability Min="131" Max="253" Preset="StrobeSlowToFast">Strobe</Capability>
+  <Capability Min="254" Max="255" Preset="ShutterOpen">Shutter open</Capability>
+ </Channel>
+ <Mode Name="3 Channel">
+  <Channel Number="0">Pan</Channel>
+  <Channel Number="1">Tilt</Channel>
+  <Channel Number="2">Shutter</Channel>
+ </Mode>
+ <Physical>
+  <Focus Type="Head" PanMax="540" TiltMax="270"/>
+ </Physical>
+</FixtureDefinition>
