@@ -636,8 +636,8 @@ pub fn widget_state(
     let Some(w) = show.virtual_console.find(id) else {
         return WidgetState::Inactive;
     };
-    // A channel fader is on while it holds its channels.
-    if w.is_channel_fader() {
+    // A channel fader (or position pad) is on while it holds its channels.
+    if w.holds_channels() {
         return rt
             .state
             .faders
@@ -853,7 +853,7 @@ fn mapping_light(
     let dark = match *target {
         InputTarget::Widget { id } => {
             let fader = show.virtual_console.find(id);
-            fader.is_some_and(|w| w.is_channel_fader()) && !taken(id)
+            fader.is_some_and(|w| w.holds_channels()) && !taken(id)
         }
         InputTarget::FaderRelease { fader } => !taken(fader),
         _ => false,

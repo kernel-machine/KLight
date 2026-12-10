@@ -42,7 +42,8 @@ release_fade: TimeValue,
  */
 palette: PaletteId | null, 
 /**
- * The group a palette button applies it to.
+ * The group a palette button applies it to, or whose pan and tilt an XY
+ * pad without an area sets.
  */
 group: GroupId | null, 
 /**

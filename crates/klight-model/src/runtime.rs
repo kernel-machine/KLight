@@ -218,8 +218,12 @@ pub struct ChannelOverride {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct ChannelFader {
     pub widget: WidgetId,
-    /// Where it was last moved to, 0..=1.
+    /// Where it was last moved to, 0..=1 (a position pad: its pan).
     pub level: f32,
+    /// A position pad: where its tilt was last moved to, 0..=1 (0 for a
+    /// fader).
+    #[serde(default)]
+    pub tilt: f32,
     /// It holds its channels (and is lit).
     pub taken: bool,
     /// Counts the times it lost its channels, so that a controller that was

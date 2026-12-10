@@ -43,9 +43,20 @@ pub struct Underneath {
 pub struct CompiledFader {
     pub widget: WidgetId,
     pub targets: Vec<FaderTarget>,
-    /// What the first target is (`None`: a raw address nothing is patched on).
+    /// The tilt channels of a position pad (its `targets` are the pan ones);
+    /// empty for a fader.
+    pub tilt: Vec<FaderTarget>,
+    /// What the first target is (`None`: a raw address nothing is patched on,
+    /// or a position pad, which has no single value below it).
     pub underneath: Option<Underneath>,
     pub release_fade: TimeValue,
+}
+
+impl CompiledFader {
+    /// Every channel it drives: its targets, and the tilt of a position pad.
+    pub fn drives(&self) -> impl Iterator<Item = &FaderTarget> {
+        self.targets.iter().chain(&self.tilt)
+    }
 }
 
 /// What a binding drives.
@@ -243,27 +254,55 @@ pub(crate) fn compile_faders(show: &Show, compiled: &mut CompiledShow) {
     let mut faders = Vec::new();
     let mut warnings = Vec::new();
     show.virtual_console.for_each(&mut |w| {
-        if !w.is_channel_fader() {
+        if !w.holds_channels() {
             return;
         }
-        let resolution = match &w.props.channel {
+        let mut resolve_or_warn = |binding: Option<&ChannelBinding>| match binding {
             None => Resolution::default(),
             Some(binding) => resolve(show, compiled, binding).unwrap_or_else(|e| {
                 warnings.push(format!("console fader {}: {e}", w.id.0));
                 Resolution::default()
             }),
         };
-        if !resolution.left_out.is_empty() {
-            warnings.push(format!(
-                "console fader {}: without that channel: {}",
-                w.id.0,
-                resolution.left_out.join(", ")
-            ));
+        let (resolution, tilt) = match (w.is_position_pad(), w.props.group) {
+            (true, Some(group)) => {
+                let axis = |attribute| ChannelBinding::GroupChannel {
+                    group,
+                    attribute,
+                    index: 0,
+                };
+                (
+                    resolve_or_warn(Some(&axis(Attribute::Pan))),
+                    resolve_or_warn(Some(&axis(Attribute::Tilt))),
+                )
+            }
+            _ => (
+                resolve_or_warn(w.props.channel.as_ref()),
+                Resolution::default(),
+            ),
+        };
+        for r in [&resolution, &tilt] {
+            if !r.left_out.is_empty() {
+                warnings.push(format!(
+                    "console fader {}: without that channel: {}",
+                    w.id.0,
+                    r.left_out.join(", ")
+                ));
+            }
         }
+        // A pad moves nothing unless it can set both axes.
+        let (targets, tilt, underneath) = if !w.is_position_pad() {
+            (resolution.targets, tilt.targets, resolution.underneath)
+        } else if resolution.targets.is_empty() || tilt.targets.is_empty() {
+            (Vec::new(), Vec::new(), None)
+        } else {
+            (resolution.targets, tilt.targets, None)
+        };
         faders.push(CompiledFader {
             widget: w.id,
-            targets: resolution.targets,
-            underneath: resolution.underneath,
+            targets,
+            tilt,
+            underneath,
             release_fade: w.props.release_fade,
         });
     });
@@ -271,6 +310,27 @@ pub(crate) fn compile_faders(show: &Show, compiled: &mut CompiledShow) {
     for w in warnings {
         compiled.warn(w);
     }
+}
+
+/// The groups a position pad can drive: those with lights that have both pan
+/// and tilt.
+pub fn position_pad_groups(show: &Show, compiled: &CompiledShow) -> Vec<GroupId> {
+    show.groups
+        .iter()
+        .map(|g| g.id)
+        .filter(|&group| {
+            [Attribute::Pan, Attribute::Tilt]
+                .into_iter()
+                .all(|attribute| {
+                    let binding = ChannelBinding::GroupChannel {
+                        group,
+                        attribute,
+                        index: 0,
+                    };
+                    resolve(show, compiled, &binding).is_ok_and(|r| !r.targets.is_empty())
+                })
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- choices

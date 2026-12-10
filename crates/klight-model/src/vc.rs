@@ -471,7 +471,8 @@ pub struct WidgetProps {
     /// The palette a palette button applies.
     #[serde(default)]
     pub palette: Option<PaletteId>,
-    /// The group a palette button applies it to.
+    /// The group a palette button applies it to, or whose pan and tilt an XY
+    /// pad without an area sets.
     #[serde(default)]
     pub group: Option<GroupId>,
     /// Fade in and out of a palette button (0: at once).
@@ -534,6 +535,20 @@ impl Widget {
                 mode: SliderMode::Channel
             }
         )
+    }
+
+    /// An XY pad that sets the pan and tilt of a group: it names a group and no
+    /// area (an area makes it a focus pad).
+    pub fn is_position_pad(&self) -> bool {
+        matches!(self.kind, WidgetKind::XyPad)
+            && self.props.area.is_none()
+            && self.props.group.is_some()
+    }
+
+    /// Whether the widget takes DMX channels on the raw layer when moved, and
+    /// is released as a channel fader is.
+    pub fn holds_channels(&self) -> bool {
+        self.is_channel_fader() || self.is_position_pad()
     }
 
     /// The widget and everything inside it, depth first.

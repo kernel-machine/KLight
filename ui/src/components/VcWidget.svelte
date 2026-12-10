@@ -10,7 +10,7 @@
   import { followLive } from '../lib/sandboxActions';
   import { HeldPress } from '../lib/heldPress';
   import { onDestroy } from 'svelte';
-  import { padFromFocus, knobFromZoom, widgetSandboxItem, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetSandboxItem, widgetIsPositionPad, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
 
   let {
     widget,
@@ -63,7 +63,9 @@
   // A channel fader: its own level while it holds its channels, else what the
   // layers below give them (both from the core).
   const channelFader = $derived(widget.kind.type === 'slider' && widget.kind.mode === 'Channel');
-  const fader = $derived(channelFader ? app.s.runtime?.state.faders.find((f) => f.widget === widget.id) : undefined);
+  // An XY pad bound to a group (and no area) sets its pan and tilt the same way.
+  const positionPad = $derived(widgetIsPositionPad(widget));
+  const fader = $derived(channelFader || positionPad ? app.s.runtime?.state.faders.find((f) => f.widget === widget.id) : undefined);
   const taken = $derived(fader?.taken ?? false);
   // A speed fader sits where the function's speed is (1 in the middle).
   const speedFader = $derived(widget.kind.type === 'slider' && widget.kind.mode === 'Speed');
@@ -132,16 +134,21 @@
     return areaIsDriven(app.s.show, state.active, p.area) ? '' : 'No movement on this area is playing';
   });
   let pad = $state<HTMLElement>();
-  let padDragging = false;
+  let padDragging = $state(false);
+  /** Where this client is putting a position pad while it drags it. */
+  let padSent = $state<[number, number]>([0.5, 0.5]);
+  /** Where a position pad is: the core's, or this client's own while dragging. */
+  const padAt = $derived<[number, number]>(padDragging ? padSent : [fader?.level ?? 0.5, fader?.tilt ?? 0.5]);
   function padMove(e: PointerEvent) {
     const r = pad?.getBoundingClientRect();
     if (!r || !r.width || !r.height) return;
     const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     const y = Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height));
+    padSent = [x, y];
     run({ type: 'widget_set_position', id: widget.id, x, y });
   }
   function padDown(e: PointerEvent) {
-    if (design || p.area === null) return;
+    if (design || (p.area === null && !positionPad)) return;
     e.stopPropagation();
     padDragging = true;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -339,25 +346,33 @@
       bind:this={pad}
       role="slider"
       tabindex="0"
-      aria-label={p.label || 'Focus pad'}
-      aria-valuenow={Math.round(padTarget[0] * 100)}
-      aria-valuetext={p.area === null ? 'No area' : `Focus ${Math.round(padTarget[0] * 100)}% across, ${Math.round(padTarget[1] * 100)}% up`}
+      aria-label={p.label || (positionPad ? 'Position pad' : 'Focus pad')}
+      aria-valuenow={Math.round((positionPad ? padAt : padTarget)[0] * 100)}
+      aria-valuetext={positionPad ? (taken ? `Pan ${Math.round(padAt[0] * 100)}%, tilt ${Math.round(padAt[1] * 100)}%` : 'Not taken') : p.area === null ? 'No area' : `Focus ${Math.round(padTarget[0] * 100)}% across, ${Math.round(padTarget[1] * 100)}% up`}
       onpointerdown={padDown}
       onpointermove={(e) => padDragging && padMove(e)}
       onpointerup={() => (padDragging = false)}
       onpointercancel={() => (padDragging = false)}
     >
       <span class="axis h"></span><span class="axis v"></span>
-      <span class="mark now" style="left:{padNow[0] * 100}%; top:{(1 - padNow[1]) * 100}%"></span>
-      <span class="mark target" style="left:{padTarget[0] * 100}%; top:{(1 - padTarget[1]) * 100}%"></span>
+      {#if positionPad}
+        {#if taken}<span class="mark target" style="left:{padAt[0] * 100}%; top:{(1 - padAt[1]) * 100}%"></span>{/if}
+      {:else}
+        <span class="mark now" style="left:{padNow[0] * 100}%; top:{(1 - padNow[1]) * 100}%"></span>
+        <span class="mark target" style="left:{padTarget[0] * 100}%; top:{(1 - padTarget[1]) * 100}%"></span>
+      {/if}
     </div>
-    {#if p.show_zoom}
+    {#if positionPad}
+      <button class="release" disabled={design || !taken} aria-label="Release {p.label || 'pad'}" title="Release"
+        onpointerdown={(e) => e.stopPropagation()}
+        onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}>↺</button>
+    {:else if p.show_zoom}
       <input class="zoom-fader" type="range" min="0" max="1" step="0.005" aria-label="Pad zoom" value={zoomKnob} disabled={design || p.area === null}
         oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })} />
     {/if}
     </div>
     {#if padHint}<div class="hint">{padHint}</div>{/if}
-    <div class="val">{p.area === null ? 'No area' : focus ? `Zoom ${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : ''}</div>
+    <div class="val">{positionPad ? (taken ? 'Taken' : 'Pan / tilt') : p.area === null ? 'No area' : focus ? `Zoom ${Math.round((1 / Math.max(focus.target_zoom, 0.01)) * 10) / 10}×` : ''}</div>
   {:else if widget.kind.type === 'knob'}
     <div class="label">{p.label}</div>
     <div class="knob-box">
@@ -482,7 +497,7 @@
   .learning { outline: 2px solid var(--accent); }
   .mapped { position: absolute; top: 2px; left: 2px; z-index: 2; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--accent); color: var(--bg); font-size: 10px; line-height: 14px; text-align: center; pointer-events: none; }
   /* A channel fader that holds its channels is lit. */
-  .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
+  .w.xy_pad.taken, .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
   /* Round badge under the value; always there, active only while the fader holds its channels. */
   .release { flex: none; margin-bottom: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
   /* Editing in the sandbox: what plays on the live cannot be changed (it can be played when testing). */

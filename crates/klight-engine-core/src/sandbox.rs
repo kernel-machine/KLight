@@ -727,7 +727,7 @@ pub fn targets(show: &Show, cmd: &Command) -> Option<SandboxItem> {
         Command::ReleaseWidgetChannels { widget } => show
             .virtual_console
             .find(*widget)
-            .filter(|w| w.is_channel_fader())
+            .filter(|w| w.holds_channels())
             .map(|w| SandboxItem::Fader { widget: w.id }),
         _ => None,
     }
@@ -744,6 +744,7 @@ pub fn widget_item(w: &klight_model::vc::Widget) -> Option<SandboxItem> {
         WidgetKind::Button { action } if action.is_palette() => {
             Some(SandboxItem::Palette { widget: w.id })
         }
+        WidgetKind::XyPad if w.is_position_pad() => Some(SandboxItem::Fader { widget: w.id }),
         _ => w.bound_function().map(|id| SandboxItem::Function { id }),
     }
 }

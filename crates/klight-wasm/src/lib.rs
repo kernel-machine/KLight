@@ -327,6 +327,14 @@ impl ShowView {
         ))
     }
 
+    /// Ids of the groups a position pad can drive (lights with pan and tilt).
+    pub fn position_pad_groups(&self) -> Vec<u32> {
+        faders::position_pad_groups(&self.show, self.compiled())
+            .into_iter()
+            .map(|g| g.0)
+            .collect()
+    }
+
     /// JSON `FixtureChannelChoice[]`: the channels of a fixture (a 16-bit
     /// channel once), to bind channel faders to.
     pub fn fixture_channel_choices(&self, fixture: u32) -> String {
@@ -1249,6 +1257,18 @@ pub fn widget_sandbox_item(widget: &str) -> Result<Option<String>, JsError> {
     widget_sandbox_item_json(widget).map_err(|e| JsError::new(&e))
 }
 
+fn widget_is_position_pad_json(widget: &str) -> Result<bool, String> {
+    let widget: klight_model::vc::Widget = parse(widget, "widget")?;
+    Ok(widget.is_position_pad())
+}
+
+/// Whether the widget (JSON `Widget`) is a position pad: an XY pad that sets
+/// the pan and tilt of a group by hand, holding them like a channel fader.
+#[wasm_bindgen]
+pub fn widget_is_position_pad(widget: &str) -> Result<bool, JsError> {
+    widget_is_position_pad_json(widget).map_err(|e| JsError::new(&e))
+}
+
 /// JSON `FunctionCategory[]`: the types of function a chaser step can play.
 #[wasm_bindgen]
 pub fn chaser_step_types() -> String {
@@ -1577,6 +1597,30 @@ mod tests {
         );
         assert_eq!(widget_sandbox_item_json(&blackout), Ok(None));
         assert!(widget_sandbox_item_json("{").is_err());
+    }
+
+    #[test]
+    fn widget_is_position_pad_json_shape() {
+        use klight_model::vc::{Widget, WidgetProps};
+        let pad = |group: Option<u32>, area: Option<u32>| {
+            to_json(&Widget {
+                id: WidgetId(1),
+                kind: WidgetKind::XyPad,
+                props: WidgetProps {
+                    group: group.map(GroupId),
+                    area: area.map(AreaId),
+                    ..WidgetProps::default()
+                },
+                function: None,
+                children: Vec::new(),
+            })
+        };
+        assert_eq!(widget_is_position_pad_json(&pad(Some(2), None)), Ok(true));
+        assert_eq!(widget_is_position_pad_json(&pad(None, Some(1))), Ok(false));
+        assert_eq!(widget_is_position_pad_json(&pad(None, None)), Ok(false));
+        assert!(widget_is_position_pad_json("{").is_err());
+        let view = ShowView::from_json(&to_json(&Show::new("t"))).unwrap();
+        assert!(view.position_pad_groups().is_empty());
     }
 
     #[test]

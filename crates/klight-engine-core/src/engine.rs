@@ -127,7 +127,10 @@ struct Runtime {
 #[derive(Debug, Clone, Copy)]
 struct FaderState {
     widget: WidgetId,
+    /// Where it was last moved to (a position pad: its pan).
     level: f32,
+    /// A position pad: where its tilt was last moved to.
+    tilt: f32,
     taken: bool,
     /// Times it lost its channels.
     releases: u32,
@@ -136,10 +139,21 @@ struct FaderState {
 }
 
 impl FaderState {
+    /// Where a saved fader (or pad) was, ignoring what is not a level.
+    fn set_position(&mut self, saved: &ChannelFader) {
+        if saved.level.is_finite() {
+            self.level = saved.level.clamp(0.0, 1.0);
+        }
+        if saved.tilt.is_finite() {
+            self.tilt = saved.tilt.clamp(0.0, 1.0);
+        }
+    }
+
     fn new(widget: WidgetId) -> Self {
         Self {
             widget,
             level: 0.0,
+            tilt: 0.0,
             taken: false,
             releases: 0,
             holds: false,
@@ -443,6 +457,7 @@ impl Engine {
                 .map(|f| ChannelFader {
                     widget: f.widget,
                     level: f.level,
+                    tilt: f.tilt,
                     taken: f.taken,
                     releases: f.releases,
                 })
@@ -695,11 +710,11 @@ impl Engine {
     /// After a recompile: a fader keeps its channels only if it still drives
     /// exactly the same ones.
     fn rebind_faders(&mut self, old: &CompiledShow) {
-        fn targets(c: &CompiledShow, widget: WidgetId) -> Option<&[FaderTarget]> {
+        fn targets(c: &CompiledShow, widget: WidgetId) -> Option<(&[FaderTarget], &[FaderTarget])> {
             c.faders
                 .iter()
                 .find(|f| f.widget == widget)
-                .map(|f| f.targets.as_slice())
+                .map(|f| (f.targets.as_slice(), f.tilt.as_slice()))
         }
         let compiled = &self.compiled;
         // Whatever a changed fader holds, releasing included.
@@ -860,6 +875,38 @@ impl Engine {
         Ok(())
     }
 
+    /// A position pad was moved: it takes the pan of its group at `x` and the
+    /// tilt at `y`.
+    fn move_position_pad(&mut self, widget: WidgetId, x: f32, y: f32) -> Result<(), CommandError> {
+        let compiled = self.compiled.clone();
+        let pad = compiled
+            .faders
+            .iter()
+            .find(|f| f.widget == widget)
+            .filter(|f| !f.targets.is_empty() && !f.tilt.is_empty())
+            .ok_or_else(|| CommandError::invalid("the pad has no group with pan and tilt"))?;
+        for (targets, value) in [(&pad.targets, x), (&pad.tilt, y)] {
+            for t in targets {
+                let Some(universe) = compiled
+                    .universe_index(t.universe)
+                    .and_then(|i| self.rt.raw.get_mut(i))
+                else {
+                    continue;
+                };
+                if t.fine == NO_ADDR {
+                    raw::take_byte(universe, t.coarse, (value * 255.0).round() as u8, widget);
+                } else {
+                    raw::take_pair(universe, t.coarse, t.fine, f32_to16(value), widget);
+                }
+            }
+        }
+        if let Some(s) = self.rt.faders.iter_mut().find(|s| s.widget == widget) {
+            s.level = x;
+            s.tilt = y;
+        }
+        Ok(())
+    }
+
     /// Releases channel faders, each in its release fade. Those an operator
     /// holds are left alone by a source of lower priority; it is told so when
     /// that leaves it nothing to release.
@@ -904,14 +951,14 @@ impl Engine {
             .virtual_console
             .find(widget)
             .ok_or_else(|| CommandError::not_found(widget))?;
-        if !w.is_channel_fader() && w.kind.page_layout().is_none() {
+        if !w.holds_channels() && w.kind.page_layout().is_none() {
             return Err(CommandError::invalid(
-                "the widget is not a channel fader or a frame",
+                "the widget is not a channel fader, a position pad or a frame",
             ));
         }
         let mut out = Vec::new();
         w.for_each(&mut |w| {
-            if w.is_channel_fader() {
+            if w.holds_channels() {
                 out.push(w.id);
             }
         });
@@ -1273,7 +1320,7 @@ impl Engine {
             c.faders
                 .iter()
                 .find(|f| f.widget == w)
-                .map(|f| f.targets.clone())
+                .map(|f| (f.targets.clone(), f.tilt.clone()))
         };
         for c in self.rt.raw.iter().flatten() {
             if let Some(w) = c.by {
@@ -1410,7 +1457,10 @@ impl Engine {
                             *c = RawChannel::FREE;
                         }
                     }
-                    self.rt.faders.iter_mut().for_each(|f| f.level = 0.0);
+                    self.rt.faders.iter_mut().for_each(|f| {
+                        f.level = 0.0;
+                        f.tilt = 0.0;
+                    });
                 }
                 r
             }
@@ -2596,6 +2646,10 @@ impl Engine {
                     }
                 }
             }
+            (WidgetKind::XyPad, Command::WidgetSetPosition { x, y, .. }) if w.is_position_pad() => {
+                let (x, y) = (finite01(x, "x")?, finite01(y, "y")?);
+                self.move_position_pad(id, x, y)?;
+            }
             (WidgetKind::XyPad, Command::WidgetSetPosition { x, y, .. }) => {
                 let (x, y) = (finite01(x, "x")?, finite01(y, "y")?);
                 let area = widget_area(w)?;
@@ -3355,7 +3409,7 @@ impl Engine {
                 .filter(|c| c.widget == Some(widget) && !c.releasing);
             for c in held {
                 let address = c.address.wrapping_sub(1);
-                let drives = f.targets.iter().any(|t| {
+                let drives = f.drives().any(|t| {
                     t.universe == c.universe && (t.coarse == address || t.fine == address)
                 });
                 let universe = compiled
@@ -3366,7 +3420,7 @@ impl Engine {
                     raw::take_byte(u, address, c.value, widget);
                 }
             }
-            for t in f.targets.iter().filter(|t| t.fine != NO_ADDR) {
+            for t in f.drives().filter(|t| t.fine != NO_ADDR) {
                 let Some(u) = compiled
                     .universe_index(t.universe)
                     .and_then(|i| self.rt.raw.get_mut(i))
@@ -3379,17 +3433,12 @@ impl Engine {
                 }
             }
         }
-        let level = live
-            .faders
-            .iter()
-            .find(|f| f.widget == widget)
-            .map(|f| f.level)
-            .filter(|l| l.is_finite());
-        if let (Some(level), Some(s)) = (
-            level,
+        let saved = live.faders.iter().find(|f| f.widget == widget);
+        if let (Some(saved), Some(s)) = (
+            saved,
             self.rt.faders.iter_mut().find(|s| s.widget == widget),
         ) {
-            s.level = level.clamp(0.0, 1.0);
+            s.set_position(saved);
         }
         self.sync_faders();
         self.dirty = true;
@@ -3478,7 +3527,7 @@ impl Engine {
             // A fader only gets back a channel it still drives.
             let drives = c.widget.is_none_or(|w| {
                 self.compiled_fader(w).is_some_and(|f| {
-                    f.targets.iter().any(|t| {
+                    f.drives().any(|t| {
                         t.universe == c.universe && (t.coarse == address || t.fine == address)
                     })
                 })
@@ -3499,7 +3548,7 @@ impl Engine {
         }
         let compiled = self.compiled.clone();
         for f in &compiled.faders {
-            for t in f.targets.iter().filter(|t| t.fine != NO_ADDR) {
+            for t in f.drives().filter(|t| t.fine != NO_ADDR) {
                 let Some(universe) = compiled
                     .universe_index(t.universe)
                     .and_then(|i| self.rt.raw.get_mut(i))
@@ -3514,9 +3563,7 @@ impl Engine {
         }
         for saved in &state.faders {
             if let Some(f) = self.rt.faders.iter_mut().find(|f| f.widget == saved.widget) {
-                if saved.level.is_finite() {
-                    f.level = saved.level.clamp(0.0, 1.0);
-                }
+                f.set_position(saved);
             }
         }
         warnings

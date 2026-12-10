@@ -289,6 +289,31 @@ fn every_press_of_a_command_pad_switches_a_toggle_widget() {
 }
 
 #[test]
+fn a_command_pad_on_a_release_key_releases_a_position_pad() {
+    let mut show = show(
+        ButtonAction::Toggle,
+        &[(one(), InputTarget::FaderRelease { fader: W })],
+    );
+    show.virtual_console.widgets[0] = Widget {
+        id: W,
+        kind: WidgetKind::XyPad,
+        props: WidgetProps {
+            group: Some(GroupId(1)),
+            ..WidgetProps::default()
+        },
+        function: None,
+        children: Vec::new(),
+    };
+    let message: Message = parse(br#"{"evt":"cmd","id":1,"param":100.0}"#).unwrap();
+    let event = message.into_event().unwrap();
+    let rt = RuntimeSnapshot::default();
+    assert_eq!(
+        Mapper::new().translate(&show, &rt, DEVICE, &event),
+        vec![Command::ReleaseWidgetChannels { widget: W }]
+    );
+}
+
+#[test]
 fn every_press_of_a_command_pad_switches_the_blackout() {
     let show = show(ButtonAction::Toggle, &[(one(), InputTarget::Blackout)]);
     let mut dj = Dj::connect(show);
