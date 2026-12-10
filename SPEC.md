@@ -318,22 +318,26 @@ consoles (grandMA, MagicQ), with a simple interface.
 - Zoom in **degrees** and strobe in **Hz** when the definition allows it,
   raw value otherwise.
 - **Virtual dimmer** for fixtures without an intensity channel (scales RGB).
-  A **shared dimmer** gets a virtual dimmer too: a dimmer channel that also
-  strobes, opens or closes ("0–7 closed, 8–134 dimmer, 135–239 strobe,
-  240–255 open"), or, on a head with no dimmer and no color channels, a
-  shutter channel with a dimmer range ("0–4 blackout, 5–131 dimmer 0–100%,
-  132–252 strobe, 253–255 open"). Intensity merges HTP as a level, and only
-  then becomes a value of the range (nothing → the closed value, or the dark
-  end of the range when the channel has none), so it never lands in a
-  strobe. A range may run from 100% down to 0%. The colors of such a head are
-  not scaled. A strobe, open or closed value on that channel, from any layer,
-  wins over the dimmer while it is set, since the channel cannot do both
-  (strobe goes to a shared dimmer channel when the head has no shutter);
-  blackout and a grand master at zero close it even then. The range is read
-  from the definition: a QLC+ range of a shutter or dimmer channel is a
-  dimmer when its name says so ("dimmer", "dimming", "intensity", "0–100%",
-  "100–0%"), even when the file calls it "shutter open"; it can be marked in
-  the fixture editor.
+  A **shared dimmer** gets a virtual dimmer too: an 8-bit dimmer channel that
+  also strobes ("0–7 closed, 8–134 dimmer, 135–239 strobe, 240–255 open";
+  "off" or "full" at its ends alone do not make it shared), or, on a head with
+  no dimmer and no color channels, a shutter channel with a dimmer range ("0–4
+  blackout, 5–131 dimmer 0–100%, 132–252 strobe, 253–255 open"). Intensity
+  merges HTP as a level, and only then becomes a value of the range, so it
+  never lands in a strobe. A level of zero, and no level at all (nothing
+  playing), give the closed value, or the dark end of the range when the
+  channel has none, whatever the channel's default. A range may run from 100%
+  down to 0%. The colors of such a head are not scaled. A strobe, open or
+  closed value on that channel, from any layer, wins over the dimmer while it
+  is set, since the channel cannot do both (strobe goes to a shared dimmer
+  channel when the head has no shutter); blackout and a grand master at zero
+  close it even then, a value set on the Simple Desk included (the grand
+  master does not scale a desk value on it: its bytes are not levels). Move in
+  black treats the channel as intensity: an open or strobe value lights the
+  head, and is never preset. The range is read from the definition: a QLC+
+  range of a shutter or dimmer channel is a dimmer when its name says so
+  ("dimmer", "dimming", "intensity", "0–100%", "100–0%"), even when the file
+  calls it "shutter open"; it can be marked in the fixture editor.
 - A head that cannot be dimmed at all (no dimmer, no color channels, a
   shutter that only opens, closes and strobes) ignores intensity, and says
   so: the scene, cue or programmer value is reported as ignored, and a matrix

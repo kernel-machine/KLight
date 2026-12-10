@@ -12,6 +12,7 @@ use klight_model::patch::ColorCalibration;
 use klight_model::UNIVERSE_SIZE;
 
 use crate::music::beats_to_fixed;
+use crate::raw::AddressClass;
 use klight_model::{
     attributes::{kind_of_attribute, AttributeKind},
     validate, Attribute, AttributeValue, ChannelRef, Chaser, Collection, CueFollow, CueList,
@@ -54,6 +55,22 @@ pub enum Role {
 impl Role {
     pub fn is_intensity(self) -> bool {
         matches!(self, Role::Dimmer | Role::VirtualDimmer)
+    }
+
+    /// Whether a value on the channel lights the head: an intensity above
+    /// zero, or anything but the closed value of a shared dimmer channel
+    /// (open and strobe included).
+    pub fn lights(self, value: u16) -> bool {
+        match self {
+            Role::ShutterDimmer { range, .. } => value.to_be_bytes()[0] != range.dark(),
+            r => r.is_intensity() && value > 0,
+        }
+    }
+
+    /// Whether the channel says how bright the head is (move in black keeps
+    /// its values out of a preset).
+    pub fn is_brightness(self) -> bool {
+        self.is_intensity() || matches!(self, Role::ShutterDimmer { .. })
     }
 }
 
@@ -301,9 +318,10 @@ pub struct CompiledShow {
     pub fixture_index: BTreeMap<FixtureId, u32>,
     pub functions: BTreeMap<FunctionId, CompiledFunction>,
     pub warnings: Vec<String>,
-    /// Per universe: addresses carrying intensity (dimmers, and color
-    /// channels governed by a virtual dimmer). Used for raw desk channels.
-    pub intensity_addr: Vec<[bool; UNIVERSE_SIZE]>,
+    /// Per universe: what grand master and blackout do to a raw desk value
+    /// on each address (dimmers and color channels governed by a virtual
+    /// dimmer carry intensity; shared dimmer channels close on blackout).
+    pub address_classes: Vec<[AddressClass; UNIVERSE_SIZE]>,
     /// The channel faders of the console.
     pub faders: Vec<crate::faders::CompiledFader>,
     /// The palette buttons of the console.
@@ -495,17 +513,20 @@ impl CompiledShow {
             });
         }
 
-        c.intensity_addr = vec![[false; UNIVERSE_SIZE]; c.universes.len()];
+        c.address_classes = vec![[AddressClass::Plain; UNIVERSE_SIZE]; c.universes.len()];
         for lc in &c.channels {
-            let intensity = lc.role == Role::Dimmer
-                || matches!(lc.role, Role::Color { vdim } if vdim != NO_CHANNEL);
-            if !intensity {
-                continue;
-            }
-            if let Some(map) = c.intensity_addr.get_mut(usize::from(lc.universe)) {
+            let class = match lc.role {
+                Role::Dimmer => AddressClass::Intensity,
+                Role::Color { vdim } if vdim != NO_CHANNEL => AddressClass::Intensity,
+                Role::ShutterDimmer { range, .. } => {
+                    AddressClass::SharedDimmer { dark: range.dark() }
+                }
+                _ => continue,
+            };
+            if let Some(map) = c.address_classes.get_mut(usize::from(lc.universe)) {
                 for a in [lc.coarse, lc.fine] {
                     if let Some(slot) = map.get_mut(usize::from(a)) {
-                        *slot = true;
+                        *slot = class;
                     }
                 }
             }
@@ -1011,7 +1032,7 @@ fn compile_cue_list(show: &Show, c: &mut CompiledShow, cl: &CueList) -> Compiled
         scene.entries.iter().any(|e| {
             chans
                 .get(e.channel as usize)
-                .is_some_and(|lc| lc.fixture == fixture && lc.role.is_intensity() && e.value > 0)
+                .is_some_and(|lc| lc.fixture == fixture && lc.role.lights(e.value))
         })
     };
     let snapshot: Vec<CompiledScene> = scenes.clone();
@@ -1040,7 +1061,7 @@ fn compile_cue_list(show: &Show, c: &mut CompiledShow, cl: &CueList) -> Compiled
                     let Some(lc) = c.channels.get(e.channel as usize) else {
                         continue;
                     };
-                    if lc.fixture == fixture && !lc.role.is_intensity() {
+                    if lc.fixture == fixture && !lc.role.is_brightness() {
                         extra.push(SceneEntry { delay: wait, ..*e });
                     }
                 }
@@ -1252,6 +1273,7 @@ fn compile_matrix(
             intensity,
         });
     }
+    no_intensity.sort();
     no_intensity.dedup();
     for id in no_intensity {
         let name = show

@@ -175,10 +175,25 @@ fn intensity_lands_in_the_dimmer_range() {
 }
 
 #[test]
-fn nothing_playing_leaves_the_channel_default() {
-    let mut e = engine(show());
+fn nothing_playing_closes_the_shutter_whatever_its_default() {
+    // Many definitions open the shutter by default so that the lamp shows.
+    let mut s = show();
+    let spot = s.definitions.first_mut().unwrap();
+    let shutter = spot
+        .channels
+        .iter_mut()
+        .find(|c| c.attribute == Attribute::Shutter)
+        .unwrap();
+    shutter.default = 255;
+    let mut e = engine(s);
     e.tick(0);
-    assert_eq!(dmx(&e, SHUTTER_A), 0);
+    assert_eq!(dmx(&e, SHUTTER_A), CLOSED);
+    with_scene(&mut e, vec![explicit(fixture(A), intensity(1.0))]);
+    e.tick(10 * MS);
+    assert_eq!(dmx(&e, SHUTTER_A), FULL);
+    ok(&mut e, 20 * MS, Command::StopFunction { id: SCENE });
+    e.tick(30 * MS);
+    assert_eq!(dmx(&e, SHUTTER_A), CLOSED, "released: closed again");
 }
 
 #[test]
@@ -322,4 +337,86 @@ fn a_matrix_over_a_head_without_intensity_is_reported() {
         .collect();
     assert_eq!(about.len(), 1, "{:?}", outcome.warnings);
     assert!(about[0].contains("Shutter Only Spot"), "{about:?}");
+}
+
+// ---- the Simple Desk
+
+fn desk(address: u16, value: Option<u8>) -> Command {
+    Command::SetChannel {
+        universe: U1,
+        address,
+        value,
+    }
+}
+
+#[test]
+fn blackout_closes_a_shared_channel_set_from_the_desk() {
+    let mut e = engine(show());
+    ok(&mut e, 0, desk(WASH_DIMMER as u16, Some(200)));
+    e.tick(0);
+    assert_eq!(dmx(&e, WASH_DIMMER), 200, "a strobe from the desk");
+    ok(&mut e, 0, Command::SetBlackout { on: true });
+    e.tick(10 * MS);
+    assert_eq!(dmx(&e, WASH_DIMMER), 3, "closed");
+    ok(&mut e, 0, Command::SetBlackout { on: false });
+    ok(&mut e, 0, Command::SetGrandMaster { level: 0.5 });
+    e.tick(20 * MS);
+    assert_eq!(
+        dmx(&e, WASH_DIMMER),
+        200,
+        "the grand master cannot halve a strobe"
+    );
+    ok(&mut e, 0, Command::SetGrandMaster { level: 0.0 });
+    e.tick(30 * MS);
+    assert_eq!(dmx(&e, WASH_DIMMER), 3);
+}
+
+// ---- move in black
+
+fn cue(number: f32, values: Vec<SceneValue>) -> Cue {
+    Cue {
+        number,
+        name: format!("cue {number}"),
+        values,
+        timing: Timing::default(),
+        follow: CueFollow::Manual,
+        move_in_black: None,
+    }
+}
+
+#[test]
+fn move_in_black_keeps_a_shared_head_dark() {
+    // Cue 2 opens the shutter of A: that lights it, so cue 1 presets its
+    // position, but not the open shutter.
+    let mut e = engine(show());
+    let cues = CueList {
+        cues: vec![
+            cue(1.0, vec![explicit(fixture(B), intensity(1.0))]),
+            cue(
+                2.0,
+                vec![
+                    explicit(fixture(A), open()),
+                    explicit(
+                        fixture(A),
+                        AttributeValue::Position {
+                            pan: 270.0,
+                            tilt: 0.0,
+                        },
+                    ),
+                ],
+            ),
+        ],
+        move_in_black: true,
+    };
+    let function = Function {
+        id: FunctionId(20),
+        folder: None,
+        name: "cues".into(),
+        kind: FunctionKind::CueList(cues),
+    };
+    ok(&mut e, 0, Command::SetFunction { function });
+    ok(&mut e, 0, Command::CueGo { id: FunctionId(20) });
+    e.tick(0);
+    assert_eq!(dmx(&e, SHUTTER_A), CLOSED, "dark in cue 1");
+    assert!(dmx(&e, 1) >= 127, "but already in position for cue 2");
 }
