@@ -171,6 +171,13 @@ pub enum CapabilityKind {
     },
     PrismOn,
     Open,
+    /// Intensity from 0 (`min`) to 100% (`max`), or the other way round when
+    /// `reversed`, inside a shared channel: the dimmer range of a shutter or
+    /// "dimmer/strobe" channel (SPEC §7.4).
+    Dimmer {
+        #[serde(default)]
+        reversed: bool,
+    },
     Service {
         action: ServiceAction,
     },

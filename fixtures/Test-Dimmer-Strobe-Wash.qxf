@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator><Name>kLight test</Name><Version>1</Version><Author>kLight</Author></Creator>
+ <Manufacturer>Test</Manufacturer>
+ <Model>Dimmer Strobe Wash</Model>
+ <Type>Color Changer</Type>
+ <!-- An LED wash whose dimmer channel also closes, strobes and opens, its
+      dimmer running from 100% down to 0% (shaped after the Chauvet MiN Wash). -->
+ <Channel Name="Dimmer/Strobe">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="7" Preset="ShutterClose">Closed</Capability>
+  <Capability Min="8" Max="134">100-0%</Capability>
+  <Capability Min="135" Max="239" Preset="StrobeSlowToFast">Strobe (slow to fast)</Capability>
+  <Capability Min="240" Max="255" Preset="ShutterOpen">Open</Capability>
+ </Channel>
+ <Channel Name="Red" Preset="IntensityRed"/>
+ <Channel Name="Green" Preset="IntensityGreen"/>
+ <Channel Name="Blue" Preset="IntensityBlue"/>
+ <Mode Name="4 Channel">
+  <Channel Number="0">Dimmer/Strobe</Channel>
+  <Channel Number="1">Red</Channel>
+  <Channel Number="2">Green</Channel>
+  <Channel Number="3">Blue</Channel>
+ </Mode>
+</FixtureDefinition>

@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use klight_fixtures::convert::dmx16_to_degrees;
-use klight_fixtures::{unorient_pan_tilt, Resolved};
+use klight_fixtures::{unorient_pan_tilt, Resolved, ShutterDimmer};
 use klight_model::palette::FixturePaletteValues;
 use klight_model::runtime::{
     clamp_focus, focus_from_pad, zoom_from_knob, ActiveFunction, AreaFocus, ChannelFader,
@@ -985,15 +985,23 @@ impl Engine {
                     })
                 };
                 let mut v = value(u.channel);
-                if let Some(Role::Color { vdim }) = self
+                match self
                     .compiled
                     .channels
                     .get(u.channel as usize)
                     .map(|c| c.role)
                 {
-                    if vdim != NO_CHANNEL {
+                    Some(Role::Color { vdim }) if vdim != NO_CHANNEL => {
                         v = scale(v, value(vdim));
                     }
+                    // What goes out, as the merge gives it.
+                    Some(Role::ShutterDimmer { vdim, range }) => {
+                        let set = channel_set(u.channel as usize, layers, &self.rt.preview);
+                        if let Some(out) = shared_dimmer(range, set, value(vdim), false) {
+                            v = out;
+                        }
+                    }
+                    _ => {}
                 }
                 let [high, low] = v.to_be_bytes();
                 match u.bytes {
@@ -3268,7 +3276,7 @@ impl Engine {
         );
         apply_raw_channels(
             &self.rt.raw,
-            &self.compiled.intensity_addr,
+            &self.compiled.address_classes,
             f32_to16(self.rt.grand_master),
             self.rt.blackout,
             now,
@@ -3874,6 +3882,26 @@ pub fn hold_position_limits(channels: &[LogicalChannel], frames: &mut [DmxFrame]
     }
 }
 
+/// Whether a layer (or `over`) sets a channel.
+fn channel_set(ch: usize, layers: [&Layer; 4], over: &Layer) -> bool {
+    over.get(ch).is_some() || layers.iter().any(|l| l.get(ch).is_some())
+}
+
+/// What a shared dimmer channel (SPEC §7.4) gives out, given whether a layer
+/// sets the channel itself and the level of its virtual dimmer: a strobe,
+/// open or closed value set by a layer wins (`None`: keep it) unless the
+/// output must be `dark`; else the level becomes a byte of the dimmer range,
+/// nothing being the closed value whatever the channel's default.
+pub fn shared_dimmer(range: ShutterDimmer, set: bool, level: u16, dark: bool) -> Option<u16> {
+    let byte = match (set, dark) {
+        (true, false) => return None,
+        (true, true) => range.dark(),
+        (false, _) => range.dmx(level),
+    };
+    // A shared channel is 8 bit; a fine byte, if any, stays at 0.
+    Some(u16::from_be_bytes([byte, 0]))
+}
+
 /// What the layers give a channel, before grand master, blackout and virtual
 /// dimmers.
 fn layer_value(lc: &LogicalChannel, ch: usize, layers: [&Layer; 4], over: &Layer) -> u16 {
@@ -3917,6 +3945,19 @@ pub fn merge(
         } else {
             v
         };
+    }
+    // Shared dimmer channels (SPEC §7.4), from their virtual dimmer, merged
+    // and scaled above.
+    let dark = blackout || grand_master == 0;
+    for (ch, lc) in channels.iter().enumerate() {
+        let Role::ShutterDimmer { vdim, range } = lc.role else {
+            continue;
+        };
+        let level = merged.get(vdim as usize).copied().unwrap_or(0);
+        let set = channel_set(ch, layers, over);
+        if let (Some(v), Some(out)) = (shared_dimmer(range, set, level, dark), merged.get_mut(ch)) {
+            *out = v;
+        }
     }
     for f in frames.iter_mut() {
         f.fill(0);

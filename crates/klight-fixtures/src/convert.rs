@@ -7,6 +7,7 @@ use klight_model::{
 };
 
 use crate::profile::{to16, FixtureProfile, Slot};
+use crate::shutter_dimmer::{head_intensity, HeadIntensity};
 
 /// One resolved channel value (16-bit scale: 8-bit channels use the high byte).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -261,9 +262,14 @@ impl Converter<'_> {
         match value {
             AttributeValue::Intensity { level } => {
                 let v = unit_to16(*level);
-                match self.profile.find(head, Attribute::Dimmer) {
-                    Some((slot, _)) => out.push(Resolved::Slot { slot, value: v }),
-                    None => out.push(Resolved::VirtualDimmer { value: v }),
+                match head_intensity(self.def, self.profile, head) {
+                    HeadIntensity::Dimmer { slot } => out.push(Resolved::Slot { slot, value: v }),
+                    // A shared channel takes it through its virtual dimmer,
+                    // which the engine merges before it becomes a byte.
+                    HeadIntensity::Shared { .. } | HeadIntensity::Virtual => {
+                        out.push(Resolved::VirtualDimmer { value: v });
+                    }
+                    HeadIntensity::None => return Err(Ignored::NoChannel("intensity")),
                 }
                 Ok(())
             }
@@ -468,9 +474,16 @@ impl Converter<'_> {
         strobe: StrobeValue,
         out: &mut Vec<Resolved>,
     ) -> Result<(), Ignored> {
+        // The shutter channel, or a dimmer channel that strobes too.
         let (slot, s) = self
             .profile
             .find(head, Attribute::Shutter)
+            .or_else(|| match head_intensity(self.def, self.profile, head) {
+                HeadIntensity::Shared { slot, .. } => {
+                    Some((slot, self.profile.slots.get(usize::from(slot))?))
+                }
+                _ => None,
+            })
             .ok_or(Ignored::NoChannel("shutter"))?;
         let ch = self.channel_of(s).ok_or(Ignored::NoChannel("shutter"))?;
         let value = match strobe {

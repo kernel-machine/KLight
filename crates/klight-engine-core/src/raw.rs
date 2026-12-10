@@ -228,6 +228,20 @@ fn towards(held: u16, below: u16, release: Option<Release>, now_us: u64) -> u16 
     u16::try_from(i128::from(held) + step).unwrap_or(below)
 }
 
+/// What grand master and blackout do to a raw desk value on an address.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AddressClass {
+    /// Nothing.
+    #[default]
+    Plain,
+    /// Intensity: scaled by the grand master, zeroed by blackout.
+    Intensity,
+    /// A shared dimmer channel (SPEC §7.4): its bytes are not levels, so the
+    /// grand master leaves them alone, but blackout and a grand master at
+    /// zero close it (`dark`).
+    SharedDimmer { dark: u8 },
+}
+
 fn mastered(value: u16, grand_master: u16, blackout: bool) -> u16 {
     if blackout {
         return 0;
@@ -236,18 +250,19 @@ fn mastered(value: u16, grand_master: u16, blackout: bool) -> u16 {
 }
 
 /// Raw channels override the merged output; intensity addresses stay subject
-/// to grand master and blackout. A channel being released moves from its value
-/// to what the frame has below it.
+/// to grand master and blackout, and shared dimmer channels close on blackout.
+/// A channel being released moves from its value to what the frame has below
+/// it.
 pub fn apply_raw_channels(
     raw: &[RawUniverse],
-    intensity: &[[bool; UNIVERSE_SIZE]],
+    classes: &[[AddressClass; UNIVERSE_SIZE]],
     grand_master: u16,
     blackout: bool,
     now_us: u64,
     frames: &mut [DmxFrame],
 ) {
     for (u, (r, frame)) in raw.iter().zip(frames.iter_mut()).enumerate() {
-        let class = intensity.get(u);
+        let class = classes.get(u);
         for (i, ch) in r.iter().enumerate() {
             let Some(v) = ch.value else {
                 continue;
@@ -257,7 +272,7 @@ pub fn apply_raw_channels(
                 Part::Whole => None,
                 Part::High { low } => Some(usize::from(low)),
             };
-            let is_intensity = class.and_then(|c| c.get(i)).copied().unwrap_or(false);
+            let class = class.and_then(|c| c.get(i)).copied().unwrap_or_default();
             let below_high = frame.get(i).copied().unwrap_or(0);
             let (held, below) = match low {
                 None => (u16::from(v), u16::from(below_high)),
@@ -270,10 +285,21 @@ pub fn apply_raw_channels(
                     )
                 }
             };
-            let held = if is_intensity {
-                mastered(held, grand_master, blackout)
-            } else {
-                held
+            let held = match class {
+                AddressClass::Plain => held,
+                AddressClass::Intensity => mastered(held, grand_master, blackout),
+                AddressClass::SharedDimmer { dark } => {
+                    if blackout || grand_master == 0 {
+                        // Same layout as `held`: the byte alone, or the high
+                        // byte of a 16-bit pair.
+                        match low {
+                            None => u16::from(dark),
+                            Some(_) => u16::from_be_bytes([dark, 0]),
+                        }
+                    } else {
+                        held
+                    }
+                }
             };
             let out = towards(held, below, ch.release, now_us);
             let [high_byte, low_byte] = out.to_be_bytes();

@@ -276,6 +276,8 @@
                 {#if c.kind.color2}<input type="color" value={hex(c.kind.color2)} oninput={(e) => c.kind.type === 'Color' && (c.kind.color2 = rgb(e.currentTarget.value))} aria-label="Second color" />{/if}
               {:else if c.kind.type === 'Strobe'}
                 <input type="number" step="0.1" min="0" value={c.kind.hz_min} oninput={(e) => c.kind.type === 'Strobe' && (c.kind.hz_min = e.currentTarget.value === '' ? null : Number(e.currentTarget.value))} aria-label="Hz from" style="width:64px" />–<input type="number" step="0.1" min="0" value={c.kind.hz_max} oninput={(e) => c.kind.type === 'Strobe' && (c.kind.hz_max = e.currentTarget.value === '' ? null : Number(e.currentTarget.value))} aria-label="Hz to" style="width:64px" /> Hz
+              {:else if c.kind.type === 'Dimmer'}
+                <label class="row" title="The range goes from 100% at its start down to 0% at its end"><input type="checkbox" checked={c.kind.reversed} onchange={(e) => c.kind.type === 'Dimmer' && (c.kind.reversed = e.currentTarget.checked)} />100% → 0%</label>
               {:else if c.kind.type === 'Service'}
                 <select bind:value={c.kind.action} aria-label="Action"><option>LampOn</option><option>LampOff</option><option>Reset</option><option>Other</option></select>
               {/if}

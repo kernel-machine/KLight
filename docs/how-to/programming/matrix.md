@@ -49,3 +49,8 @@ its colors without intensity, and a wave on the dimmer runs over them.
 Intensity adds up, the highest wins: a scene that also sets the intensity
 keeps the lights at least that bright. *Rainbow* has no colors to pick, so it
 is not offered on the dimmer.
+
+Lights whose dimmer shares a channel with the strobe follow the pattern too. If
+a scene sets a strobe or an open shutter on one of them, that light stays on
+the strobe and the pattern does not dim it. A light that cannot be dimmed at
+all is named in a warning when you save the effect.
