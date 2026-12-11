@@ -720,6 +720,9 @@ pub fn targets(show: &Show, cmd: &Command) -> Option<SandboxItem> {
         | Command::CueGoTo { id, .. }
         | Command::StepFunction { id, .. }
         | Command::ChaserGoTo { id, .. } => Some(SandboxItem::Function { id: *id }),
+        Command::SelectAnimationPattern { function, .. } => {
+            Some(SandboxItem::Function { id: *function })
+        }
         Command::WidgetPress { id }
         | Command::WidgetRelease { id }
         | Command::WidgetSetValue { id, .. }

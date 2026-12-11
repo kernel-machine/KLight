@@ -24,7 +24,7 @@ use klight_model::{
     SceneValue, Show, SyncSource, Target, TimeValue, UniverseId, ValueSource, WidgetId,
     UNIVERSE_SIZE,
 };
-use klight_model::{EffectOverride, EffectOverrides};
+use klight_model::{EffectOverride, EffectOverrides, PatternSelection};
 
 use crate::compile::{
     CompiledFunction, CompiledMatrix, CompiledMovement, CompiledScene, CompiledShow,
@@ -96,6 +96,8 @@ struct Runtime {
     live: Vec<LivePalette>,
     /// What the animation widgets changed in the effects, by function.
     overrides: Vec<EffectOverrides>,
+    /// The pattern each animation widget acts on (SPEC §7.6).
+    pattern_selection: Vec<PatternSelection>,
     /// Work layer to merge the scenes of a collection.
     mix: Layer,
     programmer: Layer,
@@ -322,6 +324,7 @@ impl Engine {
                 palettes: Layer::default(),
                 live: Vec::with_capacity(64),
                 overrides: Vec::with_capacity(64),
+                pattern_selection: Vec::new(),
                 mix: Layer::default(),
                 programmer: Layer::default(),
                 programmer_entries: Vec::new(),
@@ -470,6 +473,7 @@ impl Engine {
                 .map(|l| l.widget)
                 .collect(),
             effect_overrides: self.rt.overrides.clone(),
+            pattern_selection: self.rt.pattern_selection.clone(),
         }
     }
 
@@ -511,8 +515,20 @@ impl Engine {
         });
     }
 
+    /// Forgets the selection of a widget that is gone, or whose patterns no
+    /// longer include the selected function.
+    fn prune_pattern_selection(&mut self) {
+        let show = &self.show;
+        self.rt.pattern_selection.retain(|s| {
+            show.virtual_console
+                .find(s.widget)
+                .is_some_and(|w| w.patterns().contains(&s.function))
+        });
+    }
+
     fn recompile(&mut self) {
         self.prune_frame_pages();
+        self.prune_pattern_selection();
         // Overrides of a function that is no longer an effect go.
         // The controls the effect lost go too.
         let show = &self.show;
@@ -1052,7 +1068,9 @@ impl Engine {
             | Command::CueGoTo { id, .. }
             | Command::StepFunction { id, .. }
             | Command::ChaserGoTo { id, .. } => ControlKey::Function(*id),
-            Command::WidgetPress { id }
+            Command::SelectAnimationPattern { function, .. } => ControlKey::Function(*function),
+            Command::SetAnimationFrame { widget: id, .. }
+            | Command::WidgetPress { id }
             | Command::WidgetRelease { id }
             | Command::WidgetSetValue { id, .. }
             | Command::WidgetSetPosition { id, .. } => ControlKey::Widget(*id),
@@ -1456,6 +1474,7 @@ impl Engine {
                 self.rt.frame_pages.clear();
                 if r.is_ok() {
                     self.rt.overrides.clear();
+                    self.rt.pattern_selection.clear();
                 }
                 // Loading a show takes nothing: what the faders held is free
                 // (the channels of the Simple Desk stay).
@@ -2259,6 +2278,107 @@ impl Engine {
         }
     }
 
+    /// The patterns of an animation widget that are movements of the show,
+    /// in the order of the widget.
+    fn animation_patterns(&self, widget: WidgetId) -> Result<Vec<FunctionId>, CommandError> {
+        let w = self
+            .show
+            .virtual_console
+            .find(widget)
+            .filter(|w| matches!(w.kind, WidgetKind::Animation))
+            .ok_or_else(|| CommandError::not_found(format!("animation widget {}", widget.0)))?;
+        Ok(w.patterns()
+            .into_iter()
+            .filter(|f| {
+                self.show
+                    .function(*f)
+                    .is_some_and(|f| matches!(f.kind, FunctionKind::MovementEffect(_)))
+            })
+            .collect())
+    }
+
+    /// Plays a pattern of an animation widget, stopping the others (or stops
+    /// it when it plays) and makes it the one the widget acts on (SPEC §7.6,
+    /// *Movement patterns and frame*).
+    fn select_animation_pattern(
+        &mut self,
+        widget: WidgetId,
+        function: FunctionId,
+    ) -> Result<(), CommandError> {
+        let patterns = self.animation_patterns(widget)?;
+        if !patterns.contains(&function) {
+            return Err(CommandError::invalid(format!(
+                "function {} is not a movement pattern of widget {}",
+                function.0, widget.0
+            )));
+        }
+        match self
+            .rt
+            .pattern_selection
+            .iter_mut()
+            .find(|s| s.widget == widget)
+        {
+            Some(s) => s.function = function,
+            None => self
+                .rt
+                .pattern_selection
+                .push(PatternSelection { widget, function }),
+        }
+        if self.is_active(function) {
+            return self.stop_function(function);
+        }
+        for other in patterns.into_iter().filter(|f| *f != function) {
+            if self.is_active(other) {
+                self.stop_function(other)?;
+            }
+        }
+        self.start_function(function)
+    }
+
+    /// Writes the center, width or height of an animation widget to every
+    /// pattern of it (SPEC §7.6, *Movement patterns and frame*). The patterns
+    /// must share their units.
+    fn set_animation_frame(
+        &mut self,
+        widget: WidgetId,
+        value: EffectOverride,
+    ) -> Result<(), CommandError> {
+        if !matches!(
+            value,
+            EffectOverride::CenterPan(_)
+                | EffectOverride::CenterTilt(_)
+                | EffectOverride::Width(_)
+                | EffectOverride::Height(_)
+        ) {
+            return Err(CommandError::invalid(
+                "only the center, width and height are the frame of a pattern",
+            ));
+        }
+        let patterns = self.animation_patterns(widget)?;
+        let units = |s: &Self, f: FunctionId| match s.show.function(f).map(|f| &f.kind) {
+            Some(FunctionKind::MovementEffect(m)) => Some((m.relative, m.area)),
+            _ => None,
+        };
+        let Some(first) = patterns.first().and_then(|f| units(self, *f)) else {
+            return Err(CommandError::invalid("the widget has no movement pattern"));
+        };
+        let odd: Vec<String> = patterns
+            .iter()
+            .filter(|f| units(self, **f) != Some(first))
+            .filter_map(|f| self.show.function(*f).map(|f| format!("\"{}\"", f.name)))
+            .collect();
+        if !odd.is_empty() {
+            return Err(CommandError::invalid(format!(
+                "the patterns of a widget must share their units (degrees, relative, or the same area): {} differ from the first",
+                odd.join(", ")
+            )));
+        }
+        for f in patterns {
+            self.set_effect_override(f, value)?;
+        }
+        Ok(())
+    }
+
     fn reset_effect_overrides(&mut self, id: FunctionId) -> Result<(), CommandError> {
         self.effect_kind(id)?;
         self.rt.overrides.retain(|o| o.function != id);
@@ -2869,6 +2989,12 @@ impl Engine {
             Command::SetFunctionSpeed { id, speed } => self.set_function_speed(id, speed)?,
             Command::SetEffectOverride { id, value } => self.set_effect_override(id, value)?,
             Command::ResetEffectOverrides { id } => self.reset_effect_overrides(id)?,
+            Command::SelectAnimationPattern { widget, function } => {
+                self.select_animation_pattern(widget, function)?;
+            }
+            Command::SetAnimationFrame { widget, value } => {
+                self.set_animation_frame(widget, value)?;
+            }
             Command::CueGo { id } => self.cue_go(id)?,
             Command::CueBack { id } => {
                 self.with_playback(id, |p, pool, ctx| p.cue_back(pool, ctx))
@@ -3339,6 +3465,8 @@ impl Engine {
                 ));
             }
         }
+        self.rt.pattern_selection = state.pattern_selection.clone();
+        self.prune_pattern_selection();
         self.rt.live.clear();
         for &id in &state.palettes {
             match self.palette_fade(id) {

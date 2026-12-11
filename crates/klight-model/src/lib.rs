@@ -51,9 +51,9 @@ pub use patch::{
 };
 pub use runtime::{
     beat_flash, clamp_focus, focus_from_pad, knob_from_zoom, pad_from_focus, zoom_from_knob,
-    ActiveFunction, AreaFocus, BeatFlash, ChannelFader, ChannelOverride, ProgrammerEntry,
-    RuntimeSnapshot, RuntimeState, ShufflePosition, SyncSource, SyncState, TempoSource,
-    TempoStatus, MIN_FOCUS_ZOOM,
+    ActiveFunction, AreaFocus, BeatFlash, ChannelFader, ChannelOverride, PatternSelection,
+    ProgrammerEntry, RuntimeSnapshot, RuntimeState, ShufflePosition, SyncSource, SyncState,
+    TempoSource, TempoStatus, MIN_FOCUS_ZOOM,
 };
 pub use sandbox::{SandboxItem, SandboxLog};
 pub use show::{Show, ShowSettings, SCHEMA_VERSION};

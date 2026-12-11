@@ -481,6 +481,10 @@ pub struct WidgetProps {
     /// Factor a `Speed` button sets (SPEC §7.6, *Function speed*).
     #[serde(default = "speed_one")]
     pub speed: f32,
+    /// The movements an animation widget switches between besides the one it
+    /// is bound to (SPEC §7.6, *Movement patterns and frame*).
+    #[serde(default)]
+    pub patterns: Vec<FunctionId>,
 }
 
 fn speed_one() -> f32 {
@@ -511,9 +515,13 @@ impl Default for WidgetProps {
             group: None,
             fade: TimeValue::ZERO,
             speed: 1.0,
+            patterns: Vec::new(),
         }
     }
 }
+
+/// Most patterns an animation widget carries.
+pub const MAX_PATTERNS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -555,6 +563,22 @@ impl Widget {
     pub fn for_each<'a>(&'a self, f: &mut impl FnMut(&'a Widget)) {
         f(self);
         self.children.iter().for_each(|c| c.for_each(f));
+    }
+
+    /// The patterns of an animation widget: the function it is bound to, then
+    /// the others, each once and at most [`MAX_PATTERNS`]. Empty for any other
+    /// widget.
+    pub fn patterns(&self) -> Vec<FunctionId> {
+        if !matches!(self.kind, WidgetKind::Animation) {
+            return Vec::new();
+        }
+        let mut out: Vec<FunctionId> = Vec::new();
+        for f in self.function.iter().chain(&self.props.patterns) {
+            if !out.contains(f) && out.len() < MAX_PATTERNS {
+                out.push(*f);
+            }
+        }
+        out
     }
 
     /// The function the widget acts on: `None` if it is bound to none or does

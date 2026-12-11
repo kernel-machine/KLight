@@ -334,6 +334,19 @@ pub struct RuntimeState {
     /// (SPEC §7.6, *Animation widget*).
     #[serde(default)]
     pub effect_overrides: Vec<crate::overrides::EffectOverrides>,
+    /// The pattern each animation widget acts on: the one pressed last
+    /// (SPEC §7.6, *Movement patterns and frame*). A widget not listed is on
+    /// its first pattern.
+    #[serde(default)]
+    pub pattern_selection: Vec<PatternSelection>,
+}
+
+/// The pattern of an animation widget that its controls act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct PatternSelection {
+    pub widget: crate::ids::WidgetId,
+    pub function: crate::ids::FunctionId,
 }
 
 impl Default for RuntimeState {
@@ -358,6 +371,7 @@ impl Default for RuntimeState {
             faders: Vec::new(),
             palettes: Vec::new(),
             effect_overrides: Vec::new(),
+            pattern_selection: Vec::new(),
         }
     }
 }
