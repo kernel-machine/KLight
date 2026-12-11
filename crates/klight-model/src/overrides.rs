@@ -247,6 +247,29 @@ impl EffectOverrides {
         true
     }
 
+    /// The movement with the frame and the opening these overrides give it;
+    /// `None` when they change nothing. Size is not applied: it scales the
+    /// shape while it is drawn.
+    pub fn framed(&self, e: &MovementEffect) -> Option<MovementEffect> {
+        let opening = self
+            .opening
+            .filter(|_| matches!(e.shape, MovementShape::Fan { .. }));
+        if self.center_pan.is_none()
+            && self.center_tilt.is_none()
+            && self.width.is_none()
+            && self.height.is_none()
+            && opening.is_none()
+        {
+            return None;
+        }
+        let mut e = e.clone();
+        e.center_pan = self.center_pan.unwrap_or(e.center_pan);
+        e.center_tilt = self.center_tilt.unwrap_or(e.center_tilt);
+        e.width = self.width.unwrap_or(e.width) * opening.unwrap_or(1.0);
+        e.height = self.height.unwrap_or(e.height);
+        Some(e)
+    }
+
     /// The same, clamped again (as read from a client or a file); the
     /// values that are not numbers are dropped.
     pub fn clamped(self) -> Self {

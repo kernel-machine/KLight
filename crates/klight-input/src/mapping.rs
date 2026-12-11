@@ -319,13 +319,33 @@ pub(crate) fn step_command(
     })
 }
 
-/// The effect an animation widget is bound to, with its kind.
-pub(crate) fn animated(show: &Show, widget: WidgetId) -> Option<(FunctionId, &FunctionKind)> {
+/// What Reset does on an animation widget: back to the saved effect for every
+/// one of its patterns (just `fallback` when it has none).
+pub(crate) fn reset_patterns(show: &Show, widget: WidgetId, fallback: FunctionId) -> Vec<Command> {
+    let mut ids = show
+        .virtual_console
+        .find(widget)
+        .map(klight_model::vc::Widget::patterns)
+        .unwrap_or_default();
+    if ids.is_empty() {
+        ids.push(fallback);
+    }
+    ids.into_iter()
+        .map(|id| Command::ResetEffectOverrides { id })
+        .collect()
+}
+
+/// The effect an animation widget acts on (its selected pattern), with its kind.
+pub(crate) fn animated<'a>(
+    show: &'a Show,
+    rt: &RuntimeSnapshot,
+    widget: WidgetId,
+) -> Option<(FunctionId, &'a FunctionKind)> {
     let w = show.virtual_console.find(widget)?;
     if !matches!(w.kind, WidgetKind::Animation) {
         return None;
     }
-    let f = w.bound_function()?;
+    let f = w.selected_pattern(&rt.state.pattern_selection)?;
     show.function(f).map(|func| (f, &func.kind))
 }
 
@@ -682,7 +702,7 @@ impl Mapper {
                 }
                 InputTarget::Animation { widget, control } => {
                     let Some((f, kind)) =
-                        animated(show, *widget).filter(|(_, kind)| control.applies_to(kind))
+                        animated(show, rt, *widget).filter(|(_, kind)| control.applies_to(kind))
                     else {
                         continue;
                     };
@@ -690,7 +710,10 @@ impl Mapper {
                     if !control.is_level() {
                         if edge(&mut self.pressed).0 {
                             out.push(match control {
-                                AnimationControl::Reset => Command::ResetEffectOverrides { id: f },
+                                AnimationControl::Reset => {
+                                    out.extend(reset_patterns(show, *widget, f));
+                                    continue;
+                                }
                                 _ if running.is_some() => Command::StopFunction { id: f },
                                 _ => Command::StartFunction { id: f },
                             });

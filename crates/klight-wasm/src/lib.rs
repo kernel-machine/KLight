@@ -23,9 +23,9 @@ use klight_model::vc::{
 use klight_model::{group_grid, readdress};
 use klight_model::{
     ActiveFunction, AnimationControl, AreaId, ChannelRef, Color, Command, EffectOverrides,
-    FixtureGroup, FixtureId, FolderId, FunctionCategory, FunctionId, GroupId, GroupLayout,
-    MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TempoStatus, TimeValue,
-    UniverseId, WidgetId,
+    FixtureGroup, FixtureId, FolderId, FunctionCategory, FunctionId, FunctionKind, GroupId,
+    GroupLayout, MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TempoStatus,
+    TimeValue, UniverseId, WidgetId,
 };
 use wasm_bindgen::prelude::*;
 
@@ -422,6 +422,47 @@ impl ShowView {
         control.override_at(v).map_or_else(String::new, |value| {
             to_json(&Command::SetEffectOverride { id, value })
         })
+    }
+
+    /// JSON `{patterns: [{function, name}], selected}`: the movement patterns
+    /// of the animation widget `widget`, in order, and the one its controls act
+    /// on: `selected` (a function id, from the runtime state) if it is one of
+    /// them, else the first. Empty and `null` for any other widget.
+    pub fn animation_patterns(&self, widget: u32, selected: Option<u32>) -> String {
+        let Some(w) = self.show.virtual_console.find(WidgetId(widget)) else {
+            return r#"{"patterns":[],"selected":null}"#.into();
+        };
+        let patterns: Vec<_> = w
+            .patterns()
+            .into_iter()
+            .filter_map(|id| {
+                let f = self.show.function(id)?;
+                matches!(f.kind, FunctionKind::MovementEffect(_))
+                    .then(|| serde_json::json!({ "function": id, "name": f.name }))
+            })
+            .collect();
+        let chosen = selected
+            .filter(|s| patterns.iter().any(|p| p["function"] == *s))
+            .or_else(|| {
+                patterns
+                    .first()
+                    .and_then(|p| p["function"].as_u64())
+                    .and_then(|v| u32::try_from(v).ok())
+            });
+        to_json(&serde_json::json!({ "patterns": patterns, "selected": chosen }))
+    }
+
+    /// JSON `MovementEffect`: the movement `function` as it plays, with the
+    /// frame and opening of `overrides` (JSON `EffectOverrides`, or `null`);
+    /// `null` if it is not a movement.
+    pub fn framed_movement(&self, function: u32, overrides: &str) -> String {
+        let Some(FunctionKind::MovementEffect(m)) =
+            self.show.function(FunctionId(function)).map(|f| &f.kind)
+        else {
+            return "null".into();
+        };
+        let o: Option<EffectOverrides> = serde_json::from_str(overrides).unwrap_or(None);
+        to_json(&o.and_then(|o| o.framed(m)).unwrap_or_else(|| m.clone()))
     }
 
     /// JSON `SceneFixtureChannels[]`: all the channels of the fixtures a

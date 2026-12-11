@@ -77,7 +77,7 @@
     const w: Widget = {
       id,
       kind,
-      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 }, ...extra },
+      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, patterns: [], fade: { ms: 0 }, ...extra },
       function: null,
       children: [],
     };
@@ -359,6 +359,7 @@
 
   /** Widget whose function dialog is open. */
   let pickingFor = $state<number | null>(null);
+  let pickingPatternsFor = $state<number | null>(null);
 
   function hexToRgb8(hex: string) {
     const n = Number.parseInt(hex.slice(1), 16);
@@ -419,7 +420,7 @@
       <button onclick={() => (bankDialog = true)} title="Create a frame of faders, bound in one go">Fader bank…</button>
       <button onclick={() => add({ type: 'label' }, 'Label', 140, 30)}>Label</button>
       <button onclick={() => add({ type: 'clock' }, 'Clock', 140, 60)}>Clock</button>
-      <button onclick={() => add({ type: 'animation' }, 'Animation', 260, 120)} title="Controls of a movement or matrix effect">Animation</button>
+      <button onclick={() => add({ type: 'animation' }, 'Animation', 320, 320)} title="Controls of a movement or matrix effect">Animation</button>
       <label class="grid" title="Click a widget, then move a control on the controller to map it"><input type="checkbox" aria-label="Map mode" bind:checked={app.mapMode} /> Map</label>
       <label class="grid" title="Moves snap to 10 px"><input type="checkbox" aria-label="Grid" checked={selection.grid} onchange={(e) => selection.setGrid(e.currentTarget.checked)} /> Grid</label>
     </div>
@@ -539,6 +540,32 @@
               onconfirm={([id]) => { pickingFor = null; if (id !== undefined && id !== w.function) assignFunction(w, id); }}
               onclose={() => (pickingFor = null)}
             />
+          {/if}
+          {#if w.kind.type === 'animation' && fn?.kind.type === 'movement_effect'}
+            <div class="col function">
+              <span>Other patterns</span>
+              <span class="muted">The widget plays one at a time; the frame (center and size) stays when it changes. They must all be in degrees, or all relative, or all on the same area.</span>
+              {#each w.props.patterns as pid (pid)}
+                {@const pf = show.functions.find((x) => x.id === pid)}
+                <div class="row">
+                  <span class="grow">{pf?.name ?? `#${pid} (missing)`}</span>
+                  <button aria-label="Remove pattern {pf?.name ?? pid}" onclick={() => setProps(w.id, { patterns: w.props.patterns.filter((x) => x !== pid) })}>×</button>
+                </div>
+              {/each}
+              <button disabled={w.props.patterns.length >= 15} onclick={() => (pickingPatternsFor = w.id)}>Add patterns…</button>
+            </div>
+            {#if pickingPatternsFor === w.id}
+              <FunctionPickerDialog
+                title="Patterns of {w.props.label}"
+                only={['movement_effect']}
+                exclude={[...(w.function === null ? [] : [w.function]), ...w.props.patterns]}
+                ordering={{ title: 'Added', hint: 'Choose the movements to add.' }}
+                empty="There are no other movements."
+                confirmLabel={(n) => `Add ${n}`}
+                onconfirm={(ids) => { pickingPatternsFor = null; setProps(w.id, { patterns: [...w.props.patterns, ...ids].slice(0, 15) }); }}
+                onclose={() => (pickingPatternsFor = null)}
+              />
+            {/if}
           {/if}
         {/if}
         {#if !['label', 'clock'].includes(w.kind.type)}

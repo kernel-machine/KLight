@@ -750,7 +750,7 @@ none). It is the operator's live control of "what the heads draw, and where":
   **Size** still scales width and height on top of them. Rotation and phase
   are not on the pad.
 - The **frame** (center, width, height) belongs to the widget, not to one
-  pattern: set from the pad or a mapped control, the core writes it to every
+  pattern: set from the pad, the core writes it to every
   pattern of the widget at once (`SetAnimationFrame { widget, value }`), so a
   new pattern starts where the previous one was drawn. The patterns of one
   widget must therefore share their units: all in degrees, all relative, or
@@ -762,11 +762,13 @@ none). It is the operator's live control of "what the heads draw, and where":
 - They are ordinary live overrides (see above): not saved, not undoable,
   allowed in Show mode, kept per function and restored after a restart. The
   pad follows the finger with no glide.
-- Mappable: `center x`, `center y`, `width` and `height` are continuous
-  controls with soft takeover; `pattern n` is edge triggered like a button,
-  its LED lit while that pattern plays. The selection is the command
+- On a controller, the existing controls of the widget (Start/Stop and its
+  light, Reset, speed, size, opening) act on the selected pattern, and Reset
+  clears every pattern. The selection is the command
   `SelectAnimationPattern { widget, function }` (a function that is not one
-  of the patterns is a typed error); the buttons and the mapping send it.
+  of the patterns is a typed error), sent by the pattern buttons. Mapping the
+  center, width, height and the pattern buttons themselves to a controller is
+  not part of this version.
 
 A button is **lit** while its function runs (`Restart` is momentary and never
 lit; `Pause` is described above). It is also lit while a running

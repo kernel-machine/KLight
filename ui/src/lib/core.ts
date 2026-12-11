@@ -213,6 +213,20 @@ export function animationCommand(show: Show, fn: number, control: AnimationContr
   return json === '' ? null : (JSON.parse(json) as Command);
 }
 
+/** The movement patterns of an animation widget and the one its controls act on (`selected`: from the runtime state; the first one when it is not a pattern). */
+export interface AnimationPatterns {
+  patterns: Array<{ function: number; name: string }>;
+  selected: number | null;
+}
+export function animationPatterns(show: Show, widget: number, selected: number | null): AnimationPatterns {
+  return JSON.parse(view(show).view.animation_patterns(widget, selected ?? undefined)) as AnimationPatterns;
+}
+
+/** The movement as it plays: the saved one with the frame and opening the overrides give it (null if it is not a movement). */
+export function framedMovement(show: Show, fn: number, overrides: EffectOverrides | null): MovementEffect | null {
+  return JSON.parse(view(show).view.framed_movement(fn, JSON.stringify(overrides))) as MovementEffect | null;
+}
+
 /** The speed factor a speed fader at `v` (0..1) sets. */
 export const speedAtFader = (v: number): number => speed_at_fader(v);
 
