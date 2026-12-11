@@ -107,3 +107,14 @@ describe('what a scene can offer for some fixtures (from the core)', () => {
     expect(valueSupport(show, [])).toMatchObject({ intensity: false, color: false, position: false });
   });
 });
+
+describe('the highlight of a fixture', () => {
+  it('sets full intensity, and white where the fixture mixes colors', async () => {
+    const { highlightValues } = await import('./highlight');
+    const values = highlightValues(show, [1]);
+    expect(values[0]).toEqual({ target: { type: 'fixture', id: 1 }, value: { type: 'explicit', value: { type: 'intensity', level: 1 } } });
+    const { valueSupport } = await import('./core');
+    expect(values.length).toBe(valueSupport(show, [1]).color ? 2 : 1);
+    expect(highlightValues(show, [])).toEqual([]);
+  });
+});

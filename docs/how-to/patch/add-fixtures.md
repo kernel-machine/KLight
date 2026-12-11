@@ -79,6 +79,12 @@ Click a fixture in the list to see its settings.
 
 Name, mode, universe and address can be changed here too.
 
+## Find a light on stage
+
+The bulb on each fixture of the list lights it at full, in white where it
+mixes colors, so you can see which one it is. Press it again to turn it off;
+several can be lit together. It stores nothing and works only in Design mode.
+
 ## See also
 
 - [Rearrange the patch](/how-to/patch/patch-grid)
