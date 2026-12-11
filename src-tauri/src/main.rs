@@ -17,6 +17,7 @@ mod issue_url;
 mod progress;
 mod show_file;
 mod startup_log;
+mod web_process;
 mod webkit_env;
 use engine_args::{engine_args, supervisor_args};
 use startup_log::StartupLog;
@@ -359,6 +360,24 @@ fn main() {
             }
         })
         .on_window_event(|window, event| {
+            // Each closing window's web process is killed first (see
+            // `web_process`); closing the main window ends the app, so every
+            // window's is. The close then goes on as a destroy.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let app = window.app_handle();
+                let closing: Vec<_> = if window.label() == "main" {
+                    app.webview_windows().into_values().collect()
+                } else {
+                    app.get_webview_window(window.label()).into_iter().collect()
+                };
+                for w in &closing {
+                    web_process::terminate(w);
+                }
+                if let Err(e) = window.destroy() {
+                    eprintln!("cannot close {}: {e}", window.label());
+                }
+            }
             // The monitor window must not keep the app (and the engine) alive.
             if window.label() == "main" {
                 if let tauri::WindowEvent::Destroyed = event {
