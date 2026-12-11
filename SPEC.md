@@ -764,7 +764,9 @@ none). It is the operator's live control of "what the heads draw, and where":
   pad follows the finger with no glide.
 - On a controller, the existing controls of the widget (Start/Stop and its
   light, Reset, speed, size, opening) act on the selected pattern, and Reset
-  clears every pattern. The selection is the command
+  clears every pattern. Start/Stop starts or stops only that pattern: the
+  exclusivity is that of the pattern buttons, so a pattern started from
+  elsewhere (a chaser, a collection) can play with it. The selection is the command
   `SelectAnimationPattern { widget, function }` (a function that is not one
   of the patterns is a typed error), sent by the pattern buttons. Mapping the
   center, width, height and the pattern buttons themselves to a controller is

@@ -3,7 +3,7 @@
   import { learnKey, learnMapping } from '../lib/learn';
   import { mappingsOfWidget } from '../lib/inputs';
   import { editQueue } from '../lib/queue';
-  import { animationControls, positionPadGroups, widgetUsesFunction } from '../lib/core';
+  import { animationControls, animationPatterns, positionPadGroups, widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, nextId } from '../lib/show';
   import type { AnimationControl, Arrangement, ButtonAction, DuplicateStep, FaderBankBinding, InputMessage, InputTarget, SliderMode, StepControl, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
@@ -552,7 +552,7 @@
                   <button aria-label="Remove pattern {pf?.name ?? pid}" onclick={() => setProps(w.id, { patterns: w.props.patterns.filter((x) => x !== pid) })}>×</button>
                 </div>
               {/each}
-              <button disabled={w.props.patterns.length >= 15} onclick={() => (pickingPatternsFor = w.id)}>Add patterns…</button>
+              <button disabled={animationPatterns(show, w.id, null).room <= 0} onclick={() => (pickingPatternsFor = w.id)}>Add patterns…</button>
             </div>
             {#if pickingPatternsFor === w.id}
               <FunctionPickerDialog
@@ -562,7 +562,7 @@
                 ordering={{ title: 'Added', hint: 'Choose the movements to add.' }}
                 empty="There are no other movements."
                 confirmLabel={(n) => `Add ${n}`}
-                onconfirm={(ids) => { pickingPatternsFor = null; setProps(w.id, { patterns: [...w.props.patterns, ...ids].slice(0, 15) }); }}
+                onconfirm={(ids) => { pickingPatternsFor = null; setProps(w.id, { patterns: [...w.props.patterns, ...ids].slice(0, w.props.patterns.length + animationPatterns(show, w.id, null).room) }); }}
                 onclose={() => (pickingPatternsFor = null)}
               />
             {/if}

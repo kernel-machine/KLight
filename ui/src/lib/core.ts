@@ -217,6 +217,10 @@ export function animationCommand(show: Show, fn: number, control: AnimationContr
 export interface AnimationPatterns {
   patterns: Array<{ function: number; name: string }>;
   selected: number | null;
+  /** Every function the widget lists: what Reset clears. */
+  all: number[];
+  /** How many more patterns the widget takes. */
+  room: number;
 }
 export function animationPatterns(show: Show, widget: number, selected: number | null): AnimationPatterns {
   return JSON.parse(view(show).view.animation_patterns(widget, selected ?? undefined)) as AnimationPatterns;

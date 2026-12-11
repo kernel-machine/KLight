@@ -103,7 +103,8 @@ In the widget's panel, **Other patterns** adds more movements to the widget.
 Each one gets a button: pressing it starts that movement and stops the others
 of the widget, and pressing the one that plays stops it. *Start*/*Stop*,
 *Speed*, *Size* and *Opening* act on the last one you pressed (so do a MIDI
-controller's Start/Stop, speed and size mappings).
+controller's Start/Stop, speed and size mappings). *Start* only starts that
+one: it does not stop the others, only the pattern buttons do.
 
 The position and size you drew belong to the widget: when you change pattern,
 the new one draws where the last one was. For that, all the patterns of a

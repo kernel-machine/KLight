@@ -120,7 +120,9 @@ pub fn locked_widgets(show: &Show, frozen: &Frozen) -> Vec<WidgetId> {
     let mut out = Vec::new();
     show.virtual_console.for_each(&mut |w| {
         if w.bound_function()
-            .is_some_and(|f| frozen.functions.contains(&f))
+            .into_iter()
+            .chain(w.patterns())
+            .any(|f| frozen.functions.contains(&f))
         {
             out.push(w.id);
         }

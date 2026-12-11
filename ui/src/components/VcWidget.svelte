@@ -43,7 +43,7 @@
   const patternInfo = $derived(
     widget.kind.type === 'animation' && app.s.show
       ? animationPatterns(app.s.show, widget.id, app.s.runtime?.state.pattern_selection?.find((s) => s.widget === widget.id)?.function ?? null)
-      : { patterns: [], selected: null },
+      : { patterns: [], selected: null, all: [], room: 0 },
   );
   const target = $derived(widget.kind.type === 'animation' ? (patternInfo.selected ?? widget.function) : widget.function);
   const active = $derived(app.s.runtime?.state.active.find((a) => a.id === target));
@@ -132,11 +132,15 @@
   function padEdit(edit: Frame) {
     draft = { ...draft, ...edit };
     for (const [field, value] of Object.entries(edit)) {
-      if (value !== undefined) run({ type: 'set_animation_frame', widget: widget.id, value: { field, value } as never });
+      if (value === undefined) continue;
+      // A refused value (the patterns do not share their units) leaves the pad where the heads are.
+      void run({ type: 'set_animation_frame', widget: widget.id, value: { field, value } as never }).then((ok) => {
+        if (!ok) draft = {};
+      });
     }
   }
   function resetAll() {
-    const ids = patternInfo.patterns.length ? patternInfo.patterns.map((q) => q.function) : target === null ? [] : [target];
+    const ids = patternInfo.all.length ? patternInfo.all : target === null ? [] : [target];
     for (const id of ids) run({ type: 'reset_effect_overrides', id });
   }
   const playing = $derived(!!active);

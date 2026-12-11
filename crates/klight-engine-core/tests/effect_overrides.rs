@@ -388,3 +388,17 @@ fn a_dimmer_matrix_has_no_colors() {
     );
     set(&mut e, CHASE, EffectOverride::ChaseWidth(2));
 }
+
+#[test]
+fn the_pad_draws_the_width_without_the_opening_of_a_fan() {
+    // `framed` is what plays: the opening multiplies the width. The pad edits
+    // the width itself, so it must not be given the product (dragging the
+    // handle would write it back, to be multiplied again).
+    let mut o = EffectOverrides::new(FAN);
+    assert!(o.set(EffectOverride::Width(100.0)));
+    assert!(o.set(EffectOverride::Opening(0.5)));
+    let saved = fan();
+    assert_eq!(o.framed(&saved).unwrap().width, 50.0);
+    assert_eq!(o.framed_frame(&saved).unwrap().width, 100.0);
+    assert!(EffectOverrides::new(FAN).framed_frame(&saved).is_none());
+}

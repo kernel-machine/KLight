@@ -247,13 +247,24 @@ impl EffectOverrides {
         true
     }
 
-    /// The movement with the frame and the opening these overrides give it;
-    /// `None` when they change nothing. Size is not applied: it scales the
-    /// shape while it is drawn.
+    /// The movement with the frame and the opening these overrides give it,
+    /// as it plays; `None` when they change nothing. Size is not applied: it
+    /// scales the shape while it is drawn.
     pub fn framed(&self, e: &MovementEffect) -> Option<MovementEffect> {
+        self.framed_with(e, true)
+    }
+
+    /// The same without the opening: the frame a pad edits. The width it
+    /// drags is written back as the width override, which the opening then
+    /// multiplies; drawing the product would apply the opening twice.
+    pub fn framed_frame(&self, e: &MovementEffect) -> Option<MovementEffect> {
+        self.framed_with(e, false)
+    }
+
+    fn framed_with(&self, e: &MovementEffect, with_opening: bool) -> Option<MovementEffect> {
         let opening = self
             .opening
-            .filter(|_| matches!(e.shape, MovementShape::Fan { .. }));
+            .filter(|_| with_opening && matches!(e.shape, MovementShape::Fan { .. }));
         if self.center_pan.is_none()
             && self.center_tilt.is_none()
             && self.width.is_none()

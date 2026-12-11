@@ -1575,3 +1575,132 @@ fn a_restart_keeps_the_edits_of_what_the_live_started_since() {
         Err(CommandError::SandboxBlocked { .. })
     ));
 }
+
+// ---- animation widgets with movement patterns (SPEC §7.6, §8.5)
+
+const PAT_A: FunctionId = FunctionId(60);
+const PAT_B: FunctionId = FunctionId(61);
+const PATTERNS: WidgetId = WidgetId(62);
+
+fn pattern_movement(id: FunctionId) -> Function {
+    Function {
+        id,
+        folder: None,
+        name: format!("m{}", id.0),
+        kind: FunctionKind::MovementEffect(MovementEffect {
+            group: G_SPOTS,
+            shape: klight_model::function::MovementShape::Circle,
+            center_pan: 0.0,
+            center_tilt: 0.0,
+            width: 60.0,
+            height: 20.0,
+            period: TimeValue::Ms(1000),
+            phase_spread: 0.0,
+            direction: Direction::Forward,
+            rotation: 0.0,
+            mirror: MovementMirror::None,
+            run_mode: RunMode::Loop,
+            relative: false,
+            area: None,
+            fade_in: TimeValue::ZERO,
+            fade_out: TimeValue::ZERO,
+        }),
+    }
+}
+
+fn animation_widget(patterns: Vec<FunctionId>) -> Widget {
+    Widget {
+        id: PATTERNS,
+        kind: WidgetKind::Animation,
+        props: WidgetProps {
+            patterns,
+            ..WidgetProps::default()
+        },
+        function: Some(PAT_A),
+        children: Vec::new(),
+    }
+}
+
+fn live_with_patterns() -> Engine {
+    let mut e = live();
+    ok_design(&mut e, |e| {
+        for f in [pattern_movement(PAT_A), pattern_movement(PAT_B)] {
+            ok(e, 0, Command::SetFunction { function: f });
+        }
+        ok(
+            e,
+            0,
+            Command::SetVirtualConsole {
+                console: VirtualConsole {
+                    widgets: vec![animation_widget(vec![PAT_B])],
+                },
+            },
+        );
+    });
+    e
+}
+
+fn centers(e: &Engine) -> Vec<(FunctionId, Option<f32>)> {
+    let mut v: Vec<_> = e
+        .runtime_state()
+        .effect_overrides
+        .iter()
+        .map(|o| (o.function, o.center_pan))
+        .collect();
+    v.sort_by_key(|(f, _)| f.0);
+    v
+}
+
+#[test]
+fn the_frame_of_the_live_does_not_overwrite_what_the_sandbox_shaped() {
+    let mut e = live_with_patterns();
+    let mut sb = Sandbox::open(&e, 1);
+    let frame = |v: f32| Command::SetAnimationFrame {
+        widget: PATTERNS,
+        value: EffectOverride::CenterPan(v),
+    };
+    // In the sandbox pattern A plays and is shaped: it is detached.
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SelectAnimationPattern {
+            widget: PATTERNS,
+            function: PAT_A,
+        },
+    );
+    user_ok(&mut sb, &e, frame(5.0));
+    assert!(sb.detached().functions.contains(&PAT_A));
+    // The live operator drags the pad of the same widget.
+    live_apply(&mut e, &mut sb, 10_000, frame(50.0));
+    assert_eq!(centers(&e), vec![(PAT_A, Some(50.0)), (PAT_B, Some(50.0))]);
+    assert_eq!(
+        centers(sb.engine()),
+        vec![(PAT_A, Some(5.0)), (PAT_B, Some(50.0))],
+        "the detached pattern keeps what the user left; the other follows the live"
+    );
+}
+
+#[test]
+fn a_widget_with_a_pattern_that_plays_on_the_live_is_locked_and_keeps_its_patterns() {
+    let mut e = live_with_patterns();
+    ok_design(&mut e, |e| {
+        ok(e, 0, Command::StartFunction { id: PAT_B });
+    });
+    let show = e.show().clone();
+    let locked = locked_widgets(&show, &frozen(&show, &[PAT_B]));
+    assert_eq!(locked, vec![PATTERNS]);
+    // Taking the playing pattern off the widget would leave the live without
+    // the control of what plays: the commit is blocked.
+    let mut sb = Sandbox::open(&e, 1);
+    let mut edited = show.virtual_console.clone();
+    edited.widgets = vec![animation_widget(vec![])];
+    let r = user(
+        &mut sb,
+        &e,
+        1,
+        Command::SetVirtualConsole { console: edited },
+    );
+    if r.result.is_ok() {
+        assert!(commit(&mut e, &sb).is_err());
+    }
+}

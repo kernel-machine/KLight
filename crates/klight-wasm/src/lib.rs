@@ -424,13 +424,15 @@ impl ShowView {
         })
     }
 
-    /// JSON `{patterns: [{function, name}], selected}`: the movement patterns
+    /// JSON `{patterns: [{function, name}], selected, all, room}`: the movement patterns
     /// of the animation widget `widget`, in order, and the one its controls act
     /// on: `selected` (a function id, from the runtime state) if it is one of
-    /// them, else the first. Empty and `null` for any other widget.
+    /// them, else the first. `all` is every function the widget lists (what
+    /// Reset clears) and `room` how many more patterns it takes. Empty, `null`
+    /// and `0` for any other widget.
     pub fn animation_patterns(&self, widget: u32, selected: Option<u32>) -> String {
         let Some(w) = self.show.virtual_console.find(WidgetId(widget)) else {
-            return r#"{"patterns":[],"selected":null}"#.into();
+            return r#"{"patterns":[],"selected":null,"all":[],"room":0}"#.into();
         };
         let patterns: Vec<_> = w
             .patterns()
@@ -449,11 +451,23 @@ impl ShowView {
                     .and_then(|p| p["function"].as_u64())
                     .and_then(|v| u32::try_from(v).ok())
             });
-        to_json(&serde_json::json!({ "patterns": patterns, "selected": chosen }))
+        let all = w.patterns();
+        let room = if matches!(w.kind, WidgetKind::Animation) {
+            klight_model::vc::MAX_PATTERNS.saturating_sub(all.len())
+        } else {
+            0
+        };
+        to_json(&serde_json::json!({
+            "patterns": patterns,
+            "selected": chosen,
+            "all": all,
+            "room": room,
+        }))
     }
 
     /// JSON `MovementEffect`: the movement `function` as it plays, with the
-    /// frame and opening of `overrides` (JSON `EffectOverrides`, or `null`);
+    /// frame of `overrides` (JSON `EffectOverrides`, or `null`), without the
+    /// opening of a fan (the pad edits the width the opening multiplies);
     /// `null` if it is not a movement.
     pub fn framed_movement(&self, function: u32, overrides: &str) -> String {
         let Some(FunctionKind::MovementEffect(m)) =
@@ -462,7 +476,10 @@ impl ShowView {
             return "null".into();
         };
         let o: Option<EffectOverrides> = serde_json::from_str(overrides).unwrap_or(None);
-        to_json(&o.and_then(|o| o.framed(m)).unwrap_or_else(|| m.clone()))
+        to_json(
+            &o.and_then(|o| o.framed_frame(m))
+                .unwrap_or_else(|| m.clone()),
+        )
     }
 
     /// JSON `SceneFixtureChannels[]`: all the channels of the fixtures a

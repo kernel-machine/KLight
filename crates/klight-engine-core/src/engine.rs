@@ -1368,18 +1368,22 @@ impl Engine {
                 widgets.push(l.widget);
             }
         }
-        // A widget bound to a function that plays must stay as it is.
+        // A widget bound to a function that plays (or, for an animation
+        // widget, with a pattern that plays) must stay as it is.
         let active = self.active_functions();
         let mut bound = Vec::new();
         self.show.virtual_console.for_each(&mut |w| {
-            if w.bound_function().is_some_and(|f| active.contains(&f)) {
-                bound.push((w.id, w.bound_function()));
+            let patterns = w.patterns();
+            if w.bound_function().is_some_and(|f| active.contains(&f))
+                || patterns.iter().any(|f| active.contains(f))
+            {
+                bound.push((w.id, w.bound_function(), patterns));
             }
         });
-        for (id, function) in bound {
+        for (id, function, patterns) in bound {
             let mut same = false;
             new.virtual_console.for_each(&mut |w| {
-                if w.id == id && w.bound_function() == function {
+                if w.id == id && w.bound_function() == function && w.patterns() == patterns {
                     same = true;
                 }
             });
@@ -2328,7 +2332,7 @@ impl Engine {
             return self.stop_function(function);
         }
         for other in patterns.into_iter().filter(|f| *f != function) {
-            if self.is_active(other) {
+            if self.is_active(other) && !self.protected.functions.contains(&other) {
                 self.stop_function(other)?;
             }
         }
@@ -2373,7 +2377,12 @@ impl Engine {
                 odd.join(", ")
             )));
         }
-        for f in patterns {
+        // What the sandbox user shaped (detached) keeps what they left.
+        let free: Vec<FunctionId> = patterns
+            .into_iter()
+            .filter(|f| !self.protected.functions.contains(f))
+            .collect();
+        for f in free {
             self.set_effect_override(f, value)?;
         }
         Ok(())
