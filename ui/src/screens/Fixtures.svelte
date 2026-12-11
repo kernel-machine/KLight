@@ -16,6 +16,8 @@
   let selected = $state<Set<number>>(new Set());
   let focused = $state<number | null>(null);
   let selectedGroup = $state<number | null>(null);
+  /** Fixtures highlighted on stage (see below). */
+  let lit = $state<number[]>([]);
   const focusedUniverse = $derived(show.fixtures.find((f) => f.id === focused)?.universe ?? show.universes[0]?.id ?? 1);
   // The fixture tree, or the 512 addresses of a universe to move fixtures on.
   let screen = $state(pref<'fixtures' | 'addresses'>('fixturesView', 'fixtures'));
@@ -33,15 +35,19 @@
     if ([...selected].some((id) => !ids.has(id))) selected = new Set([...selected].filter((id) => ids.has(id)));
     if (focused !== null && !ids.has(focused)) focused = null;
     if (selectedGroup !== null && !show.groups.some((g) => g.id === selectedGroup)) selectedGroup = null;
+    // A new fixture can take a removed one's id: it must not come up lit.
+    if (lit.some((id) => !ids.has(id))) lit = lit.filter((id) => ids.has(id));
   });
 
   // Highlight: lights a fixture at full, in white, to find it on stage. Only in
   // Design mode with full access, like the scene editor's; it stores nothing.
-  let lit = $state<number[]>([]);
   const canLight = $derived(app.s.connection === 'connected' && app.s.permission === 'full' && app.s.runtime?.state.mode === 'Design');
   const toggleLit = (id: number) => (lit = lit.includes(id) ? lit.filter((x) => x !== id) : [...lit, id]);
   let failed = false;
   const preview = livePreview((command) => {
+    // Without a connection there is nothing to tell: the engine drops a
+    // preview that is not renewed.
+    if (app.s.connection !== 'connected') return;
     client.command(command).catch((e: Error) => {
       // Told once: it is sent over and over.
       if (!failed) notify(`Highlight: ${e.message}`, 'error');

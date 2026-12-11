@@ -137,7 +137,7 @@
         </span>
       {/if}
     </button>
-    <button class="bulb" class:lit={lit.includes(f.id)} aria-pressed={lit.includes(f.id)} aria-label="Highlight {f.name}{head !== null ? ` head ${head + 1}` : ''}" title={canLight ? 'Lights it at full, in white, to find it on stage' : 'Only in Design mode, with full access'} disabled={!canLight} onclick={() => onlight(f.id)}>
+    <button class="bulb" class:lit={lit.includes(f.id)} aria-pressed={lit.includes(f.id)} aria-label="Highlight {f.name}" title={canLight ? 'Lights it at full, in white, to find it on stage' : 'Only in Design mode, with full access'} disabled={!canLight} onclick={() => onlight(f.id)}>
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 1.5a4.5 4.5 0 0 0-2.6 8.2V12h5.2V9.7A4.5 4.5 0 0 0 8 1.5Z"></path><path d="M6 14.5h4"></path></svg>
     </button>
     {#if g}
