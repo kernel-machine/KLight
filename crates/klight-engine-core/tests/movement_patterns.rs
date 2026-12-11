@@ -255,3 +255,51 @@ fn loading_a_show_forgets_the_selection() {
     // The widget has no pattern B any more.
     assert_eq!(selected(&e), None);
 }
+
+#[test]
+fn deleting_the_selected_pattern_forgets_the_selection() {
+    // Regression: the selection outlived its function, so the controllers
+    // acted on a missing function instead of the first pattern left.
+    let mut e = rig(vec![B]);
+    select(&mut e, B);
+    ok(&mut e, 0, Command::StopFunction { id: B });
+    ok(&mut e, 0, Command::RemoveFunction { id: B });
+    assert_eq!(selected(&e), None);
+    assert_eq!(
+        e.show()
+            .animation_target(WIDGET, &e.snapshot().state.pattern_selection),
+        Some(A)
+    );
+}
+
+#[test]
+fn a_pattern_added_after_the_frame_starts_where_the_last_one_was_drawn() {
+    const C: FunctionId = FunctionId(33);
+    let mut e = rig(vec![B]);
+    frame(&mut e, EffectOverride::CenterPan(40.0));
+    frame(&mut e, EffectOverride::Height(5.0));
+    select(&mut e, B);
+    ok(
+        &mut e,
+        0,
+        Command::SetFunction {
+            function: function(C, movement(MovementShape::Eight)),
+        },
+    );
+    ok(
+        &mut e,
+        0,
+        Command::SetVirtualConsole {
+            console: VirtualConsole {
+                widgets: vec![animation(A, vec![B, C])],
+            },
+        },
+    );
+    select(&mut e, C);
+    assert_eq!(playing(&e), vec![C]);
+    let o = e.snapshot().state.effect_overrides;
+    let c = o.iter().find(|o| o.function == C).expect("C has the frame");
+    assert_eq!(c.center_pan, Some(40.0));
+    assert_eq!(c.height, Some(5.0));
+    assert_eq!(c.width, None);
+}

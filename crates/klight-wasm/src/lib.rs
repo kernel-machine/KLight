@@ -427,33 +427,34 @@ impl ShowView {
     /// JSON `{patterns: [{function, name}], selected, all, room}`: the movement patterns
     /// of the animation widget `widget`, in order, and the one its controls act
     /// on: `selected` (a function id, from the runtime state) if it is one of
-    /// them, else the first. `all` is every function the widget lists (what
-    /// Reset clears) and `room` how many more patterns it takes. Empty, `null`
+    /// them, else the first, else the function the widget is bound to (as
+    /// the controllers do: `Show::animation_target`). `all` is the movement
+    /// patterns (what Reset clears; a pattern that is gone or not a movement
+    /// is skipped) and `room` how many more patterns it takes. Empty, `null`
     /// and `0` for any other widget.
     pub fn animation_patterns(&self, widget: u32, selected: Option<u32>) -> String {
-        let Some(w) = self.show.virtual_console.find(WidgetId(widget)) else {
+        let id = WidgetId(widget);
+        let Some(w) = self.show.virtual_console.find(id) else {
             return r#"{"patterns":[],"selected":null,"all":[],"room":0}"#.into();
         };
-        let patterns: Vec<_> = w
-            .patterns()
-            .into_iter()
-            .filter_map(|id| {
-                let f = self.show.function(id)?;
-                matches!(f.kind, FunctionKind::MovementEffect(_))
-                    .then(|| serde_json::json!({ "function": id, "name": f.name }))
+        let all = self.show.animation_patterns(id);
+        let patterns: Vec<_> = all
+            .iter()
+            .filter_map(|f| {
+                let func = self.show.function(*f)?;
+                Some(serde_json::json!({ "function": f, "name": func.name }))
             })
             .collect();
-        let chosen = selected
-            .filter(|s| patterns.iter().any(|p| p["function"] == *s))
-            .or_else(|| {
-                patterns
-                    .first()
-                    .and_then(|p| p["function"].as_u64())
-                    .and_then(|v| u32::try_from(v).ok())
-            });
-        let all = w.patterns();
+        let selection: Vec<klight_model::PatternSelection> = selected
+            .map(|f| klight_model::PatternSelection {
+                widget: id,
+                function: FunctionId(f),
+            })
+            .into_iter()
+            .collect();
+        let chosen = self.show.animation_target(id, &selection);
         let room = if matches!(w.kind, WidgetKind::Animation) {
-            klight_model::vc::MAX_PATTERNS.saturating_sub(all.len())
+            klight_model::vc::MAX_PATTERNS.saturating_sub(w.patterns().len())
         } else {
             0
         };

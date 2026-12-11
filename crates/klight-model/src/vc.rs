@@ -581,21 +581,6 @@ impl Widget {
         out
     }
 
-    /// The pattern the controls of an animation widget act on: the one in
-    /// `selection` while it is still one of its patterns, else the function it
-    /// is bound to.
-    pub fn selected_pattern(
-        &self,
-        selection: &[crate::runtime::PatternSelection],
-    ) -> Option<FunctionId> {
-        let chosen = selection
-            .iter()
-            .find(|s| s.widget == self.id)
-            .map(|s| s.function)
-            .filter(|f| self.patterns().contains(f));
-        chosen.or_else(|| self.bound_function())
-    }
-
     /// The function the widget acts on: `None` if it is bound to none or does
     /// not use one. A widget keeps its `function` while its action, mode or
     /// area does not use it, so that changing back restores it: read this, not

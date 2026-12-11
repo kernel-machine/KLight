@@ -320,13 +320,10 @@ pub(crate) fn step_command(
 }
 
 /// What Reset does on an animation widget: back to the saved effect for every
-/// one of its patterns (just `fallback` when it has none).
+/// one of its movement patterns (just `fallback` when it has none; a pattern
+/// that is gone or not a movement is skipped).
 pub(crate) fn reset_patterns(show: &Show, widget: WidgetId, fallback: FunctionId) -> Vec<Command> {
-    let mut ids = show
-        .virtual_console
-        .find(widget)
-        .map(klight_model::vc::Widget::patterns)
-        .unwrap_or_default();
+    let mut ids = show.animation_patterns(widget);
     if ids.is_empty() {
         ids.push(fallback);
     }
@@ -341,11 +338,7 @@ pub(crate) fn animated<'a>(
     rt: &RuntimeSnapshot,
     widget: WidgetId,
 ) -> Option<(FunctionId, &'a FunctionKind)> {
-    let w = show.virtual_console.find(widget)?;
-    if !matches!(w.kind, WidgetKind::Animation) {
-        return None;
-    }
-    let f = w.selected_pattern(&rt.state.pattern_selection)?;
+    let f = show.animation_target(widget, &rt.state.pattern_selection)?;
     show.function(f).map(|func| (f, &func.kind))
 }
 

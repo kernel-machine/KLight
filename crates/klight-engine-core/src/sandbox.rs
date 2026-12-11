@@ -985,6 +985,17 @@ impl Sandbox {
             return self.live_show.virtual_console.find(w).is_some()
                 && here.virtual_console.find(w).is_none();
         }
+        // The patterns of an animation widget act through the widget: gone
+        // here, the live's pattern buttons and pad have nothing to act on.
+        if let Command::SelectAnimationPattern { widget, .. }
+        | Command::SetAnimationFrame { widget, .. } = cmd
+        {
+            if self.live_show.virtual_console.find(*widget).is_some()
+                && here.virtual_console.find(*widget).is_none()
+            {
+                return true;
+            }
+        }
         match targets(&self.live_show, cmd) {
             Some(SandboxItem::Function { id }) => {
                 self.live_show.function(id).is_some() && here.function(id).is_none()

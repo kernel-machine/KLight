@@ -515,15 +515,14 @@ impl Engine {
         });
     }
 
-    /// Forgets the selection of a widget that is gone, or whose patterns no
-    /// longer include the selected function.
+    /// Forgets the selection of a widget that is gone, or whose movement
+    /// patterns no longer include the selected function (it was taken off
+    /// the widget, deleted, or is no longer a movement).
     fn prune_pattern_selection(&mut self) {
         let show = &self.show;
-        self.rt.pattern_selection.retain(|s| {
-            show.virtual_console
-                .find(s.widget)
-                .is_some_and(|w| w.patterns().contains(&s.function))
-        });
+        self.rt
+            .pattern_selection
+            .retain(|s| show.animation_patterns(s.widget).contains(&s.function));
     }
 
     fn recompile(&mut self) {
@@ -2285,20 +2284,12 @@ impl Engine {
     /// The patterns of an animation widget that are movements of the show,
     /// in the order of the widget.
     fn animation_patterns(&self, widget: WidgetId) -> Result<Vec<FunctionId>, CommandError> {
-        let w = self
-            .show
+        self.show
             .virtual_console
             .find(widget)
             .filter(|w| matches!(w.kind, WidgetKind::Animation))
             .ok_or_else(|| CommandError::not_found(format!("animation widget {}", widget.0)))?;
-        Ok(w.patterns()
-            .into_iter()
-            .filter(|f| {
-                self.show
-                    .function(*f)
-                    .is_some_and(|f| matches!(f.kind, FunctionKind::MovementEffect(_)))
-            })
-            .collect())
+        Ok(self.show.animation_patterns(widget))
     }
 
     /// Plays a pattern of an animation widget, stopping the others (or stops
@@ -2315,6 +2306,17 @@ impl Engine {
                 "function {} is not a movement pattern of widget {}",
                 function.0, widget.0
             )));
+        }
+        // The frame belongs to the widget: a pattern added after it was set
+        // starts where the last one was drawn.
+        let previous = self
+            .show
+            .animation_target(widget, &self.rt.pattern_selection)
+            .filter(|p| *p != function);
+        if let Some(previous) = previous {
+            if !self.protected.functions.contains(&function) {
+                self.copy_frame(previous, function)?;
+            }
         }
         match self
             .rt
@@ -2337,6 +2339,23 @@ impl Engine {
             }
         }
         self.start_function(function)
+    }
+
+    /// Gives `to` the center, width and height overrides `from` has.
+    fn copy_frame(&mut self, from: FunctionId, to: FunctionId) -> Result<(), CommandError> {
+        let Some(o) = self.rt.overrides.iter().find(|o| o.function == from) else {
+            return Ok(());
+        };
+        let values = [
+            o.center_pan.map(EffectOverride::CenterPan),
+            o.center_tilt.map(EffectOverride::CenterTilt),
+            o.width.map(EffectOverride::Width),
+            o.height.map(EffectOverride::Height),
+        ];
+        for value in values.into_iter().flatten() {
+            self.set_effect_override(to, value)?;
+        }
+        Ok(())
     }
 
     /// Writes the center, width or height of an animation widget to every

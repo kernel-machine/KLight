@@ -904,10 +904,7 @@ fn mapping_light(
             if control != AnimationControl::StartStop {
                 return None;
             }
-            let f = show
-                .virtual_console
-                .find(widget)
-                .and_then(|w| w.selected_pattern(&rt.state.pattern_selection));
+            let f = show.animation_target(widget, &rt.state.pattern_selection);
             let running = f.is_some_and(|f| rt.state.active.iter().any(|a| a.id == f));
             (WidgetState::from(running), Rgb8::new(255, 255, 255))
         }

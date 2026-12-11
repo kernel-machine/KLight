@@ -310,3 +310,58 @@ fn the_controls_act_on_the_selected_pattern_and_reset_clears_them_all() {
         vec![Command::StartFunction { id: FunctionId(20) }]
     );
 }
+
+#[test]
+fn a_deleted_pattern_is_skipped_by_the_controls_and_by_reset() {
+    // Regression: with the bound movement deleted, the controls went dead
+    // (they fell back to the missing bound function) while the console
+    // widget acted on the first movement left, and Reset sent a reset for
+    // the missing function, refused by the engine.
+    let mut show = patterns_show();
+    show.functions.retain(|f| f.id != FunctionId(20));
+    let mut m = Mapper::default();
+    let rt = RuntimeSnapshot::default();
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(36, true)),
+        vec![Command::StartFunction { id: FunctionId(21) }]
+    );
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(37, true)),
+        vec![
+            Command::ResetEffectOverrides { id: FunctionId(21) },
+            Command::ResetEffectOverrides { id: FunctionId(22) },
+        ]
+    );
+}
+
+#[test]
+fn a_widget_rebound_to_a_matrix_has_no_patterns() {
+    // Regression: the patterns stay in the props when the widget is bound to
+    // a matrix (so that binding a movement again restores them), but a
+    // widget on a matrix has none (SPEC §7.6).
+    let mut show = patterns_show();
+    show.functions.push(show_matrix());
+    show.virtual_console.widgets[0].function = Some(FX);
+    assert!(show.animation_patterns(ANIM).is_empty());
+    assert_eq!(
+        show.animation_target(
+            ANIM,
+            &[PatternSelection {
+                widget: ANIM,
+                function: FunctionId(21),
+            }]
+        ),
+        Some(FX)
+    );
+    let mut m = Mapper::default();
+    let rt = RuntimeSnapshot::default();
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(37, true)),
+        vec![Command::ResetEffectOverrides { id: FX }]
+    );
+}
+
+/// The matrix chase of [`show`].
+fn show_matrix() -> Function {
+    show().functions.into_iter().find(|f| f.id == FX).unwrap()
+}

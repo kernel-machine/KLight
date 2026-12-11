@@ -1704,3 +1704,36 @@ fn a_widget_with_a_pattern_that_plays_on_the_live_is_locked_and_keeps_its_patter
         assert!(commit(&mut e, &sb).is_err());
     }
 }
+
+#[test]
+fn the_live_using_an_animation_widget_deleted_in_the_sandbox_is_left_out() {
+    // Regression: the sandbox refused the live's pattern button and pad on a
+    // widget its user deleted, and was started again at every use.
+    let mut e = live_with_patterns();
+    let mut sb = Sandbox::open(&e, 1);
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetVirtualConsole {
+            console: VirtualConsole { widgets: vec![] },
+        },
+    );
+    live_apply(
+        &mut e,
+        &mut sb,
+        10_000,
+        Command::SelectAnimationPattern {
+            widget: PATTERNS,
+            function: PAT_B,
+        },
+    );
+    live_apply(
+        &mut e,
+        &mut sb,
+        20_000,
+        Command::SetAnimationFrame {
+            widget: PATTERNS,
+            value: EffectOverride::CenterPan(30.0),
+        },
+    );
+}

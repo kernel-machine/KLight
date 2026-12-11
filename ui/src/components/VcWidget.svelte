@@ -143,6 +143,14 @@
     const ids = patternInfo.all.length ? patternInfo.all : target === null ? [] : [target];
     for (const id of ids) run({ type: 'reset_effect_overrides', id });
   }
+  // A pattern button is lit like a toggle bound to its movement (the core's
+  // rule): also while a chaser step or a collection plays it (SPEC §7.6).
+  function patternLit(fn: number): boolean {
+    const state = app.s.runtime?.state;
+    if (!state) return false;
+    const asToggle: Widget = { ...widget, kind: { type: 'button', action: 'Toggle' }, function: fn };
+    return widgetLight(asToggle, state.blackout, state.active, state.palettes ?? [], state.tempo) !== 'off';
+  }
   const playing = $derived(!!active);
 
   // A cue list widget steps through a cue list or a chaser: where it is now.
@@ -459,7 +467,7 @@
         {#if patternInfo.patterns.length > 1}
           <div class="patterns" role="group" aria-label="Patterns of {p.label || 'animation'}">
             {#each patternInfo.patterns as q (q.function)}
-              {@const on = !!app.s.runtime?.state.active.find((a) => a.id === q.function)}
+              {@const on = patternLit(q.function)}
               <button class:lit={on} class:selected={q.function === target} disabled={design} aria-pressed={on} title={q.name}
                 onclick={() => run({ type: 'select_animation_pattern', widget: widget.id, function: q.function })}>{q.name}</button>
             {/each}
