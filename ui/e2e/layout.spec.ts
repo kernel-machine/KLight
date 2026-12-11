@@ -130,6 +130,9 @@ test('group grid: Arrange places heads in patch order and a too-small grid is re
   await width.fill('6');
   await width.press('Tab');
   await expect(page.getByRole('alert')).toHaveCount(0);
+  // Wait for the engine to send the 6×3 grid back: Arrange works on the group the UI holds,
+  // and clicked before that it would arrange (and save) the old 4×3 grid.
+  await expect(page.getByRole('grid', { name: 'Group matrix' }).locator('.cell')).toHaveCount(18);
   await page.getByRole('button', { name: 'Arrange', exact: true }).click();
   await expect(first).toContainText('1');
   await expect(page.getByLabel('Head RGBW Dimmer Par 7')).toContainText('7');
