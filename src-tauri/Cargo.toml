@@ -15,5 +15,10 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 
+# Already in the tree through Tauri (wry); used directly to kill a webview's
+# web process before its window closes (`src/web_process.rs`). MIT.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3", features = ["v2_34"] }
+
 [profile.release]
 panic = "unwind"

@@ -170,6 +170,19 @@ fn only_the_project_issue_page_can_be_opened_in_the_browser() {
     }
 }
 
+/// WebKitGTK with the NVIDIA driver: a web process that has replaced a
+/// WebGL context (the 3D view) segfaults while it tears down, and Ubuntu
+/// shows a crash report after the window closes. The shell kills the web
+/// process before a window closes, so it never runs that teardown.
+#[test]
+fn closing_a_window_kills_its_web_process_first() {
+    let main = include_str!("../../../src-tauri/src/main.rs");
+    assert!(main.contains("WindowEvent::CloseRequested"));
+    assert!(main.contains("web_process::terminate("));
+    let module = include_str!("../../../src-tauri/src/web_process.rs");
+    assert!(module.contains("terminate_web_process()"));
+}
+
 #[test]
 fn the_shell_declares_and_allows_the_issue_command() {
     let build = include_str!("../../../src-tauri/build.rs");
