@@ -14,6 +14,9 @@
     ontoggle,
     onfocus,
     onselectgroup,
+    lit,
+    canLight,
+    onlight,
     oncreategroup,
   }: {
     selected: Set<number>;
@@ -22,6 +25,10 @@
     ontoggle: (id: number) => void;
     onfocus: (id: number) => void;
     onselectgroup: (id: number | null) => void;
+    /** Fixtures highlighted on stage, and whether that can be done now. */
+    lit: number[];
+    canLight: boolean;
+    onlight: (id: number) => void;
     oncreategroup: () => void;
   } = $props();
 
@@ -129,6 +136,9 @@
           {#each groups as x (x.id)}<span class="dot" style="background:{groupColor(show, x.id)}" title={x.name}></span>{/each}
         </span>
       {/if}
+    </button>
+    <button class="bulb" class:lit={lit.includes(f.id)} aria-pressed={lit.includes(f.id)} aria-label="Highlight {f.name}{head !== null ? ` head ${head + 1}` : ''}" title={canLight ? 'Lights it at full, in white, to find it on stage' : 'Only in Design mode, with full access'} disabled={!canLight} onclick={() => onlight(f.id)}>
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 1.5a4.5 4.5 0 0 0-2.6 8.2V12h5.2V9.7A4.5 4.5 0 0 0 8 1.5Z"></path><path d="M6 14.5h4"></path></svg>
     </button>
     {#if g}
       <button class="rm" title="Remove from group" aria-label="Remove {f.name}{head !== null ? ` head ${head + 1}` : ''} from {g.name}" onclick={() => removeFromGroup(g, f.id, head)}>×</button>
@@ -254,6 +264,8 @@
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 6px; padding: 2px 6px 2px 8px; border-top: 1px solid var(--border); border-left: 4px solid var(--gc); }
   li.ingroup { padding-left: 26px; }
+  .bulb { flex: none; display: flex; align-items: center; justify-content: center; width: 26px; padding: 3px 0; color: var(--muted); }
+  .bulb.lit { background: #fff; color: #101318; }
   li.focused { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   li.empty { padding: 8px; border-left-color: transparent; }
   .ghead { background: var(--panel-2); cursor: pointer; user-select: none; padding-top: 4px; padding-bottom: 4px; }

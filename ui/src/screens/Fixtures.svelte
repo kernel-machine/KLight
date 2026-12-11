@@ -1,8 +1,10 @@
 <script lang="ts">
   // Universes and their fixtures on the left; details, patching and groups on the right.
-  import { app, pref, run, setPref } from '../lib/app.svelte';
+  import { app, client, notify, pref, run, setPref } from '../lib/app.svelte';
   import { askText } from '../lib/dialogs.svelte';
   import { headCount, nextId } from '../lib/show';
+  import { highlightValues } from '../lib/highlight';
+  import { livePreview } from '../lib/livePreview';
   import type { FixtureGroup } from '../lib/protocol';
   import UniverseTree from '../components/fixtures/UniverseTree.svelte';
   import FixtureDetails from '../components/fixtures/FixtureDetails.svelte';
@@ -32,6 +34,27 @@
     if (focused !== null && !ids.has(focused)) focused = null;
     if (selectedGroup !== null && !show.groups.some((g) => g.id === selectedGroup)) selectedGroup = null;
   });
+
+  // Highlight: lights a fixture at full, in white, to find it on stage. Only in
+  // Design mode with full access, like the scene editor's; it stores nothing.
+  let lit = $state<number[]>([]);
+  const canLight = $derived(app.s.connection === 'connected' && app.s.permission === 'full' && app.s.runtime?.state.mode === 'Design');
+  const toggleLit = (id: number) => (lit = lit.includes(id) ? lit.filter((x) => x !== id) : [...lit, id]);
+  let failed = false;
+  const preview = livePreview((command) => {
+    client.command(command).catch((e: Error) => {
+      // Told once: it is sent over and over.
+      if (!failed) notify(`Highlight: ${e.message}`, 'error');
+      failed = true;
+    });
+  });
+  $effect(() => {
+    const ids = canLight ? lit.filter((id) => show.fixtures.some((f) => f.id === id)) : [];
+    if (ids.length) preview.show(highlightValues(show, ids), ids.map((id) => ({ type: 'fixture' as const, id })));
+    else preview.stop();
+  });
+  // Leaving the screen gives the lights back.
+  $effect(() => () => preview.stop());
 
   function toggle(id: number) {
     const s = new Set(selected);
@@ -79,6 +102,9 @@
     ontoggle={toggle}
     onfocus={(id) => (focused = focused === id ? null : id)}
     onselectgroup={(id) => (selectedGroup = id)}
+    {lit}
+    {canLight}
+    onlight={toggleLit}
     oncreategroup={createGroup}
   />
   <div class="col right">
