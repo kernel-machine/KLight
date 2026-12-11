@@ -147,6 +147,49 @@ fn opening_widens_a_fan_and_size_scales_it() {
 }
 
 #[test]
+fn center_width_and_height_place_a_movement_and_size_scales_on_top() {
+    let mut e = rig();
+    ok(&mut e, 0, Command::StartFunction { id: FAN });
+    set(&mut e, FAN, EffectOverride::CenterPan(10.0));
+    assert!(near(open_at(&mut e), degrees_to_dmx16(-20.0, 540.0)));
+    set(&mut e, FAN, EffectOverride::Width(120.0));
+    assert!(near(open_at(&mut e), degrees_to_dmx16(-50.0, 540.0)));
+    // Size is a multiplier of the width set from the pad.
+    set(&mut e, FAN, EffectOverride::Size(0.5));
+    assert!(near(open_at(&mut e), degrees_to_dmx16(-20.0, 540.0)));
+    let o = e.snapshot().state.effect_overrides[0];
+    assert_eq!((o.center_pan, o.width), (Some(10.0), Some(120.0)));
+    ok(&mut e, 0, Command::ResetEffectOverrides { id: FAN });
+    assert!(near(open_at(&mut e), degrees_to_dmx16(-30.0, 540.0)));
+}
+
+#[test]
+fn the_frame_is_clamped_to_the_editor_ranges_and_to_the_area() {
+    let mut e = rig();
+    set(&mut e, FAN, EffectOverride::CenterPan(1000.0));
+    set(&mut e, FAN, EffectOverride::Width(-5.0));
+    let o = e.snapshot().state.effect_overrides[0];
+    assert_eq!((o.center_pan, o.width), (Some(270.0), Some(0.0)));
+    err(
+        &mut e,
+        0,
+        Command::SetEffectOverride {
+            id: FAN,
+            value: EffectOverride::Height(f32::NAN),
+        },
+    );
+    // Matrix effects have no frame.
+    err(
+        &mut e,
+        0,
+        Command::SetEffectOverride {
+            id: CHASE,
+            value: EffectOverride::CenterTilt(1.0),
+        },
+    );
+}
+
+#[test]
 fn the_saved_effect_does_not_change_and_reset_goes_back_to_it() {
     let mut e = rig();
     let saved = Show::clone(e.show());

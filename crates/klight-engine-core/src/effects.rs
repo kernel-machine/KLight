@@ -447,6 +447,29 @@ pub fn effect_size(
     grown.min(left)
 }
 
+/// The movement with the frame and the opening the widget's overrides give
+/// it; `None` when they change nothing.
+fn framed_movement(e: &MovementEffect, o: &EffectOverrides) -> Option<MovementEffect> {
+    let opening = o
+        .opening
+        .filter(|_| matches!(e.shape, MovementShape::Fan { .. }));
+    if o.center_pan.is_none()
+        && o.center_tilt.is_none()
+        && o.width.is_none()
+        && o.height.is_none()
+        && opening.is_none()
+    {
+        return None;
+    }
+    let mut e = e.clone();
+    e.center_pan = o.center_pan.unwrap_or(e.center_pan);
+    e.center_tilt = o.center_tilt.unwrap_or(e.center_tilt);
+    e.width = o.width.unwrap_or(e.width);
+    e.height = o.height.unwrap_or(e.height);
+    e.width *= opening.unwrap_or(1.0);
+    Some(e)
+}
+
 /// Writes the pan and tilt of every head. A relative effect adds its shape
 /// to what `below` (the scenes) gives each head, the center of its range
 /// where nothing does.
@@ -461,17 +484,16 @@ pub fn render_movement(
     channels: &[LogicalChannel],
     layer: &mut Layer,
 ) {
-    // The opening of a fan is its width; a movement holds no heap data, so
-    // the copy does not allocate.
-    let opened;
-    let e = match overrides.and_then(|o| o.opening) {
-        Some(opening) if matches!(m.effect.shape, MovementShape::Fan { .. }) => {
-            let mut e = m.effect.clone();
-            e.width *= opening;
-            opened = e;
-            &opened
+    // The overrides change the frame (center, width, height) and the
+    // opening of a fan (its width); a movement holds no heap data, so the
+    // copy does not allocate.
+    let framed;
+    let e = match overrides.and_then(|o| framed_movement(&m.effect, o)) {
+        Some(changed) => {
+            framed = changed;
+            &framed
         }
-        _ => &m.effect,
+        None => &m.effect,
     };
     let size = size * overrides.and_then(|o| o.size).unwrap_or(1.0);
     for h in &m.heads {

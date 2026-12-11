@@ -2242,7 +2242,8 @@ impl Engine {
         }
         let value = value
             .clamped()
-            .ok_or_else(|| CommandError::invalid("not a number"))?;
+            .ok_or_else(|| CommandError::invalid("not a number"))?
+            .limited_to(self.effect_kind(id)?);
         let i = match self.rt.overrides.iter().position(|o| o.function == id) {
             Some(i) => i,
             None => {

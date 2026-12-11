@@ -729,6 +729,43 @@ only for a fan) and a **Reset**.
   control }`), the continuous ones with soft takeover like faders (§10.1);
   colors are not continuous: they are set from palette color presets.
 
+**Movement patterns and frame.** An Animation widget bound to a movement can
+carry more movements, its **patterns** (`props.patterns`, at most 16, the
+bound function first and in the list once; an Animation widget on a matrix has
+none). It is the operator's live control of "what the heads draw, and where":
+- **Pattern buttons**, one per pattern (named after the function), are
+  exclusive like a solo frame: pressing one starts it and stops the other
+  patterns of the widget; pressing the one that plays stops it. The
+  **selected** pattern is the one pressed last (runtime state per widget, not
+  saved, the first pattern after a show load); Start/Stop, speed, size and
+  opening act on it. A pattern button is lit while its function runs, also
+  from a chaser step or a collection.
+- The **pad** draws the selected pattern as the movement editor previews it
+  (core, through `klight-wasm`) with the same handles: dragging the center
+  moves it, the right and top handles set its **width** and **height**. These
+  are three new live overrides of a movement, **center** (x, y), **width** and
+  **height**, in the units of the movement: degrees for a movement in degrees,
+  the offset from the scenes for a relative one, -1..1 and a fraction of the
+  area for one on an area; clamped to the ranges of the movement editor.
+  **Size** still scales width and height on top of them. Rotation and phase
+  are not on the pad.
+- The **frame** (center, width, height) belongs to the widget, not to one
+  pattern: set from the pad or a mapped control, the core writes it to every
+  pattern of the widget at once (`SetAnimationFrame { widget, value }`), so a
+  new pattern starts where the previous one was drawn. The patterns of one
+  widget must therefore share their units: all in degrees, all relative, or
+  all on the same area; a widget that mixes them is refused (typed error
+  listing the odd ones). **Reset** on the widget clears the overrides of every
+  pattern (`ResetEffectOverrides` for each).
+- They are ordinary live overrides (see above): not saved, not undoable,
+  allowed in Show mode, kept per function and restored after a restart. The
+  pad follows the finger with no glide.
+- Mappable: `center x`, `center y`, `width` and `height` are continuous
+  controls with soft takeover; `pattern n` is edge triggered like a button,
+  its LED lit while that pattern plays. A function used as a pattern cannot be
+  deleted while the widget lists it (the error names the widget), as for the
+  bound function.
+
 A button is **lit** while its function runs (`Restart` is momentary and never
 lit; `Pause` is described above). It is also lit while a running
 chaser step or collection plays its function (paused state if that one is
