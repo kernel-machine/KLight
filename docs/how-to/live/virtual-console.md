@@ -81,7 +81,8 @@ palette's color. *Stop all* removes the palettes too.
 
 ### Animation widget
 
-The *Animation* widget controls a movement or matrix effect while it plays,
+The *Animation* widget controls movements (a widget saved with a matrix effect
+keeps working) while it plays,
 without changing the saved effect: *Start*/*Stop*, *Reset*, *Speed*, and for
 a movement *Size* and *Opening*, for a matrix *Chase width*, *Spread* and
 *Level*. What you move lasts until *Reset*, another show, or the effect is
@@ -99,8 +100,8 @@ what you drew. Make the widget tall enough to see the drawing.
 
 #### Switch between movements
 
-In the widget's panel, **Other patterns** adds more movements to the widget.
-Each one gets a button: pressing it starts that movement and stops the others
+In the widget's panel, **Choose animations…** picks the movements of the widget,
+one or up to 16, in the order you want. With more than one, each gets a button: pressing it starts that movement and stops the others
 of the widget, and pressing the one that plays stops it. *Start*/*Stop*,
 *Speed*, *Size* and *Opening* act on the last one you pressed (so do a MIDI
 controller's Start/Stop, speed and size mappings). *Start* only starts that

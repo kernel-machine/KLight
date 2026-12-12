@@ -732,7 +732,11 @@ only for a fan) and a **Reset**.
 **Movement patterns and frame.** An Animation widget bound to a movement can
 carry more movements, its **patterns** (`props.patterns`, at most 16, the
 bound function first and in the list once; an Animation widget on a matrix has
-none). It is the operator's live control of "what the heads draw, and where":
+none). The widget's panel has one list, **Animations**, of movements only: the
+first is the bound function and the rest are the patterns, so choosing one or
+several is the same gesture (removing the first promotes the next). A widget
+already bound to a matrix in a saved show keeps working, but the panel no
+longer binds a matrix. It is the operator's live control of "what the heads draw, and where":
 - **Pattern buttons**, one per pattern (named after the function), are
   exclusive like a solo frame: pressing one starts it and stops the other
   patterns of the widget; pressing the one that plays stops it. The

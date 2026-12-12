@@ -3,7 +3,7 @@
   import { learnKey, learnMapping } from '../lib/learn';
   import { mappingsOfWidget } from '../lib/inputs';
   import { editQueue } from '../lib/queue';
-  import { animationControls, animationPatterns, positionPadGroups, widgetUsesFunction } from '../lib/core';
+  import { animationControls, positionPadGroups, widgetUsesFunction } from '../lib/core';
   import { colorToHex, describeInputMessage, describeInputTarget, frameFromFunctions, frameKind, functionColor, nextId } from '../lib/show';
   import type { AnimationControl, Arrangement, ButtonAction, DuplicateStep, FaderBankBinding, InputMessage, InputTarget, SliderMode, StepControl, VirtualConsole, Widget, WidgetKind, TimeValue } from '../lib/protocol';
   import VcWidget from '../components/VcWidget.svelte';
@@ -357,9 +357,14 @@
     });
   }
 
+  /** The animations of an Animation widget: the first is its function, the rest its patterns (at most 16 in all, as the core keeps them). */
+  function setAnimations(id: number, ids: number[]) {
+    const all = ids.slice(0, 16);
+    update(id, (x) => ({ ...x, function: all[0] ?? null, props: { ...x.props, patterns: all.slice(1) } }));
+  }
+
   /** Widget whose function dialog is open. */
   let pickingFor = $state<number | null>(null);
-  let pickingPatternsFor = $state<number | null>(null);
 
   function hexToRgb8(hex: string) {
     const n = Number.parseInt(hex.slice(1), 16);
@@ -513,7 +518,37 @@
             {/key}
           {/if}
         {/if}
-        {#if widgetUsesFunction(w.kind, w.props.area)}
+        {#if w.kind.type === 'animation'}
+          {@const chosen = w.function === null ? [] : [w.function, ...w.props.patterns]}
+          {@const fn = show.functions.find((x) => x.id === w.function)}
+          <div class="col function">
+            <span>Animations</span>
+            <span class="muted">Movements. With more than one, the widget plays one at a time and the frame (center and size) stays when it changes. They must all be in degrees, or all relative, or all on the same area.</span>
+            {#each chosen as id (id)}
+              {@const af = show.functions.find((x) => x.id === id)}
+              <div class="row">
+                <span class="grow">{af?.name ?? `#${id} (missing)`}</span>
+                <button aria-label="Remove animation {af?.name ?? id}" onclick={() => setAnimations(w.id, chosen.filter((x) => x !== id))}>×</button>
+              </div>
+            {/each}
+            <button disabled={!show.functions.some((x) => x.kind.type === 'movement_effect')} onclick={() => (pickingFor = w.id)}>Choose animations…</button>
+          </div>
+          {#if fn}
+            {#key fn.id}<FunctionTiming f={fn} />{/key}
+          {/if}
+          {#if pickingFor === w.id}
+            <FunctionPickerDialog
+              title="Animations of {w.props.label}"
+              only={['movement_effect']}
+              initials={chosen}
+              ordering={{ title: 'Animations', hint: 'Choose the movements the widget plays.' }}
+              empty="There are no movements yet."
+              confirmLabel={(n) => `Use ${n}`}
+              onconfirm={(ids) => { pickingFor = null; setAnimations(w.id, ids); }}
+              onclose={() => (pickingFor = null)}
+            />
+          {/if}
+        {:else if widgetUsesFunction(w.kind, w.props.area)}
           {@const fn = show.functions.find((x) => x.id === w.function)}
           {@const fnName = fn?.name ?? (w.function === null ? '— none —' : `#${w.function} (missing)`)}
           <div class="col function">
@@ -533,39 +568,13 @@
             <FunctionPickerDialog
               title="Function of {w.props.label}"
               single
-              only={w.kind.type === 'animation' ? ['movement_effect', 'matrix_effect'] : w.kind.type === 'cue_list' ? ['cue_list', 'chaser'] : undefined}
+              only={w.kind.type === 'cue_list' ? ['cue_list', 'chaser'] : undefined}
               initial={fn?.id ?? null}
               empty="There are no functions yet."
               confirmLabel={() => 'Assign'}
               onconfirm={([id]) => { pickingFor = null; if (id !== undefined && id !== w.function) assignFunction(w, id); }}
               onclose={() => (pickingFor = null)}
             />
-          {/if}
-          {#if w.kind.type === 'animation' && fn?.kind.type === 'movement_effect'}
-            <div class="col function">
-              <span>Other patterns</span>
-              <span class="muted">The widget plays one at a time; the frame (center and size) stays when it changes. They must all be in degrees, or all relative, or all on the same area.</span>
-              {#each w.props.patterns as pid (pid)}
-                {@const pf = show.functions.find((x) => x.id === pid)}
-                <div class="row">
-                  <span class="grow">{pf?.name ?? `#${pid} (missing)`}</span>
-                  <button aria-label="Remove pattern {pf?.name ?? pid}" onclick={() => setProps(w.id, { patterns: w.props.patterns.filter((x) => x !== pid) })}>×</button>
-                </div>
-              {/each}
-              <button disabled={animationPatterns(show, w.id, null).room <= 0} onclick={() => (pickingPatternsFor = w.id)}>Add patterns…</button>
-            </div>
-            {#if pickingPatternsFor === w.id}
-              <FunctionPickerDialog
-                title="Patterns of {w.props.label}"
-                only={['movement_effect']}
-                exclude={[...(w.function === null ? [] : [w.function]), ...w.props.patterns]}
-                ordering={{ title: 'Added', hint: 'Choose the movements to add.' }}
-                empty="There are no other movements."
-                confirmLabel={(n) => `Add ${n}`}
-                onconfirm={(ids) => { pickingPatternsFor = null; setProps(w.id, { patterns: [...w.props.patterns, ...ids].slice(0, w.props.patterns.length + animationPatterns(show, w.id, null).room) }); }}
-                onclose={() => (pickingPatternsFor = null)}
-              />
-            {/if}
           {/if}
         {/if}
         {#if !['label', 'clock'].includes(w.kind.type)}

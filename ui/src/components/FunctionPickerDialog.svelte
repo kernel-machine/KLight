@@ -14,6 +14,7 @@
     exclude,
     single = false,
     initial = null,
+    initials,
     ordering,
     empty,
     confirmLabel,
@@ -30,6 +31,8 @@
     single?: boolean;
     /** Function already chosen when the dialog opens. */
     initial?: number | null;
+    /** Functions already chosen when the dialog opens, in order (instead of `initial`). */
+    initials?: number[];
     /** Lists the chosen functions to order them here; `hint` shows while empty. */
     ordering?: { title: string; hint: string };
     /** Shown when there is nothing to choose from. */
@@ -44,7 +47,7 @@
 
   const show = $derived(app.s.show!);
   /** Chosen functions, in order. */
-  let order = $state<number[]>(untrack(() => (initial === null ? [] : [initial])));
+  let order = $state<number[]>(untrack(() => initials ?? (initial === null ? [] : [initial])));
   let collapsed = $state<Set<string>>(new Set());
 
   const chosen = $derived(new Set(order));
