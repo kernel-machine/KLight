@@ -3,7 +3,7 @@
   // rename, lock, settings, link), drawn like FunctionIcon and WidgetIcon:
   // 16 px stroke paths in the current color, the same on every system (no
   // emoji or text symbols). Decorative: the control carries the label.
-  export type IconName = 'x' | 'trash' | 'folder' | 'folder-plus' | 'pencil' | 'lock' | 'gear' | 'link' | 'plus' | 'play';
+  export type IconName = 'x' | 'trash' | 'folder' | 'folder-plus' | 'pencil' | 'lock' | 'gear' | 'link' | 'plus' | 'play' | 'copy' | 'arrow-up' | 'arrow-down';
 
   let { name, size = 14 }: { name: IconName; size?: number } = $props();
 </script>
@@ -29,6 +29,13 @@
       <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
     {:else if name === 'link'}
       <path d="M6.8 9.2a2.5 2.5 0 0 0 3.5 0l2.5-2.5a2.5 2.5 0 0 0-3.5-3.5l-.9.9M9.2 6.8a2.5 2.5 0 0 0-3.5 0L3.2 9.3a2.5 2.5 0 0 0 3.5 3.5l.9-.9" />
+    {:else if name === 'copy'}
+      <rect x="5" y="5" width="8.5" height="8.5" rx="1.5" />
+      <path d="M11 5V3.5a1 1 0 0 0-1-1H3.5a1 1 0 0 0-1 1V10a1 1 0 0 0 1 1H5" />
+    {:else if name === 'arrow-up'}
+      <path d="M8 13V3M4 7l4-4 4 4" />
+    {:else if name === 'arrow-down'}
+      <path d="M8 3v10M4 9l4 4 4-4" />
     {:else if name === 'plus'}
       <path d="M8 3v10M3 8h10" />
     {:else}

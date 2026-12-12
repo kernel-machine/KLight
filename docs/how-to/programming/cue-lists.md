@@ -56,7 +56,7 @@ Everything about a cue is edited in its row:
 1. **Number**: the order of the list.
 2. **Name**.
 3. **Follow**: *Wait for GO*, or go on by itself after a time.
-4. **Move in black**: as the list, on or off for this cue.
+4. **Move in black**: *List* (as the list), *On* or *Off* for this cue.
 
 Between the name and *Follow* are **Fade in**, **Fade out** and **Delay**. A
 bare number is in seconds; `2 beats` follows the tempo.
@@ -66,12 +66,11 @@ On the right of the row:
 | Button | What it does |
 | --- | --- |
 | **Update** | adds what the Simple Desk is setting to the cue |
-| **⧉** | duplicates the cue |
-| **↑** / **↓** | moves it up or down |
-| **×** | removes it |
+| **⋯** | *Duplicate*, *Move up*, *Move down* and *Remove* the cue |
 
-The **▶** at the start of a row jumps straight to that cue. **Renumber**, in
-the **⋯** menu, numbers the cues 1, 2, 3 again.
+The play button at the start of a row jumps straight to that cue.
+**Renumber**, in the **⋯** menu at the top of the editor, numbers the cues 1,
+2, 3 again.
 
 ## Run the list
 

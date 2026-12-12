@@ -1891,16 +1891,19 @@ test('a cue list is recorded from the programmer, edited in place and run from i
   await expect(cues.nth(0).getByRole('button', { name: /^2 values/ })).toBeVisible();
 
   // Moved down, it is numbered between its new neighbours.
-  await page.getByRole('button', { name: 'Move cue 1.1 down' }).click();
+  await page.getByRole('button', { name: 'More actions for cue 1.1' }).click();
+  await page.getByRole('menuitem', { name: 'Move cue 1.1 down' }).click();
   await expect.poll(numbers).toEqual(['1', '2', '3']);
   await expect(cues.nth(2).getByLabel('Name')).toHaveValue('Cue 1.1');
   // Duplicated, removed, renumbered.
-  await page.getByRole('button', { name: 'Duplicate cue 1', exact: true }).click();
+  await page.getByRole('button', { name: 'More actions for cue 1', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate cue 1', exact: true }).click();
   await expect.poll(numbers).toEqual(['1', '1.1', '2', '3']);
   await expect(cues.nth(1).getByLabel('Name')).toHaveValue('Intro copy');
-  await page.getByRole('button', { name: 'Remove cue 3', exact: true }).click();
+  await page.getByRole('button', { name: 'More actions for cue 3', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Remove cue 3', exact: true }).click();
   await expect.poll(numbers).toEqual(['1', '1.1', '2']);
-  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Renumber/ }).click();
   await expect.poll(numbers).toEqual(['1', '2', '3']);
 
