@@ -6,7 +6,7 @@ group](/how-to/patch/add-fixtures#make-a-group)).
 
 ## Create a matrix effect
 
-1. In the **FX** screen, choose **+ Matrix**.
+1. In the **FX** screen, choose **New › Matrix**.
 2. Choose the **Group**.
 3. Pick a pattern and its colors.
 

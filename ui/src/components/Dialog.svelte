@@ -1,6 +1,7 @@
 <script lang="ts">
   // A modal dialog: title bar with a close button, a body and an optional
   // footer for the buttons. Closes on Escape and on a click outside it.
+  import Icon from './Icon.svelte';
   import type { Snippet } from 'svelte';
 
   let {
@@ -44,7 +45,7 @@
         <div class="title">{title}</div>
         {#if subtitle}<div class="muted sub">{subtitle}</div>{/if}
       </div>
-      <button class="close" aria-label="Close" onclick={onclose}>✕</button>
+      <button class="close" aria-label="Close" onclick={onclose}><Icon name="x" /></button>
     </header>
     <div class="body">{@render children()}</div>
     {#if footer}<footer>{@render footer()}</footer>{/if}

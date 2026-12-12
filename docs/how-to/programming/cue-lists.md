@@ -10,10 +10,10 @@ cues in order.
 
 ## Create a cue list
 
-In the **FX** screen, choose **+ Cue list**. The new list opens in the editor,
+In the **FX** screen, choose **New › Cue list**. The new list opens in the editor,
 on the right. Type its name at the top.
 
-![The + Cue list button in the Functions panel of the FX screen](../../images/shots/cue-list-new.png)
+![The New Cue list button in the Functions panel of the FX screen](../../images/shots/cue-list-new.png)
 
 ## Record cues
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   // One controller as one line: activity lamp, name, kind, state, number of
   // mappings and the last message heard. Its settings are in a dialog.
+  import Icon from '../Icon.svelte';
   import ControllerSettings from './ControllerSettings.svelte';
   import { newDevice, type ControllerRow } from '../../lib/inputs';
   import type { InputDeviceConfig, InputProfileInfo } from '../../lib/protocol';
@@ -54,7 +55,7 @@
   <span class="badge {badge}">{conn}</span>
   <span class="muted count" title="Mappings that use this controller">{mappings}</span>
   {#if cfg}
-    <button class="gear" aria-label="Settings of {row.name}" title="Settings" onclick={() => (settingsOpen = true)}>⚙</button>
+    <button class="gear" aria-label="Settings of {row.name}" title="Settings" onclick={() => (settingsOpen = true)}><Icon name="gear" /></button>
   {:else}
     <button onclick={setUp}>Set up</button>
   {/if}

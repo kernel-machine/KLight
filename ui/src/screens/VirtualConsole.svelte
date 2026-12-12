@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../components/Icon.svelte';
   import { app, notify, run } from '../lib/app.svelte';
   import { learnKey, learnMapping } from '../lib/learn';
   import { mappingsOfWidget } from '../lib/inputs';
@@ -573,7 +574,7 @@
                 {#if fn}<FunctionIcon f={fn} />{/if}
                 <span class="name">{fnName}</span>
               </button>
-              {#if w.function !== null}<button onclick={() => assignFunction(w, null)} aria-label="Remove function">×</button>{/if}
+              {#if w.function !== null}<button onclick={() => assignFunction(w, null)} aria-label="Remove function"><Icon name="x" /></button>{/if}
             </div>
           </div>
           {#if fn}
@@ -597,7 +598,7 @@
           <div class="midi col">
             <b>MIDI and keys</b>
             {#each mappingsOf(w.id) as m (m.id)}
-              <div class="row"><span class="grow">{mappingPrefix(m.target)}{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}>×</button></div>
+              <div class="row"><span class="grow">{mappingPrefix(m.target)}{describeInputMessage(m.message)} <span class="muted">· {m.device}</span></span><button aria-label="Remove mapping" onclick={() => unmap(m.id)}><Icon name="x" /></button></div>
             {:else}
               <span class="muted">Not mapped</span>
             {/each}

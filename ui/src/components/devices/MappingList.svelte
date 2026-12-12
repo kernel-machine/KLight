@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../Icon.svelte';
   import { tick } from 'svelte';
   import { app, pref, run, setPref } from '../../lib/app.svelte';
   import { groupMappings, matchesQuery, sharedWith, type ControllerRow } from '../../lib/inputs';
@@ -77,7 +78,7 @@
               {:else}
                 <button title="Learn another control for this mapping" disabled={learningFor !== null} onclick={() => relearn(m)}>Re-learn</button>
               {/if}
-              <button title="Remove mapping" aria-label="Remove mapping" onclick={() => remove(m.id)}>×</button>
+              <button title="Remove mapping" aria-label="Remove mapping" onclick={() => remove(m.id)}><Icon name="x" /></button>
             </td>
           </tr>
         {/each}

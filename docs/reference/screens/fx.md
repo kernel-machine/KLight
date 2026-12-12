@@ -4,8 +4,8 @@ The **FX** screen holds the functions of the show: what plays.
 
 ![The FX screen](../../images/shots/fx-screen.png)
 
-1. **+ Scene**, **+ Chaser**, **+ Cue list**, **+ Movement**, **+ Matrix**,
-   **+ Collection** make a new function; **New folder…** makes a folder.
+1. Under **New**, **Scene**, **Chaser**, **Cue list**, **Movement**, **Matrix**
+   and **Collection** make a new function; **New folder…** makes a folder.
 2. **The list**, by type. **Start** runs a function from here.
 3. **The editor** of the function you picked, with its name at the top.
 

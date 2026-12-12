@@ -6,6 +6,7 @@
   // shown on demand and updated from the programmer. New cues are recorded from
   // the programmer after the current one, numbered between their neighbours.
   // Edits are queued, each applied to the latest version of the list.
+  import Icon from './Icon.svelte';
   import { app, notify, run } from '../lib/app.svelte';
   import { editQueue } from '../lib/queue';
   import { cueListTimes, insertCueNumber, updateCueValues } from '../lib/core';
@@ -291,7 +292,7 @@
               <button aria-label="Duplicate cue {c.number}" title="Duplicate" onclick={() => duplicateCue(list.cues, i)}>⧉</button>
               <button aria-label="Move cue {c.number} up" title="Move up" disabled={i === 0} onclick={() => move(list.cues, i, i - 1)}>↑</button>
               <button aria-label="Move cue {c.number} down" title="Move down" disabled={i === n - 1} onclick={() => move(list.cues, i, i + 1)}>↓</button>
-              <button aria-label="Remove cue {c.number}" title="Remove" onclick={() => removeCue(list.cues, i)}>×</button>
+              <button aria-label="Remove cue {c.number}" title="Remove" onclick={() => removeCue(list.cues, i)}><Icon name="x" /></button>
             </span>
           </div>
           {#if open.has(i)}

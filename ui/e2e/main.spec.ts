@@ -1377,7 +1377,7 @@ test('a scene can be duplicated, and the copy changes on its own', async ({ page
   await expect(values).toHaveCount(1);
 
   // Changing the copy leaves the original as it was.
-  await values.getByRole('button', { name: '×' }).click();
+  await values.getByRole('button', { name: 'Remove value' }).click();
   await expect(values).toHaveCount(0);
   await page.getByRole('treeitem', { name: /Original(?! copy)/ }).click();
   await expect(name).toHaveValue('Original');

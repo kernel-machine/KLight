@@ -13,7 +13,7 @@ You will:
 
 ## 1. Make the cue list
 
-Open **FX** and choose **+ Cue list**. Name it **Romeo and Juliet**.
+Open **FX** and choose **New › Cue list**. Name it **Romeo and Juliet**.
 
 ## 2. Set the first look
 

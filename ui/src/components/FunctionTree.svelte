@@ -3,6 +3,7 @@
   // Drag functions and folders onto a folder (or a type header) to move them.
   // Ctrl/⌘-click and Shift-click pick several functions: they are deleted or
   // moved into a folder together.
+  import Icon from './Icon.svelte';
   import { untrack } from 'svelte';
   import { app, pref, run, setPref } from '../lib/app.svelte';
   import { askConfirm, askText } from '../lib/dialogs.svelte';
@@ -218,7 +219,7 @@
     <FunctionIcon {f} />
     <span class="name">{f.name}</span>
     {#if functionLocked(app.sandbox, f.id)}
-      <span class="lock" title="Playing on the live: it cannot be edited in the sandbox (you can play or duplicate it)" aria-label="Cannot be edited in the sandbox">🔒</span>
+      <span class="lock" title="Playing on the live: it cannot be edited in the sandbox (you can play or duplicate it)" aria-label="Cannot be edited in the sandbox"><Icon name="lock" size={12} /></span>
     {/if}
     {#if isDetached(app.sandbox, { type: 'function', id: f.id })}
       <button class="small follow" title="Played in the sandbox: it no longer follows the live. Click to follow the live again" aria-label="Follow the live again" onclick={(e) => { e.stopPropagation(); followLive({ type: 'function', id: f.id }); }}>↺</button>
@@ -254,14 +255,14 @@
     ondrop={(e) => { e.preventDefault(); e.stopPropagation(); drop(folder.category, folder.id); }}
   >
     <span class="caret">{open ? '▾' : '▸'}</span>
-    <span class="icon">📁</span>
+    <span class="icon"><Icon name="folder" /></span>
     <span class="name">{folder.name}</span>
     <span class="muted count">{countIn(folder)}</span>
     <span class="actions">
       <button class="small" title="New function here" aria-label="New function in {folder.name}" onclick={(e) => { e.stopPropagation(); oncreate(folder.category, folder.id); }}>+</button>
-      <button class="small" title="New subfolder" aria-label="New subfolder in {folder.name}" onclick={(e) => { e.stopPropagation(); newFolder(folder.category, folder.id); }}>📁+</button>
-      <button class="small" title="Rename" aria-label="Rename {folder.name}" onclick={(e) => { e.stopPropagation(); renameFolder(folder); }}>✎</button>
-      <button class="small" title="Delete folder" aria-label="Delete folder {folder.name}" onclick={(e) => { e.stopPropagation(); deleteFolder(folder); }}>×</button>
+      <button class="small" title="New subfolder" aria-label="New subfolder in {folder.name}" onclick={(e) => { e.stopPropagation(); newFolder(folder.category, folder.id); }}><Icon name="folder-plus" /></button>
+      <button class="small" title="Rename" aria-label="Rename {folder.name}" onclick={(e) => { e.stopPropagation(); renameFolder(folder); }}><Icon name="pencil" /></button>
+      <button class="small" title="Delete folder" aria-label="Delete folder {folder.name}" onclick={(e) => { e.stopPropagation(); deleteFolder(folder); }}><Icon name="trash" /></button>
     </span>
   </div>
   {#if open}
@@ -275,11 +276,14 @@
 {/snippet}
 
 <div class="toolbar">
-  {#each CATEGORIES as c (c.id)}
-    <button class="small" aria-label="New {c.one}" onclick={() => oncreate(c.id, null)}>+ {c.short}</button>
-  {/each}
+  <span class="muted new-label">New</span>
+  <div class="new-grid">
+    {#each CATEGORIES as c (c.id)}
+      <button class="small new" aria-label="New {c.one}" title="New {c.one}" onclick={() => oncreate(c.id, null)}><FunctionIcon kind={c.id} size={14} />{c.short}</button>
+    {/each}
+  </div>
   <select class="small" aria-label="New folder in" value="" onchange={(e) => { const v = e.currentTarget.value as FunctionCategory; e.currentTarget.value = ''; if (v) newFolder(v, null); }}>
-    <option value="">📁 New folder…</option>
+    <option value="">New folder…</option>
     {#each CATEGORIES as c (c.id)}<option value={c.id}>in {c.label}</option>{/each}
   </select>
 </div>
@@ -331,7 +335,7 @@
         <b class="name">{c.label}</b>
         <span class="muted count">{total}</span>
         <span class="actions">
-          <button class="small" aria-label="New {c.one} folder" title="New folder" onclick={(e) => { e.stopPropagation(); newFolder(c.id, null); }}>📁+</button>
+          <button class="small" aria-label="New {c.one} folder" title="New folder" onclick={(e) => { e.stopPropagation(); newFolder(c.id, null); }}><Icon name="folder-plus" /></button>
         </span>
       </div>
       {#if open}
@@ -348,7 +352,12 @@
 
 <style>
   .tree { display: flex; flex-direction: column; gap: 6px; }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .toolbar { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .new-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .new-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .new { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; white-space: nowrap; overflow: hidden; }
+  .new :global(.fi) { color: var(--accent); }
+  .toolbar select { align-self: flex-start; }
   .empty-all { margin: 4px 0; font-size: 13px; }
   .category { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
   .row-item { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px calc(6px + var(--depth, 0) * 16px); border-top: 1px solid var(--border); cursor: pointer; user-select: none; }

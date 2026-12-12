@@ -2,6 +2,7 @@
   // Dialog: pick functions from the same tree as the FX screen (type > folders),
   // optionally ordering them, or exactly one (`single`); the caller decides what
   // to do with them.
+  import Icon from './Icon.svelte';
   import { untrack, type Snippet } from 'svelte';
   import { app } from '../lib/app.svelte';
   import { FUNCTION_CATEGORIES, foldersIn, functionsIn, functionsUnder } from '../lib/show';
@@ -148,7 +149,7 @@
   >
     <span class="caret">{open ? '▾' : '▸'}</span>
     {#if !single}{@render groupBox(offered(functionsUnder(show, folder.category, folder.id)), folder.name)}{/if}
-    <span class="icon">📁</span>
+    <span class="icon"><Icon name="folder" /></span>
     <span class="name">{folder.name}</span>
   </div>
   {#if open}
@@ -208,7 +209,7 @@
             <span class="name">{f.name}</span>
             <button disabled={i === 0} onclick={() => move(i, -1)} aria-label="Move {f.name} up">↑</button>
             <button disabled={i === ordered.length - 1} onclick={() => move(i, 1)} aria-label="Move {f.name} down">↓</button>
-            <button onclick={() => toggleFunction(f.id)} aria-label="Remove {f.name}">×</button>
+            <button onclick={() => toggleFunction(f.id)} aria-label="Remove {f.name}"><Icon name="x" /></button>
           </li>
         {:else}
           <li class="muted">{ordering.hint}</li>

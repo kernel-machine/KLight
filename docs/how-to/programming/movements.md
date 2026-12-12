@@ -5,7 +5,7 @@ eight, a fan… You draw it on a preview, in degrees of pan and tilt.
 
 ## Create a movement
 
-1. In the **FX** screen, choose **+ Movement**.
+1. In the **FX** screen, choose **New › Movement**.
 2. Choose the **Group** of moving heads.
 3. Pick the shape and draw it.
 

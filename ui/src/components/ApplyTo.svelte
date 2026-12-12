@@ -7,6 +7,7 @@
   // (a fixture there through a group goes with the group). Each fixture shows
   // the color and intensity the scene gives it, and a bulb that lights it at
   // full to find it on stage. The list scrolls inside the space it is given.
+  import Icon from './Icon.svelte';
   import { app } from '../lib/app.svelte';
   import { colorToHex, groupColor, groupsOf } from '../lib/show';
   import { found, lightSections } from '../lib/lightSections';
@@ -102,7 +103,7 @@
             <button class="group" class:on={group === g.id} aria-pressed={group === g.id} aria-label="Group: {g.name}" title={lights.members.find((m) => m.target.type === 'group' && m.target.id === g.id)?.fixtures.map((id) => show.fixtures.find((f) => f.id === id)?.name).join(', ')} onclick={() => ongroup(g.id)}>
               <span class="dot"></span>{g.name} <small>{countOf(g.id)}</small>
             </button>
-            <button class="x" aria-label="Remove {g.name} from the scene" title="Remove the group from the scene" onclick={() => onremove({ type: 'group', id: g.id })}>×</button>
+            <button class="x" aria-label="Remove {g.name} from the scene" title="Remove the group from the scene" onclick={() => onremove({ type: 'group', id: g.id })}><Icon name="x" /></button>
           </span>
         {/each}
       </div>
@@ -137,9 +138,9 @@
                   </button>
                 {/if}
                 {#if own.has(f.id)}
-                  <button class="x" aria-label="Remove {f.name} from the scene" title="Remove from the scene" onclick={() => onremove({ type: 'fixture', id: f.id })}>×</button>
+                  <button class="x" aria-label="Remove {f.name} from the scene" title="Remove from the scene" onclick={() => onremove({ type: 'fixture', id: f.id })}><Icon name="x" /></button>
                 {:else}
-                  <span class="via" title="In the scene through {via.join(', ')}: remove the group to take it out">⛓</span>
+                  <span class="via" title="In the scene through {via.join(', ')}: remove the group to take it out"><Icon name="link" size={12} /></span>
                 {/if}
               </span>
             {/each}

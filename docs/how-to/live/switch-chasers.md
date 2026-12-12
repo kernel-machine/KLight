@@ -13,7 +13,7 @@ the container is on them.
 
 ## 2. Make the container
 
-1. In the **FX** screen, choose **+ Chaser** and tick the chasers you made,
+1. In the **FX** screen, choose **New › Chaser** and tick the chasers you made,
    in the order you want them.
 2. In the editor, set:
    - **Advance** → *By hand*: the container changes only when you press Next.

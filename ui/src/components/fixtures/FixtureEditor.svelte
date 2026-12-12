@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '../Icon.svelte';
   import { untrack } from 'svelte';
   // Fixture editor (SPEC §13.1). The model, the checks and the helpers are the
   // core's (core.ts); this only edits a definition and asks to save it.
@@ -281,7 +282,7 @@
               {:else if c.kind.type === 'Service'}
                 <select bind:value={c.kind.action} aria-label="Action"><option>LampOn</option><option>LampOff</option><option>Reset</option><option>Other</option></select>
               {/if}
-              <button aria-label="Remove range" onclick={() => channel.capabilities.splice(j, 1)}>✕</button>
+              <button aria-label="Remove range" onclick={() => channel.capabilities.splice(j, 1)}><Icon name="x" /></button>
             </div>
           {/each}
           <button onclick={addCapability}>Add range</button>
@@ -307,7 +308,7 @@
               {#if headOf(pos) >= 0}<span class="badge">head {headOf(pos) + 1}</span>{/if}
               <button aria-label="Move up" disabled={pos === 0} onclick={() => move(pos, pos - 1)}>↑</button>
               <button aria-label="Move down" disabled={pos === mode.channels.length - 1} onclick={() => move(pos, pos + 1)}>↓</button>
-              <button aria-label="Take out of the mode" onclick={() => takeOut(pos)}>✕</button>
+              <button aria-label="Take out of the mode" onclick={() => takeOut(pos)}><Icon name="x" /></button>
             </li>
           {/each}
         </ol>
