@@ -522,12 +522,20 @@
           {@const chosen = w.function === null ? [] : [w.function, ...w.props.patterns]}
           {@const fn = show.functions.find((x) => x.id === w.function)}
           <div class="col function">
-            <span>Animations</span>
-            {#each chosen as id (id)}
-              {@const af = show.functions.find((x) => x.id === id)}
-              <span class="animation">{af?.name ?? `#${id} (missing)`}</span>
-            {/each}
-            <button disabled={!show.functions.some((x) => x.kind.type === 'movement_effect')} onclick={() => (pickingFor = w.id)}>Choose animations…</button>
+            <div class="row anim-head">
+              <span class="grow">Animations <span class="muted">({chosen.length})</span></span>
+              <button class="small" disabled={!show.functions.some((x) => x.kind.type === 'movement_effect')} onclick={() => (pickingFor = w.id)} title="Choose and order the movements the widget plays">{chosen.length ? 'Edit…' : 'Choose…'}</button>
+            </div>
+            {#if chosen.length}
+              <ol class="animations" aria-label="Animations of {w.props.label}">
+                {#each chosen as id, i (id)}
+                  {@const af = show.functions.find((x) => x.id === id)}
+                  <li><span class="n">{i + 1}</span>{#if af}<FunctionIcon f={af} />{/if}<span class="aname">{af?.name ?? `#${id} (missing)`}</span></li>
+                {/each}
+              </ol>
+            {:else}
+              <span class="muted">No movement yet.</span>
+            {/if}
           </div>
           {#if fn}
             {#key fn.id}<FunctionTiming f={fn} />{/key}
@@ -637,5 +645,11 @@
   .pick { display: flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
   .pick .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .props label { display: flex; flex-direction: column; gap: 4px; }
-  .animation { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .anim-head { align-items: center; }
+  .anim-head button { padding: 2px 10px; font-size: 12px; }
+  .animations { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+  .animations li { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+  .animations li + li { border-top: 1px solid var(--border); }
+  .animations .n { width: 14px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .animations .aname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
