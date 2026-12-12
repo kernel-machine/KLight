@@ -7,6 +7,7 @@
   // moved in the panel goes straight into the scene (Undo takes it back).
   import { untrack } from 'svelte';
   import { app, client, notify, pref, run, setPref } from '../lib/app.svelte';
+  import { highlightValues } from '../lib/highlight';
   import { livePreview } from '../lib/livePreview';
   import SceneFaders from './SceneFaders.svelte';
   import ApplyTo from './ApplyTo.svelte';
@@ -321,15 +322,7 @@
   const litValues = $derived<SceneValue[]>(
     !canPreview
       ? []
-      : lit
-          .filter((id) => lights.fixtures.includes(id))
-          .flatMap((id): SceneValue[] => {
-            const target: Target = { type: 'fixture', id };
-            return [
-              { target, value: { type: 'explicit', value: { type: 'intensity', level: 1 } } },
-              ...(valueSupport(show, [id]).color ? [{ target, value: { type: 'explicit', value: { type: 'color', color: { r: 1, g: 1, b: 1 } } } } as SceneValue] : []),
-            ];
-          }),
+      : highlightValues(show, lit.filter((id) => lights.fixtures.includes(id))),
   );
   /** Color and intensity the scene gives each fixture, shown on the lights. */
   const looks = $derived(sceneLightLooks(show, f.id));

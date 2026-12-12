@@ -68,3 +68,43 @@ test('patch grid: a drop moves a fixture, swaps two, and is refused over two', a
   await expect(cell(19)).toHaveAccessibleName('RGB Par channel 1');
   if (process.env.SHOT) await page.locator('main').screenshot({ path: `${process.env.SHOT}-grid.png` });
 });
+
+test('fixtures: the bulb lights a fixture on stage and gives it back', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Fixtures', exact: true }).click();
+
+  // The DMX the engine sends, as a monitor sees it.
+  const ws = new WebSocket(`${baseURL!.replace(/^http/, 'ws')}/ws`);
+  let frame: number[] = [];
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(String(ev.data));
+    if (m.type === 'dmx' && m.universe === 1) frame = m.data;
+  };
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = reject;
+  });
+  ws.send(JSON.stringify({ type: 'hello', name: 'e2e', token: null }));
+  ws.send(JSON.stringify({ type: 'subscribe_dmx', universes: [1], max_rate_hz: null, live: true }));
+  // The first par is at address 100 after the earlier test (channels 100–105).
+  const lit = () => frame.slice(99, 105).some((v) => v > 0);
+
+  const bulb = page.getByRole('button', { name: 'Highlight RGBW Dimmer Par 1' });
+  await expect(bulb).toBeEnabled();
+  await expect.poll(lit).toBe(false);
+  await bulb.click();
+  await expect(bulb).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(lit).toBe(true);
+  await bulb.click();
+  await expect(bulb).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(lit).toBe(false);
+
+  // Leaving the screen gives the lights back too.
+  await bulb.click();
+  await expect.poll(lit).toBe(true);
+  await page.getByRole('button', { name: 'Virtual Console', exact: true }).click();
+  await expect.poll(lit).toBe(false);
+  ws.close();
+});

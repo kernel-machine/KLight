@@ -221,6 +221,14 @@ layout (§7.8), project settings. It has a `schema_version` field.
   cues. Several fixtures ticked in the Fixtures tree are deleted together
   (`UnpatchFixtures`): one undo step, and nothing changes if one of them is
   not patched.
+- **Highlight** (Fixtures screen, a bulb on each fixture in the tree): the same
+  as the scene editor's (§8.2): the light goes to full (white where it mixes
+  colors) to find it on stage. It is sent as a preview, stores nothing, is not
+  undoable and works only in Design mode with full access; several fixtures
+  can be lit at once. The bulb on the row of one head of a fixture (in a group)
+  lights the whole fixture. Leaving the screen, or no longer being in Design mode,
+  gives the lights back. The values come from one UI helper shared with the
+  scene editor.
 - **Patch grid** (Fixtures screen, *Addresses*): the 512 addresses of a
   universe, as in the DMX monitor, with the fixtures on them. A fixture is
   dragged (or clicked, then a cell clicked) to another address, keeping the
