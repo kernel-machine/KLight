@@ -10,7 +10,7 @@
   import { followLive } from '../lib/sandboxActions';
   import { HeldPress } from '../lib/heldPress';
   import { onDestroy } from 'svelte';
-  import { padFromFocus, knobFromZoom, widgetSandboxItem, widgetIsPositionPad, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, animationPatterns, framedMovement, movementReach, faderAtSpeed } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetSandboxItems, widgetIsPositionPad, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, animationPatterns, framedMovement, movementReach, faderAtSpeed } from '../lib/core';
   import MovementPreview from './MovementPreview.svelte';
   import type { MovementEffect } from '../lib/protocol';
 
@@ -35,8 +35,9 @@
   // cannot be edited there (SPEC §8.5).
   const locked = $derived(widgetLocked(app.sandbox, widget.id));
   // Played in the sandbox: it no longer follows the live until asked to.
-  const item = $derived(app.sandbox.mine ? widgetSandboxItem(widget) : null);
-  const detached = $derived(isDetached(app.sandbox, item));
+  const items = $derived(app.sandbox.mine && app.s.show ? widgetSandboxItems(app.s.show, widget.id) : []);
+  const detachedItems = $derived(items.filter((i) => isDetached(app.sandbox, i)));
+  const detached = $derived(detachedItems.length > 0);
   // Map mode: how many mappings this widget has (shown when there is at least one).
   const mapped = $derived(app.mapMode && design ? mappingsOfWidget(app.s.show?.input_mappings ?? [], widget.id).length : 0);
   // An animation widget with patterns acts on the one pressed last (the core says which).
@@ -378,7 +379,7 @@
       title="Played in the sandbox: it no longer follows the live. Click to follow the live again"
       aria-label="Follow the live again"
       onpointerdown={(e) => e.stopPropagation()}
-      onclick={(e) => { e.stopPropagation(); followLive(item); }}
+      onclick={(e) => { e.stopPropagation(); for (const i of detachedItems) void followLive(i); }}
     >↺</button>
   {/if}
   {#if widget.kind.type === 'frame' || widget.kind.type === 'solo_frame'}

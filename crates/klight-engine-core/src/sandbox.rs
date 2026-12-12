@@ -754,6 +754,21 @@ pub fn widget_item(w: &klight_model::vc::Widget) -> Option<SandboxItem> {
     }
 }
 
+/// Everything playing the console widget `w` can act on: each movement
+/// pattern of an animation widget (SPEC §7.6), else [`widget_item`]. The
+/// clients mark a widget detached when one of them is, and *Follow live*
+/// gives all of them back.
+pub fn widget_items(show: &Show, w: &klight_model::vc::Widget) -> Vec<SandboxItem> {
+    let patterns = show.animation_patterns(w.id);
+    if !patterns.is_empty() {
+        return patterns
+            .into_iter()
+            .map(|id| SandboxItem::Function { id })
+            .collect();
+    }
+    widget_item(w).into_iter().collect()
+}
+
 /// What changed between two runtime states of the sandbox: the functions
 /// started, stopped or moved, the channel faders taken, released or moved,
 /// the palette buttons applied or removed.
@@ -954,7 +969,12 @@ impl Sandbox {
         {
             return Ok(());
         }
-        if targets(self.engine.show(), &env.command).is_some_and(|i| self.detached.contains(i)) {
+        // A pattern press names the pattern, but it also stops the others:
+        // the engine leaves a detached pattern alone and stops the rest.
+        let pattern_press = matches!(env.command, Command::SelectAnimationPattern { .. });
+        if !pattern_press
+            && targets(self.engine.show(), &env.command).is_some_and(|i| self.detached.contains(i))
+        {
             return Ok(());
         }
         // What the user deleted here cannot follow the live: the command is

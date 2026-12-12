@@ -2330,13 +2330,19 @@ impl Engine {
                 .pattern_selection
                 .push(PatternSelection { widget, function }),
         }
-        if self.is_active(function) {
+        // A sandbox following the live: the pattern its user detached keeps
+        // what they left, the others stop as they do on the live.
+        let detached = self.protected.functions.contains(&function);
+        if self.is_active(function) && !detached {
             return self.stop_function(function);
         }
         for other in patterns.into_iter().filter(|f| *f != function) {
             if self.is_active(other) && !self.protected.functions.contains(&other) {
                 self.stop_function(other)?;
             }
+        }
+        if detached {
+            return Ok(());
         }
         self.start_function(function)
     }

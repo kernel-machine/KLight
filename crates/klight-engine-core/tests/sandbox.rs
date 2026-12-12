@@ -1737,3 +1737,60 @@ fn the_live_using_an_animation_widget_deleted_in_the_sandbox_is_left_out() {
         },
     );
 }
+
+#[test]
+fn a_live_pattern_press_on_a_detached_pattern_still_stops_the_others_here() {
+    // Regression: the sandbox left out the whole press, so a pattern the user
+    // never touched kept playing here after the live stopped it.
+    let mut e = live_with_patterns();
+    let mut sb = Sandbox::open(&e, 1);
+    let press = |function| Command::SelectAnimationPattern {
+        widget: PATTERNS,
+        function,
+    };
+    live_apply(&mut e, &mut sb, 10_000, press(PAT_B));
+    // The user starts A from elsewhere: A is detached, B is not.
+    user_ok(&mut sb, &e, Command::StartFunction { id: PAT_A });
+    assert!(sb.detached().functions.contains(&PAT_A));
+    assert!(!sb.detached().functions.contains(&PAT_B));
+    // The live operator presses A: the live stops B and plays A.
+    live_apply(&mut e, &mut sb, 20_000, press(PAT_A));
+    let playing = |e: &Engine| -> Vec<FunctionId> {
+        e.runtime_state()
+            .active
+            .iter()
+            .map(|a| a.id)
+            .filter(|id| [PAT_A, PAT_B].contains(id))
+            .collect()
+    };
+    assert_eq!(playing(&e), vec![PAT_A]);
+    assert_eq!(
+        playing(sb.engine()),
+        vec![PAT_A],
+        "B follows the live; A keeps what the user left"
+    );
+}
+
+#[test]
+fn an_animation_widget_acts_on_every_pattern_in_the_sandbox() {
+    // Regression: only the bound function marked the widget detached and was
+    // given back by Follow live, not a pattern the user played.
+    let e = live_with_patterns();
+    let show = e.show().clone();
+    let w = show.virtual_console.find(PATTERNS).unwrap();
+    let items = klight_engine_core::sandbox::widget_items(&show, w);
+    assert_eq!(
+        items,
+        vec![
+            SandboxItem::Function { id: PAT_A },
+            SandboxItem::Function { id: PAT_B }
+        ]
+    );
+    let other = button(FREE_BTN, FREE);
+    assert_eq!(
+        klight_engine_core::sandbox::widget_items(&show, &other),
+        klight_engine_core::sandbox::widget_item(&other)
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+}

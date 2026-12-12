@@ -466,6 +466,20 @@ impl ShowView {
         }))
     }
 
+    /// JSON `SandboxItem[]`: everything playing the console widget `widget`
+    /// acts on in a sandbox (SPEC §8.5), each movement pattern of an
+    /// animation widget included. The widget is marked detached when one of
+    /// them is, and *Follow live* gives them all back.
+    pub fn widget_sandbox_items(&self, widget: u32) -> String {
+        self.show
+            .virtual_console
+            .find(WidgetId(widget))
+            .map_or_else(
+                || "[]".into(),
+                |w| to_json(&klight_engine_core::sandbox::widget_items(&self.show, w)),
+            )
+    }
+
     /// JSON `MovementEffect`: the movement `function` as it plays, with the
     /// frame of `overrides` (JSON `EffectOverrides`, or `null`), without the
     /// opening of a fan (the pad edits the width the opening multiplies);
@@ -1304,18 +1318,6 @@ pub fn widget_uses_function(kind: &str, area: Option<u32>) -> Result<bool, JsErr
     widget_uses_function_json(kind, area).map_err(|e| JsError::new(&e))
 }
 
-fn widget_sandbox_item_json(widget: &str) -> Result<Option<String>, String> {
-    let widget: klight_model::vc::Widget = parse(widget, "widget")?;
-    Ok(klight_engine_core::sandbox::widget_item(&widget).map(|i| to_json(&i)))
-}
-
-/// JSON `SandboxItem` that playing the widget (JSON `Widget`) acts on in a
-/// sandbox, or undefined (SPEC §8.5): what marks the widget detached.
-#[wasm_bindgen]
-pub fn widget_sandbox_item(widget: &str) -> Result<Option<String>, JsError> {
-    widget_sandbox_item_json(widget).map_err(|e| JsError::new(&e))
-}
-
 fn widget_is_position_pad_json(widget: &str) -> Result<bool, String> {
     let widget: klight_model::vc::Widget = parse(widget, "widget")?;
     Ok(widget.is_position_pad())
@@ -1614,48 +1616,52 @@ mod tests {
     }
 
     #[test]
-    fn widget_sandbox_item_json_shape() {
-        use klight_model::vc::{ButtonAction, SliderMode, Widget, WidgetProps};
-        let widget = |id: u32, kind: WidgetKind, function: Option<u32>| {
-            to_json(&Widget {
-                id: WidgetId(id),
-                kind,
-                props: WidgetProps::default(),
-                function: function.map(FunctionId),
-                children: Vec::new(),
-            })
+    fn widget_sandbox_items_shape() {
+        use klight_model::vc::{ButtonAction, SliderMode, VirtualConsole, Widget, WidgetProps};
+        let widget = |id: u32, kind: WidgetKind, function: Option<u32>| Widget {
+            id: WidgetId(id),
+            kind,
+            props: WidgetProps::default(),
+            function: function.map(FunctionId),
+            children: Vec::new(),
         };
-        let fader = widget(
-            4,
-            WidgetKind::Slider {
-                mode: SliderMode::Channel,
-            },
-            None,
+        let mut show = Show::new("t");
+        show.virtual_console = VirtualConsole {
+            widgets: vec![
+                widget(
+                    4,
+                    WidgetKind::Slider {
+                        mode: SliderMode::Channel,
+                    },
+                    None,
+                ),
+                widget(
+                    5,
+                    WidgetKind::Button {
+                        action: ButtonAction::Toggle,
+                    },
+                    Some(7),
+                ),
+                widget(
+                    6,
+                    WidgetKind::Button {
+                        action: ButtonAction::Blackout,
+                    },
+                    None,
+                ),
+            ],
+        };
+        let view = ShowView::from_json(&to_json(&show)).unwrap();
+        assert_eq!(
+            view.widget_sandbox_items(4),
+            r#"[{"type":"fader","widget":4}]"#
         );
         assert_eq!(
-            widget_sandbox_item_json(&fader),
-            Ok(Some(r#"{"type":"fader","widget":4}"#.into()))
+            view.widget_sandbox_items(5),
+            r#"[{"type":"function","id":7}]"#
         );
-        let toggle = widget(
-            5,
-            WidgetKind::Button {
-                action: ButtonAction::Toggle,
-            },
-            Some(7),
-        );
-        assert_eq!(
-            widget_sandbox_item_json(&toggle),
-            Ok(Some(r#"{"type":"function","id":7}"#.into()))
-        );
-        let blackout = widget(
-            6,
-            WidgetKind::Button {
-                action: ButtonAction::Blackout,
-            },
-            None,
-        );
-        assert_eq!(widget_sandbox_item_json(&blackout), Ok(None));
-        assert!(widget_sandbox_item_json("{").is_err());
+        assert_eq!(view.widget_sandbox_items(6), "[]");
+        assert_eq!(view.widget_sandbox_items(99), "[]");
     }
 
     #[test]

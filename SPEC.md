@@ -762,6 +762,11 @@ none). It is the operator's live control of "what the heads draw, and where":
 - They are ordinary live overrides (see above): not saved, not undoable,
   allowed in Show mode, kept per function and restored after a restart. The
   pad follows the finger with no glide.
+- In a sandbox (§8.5) each pattern is detached on its own. A pattern press of
+  the live is followed even when the pressed pattern is detached: that pattern
+  keeps what the user left, the others stop as on the live. The widget is
+  marked detached when any of its patterns is, and its **Follow live** gives
+  all of them back.
 - On a controller, the existing controls of the widget (Start/Stop and its
   light, Reset, speed, size, opening) act on the selected pattern, and Reset
   clears every pattern. Start/Stop starts or stops only that pattern: the
