@@ -2989,3 +2989,46 @@ test('keyboard: a key is learned for a button and plays it in Show mode', async 
   await page.waitForTimeout(300);
   expect(await running()).toBe(before);
 });
+
+test('a cue row fits a narrow editor and keeps the time of its Go on after', async ({ page }) => {
+  // 1280 px wide: the FX editor is about 840 px. Every control of a cue row
+  // stays inside the card, and the follow time can be read and typed.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const cue = (number: number, name: string, follow: object) => ({
+    number,
+    name,
+    values: [],
+    timing: { delay: { ms: 0 }, fade_in: { ms: 2000 }, fade_out: { ms: 2000 } },
+    follow,
+    move_in_black: null,
+  });
+  await sendCommands(page, [
+    { type: 'set_mode', mode: 'Design', pin: null },
+    {
+      type: 'set_function',
+      function: {
+        id: 9301,
+        name: 'Narrow list',
+        folder: null,
+        kind: { type: 'cue_list', move_in_black: true, cues: [cue(1, 'Auto', { type: 'auto', after: { ms: 5000 } }), cue(2, 'Manual', { type: 'manual' })] },
+      },
+    },
+  ]);
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+  await page.getByRole('treeitem', { name: /^Narrow list/ }).click();
+  const card = page.getByRole('region', { name: 'Cues' });
+  const box = (await card.boundingBox())!;
+  for (const n of ['1', '2']) {
+    for (const name of [`Update cue ${n} from the programmer`, `More actions for cue ${n}`]) {
+      const b = (await card.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(b.x + b.width, name).toBeLessThanOrEqual(box.x + box.width);
+    }
+  }
+  const after = card.getByLabel('Go on after', { exact: true });
+  expect((await after.boundingBox())!.width).toBeGreaterThanOrEqual(56);
+  await after.fill('3');
+  await after.press('Enter');
+  await expect(after).toHaveValue(/^3/);
+});

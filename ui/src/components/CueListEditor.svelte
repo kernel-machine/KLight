@@ -268,7 +268,7 @@
   </div>
   {#if n}
     <div class="grid header" aria-hidden="true">
-      <span></span><span>#</span><span>Name</span><span>Fade in</span><span>Fade out</span><span>Delay</span><span>Follow</span><span>Move in black</span><span>Values</span><span></span>
+      <span></span><span>#</span><span>Name</span><span>Fade in</span><span>Fade out</span><span>Delay</span><span class="wide">Follow</span><span class="wide">Move in black</span><span class="wide">Values</span><span class="wide"></span>
     </div>
     <ol class="list">
       {#each list.cues as c, i (i)}
@@ -281,7 +281,10 @@
             <TimeField label="Fade in" value={c.timing.fade_in} ms={t?.fade_in_ms} onchange={(v) => setTiming(list.cues, i, 'fade_in', v)} />
             <TimeField label="Fade out" value={c.timing.fade_out} ms={t?.fade_out_ms} onchange={(v) => setTiming(list.cues, i, 'fade_out', v)} />
             <TimeField label="Delay" value={c.timing.delay} ms={t?.delay_ms} onchange={(v) => setTiming(list.cues, i, 'delay', v)} />
+            <!-- One line when the editor is wide; a second line of the cue when it is not. -->
+            <div class="rest">
             <span class="follow">
+              <span class="inline-label">Follow</span>
               <select aria-label="Follow" value={c.follow.type} onchange={(e) => { const auto = e.currentTarget.value === 'auto'; setCue(list.cues, i, () => ({ follow: auto ? { type: 'auto', after: { ms: 5000 } } : { type: 'manual' } })); }}>
                 <option value="manual">Wait for GO</option>
                 <option value="auto">Go on after</option>
@@ -291,9 +294,12 @@
                 <TimeField label="Go on after" value={follow.after} ms={t?.follow_ms ?? undefined} onchange={(after) => setCue(list.cues, i, () => ({ follow: { type: 'auto', after } }))} />
               {/if}
             </span>
+            <span class="mib">
+            <span class="inline-label">Move in black</span>
             <select aria-label="Move in black" value={String(c.move_in_black)} onchange={(e) => { const v = e.currentTarget.value; setCue(list.cues, i, () => ({ move_in_black: v === 'null' ? null : v === 'true' })); }}>
               {#each MIB as [name, v] (name)}<option value={String(v)}>{v === null ? `List (${list.move_in_black ? 'on' : 'off'})` : name}</option>{/each}
             </select>
+            </span>
             <button class="values" aria-expanded={open.has(i)} onclick={() => toggle(i)}>{c.values.length} value{c.values.length === 1 ? '' : 's'} {open.has(i) ? '▾' : '▸'}</button>
             <span class="actions">
               <button aria-label="Update cue {c.number} from the programmer" title={programmer.length ? 'Add the programmer to this cue (same values replaced)' : 'Set values in the Simple Desk first'} disabled={!programmer.length} onclick={() => updateFromProgrammer(list.cues, i)}>Update</button>
@@ -310,6 +316,7 @@
                 {/if}
               </span>
             </span>
+            </div>
           </div>
           {#if open.has(i)}
             <ul class="cue-values" aria-label="Values of cue {c.number}">
@@ -352,17 +359,36 @@
   .bar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--ok); }
   .top { align-items: center; gap: 10px; margin-bottom: 8px; }
-  .grid { display: grid; grid-template-columns: 28px 48px minmax(80px, 1fr) 66px 66px 66px 116px 92px 80px 112px; gap: 6px; align-items: center; }
+  /* Narrow (the default): the times on the first line, Follow, Move in black,
+     Values and the actions on a second line. Wide: one line, every column. */
+  .cues { container-type: inline-size; }
+  .grid { display: grid; grid-template-columns: 28px 48px minmax(80px, 1fr) 66px 66px 66px; gap: 6px; align-items: center; }
+  .grid .wide { display: none; }
+  .grid select { min-width: 0; }
+  .grid :global(.time) { width: 100%; min-width: 0; }
+  .rest { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .rest .actions { margin-left: auto; }
+  .inline-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .mib { display: flex; align-items: center; gap: 4px; }
+  .mib select { width: auto; }
+  .follow :global(.time) { width: 66px; flex: none; }
+  .rest .follow { min-width: 224px; }
+  @container (min-width: 960px) {
+    .grid { grid-template-columns: 28px 48px minmax(80px, 1fr) 66px 66px 66px 200px 92px 80px 112px; }
+    .grid .wide { display: block; }
+    .rest { display: contents; }
+    .rest .actions { margin-left: 0; }
+    .rest .follow { min-width: 0; }
+    .inline-label { display: none; }
+    .mib select { width: 100%; }
+  }
   .grid.header { font-size: 12px; color: var(--muted); padding: 0 6px 4px; }
   .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .list > li { padding: 4px 6px; border: 1px solid transparent; border-radius: var(--radius); }
   .list > li.current { background: color-mix(in srgb, var(--ok) 16%, transparent); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
   .list > li.next { border-color: color-mix(in srgb, var(--accent) 45%, transparent); border-style: dashed; }
   .num { width: 48px; }
-  .grid select { width: 100%; min-width: 0; }
-  .follow select { width: auto; }
   .cue-name { width: 100%; min-width: 0; }
-  .grid :global(.time) { width: 100%; min-width: 0; }
   .follow { display: flex; gap: 4px; align-items: center; }
   .go-to { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   .values { white-space: nowrap; }
