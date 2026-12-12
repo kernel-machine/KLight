@@ -523,13 +523,9 @@
           {@const fn = show.functions.find((x) => x.id === w.function)}
           <div class="col function">
             <span>Animations</span>
-            <span class="muted">Movements. With more than one, the widget plays one at a time and the frame (center and size) stays when it changes. They must all be in degrees, or all relative, or all on the same area.</span>
             {#each chosen as id (id)}
               {@const af = show.functions.find((x) => x.id === id)}
-              <div class="row">
-                <span class="grow">{af?.name ?? `#${id} (missing)`}</span>
-                <button aria-label="Remove animation {af?.name ?? id}" onclick={() => setAnimations(w.id, chosen.filter((x) => x !== id))}>×</button>
-              </div>
+              <span>{af?.name ?? `#${id} (missing)`}</span>
             {/each}
             <button disabled={!show.functions.some((x) => x.kind.type === 'movement_effect')} onclick={() => (pickingFor = w.id)}>Choose animations…</button>
           </div>
