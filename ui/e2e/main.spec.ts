@@ -2654,11 +2654,12 @@ test('animation widget: the controls of a matrix effect, a live level, a speed a
   await page.locator('.toolbar').getByRole('button', { name: 'Animation', exact: true }).click();
   const widget = page.locator('.w.animation');
   await expect(widget).toBeVisible();
-  // Only effects that move or draw can be chosen.
-  await page.getByRole('button', { name: /^Function: / }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel(/^Select Matrix \d+$/).first().check();
-  await dialog.getByRole('button', { name: 'Assign' }).click();
+  // The panel only offers movements; a widget bound to a matrix (as a saved
+  // show may have it) still gets the matrix controls.
+  const saved = await showOf(page);
+  const matrix = saved.functions.find((f: { kind: { type: string } }) => f.kind.type === 'matrix_effect')!.id;
+  const widgets = saved.virtual_console.widgets.map((w: { kind: { type: string } }) => (w.kind.type === 'animation' ? { ...w, function: matrix } : w));
+  await sendCommands(page, [{ type: 'set_virtual_console', console: { widgets } }]);
   await expect(widget.getByRole('button', { name: /^Start or stop/ })).toBeVisible();
   await expect(widget.getByRole('button', { name: /^Reset/ })).toBeVisible();
   await expect(widget.getByRole('slider', { name: /^Level of/ })).toBeVisible();
