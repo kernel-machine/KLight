@@ -137,11 +137,13 @@
         </span>
       {/if}
     </button>
-    <button class="bulb" class:lit={lit.includes(f.id)} aria-pressed={lit.includes(f.id)} aria-label="Highlight {f.name}" title={canLight ? 'Lights it at full, in white, to find it on stage' : 'Only in Design mode, with full access'} disabled={!canLight} onclick={() => onlight(f.id)}>
+    <button class="ibtn bulb" class:lit={lit.includes(f.id)} aria-pressed={lit.includes(f.id)} aria-label="Highlight {f.name}" title={canLight ? 'Lights it at full, in white, to find it on stage' : 'Only in Design mode, with full access'} disabled={!canLight} onclick={() => onlight(f.id)}>
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 1.5a4.5 4.5 0 0 0-2.6 8.2V12h5.2V9.7A4.5 4.5 0 0 0 8 1.5Z"></path><path d="M6 14.5h4"></path></svg>
     </button>
     {#if g}
-      <button class="rm" title="Remove from group" aria-label="Remove {f.name}{head !== null ? ` head ${head + 1}` : ''} from {g.name}" onclick={() => removeFromGroup(g, f.id, head)}>×</button>
+      <button class="ibtn rm" title="Remove from group" aria-label="Remove {f.name}{head !== null ? ` head ${head + 1}` : ''} from {g.name}" onclick={() => removeFromGroup(g, f.id, head)}>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg>
+      </button>
     {/if}
   </li>
 {/snippet}
@@ -264,8 +266,11 @@
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 6px; padding: 2px 6px 2px 8px; border-top: 1px solid var(--border); border-left: 4px solid var(--gc); }
   li.ingroup { padding-left: 26px; }
-  .bulb { flex: none; display: flex; align-items: center; justify-content: center; width: 26px; padding: 3px 0; color: var(--muted); }
-  .bulb.lit { background: #fff; color: #101318; }
+  .ibtn { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: none; background: transparent; color: var(--muted); }
+  .ibtn:not(:disabled):hover { background: var(--panel-2); color: var(--text); }
+  .ibtn:disabled { opacity: 0.4; }
+  .rm:not(:disabled):hover { color: var(--danger); }
+  .bulb.lit, .bulb.lit:not(:disabled):hover { background: #fff; color: #101318; }
   li.focused { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   li.empty { padding: 8px; border-left-color: transparent; }
   .ghead { background: var(--panel-2); cursor: pointer; user-select: none; padding-top: 4px; padding-bottom: 4px; }
@@ -280,7 +285,5 @@
   .name { flex: 1; }
   .dots { display: flex; gap: 3px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; }
-  .rm { border: none; background: transparent; opacity: 0.6; }
-  .rm:hover { opacity: 1; color: var(--danger); }
   .footer { justify-content: space-between; margin-top: 4px; }
 </style>
