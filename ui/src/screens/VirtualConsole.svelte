@@ -525,7 +525,7 @@
             <span>Animations</span>
             {#each chosen as id (id)}
               {@const af = show.functions.find((x) => x.id === id)}
-              <span>{af?.name ?? `#${id} (missing)`}</span>
+              <span class="animation">{af?.name ?? `#${id} (missing)`}</span>
             {/each}
             <button disabled={!show.functions.some((x) => x.kind.type === 'movement_effect')} onclick={() => (pickingFor = w.id)}>Choose animations…</button>
           </div>
@@ -637,4 +637,5 @@
   .pick { display: flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
   .pick .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .props label { display: flex; flex-direction: column; gap: 4px; }
+  .animation { padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
