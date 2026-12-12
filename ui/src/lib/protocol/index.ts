@@ -126,6 +126,7 @@ export type { PaletteId } from "./PaletteId";
 export type { PaletteKind } from "./PaletteKind";
 export type { PatchError } from "./PatchError";
 export type { PatchedFixture } from "./PatchedFixture";
+export type { PatternSelection } from "./PatternSelection";
 export type { Permission } from "./Permission";
 export type { Physical } from "./Physical";
 export type { PositionLimits } from "./PositionLimits";

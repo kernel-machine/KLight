@@ -342,6 +342,18 @@ pub enum Command {
         id: FunctionId,
         value: crate::overrides::EffectOverride,
     },
+    /// Starts a pattern of an animation widget and stops the others (stops it
+    /// when it plays), and makes it the one the widget acts on (SPEC §7.6,
+    /// *Movement patterns and frame*).
+    SelectAnimationPattern {
+        widget: WidgetId,
+        function: FunctionId,
+    },
+    /// Sets the center, width or height of every pattern of an animation widget.
+    SetAnimationFrame {
+        widget: WidgetId,
+        value: crate::overrides::EffectOverride,
+    },
     /// Back to the saved effect.
     ResetEffectOverrides {
         id: FunctionId,

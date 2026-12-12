@@ -120,7 +120,9 @@ pub fn locked_widgets(show: &Show, frozen: &Frozen) -> Vec<WidgetId> {
     let mut out = Vec::new();
     show.virtual_console.for_each(&mut |w| {
         if w.bound_function()
-            .is_some_and(|f| frozen.functions.contains(&f))
+            .into_iter()
+            .chain(w.patterns())
+            .any(|f| frozen.functions.contains(&f))
         {
             out.push(w.id);
         }
@@ -720,6 +722,9 @@ pub fn targets(show: &Show, cmd: &Command) -> Option<SandboxItem> {
         | Command::CueGoTo { id, .. }
         | Command::StepFunction { id, .. }
         | Command::ChaserGoTo { id, .. } => Some(SandboxItem::Function { id: *id }),
+        Command::SelectAnimationPattern { function, .. } => {
+            Some(SandboxItem::Function { id: *function })
+        }
         Command::WidgetPress { id }
         | Command::WidgetRelease { id }
         | Command::WidgetSetValue { id, .. }
@@ -747,6 +752,21 @@ pub fn widget_item(w: &klight_model::vc::Widget) -> Option<SandboxItem> {
         WidgetKind::XyPad if w.is_position_pad() => Some(SandboxItem::Fader { widget: w.id }),
         _ => w.bound_function().map(|id| SandboxItem::Function { id }),
     }
+}
+
+/// Everything playing the console widget `w` can act on: each movement
+/// pattern of an animation widget (SPEC §7.6), else [`widget_item`]. The
+/// clients mark a widget detached when one of them is, and *Follow live*
+/// gives all of them back.
+pub fn widget_items(show: &Show, w: &klight_model::vc::Widget) -> Vec<SandboxItem> {
+    let patterns = show.animation_patterns(w.id);
+    if !patterns.is_empty() {
+        return patterns
+            .into_iter()
+            .map(|id| SandboxItem::Function { id })
+            .collect();
+    }
+    widget_item(w).into_iter().collect()
 }
 
 /// What changed between two runtime states of the sandbox: the functions
@@ -949,7 +969,12 @@ impl Sandbox {
         {
             return Ok(());
         }
-        if targets(self.engine.show(), &env.command).is_some_and(|i| self.detached.contains(i)) {
+        // A pattern press names the pattern, but it also stops the others:
+        // the engine leaves a detached pattern alone and stops the rest.
+        let pattern_press = matches!(env.command, Command::SelectAnimationPattern { .. });
+        if !pattern_press
+            && targets(self.engine.show(), &env.command).is_some_and(|i| self.detached.contains(i))
+        {
             return Ok(());
         }
         // What the user deleted here cannot follow the live: the command is
@@ -979,6 +1004,17 @@ impl Sandbox {
         if let Some(w) = widget {
             return self.live_show.virtual_console.find(w).is_some()
                 && here.virtual_console.find(w).is_none();
+        }
+        // The patterns of an animation widget act through the widget: gone
+        // here, the live's pattern buttons and pad have nothing to act on.
+        if let Command::SelectAnimationPattern { widget, .. }
+        | Command::SetAnimationFrame { widget, .. } = cmd
+        {
+            if self.live_show.virtual_console.find(*widget).is_some()
+                && here.virtual_console.find(*widget).is_none()
+            {
+                return true;
+            }
         }
         match targets(&self.live_show, cmd) {
             Some(SandboxItem::Function { id }) => {

@@ -5,4 +5,8 @@ import type { FunctionId } from "./FunctionId";
 /**
  * The overrides of one effect function; `None` keeps the saved value.
  */
-export type EffectOverrides = { function: FunctionId, size: number | null, opening: number | null, color1: Color | null, color2: Color | null, chase_width: number | null, spread: number | null, level: number | null, };
+export type EffectOverrides = { function: FunctionId, size: number | null, opening: number | null, 
+/**
+ * The frame of a movement: center, width and height set from the pad.
+ */
+center_pan: number | null, center_tilt: number | null, width: number | null, height: number | null, color1: Color | null, color2: Color | null, chase_width: number | null, spread: number | null, level: number | null, };

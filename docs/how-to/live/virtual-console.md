@@ -87,6 +87,38 @@ a movement *Size* and *Opening*, for a matrix *Chase width*, *Spread* and
 *Level*. What you move lasts until *Reset*, another show, or the effect is
 deleted; it is not saved and cannot be undone.
 
+#### Move and resize a movement live
+
+On a movement, the widget draws the shape. Drag its center to move it; drag the
+handle on its right edge for the width and the one on its top edge for the
+height (or focus a handle and use the arrow keys, Shift for bigger steps). The
+lights follow at once. It works in degrees; on a movement
+[written on an area](/how-to/programming/areas) the center goes from -1 to 1
+and the size is a fraction of the area. *Size* still scales the shape on top of
+what you drew. Make the widget tall enough to see the drawing.
+
+#### Switch between movements
+
+In the widget's panel, **Other patterns** adds more movements to the widget.
+Each one gets a button: pressing it starts that movement and stops the others
+of the widget, and pressing the one that plays stops it. *Start*/*Stop*,
+*Speed*, *Size* and *Opening* act on the last one you pressed (so do a MIDI
+controller's Start/Stop, speed and size mappings). *Start* only starts that
+one: it does not stop the others, only the pattern buttons do.
+
+The position and size you drew belong to the widget: when you change pattern,
+the new one draws where the last one was. For that, all the patterns of a
+widget must be in degrees, or all relative to the scenes, or all on the same
+area; otherwise moving the drawing says which pattern differs. *Reset* gives
+every pattern back its saved values.
+
+::: tip
+For an eight in a part of the floor, with heads hanging above it, set the
+movement in degrees (not on an area), point the heads there once with the
+[3D view](/reference/screens/stage#point-the-heads-at-a-spot), and drag the
+drawing to fine-tune it.
+:::
+
 ## Frames with pages
 
 Set **Pages** in a frame's panel (and optionally *Page names*, comma

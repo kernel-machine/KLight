@@ -23,9 +23,9 @@ use klight_model::vc::{
 use klight_model::{group_grid, readdress};
 use klight_model::{
     ActiveFunction, AnimationControl, AreaId, ChannelRef, Color, Command, EffectOverrides,
-    FixtureGroup, FixtureId, FolderId, FunctionCategory, FunctionId, GroupId, GroupLayout,
-    MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TempoStatus, TimeValue,
-    UniverseId, WidgetId,
+    FixtureGroup, FixtureId, FolderId, FunctionCategory, FunctionId, FunctionKind, GroupId,
+    GroupLayout, MatrixEffect, MovementEffect, Rgb8, Scene, SceneValue, Show, Target, TempoStatus,
+    TimeValue, UniverseId, WidgetId,
 };
 use wasm_bindgen::prelude::*;
 
@@ -422,6 +422,79 @@ impl ShowView {
         control.override_at(v).map_or_else(String::new, |value| {
             to_json(&Command::SetEffectOverride { id, value })
         })
+    }
+
+    /// JSON `{patterns: [{function, name}], selected, all, room}`: the movement patterns
+    /// of the animation widget `widget`, in order, and the one its controls act
+    /// on: `selected` (a function id, from the runtime state) if it is one of
+    /// them, else the first, else the function the widget is bound to (as
+    /// the controllers do: `Show::animation_target`). `all` is the movement
+    /// patterns (what Reset clears; a pattern that is gone or not a movement
+    /// is skipped) and `room` how many more patterns it takes. Empty, `null`
+    /// and `0` for any other widget.
+    pub fn animation_patterns(&self, widget: u32, selected: Option<u32>) -> String {
+        let id = WidgetId(widget);
+        let Some(w) = self.show.virtual_console.find(id) else {
+            return r#"{"patterns":[],"selected":null,"all":[],"room":0}"#.into();
+        };
+        let all = self.show.animation_patterns(id);
+        let patterns: Vec<_> = all
+            .iter()
+            .filter_map(|f| {
+                let func = self.show.function(*f)?;
+                Some(serde_json::json!({ "function": f, "name": func.name }))
+            })
+            .collect();
+        let selection: Vec<klight_model::PatternSelection> = selected
+            .map(|f| klight_model::PatternSelection {
+                widget: id,
+                function: FunctionId(f),
+            })
+            .into_iter()
+            .collect();
+        let chosen = self.show.animation_target(id, &selection);
+        let room = if matches!(w.kind, WidgetKind::Animation) {
+            klight_model::vc::MAX_PATTERNS.saturating_sub(w.patterns().len())
+        } else {
+            0
+        };
+        to_json(&serde_json::json!({
+            "patterns": patterns,
+            "selected": chosen,
+            "all": all,
+            "room": room,
+        }))
+    }
+
+    /// JSON `SandboxItem[]`: everything playing the console widget `widget`
+    /// acts on in a sandbox (SPEC §8.5), each movement pattern of an
+    /// animation widget included. The widget is marked detached when one of
+    /// them is, and *Follow live* gives them all back.
+    pub fn widget_sandbox_items(&self, widget: u32) -> String {
+        self.show
+            .virtual_console
+            .find(WidgetId(widget))
+            .map_or_else(
+                || "[]".into(),
+                |w| to_json(&klight_engine_core::sandbox::widget_items(&self.show, w)),
+            )
+    }
+
+    /// JSON `MovementEffect`: the movement `function` as it plays, with the
+    /// frame of `overrides` (JSON `EffectOverrides`, or `null`), without the
+    /// opening of a fan (the pad edits the width the opening multiplies);
+    /// `null` if it is not a movement.
+    pub fn framed_movement(&self, function: u32, overrides: &str) -> String {
+        let Some(FunctionKind::MovementEffect(m)) =
+            self.show.function(FunctionId(function)).map(|f| &f.kind)
+        else {
+            return "null".into();
+        };
+        let o: Option<EffectOverrides> = serde_json::from_str(overrides).unwrap_or(None);
+        to_json(
+            &o.and_then(|o| o.framed_frame(m))
+                .unwrap_or_else(|| m.clone()),
+        )
     }
 
     /// JSON `SceneFixtureChannels[]`: all the channels of the fixtures a
@@ -1245,18 +1318,6 @@ pub fn widget_uses_function(kind: &str, area: Option<u32>) -> Result<bool, JsErr
     widget_uses_function_json(kind, area).map_err(|e| JsError::new(&e))
 }
 
-fn widget_sandbox_item_json(widget: &str) -> Result<Option<String>, String> {
-    let widget: klight_model::vc::Widget = parse(widget, "widget")?;
-    Ok(klight_engine_core::sandbox::widget_item(&widget).map(|i| to_json(&i)))
-}
-
-/// JSON `SandboxItem` that playing the widget (JSON `Widget`) acts on in a
-/// sandbox, or undefined (SPEC §8.5): what marks the widget detached.
-#[wasm_bindgen]
-pub fn widget_sandbox_item(widget: &str) -> Result<Option<String>, JsError> {
-    widget_sandbox_item_json(widget).map_err(|e| JsError::new(&e))
-}
-
 fn widget_is_position_pad_json(widget: &str) -> Result<bool, String> {
     let widget: klight_model::vc::Widget = parse(widget, "widget")?;
     Ok(widget.is_position_pad())
@@ -1555,48 +1616,52 @@ mod tests {
     }
 
     #[test]
-    fn widget_sandbox_item_json_shape() {
-        use klight_model::vc::{ButtonAction, SliderMode, Widget, WidgetProps};
-        let widget = |id: u32, kind: WidgetKind, function: Option<u32>| {
-            to_json(&Widget {
-                id: WidgetId(id),
-                kind,
-                props: WidgetProps::default(),
-                function: function.map(FunctionId),
-                children: Vec::new(),
-            })
+    fn widget_sandbox_items_shape() {
+        use klight_model::vc::{ButtonAction, SliderMode, VirtualConsole, Widget, WidgetProps};
+        let widget = |id: u32, kind: WidgetKind, function: Option<u32>| Widget {
+            id: WidgetId(id),
+            kind,
+            props: WidgetProps::default(),
+            function: function.map(FunctionId),
+            children: Vec::new(),
         };
-        let fader = widget(
-            4,
-            WidgetKind::Slider {
-                mode: SliderMode::Channel,
-            },
-            None,
+        let mut show = Show::new("t");
+        show.virtual_console = VirtualConsole {
+            widgets: vec![
+                widget(
+                    4,
+                    WidgetKind::Slider {
+                        mode: SliderMode::Channel,
+                    },
+                    None,
+                ),
+                widget(
+                    5,
+                    WidgetKind::Button {
+                        action: ButtonAction::Toggle,
+                    },
+                    Some(7),
+                ),
+                widget(
+                    6,
+                    WidgetKind::Button {
+                        action: ButtonAction::Blackout,
+                    },
+                    None,
+                ),
+            ],
+        };
+        let view = ShowView::from_json(&to_json(&show)).unwrap();
+        assert_eq!(
+            view.widget_sandbox_items(4),
+            r#"[{"type":"fader","widget":4}]"#
         );
         assert_eq!(
-            widget_sandbox_item_json(&fader),
-            Ok(Some(r#"{"type":"fader","widget":4}"#.into()))
+            view.widget_sandbox_items(5),
+            r#"[{"type":"function","id":7}]"#
         );
-        let toggle = widget(
-            5,
-            WidgetKind::Button {
-                action: ButtonAction::Toggle,
-            },
-            Some(7),
-        );
-        assert_eq!(
-            widget_sandbox_item_json(&toggle),
-            Ok(Some(r#"{"type":"function","id":7}"#.into()))
-        );
-        let blackout = widget(
-            6,
-            WidgetKind::Button {
-                action: ButtonAction::Blackout,
-            },
-            None,
-        );
-        assert_eq!(widget_sandbox_item_json(&blackout), Ok(None));
-        assert!(widget_sandbox_item_json("{").is_err());
+        assert_eq!(view.widget_sandbox_items(6), "[]");
+        assert_eq!(view.widget_sandbox_items(99), "[]");
     }
 
     #[test]

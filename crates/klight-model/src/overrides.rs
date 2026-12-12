@@ -19,6 +19,13 @@ pub enum EffectOverride {
     Size(f32),
     /// Width of a fan, 0..2.
     Opening(f32),
+    /// Center of a movement (SPEC §7.6, *Movement patterns and frame*): pan
+    /// and tilt in the units of the movement, degrees or -1..1 on an area.
+    CenterPan(f32),
+    CenterTilt(f32),
+    /// Width and height of a movement, in its units; `Size` scales them.
+    Width(f32),
+    Height(f32),
     /// The first color of a matrix pattern (color, from).
     Color1(Color),
     /// The second one (background, to).
@@ -29,6 +36,28 @@ pub enum EffectOverride {
     Spread(f32),
     /// Scale of the output of a matrix, 0..1.
     Level(f32),
+}
+
+/// Ranges of the frame of a movement in degrees (the movement editor's
+/// sliders) and on an area.
+const DEGREES: FrameRange = FrameRange {
+    pan: 270.0,
+    tilt: 135.0,
+    width: 540.0,
+    height: 270.0,
+};
+const ON_AREA: FrameRange = FrameRange {
+    pan: 1.0,
+    tilt: 1.0,
+    width: 2.0,
+    height: 2.0,
+};
+
+struct FrameRange {
+    pan: f32,
+    tilt: f32,
+    width: f32,
+    height: f32,
 }
 
 fn finite(v: f32, lo: f32, hi: f32) -> Option<f32> {
@@ -45,12 +74,41 @@ impl EffectOverride {
         Some(match self {
             EffectOverride::Size(v) => EffectOverride::Size(finite(v, 0.0, 2.0)?),
             EffectOverride::Opening(v) => EffectOverride::Opening(finite(v, 0.0, 2.0)?),
+            EffectOverride::CenterPan(v) => {
+                EffectOverride::CenterPan(finite(v, -DEGREES.pan, DEGREES.pan)?)
+            }
+            EffectOverride::CenterTilt(v) => {
+                EffectOverride::CenterTilt(finite(v, -DEGREES.tilt, DEGREES.tilt)?)
+            }
+            EffectOverride::Width(v) => EffectOverride::Width(finite(v, 0.0, DEGREES.width)?),
+            EffectOverride::Height(v) => EffectOverride::Height(finite(v, 0.0, DEGREES.height)?),
             EffectOverride::Color1(c) => EffectOverride::Color1(finite_color(c)?),
             EffectOverride::Color2(c) => EffectOverride::Color2(finite_color(c)?),
             EffectOverride::ChaseWidth(w) => EffectOverride::ChaseWidth(w.clamp(1, 16)),
             EffectOverride::Spread(v) => EffectOverride::Spread(finite(v, 0.25, 4.0)?),
             EffectOverride::Level(v) => EffectOverride::Level(finite(v, 0.0, 1.0)?),
         })
+    }
+
+    /// The same, held to the range of the effect `kind`: -1..1 and 0..2 for a
+    /// movement written on an area, degrees otherwise.
+    #[must_use]
+    pub fn limited_to(self, kind: &FunctionKind) -> Self {
+        let range = match kind {
+            FunctionKind::MovementEffect(m) if m.area.is_some() => &ON_AREA,
+            _ => return self,
+        };
+        match self {
+            EffectOverride::CenterPan(v) => {
+                EffectOverride::CenterPan(v.clamp(-range.pan, range.pan))
+            }
+            EffectOverride::CenterTilt(v) => {
+                EffectOverride::CenterTilt(v.clamp(-range.tilt, range.tilt))
+            }
+            EffectOverride::Width(v) => EffectOverride::Width(v.clamp(0.0, range.width)),
+            EffectOverride::Height(v) => EffectOverride::Height(v.clamp(0.0, range.height)),
+            other => other,
+        }
     }
 
     /// Whether the effect has this control (the widget shows only those).
@@ -64,7 +122,11 @@ impl EffectOverride {
 
     fn applies_to_movement(&self, m: &MovementEffect) -> bool {
         match self {
-            EffectOverride::Size(_) => true,
+            EffectOverride::Size(_)
+            | EffectOverride::CenterPan(_)
+            | EffectOverride::CenterTilt(_)
+            | EffectOverride::Width(_)
+            | EffectOverride::Height(_) => true,
             EffectOverride::Opening(_) => matches!(m.shape, MovementShape::Fan { .. }),
             _ => false,
         }
@@ -78,7 +140,12 @@ impl EffectOverride {
             EffectOverride::ChaseWidth(_) => matches!(m.algorithm, MatrixAlgorithm::Chase { .. }),
             EffectOverride::Spread(_) => matches!(m.algorithm, MatrixAlgorithm::Rainbow { .. }),
             EffectOverride::Level(_) => true,
-            EffectOverride::Size(_) | EffectOverride::Opening(_) => false,
+            EffectOverride::Size(_)
+            | EffectOverride::Opening(_)
+            | EffectOverride::CenterPan(_)
+            | EffectOverride::CenterTilt(_)
+            | EffectOverride::Width(_)
+            | EffectOverride::Height(_) => false,
         }
     }
 }
@@ -120,6 +187,15 @@ pub struct EffectOverrides {
     pub size: Option<f32>,
     #[serde(default)]
     pub opening: Option<f32>,
+    /// The frame of a movement: center, width and height set from the pad.
+    #[serde(default)]
+    pub center_pan: Option<f32>,
+    #[serde(default)]
+    pub center_tilt: Option<f32>,
+    #[serde(default)]
+    pub width: Option<f32>,
+    #[serde(default)]
+    pub height: Option<f32>,
     #[serde(default)]
     pub color1: Option<Color>,
     #[serde(default)]
@@ -138,6 +214,10 @@ impl EffectOverrides {
             function,
             size: None,
             opening: None,
+            center_pan: None,
+            center_tilt: None,
+            width: None,
+            height: None,
             color1: None,
             color2: None,
             chase_width: None,
@@ -154,6 +234,10 @@ impl EffectOverrides {
         match o {
             EffectOverride::Size(v) => self.size = Some(v),
             EffectOverride::Opening(v) => self.opening = Some(v),
+            EffectOverride::CenterPan(v) => self.center_pan = Some(v),
+            EffectOverride::CenterTilt(v) => self.center_tilt = Some(v),
+            EffectOverride::Width(v) => self.width = Some(v),
+            EffectOverride::Height(v) => self.height = Some(v),
             EffectOverride::Color1(c) => self.color1 = Some(c),
             EffectOverride::Color2(c) => self.color2 = Some(c),
             EffectOverride::ChaseWidth(w) => self.chase_width = Some(w),
@@ -163,6 +247,40 @@ impl EffectOverrides {
         true
     }
 
+    /// The movement with the frame and the opening these overrides give it,
+    /// as it plays; `None` when they change nothing. Size is not applied: it
+    /// scales the shape while it is drawn.
+    pub fn framed(&self, e: &MovementEffect) -> Option<MovementEffect> {
+        self.framed_with(e, true)
+    }
+
+    /// The same without the opening: the frame a pad edits. The width it
+    /// drags is written back as the width override, which the opening then
+    /// multiplies; drawing the product would apply the opening twice.
+    pub fn framed_frame(&self, e: &MovementEffect) -> Option<MovementEffect> {
+        self.framed_with(e, false)
+    }
+
+    fn framed_with(&self, e: &MovementEffect, with_opening: bool) -> Option<MovementEffect> {
+        let opening = self
+            .opening
+            .filter(|_| with_opening && matches!(e.shape, MovementShape::Fan { .. }));
+        if self.center_pan.is_none()
+            && self.center_tilt.is_none()
+            && self.width.is_none()
+            && self.height.is_none()
+            && opening.is_none()
+        {
+            return None;
+        }
+        let mut e = e.clone();
+        e.center_pan = self.center_pan.unwrap_or(e.center_pan);
+        e.center_tilt = self.center_tilt.unwrap_or(e.center_tilt);
+        e.width = self.width.unwrap_or(e.width) * opening.unwrap_or(1.0);
+        e.height = self.height.unwrap_or(e.height);
+        Some(e)
+    }
+
     /// The same, clamped again (as read from a client or a file); the
     /// values that are not numbers are dropped.
     pub fn clamped(self) -> Self {
@@ -170,6 +288,10 @@ impl EffectOverrides {
         let all = [
             self.size.map(EffectOverride::Size),
             self.opening.map(EffectOverride::Opening),
+            self.center_pan.map(EffectOverride::CenterPan),
+            self.center_tilt.map(EffectOverride::CenterTilt),
+            self.width.map(EffectOverride::Width),
+            self.height.map(EffectOverride::Height),
             self.color1.map(EffectOverride::Color1),
             self.color2.map(EffectOverride::Color2),
             self.chase_width.map(EffectOverride::ChaseWidth),
@@ -190,6 +312,10 @@ impl EffectOverrides {
         let all = [
             self.size.map(EffectOverride::Size),
             self.opening.map(EffectOverride::Opening),
+            self.center_pan.map(EffectOverride::CenterPan),
+            self.center_tilt.map(EffectOverride::CenterTilt),
+            self.width.map(EffectOverride::Width),
+            self.height.map(EffectOverride::Height),
             self.color1.map(EffectOverride::Color1),
             self.color2.map(EffectOverride::Color2),
             self.chase_width.map(EffectOverride::ChaseWidth),
@@ -198,7 +324,7 @@ impl EffectOverrides {
         ];
         for o in all.into_iter().flatten() {
             if o.applies_to(kind) {
-                out.set(o);
+                out.set(o.limited_to(kind));
             }
         }
         out
