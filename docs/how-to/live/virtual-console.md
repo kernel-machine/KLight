@@ -7,8 +7,10 @@ layout is locked, so nothing moves by mistake.
 
 ![The Virtual Console in Design mode](../../images/shots/vc-design.png)
 
-1. **The toolbar** adds a widget: *Button*, *Slider*, *Knob*, *Focus pad*, *Cue
-   list*, *Frame*, *Solo frame*, *Label*, *Clock*, *Animation*.
+1. **The toolbar** adds a widget, in three groups: **Play** (*Button*,
+   *Slider*, *Knob*, *Cue list*, *Fader bank…*), **Move** (*Animation*,
+   *Position pad*, *Focus pad*) and **Layout** (*Frame*, *Solo frame*, *Frame
+   from functions…*, *Label*, *Clock*).
 2. **Frame from functions…** makes a frame with one button per function, in
    one step.
 3. **Fader bank…** makes a frame of faders, bound in one go. See [Faders and

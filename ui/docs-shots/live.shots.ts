@@ -13,9 +13,9 @@ test('live', async ({ page }) => {
   const looks = page.getByText('Looks (solo)', { exact: true });
   const effects = page.getByText('Effects', { exact: true });
   await annotate(page, [
-    { target: page.getByRole('button', { name: 'Button', exact: true }), badge: 1, at: 'bottom' },
+    { target: page.getByRole('button', { name: 'Button', exact: true }), badge: 1, at: 'top' },
     { target: page.getByRole('button', { name: 'Frame from functions…' }), badge: 2, at: 'bottom' },
-    { target: page.getByRole('button', { name: 'Fader bank…' }), badge: 3, at: 'bottom' },
+    { target: page.getByRole('button', { name: 'Fader bank…' }), badge: 3, at: 'top' },
     { target: page.getByLabel('Map'), badge: 4, at: 'bottom' },
     { target: mode, badge: 5, ring: true },
   ]);
