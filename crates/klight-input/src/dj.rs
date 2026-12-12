@@ -171,7 +171,18 @@ impl DjControls {
                     out.push(Command::WidgetPress { id });
                 }
             } else if pressed {
-                out.extend(press(show, &m.target));
+                if let InputTarget::Animation {
+                    widget,
+                    control: AnimationControl::Reset,
+                } = m.target
+                {
+                    // Back to the saved movement for every pattern of the widget.
+                    if let Some((f, _)) = animated(show, rt, widget) {
+                        out.extend(crate::mapping::reset_patterns(show, widget, f));
+                    }
+                } else {
+                    out.extend(press(show, rt, &m.target));
+                }
             }
         }
         out
@@ -180,7 +191,7 @@ impl DjControls {
 
 /// The command of a press. What switches is switched by the engine: the state
 /// this side knows may be a message behind.
-fn press(show: &Show, target: &InputTarget) -> Option<Command> {
+fn press(show: &Show, rt: &RuntimeSnapshot, target: &InputTarget) -> Option<Command> {
     Some(match target {
         InputTarget::Widget { id } => Command::WidgetPress { id: *id },
         InputTarget::Blackout => Command::ToggleBlackout,
@@ -199,7 +210,7 @@ fn press(show: &Show, target: &InputTarget) -> Option<Command> {
             return crate::mapping::step_command(show, *widget, *control)
         }
         InputTarget::Animation { widget, control } => {
-            let (f, kind) = animated(show, *widget)?;
+            let (f, kind) = animated(show, rt, *widget)?;
             if !control.applies_to(kind) {
                 return None;
             }
@@ -233,7 +244,7 @@ fn set_level(
             _ => return None,
         },
         InputTarget::Animation { widget, control } => {
-            let (f, kind) = animated(show, *widget)?;
+            let (f, kind) = animated(show, rt, *widget)?;
             if !control.applies_to(kind) {
                 return None;
             }

@@ -10,7 +10,9 @@
   import { followLive } from '../lib/sandboxActions';
   import { HeldPress } from '../lib/heldPress';
   import { onDestroy } from 'svelte';
-  import { padFromFocus, knobFromZoom, widgetSandboxItem, widgetIsPositionPad, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, faderAtSpeed } from '../lib/core';
+  import { padFromFocus, knobFromZoom, widgetSandboxItems, widgetIsPositionPad, widgetLight, canStepPage, areaIsDriven, animationControls, animationPosition, animationCommand, animationPatterns, framedMovement, movementReach, faderAtSpeed } from '../lib/core';
+  import MovementPreview from './MovementPreview.svelte';
+  import type { MovementEffect } from '../lib/protocol';
 
   let {
     widget,
@@ -33,11 +35,19 @@
   // cannot be edited there (SPEC §8.5).
   const locked = $derived(widgetLocked(app.sandbox, widget.id));
   // Played in the sandbox: it no longer follows the live until asked to.
-  const item = $derived(app.sandbox.mine ? widgetSandboxItem(widget) : null);
-  const detached = $derived(isDetached(app.sandbox, item));
+  const items = $derived(app.sandbox.mine && app.s.show ? widgetSandboxItems(app.s.show, widget.id) : []);
+  const detachedItems = $derived(items.filter((i) => isDetached(app.sandbox, i)));
+  const detached = $derived(detachedItems.length > 0);
   // Map mode: how many mappings this widget has (shown when there is at least one).
   const mapped = $derived(app.mapMode && design ? mappingsOfWidget(app.s.show?.input_mappings ?? [], widget.id).length : 0);
-  const active = $derived(app.s.runtime?.state.active.find((a) => a.id === widget.function));
+  // An animation widget with patterns acts on the one pressed last (the core says which).
+  const patternInfo = $derived(
+    widget.kind.type === 'animation' && app.s.show
+      ? animationPatterns(app.s.show, widget.id, app.s.runtime?.state.pattern_selection?.find((s) => s.widget === widget.id)?.function ?? null)
+      : { patterns: [], selected: null, all: [], room: 0 },
+  );
+  const target = $derived(widget.kind.type === 'animation' ? (patternInfo.selected ?? widget.function) : widget.function);
+  const active = $derived(app.s.runtime?.state.active.find((a) => a.id === target));
   const light = $derived.by(() => {
     const state = app.s.runtime?.state;
     return state && widget.kind.type === 'button' ? widgetLight(widget, state.blackout, state.active, state.palettes ?? [], state.tempo) : 'off';
@@ -85,16 +95,62 @@
 
   // An animation widget: the controls its effect has, from the core, and where
   // each one is now (the effect as it plays, not as it is saved).
-  const effectOverrides = $derived(app.s.runtime?.state.effect_overrides?.find((o) => o.function === widget.function) ?? null);
+  const effectOverrides = $derived(app.s.runtime?.state.effect_overrides?.find((o) => o.function === target) ?? null);
   const animation = $derived(
-    widget.kind.type === 'animation' && widget.function !== null && app.s.show ? animationControls(app.s.show, widget.function) : [],
+    widget.kind.type === 'animation' && target !== null && app.s.show ? animationControls(app.s.show, target) : [],
   );
   const animationValue = (control: (typeof animation)[number]['control']) =>
-    app.s.show && widget.function !== null ? animationPosition(app.s.show, widget.function, control, effectOverrides, speed) : 0;
+    app.s.show && target !== null ? animationPosition(app.s.show, target, control, effectOverrides, speed) : 0;
   function animate(control: (typeof animation)[number]['control'], v: number) {
-    if (!app.s.show || widget.function === null) return;
-    const command = animationCommand(app.s.show, widget.function, control, v);
+    if (!app.s.show || target === null) return;
+    const command = animationCommand(app.s.show, target, control, v);
     if (command) run(command);
+  }
+
+  // The pad: the selected pattern as it plays, drawn with the movement editor's
+  // handles. While a handle is dragged the drawing follows the finger (`draft`);
+  // every change goes to the core at once, written to all the patterns.
+  type Frame = Partial<Pick<MovementEffect, 'center_pan' | 'center_tilt' | 'width' | 'height'>>;
+  let draft = $state<Frame>({});
+  let settling = false;
+  $effect(() => {
+    void target;
+    draft = {};
+  });
+  $effect(() => {
+    void effectOverrides;
+    if (settling) {
+      settling = false;
+      draft = {};
+    }
+  });
+  const padEffect = $derived.by(() => {
+    if (widget.kind.type !== 'animation' || target === null || !app.s.show) return null;
+    const m = framedMovement(app.s.show, target, effectOverrides);
+    return m ? { ...m, ...draft } : null;
+  });
+  const padReach = $derived(app.s.show && padEffect ? movementReach(app.s.show, $state.snapshot(padEffect) as MovementEffect) : null);
+  function padEdit(edit: Frame) {
+    draft = { ...draft, ...edit };
+    for (const [field, value] of Object.entries(edit)) {
+      if (value === undefined) continue;
+      // A refused value (the patterns do not share their units) leaves the pad where the heads are.
+      void run({ type: 'set_animation_frame', widget: widget.id, value: { field, value } as never }).then((ok) => {
+        if (!ok) draft = {};
+      });
+    }
+  }
+  function resetAll() {
+    const ids = patternInfo.all.length ? patternInfo.all : target === null ? [] : [target];
+    for (const id of ids) run({ type: 'reset_effect_overrides', id });
+  }
+  // A pattern button is lit like a toggle bound to its movement (the core's
+  // rule): also while a chaser step or a collection plays it (SPEC §7.6).
+  function patternLit(fn: number): boolean {
+    const state = app.s.runtime?.state;
+    if (!state) return false;
+    const asToggle: Widget = { ...widget, kind: { type: 'button', action: 'Toggle' }, function: fn };
+    return widgetLight(asToggle, state.blackout, state.active, state.palettes ?? [], state.tempo) !== 'off';
   }
   const playing = $derived(!!active);
 
@@ -323,7 +379,7 @@
       title="Played in the sandbox: it no longer follows the live. Click to follow the live again"
       aria-label="Follow the live again"
       onpointerdown={(e) => e.stopPropagation()}
-      onclick={(e) => { e.stopPropagation(); followLive(item); }}
+      onclick={(e) => { e.stopPropagation(); for (const i of detachedItems) void followLive(i); }}
     >↺</button>
   {/if}
   {#if widget.kind.type === 'frame' || widget.kind.type === 'solo_frame'}
@@ -409,12 +465,26 @@
       <div class="hint">Pick a movement or matrix effect</div>
     {:else}
       <div class="anim" role="group" aria-label="Controls of {p.label || 'animation'}" onpointerdown={(e) => !design && e.stopPropagation()}>
+        {#if patternInfo.patterns.length > 1}
+          <div class="patterns" role="group" aria-label="Patterns of {p.label || 'animation'}">
+            {#each patternInfo.patterns as q (q.function)}
+              {@const on = patternLit(q.function)}
+              <button class:lit={on} class:selected={q.function === target} disabled={design} aria-pressed={on} title={q.name}
+                onclick={() => run({ type: 'select_animation_pattern', widget: widget.id, function: q.function })}>{q.name}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if padEffect && padReach}
+          <div class="pad" class:inert={design}>
+            <MovementPreview efx={padEffect} reach={padReach} bpm={app.s.runtime?.state.tempo.bpm ?? 120} onedit={padEdit} oncommit={() => (settling = true)} />
+          </div>
+        {/if}
         {#each animation as c (c.control)}
           {#if c.control === 'start_stop'}
             <button class:lit={playing} disabled={design} aria-pressed={playing} aria-label="Start or stop {p.label || 'animation'}"
-              onclick={() => run({ type: playing ? 'stop_function' : 'start_function', id: widget.function! })}>{playing ? 'Stop' : 'Start'}</button>
+              onclick={() => run({ type: playing ? 'stop_function' : 'start_function', id: target! })}>{playing ? 'Stop' : 'Start'}</button>
           {:else if c.control === 'reset'}
-            <button disabled={design} aria-label="Reset {p.label || 'animation'}" onclick={() => run({ type: 'reset_effect_overrides', id: widget.function! })}>Reset</button>
+            <button disabled={design} aria-label="Reset {p.label || 'animation'}" onclick={resetAll}>Reset</button>
           {:else}
             <label class="ctl">
               <span>{c.label}{c.control === 'speed' ? ` ${speedText(speed)}` : ''}</span>
@@ -514,6 +584,11 @@
   .anim { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: center; padding: 0 6px 4px; width: 100%; box-sizing: border-box; overflow: auto; }
   .anim button { padding: 0 8px; line-height: 20px; }
   .anim button.lit { background: var(--c); color: #000; font-weight: 700; }
+  .patterns { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; justify-content: center; }
+  .patterns button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .patterns button.selected:not(.lit) { outline: 1px solid var(--c); }
+  .pad { width: 100%; }
+  .pad.inert { pointer-events: none; }
   .ctl { display: flex; flex-direction: column; font-size: 10px; color: var(--muted); min-width: 70px; flex: 1; }
   .ctl input { width: 100%; }
   .big { font-size: 22px; font-weight: 700; }

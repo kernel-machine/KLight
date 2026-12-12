@@ -2,6 +2,7 @@
 import type { AreaId } from "./AreaId";
 import type { ChannelBinding } from "./ChannelBinding";
 import type { FocusPreset } from "./FocusPreset";
+import type { FunctionId } from "./FunctionId";
 import type { GroupId } from "./GroupId";
 import type { PaletteId } from "./PaletteId";
 import type { Rgb8 } from "./Rgb8";
@@ -53,4 +54,9 @@ fade: TimeValue,
 /**
  * Factor a `Speed` button sets (SPEC §7.6, *Function speed*).
  */
-speed: number, };
+speed: number, 
+/**
+ * The movements an animation widget switches between besides the one it
+ * is bound to (SPEC §7.6, *Movement patterns and frame*).
+ */
+patterns: Array<FunctionId>, };

@@ -4,4 +4,4 @@ import type { Color } from "./Color";
 /**
  * One control of an animation widget and its value.
  */
-export type EffectOverride = { "field": "size", "value": number } | { "field": "opening", "value": number } | { "field": "color1", "value": Color } | { "field": "color2", "value": Color } | { "field": "chase_width", "value": number } | { "field": "spread", "value": number } | { "field": "level", "value": number };
+export type EffectOverride = { "field": "size", "value": number } | { "field": "opening", "value": number } | { "field": "center_pan", "value": number } | { "field": "center_tilt", "value": number } | { "field": "width", "value": number } | { "field": "height", "value": number } | { "field": "color1", "value": Color } | { "field": "color2", "value": Color } | { "field": "chase_width", "value": number } | { "field": "spread", "value": number } | { "field": "level", "value": number };

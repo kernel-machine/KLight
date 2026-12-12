@@ -167,7 +167,7 @@ describe('sharedWith', () => {
   });
 
   it('does not count the same control on two pages of one frame', () => {
-    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 } });
+    const props = (page: number) => ({ x: 0, y: 0, width: 1, height: 1, label: '', color: null, page, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, patterns: [], fade: { ms: 0 } });
     const button = (id: number, page: number): Widget => ({ id, kind: { type: 'button', action: 'Toggle' }, props: props(page), function: null, children: [] });
     const console: VirtualConsole = {
       widgets: [{ id: 1, kind: { type: 'frame', pages: 2, circular: false, page_names: [] }, props: props(0), function: null, children: [button(4, 0), button(6, 1)] }, button(8, 0)],

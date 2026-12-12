@@ -461,17 +461,16 @@ pub fn render_movement(
     channels: &[LogicalChannel],
     layer: &mut Layer,
 ) {
-    // The opening of a fan is its width; a movement holds no heap data, so
-    // the copy does not allocate.
-    let opened;
-    let e = match overrides.and_then(|o| o.opening) {
-        Some(opening) if matches!(m.effect.shape, MovementShape::Fan { .. }) => {
-            let mut e = m.effect.clone();
-            e.width *= opening;
-            opened = e;
-            &opened
+    // The overrides change the frame (center, width, height) and the
+    // opening of a fan (its width); a movement holds no heap data, so the
+    // copy does not allocate.
+    let framed;
+    let e = match overrides.and_then(|o| o.framed(&m.effect)) {
+        Some(changed) => {
+            framed = changed;
+            &framed
         }
-        _ => &m.effect,
+        None => &m.effect,
     };
     let size = size * overrides.and_then(|o| o.size).unwrap_or(1.0);
     for h in &m.heads {

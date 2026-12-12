@@ -9,6 +9,7 @@
   import VcWidget from '../components/VcWidget.svelte';
   import FrameFromScenes from '../components/FrameFromScenes.svelte';
   import FunctionPickerDialog from '../components/FunctionPickerDialog.svelte';
+  import WidgetIcon from '../components/WidgetIcon.svelte';
   import FunctionIcon from '../components/FunctionIcon.svelte';
   import FunctionTiming from '../components/FunctionTiming.svelte';
   import ChannelBindingFields from '../components/ChannelBindingFields.svelte';
@@ -77,7 +78,7 @@
     const w: Widget = {
       id,
       kind,
-      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, fade: { ms: 0 }, ...extra },
+      props: { x: 20 + (id % 8) * 20, y: 20 + (id % 8) * 20, width, height, label, color: null, page: 0, area: null, glide: { ms: 0 }, focus: null, show_zoom: true, channel: null, release_fade: { ms: 0 }, palette: null, group: null, speed: 1, patterns: [], fade: { ms: 0 }, ...extra },
       function: null,
       children: [],
     };
@@ -357,6 +358,12 @@
     });
   }
 
+  /** The animations of an Animation widget: the first is its function, the rest its patterns (at most 16 in all, as the core keeps them). */
+  function setAnimations(id: number, ids: number[]) {
+    const all = ids.slice(0, 16);
+    update(id, (x) => ({ ...x, function: all[0] ?? null, props: { ...x.props, patterns: all.slice(1) } }));
+  }
+
   /** Widget whose function dialog is open. */
   let pickingFor = $state<number | null>(null);
 
@@ -406,22 +413,32 @@
   {/if}
   {#if design}
     <div class="toolbar panel row">
-      <span class="muted">Design:</span>
-      <button onclick={() => add({ type: 'button', action: 'Toggle' }, DEFAULT_BUTTON_LABEL)}>Button</button>
-      <button onclick={() => add({ type: 'slider', mode: 'Playback' }, 'Fader', 70, 220)}>Slider</button>
-      <button onclick={() => add({ type: 'knob' }, 'Knob', 100, 130)}>Knob</button>
-      <button onclick={() => add({ type: 'xy_pad' }, 'Focus', 220, 160)} disabled={!(show.areas ?? []).length} title="Moves the live focus of an area (create areas in Fixtures)">Focus pad</button>
-      <button onclick={() => add({ type: 'xy_pad' }, 'Position', 220, 160, { group: padGroups[0] ?? null })} disabled={!padGroups.length} title="Sets the pan and tilt of a group of moving heads by hand (needs a group with pan and tilt)">Position pad</button>
-      <button onclick={() => add({ type: 'cue_list' }, 'Cue list', 140, 90)}>Cue list</button>
-      <button onclick={() => add({ type: 'frame', pages: 1, circular: false, page_names: [] }, 'Frame', 360, 240)}>Frame</button>
-      <button onclick={() => add({ type: 'solo_frame', pages: 1, circular: false, page_names: [] }, 'Solo frame', 360, 240)}>Solo frame</button>
-      <button onclick={() => (framePicker = true)} disabled={!show.functions.length} title="Create a frame with one button per chosen function">Frame from functions…</button>
-      <button onclick={() => (bankDialog = true)} title="Create a frame of faders, bound in one go">Fader bank…</button>
-      <button onclick={() => add({ type: 'label' }, 'Label', 140, 30)}>Label</button>
-      <button onclick={() => add({ type: 'clock' }, 'Clock', 140, 60)}>Clock</button>
-      <button onclick={() => add({ type: 'animation' }, 'Animation', 260, 120)} title="Controls of a movement or matrix effect">Animation</button>
+      <div class="tg" role="group" aria-label="Play widgets">
+      <span class="muted tgroup">Play</span>
+      <button class="tool" onclick={() => add({ type: 'button', action: 'Toggle' }, DEFAULT_BUTTON_LABEL)}><WidgetIcon kind="button" />Button</button>
+      <button class="tool" onclick={() => add({ type: 'slider', mode: 'Playback' }, 'Fader', 70, 220)}><WidgetIcon kind="slider" />Slider</button>
+      <button class="tool" onclick={() => add({ type: 'knob' }, 'Knob', 100, 130)}><WidgetIcon kind="knob" />Knob</button>
+      <button class="tool" onclick={() => add({ type: 'cue_list' }, 'Cue list', 140, 90)}><WidgetIcon kind="cue_list" />Cue list</button>
+      <button class="tool" onclick={() => (bankDialog = true)} title="Create a frame of faders, bound in one go"><WidgetIcon kind="fader_bank" />Fader bank…</button>
+      </div>
+      <div class="tg" role="group" aria-label="Movement widgets">
+      <span class="muted tgroup">Move</span>
+      <button class="tool" onclick={() => add({ type: 'animation' }, 'Animation', 320, 320)} title="Plays movements and shapes them live"><WidgetIcon kind="animation" />Animation</button>
+      <button class="tool" onclick={() => add({ type: 'xy_pad' }, 'Position', 220, 160, { group: padGroups[0] ?? null })} disabled={!padGroups.length} title="Sets the pan and tilt of a group of moving heads by hand (needs a group with pan and tilt)"><WidgetIcon kind="position_pad" />Position pad</button>
+      <button class="tool" onclick={() => add({ type: 'xy_pad' }, 'Focus', 220, 160)} disabled={!(show.areas ?? []).length} title="Moves the live focus of an area (create areas in Fixtures)"><WidgetIcon kind="focus_pad" />Focus pad</button>
+      </div>
+      <div class="tg" role="group" aria-label="Layout widgets">
+      <span class="muted tgroup">Layout</span>
+      <button class="tool" onclick={() => add({ type: 'frame', pages: 1, circular: false, page_names: [] }, 'Frame', 360, 240)}><WidgetIcon kind="frame" />Frame</button>
+      <button class="tool" onclick={() => add({ type: 'solo_frame', pages: 1, circular: false, page_names: [] }, 'Solo frame', 360, 240)} title="A frame whose buttons play one at a time"><WidgetIcon kind="solo_frame" />Solo frame</button>
+      <button class="tool" onclick={() => (framePicker = true)} disabled={!show.functions.length} title="Create a frame with one button per chosen function"><WidgetIcon kind="frame_from_functions" />Frame from functions…</button>
+      <button class="tool" onclick={() => add({ type: 'label' }, 'Label', 140, 30)}><WidgetIcon kind="label" />Label</button>
+      <button class="tool" onclick={() => add({ type: 'clock' }, 'Clock', 140, 60)}><WidgetIcon kind="clock" />Clock</button>
+      </div>
+      <span class="options">
       <label class="grid" title="Click a widget, then move a control on the controller to map it"><input type="checkbox" aria-label="Map mode" bind:checked={app.mapMode} /> Map</label>
       <label class="grid" title="Moves snap to 10 px"><input type="checkbox" aria-label="Grid" checked={selection.grid} onchange={(e) => selection.setGrid(e.currentTarget.checked)} /> Grid</label>
+      </span>
     </div>
   {:else}
     <div class="muted hint">Show mode: widgets are live. Switch to Design mode to edit the layout.</div>
@@ -512,7 +529,41 @@
             {/key}
           {/if}
         {/if}
-        {#if widgetUsesFunction(w.kind, w.props.area)}
+        {#if w.kind.type === 'animation'}
+          {@const chosen = w.function === null ? [] : [w.function, ...w.props.patterns]}
+          {@const fn = show.functions.find((x) => x.id === w.function)}
+          <div class="col function">
+            <div class="row anim-head">
+              <span class="grow">Animations <span class="muted">({chosen.length})</span></span>
+              <button class="small" disabled={!show.functions.some((x) => x.kind.type === 'movement_effect')} onclick={() => (pickingFor = w.id)} title="Choose and order the movements the widget plays">{chosen.length ? 'Edit…' : 'Choose…'}</button>
+            </div>
+            {#if chosen.length}
+              <ol class="animations" aria-label="Animations of {w.props.label}">
+                {#each chosen as id, i (id)}
+                  {@const af = show.functions.find((x) => x.id === id)}
+                  <li><span class="n">{i + 1}</span>{#if af}<FunctionIcon f={af} />{/if}<span class="aname">{af?.name ?? `#${id} (missing)`}</span></li>
+                {/each}
+              </ol>
+            {:else}
+              <span class="muted">No movement yet.</span>
+            {/if}
+          </div>
+          {#if fn}
+            {#key fn.id}<FunctionTiming f={fn} />{/key}
+          {/if}
+          {#if pickingFor === w.id}
+            <FunctionPickerDialog
+              title="Animations of {w.props.label}"
+              only={['movement_effect']}
+              initials={chosen}
+              ordering={{ title: 'Animations', hint: 'Choose the movements the widget plays.' }}
+              empty="There are no movements yet."
+              confirmLabel={(n) => `Use ${n}`}
+              onconfirm={(ids) => { pickingFor = null; setAnimations(w.id, ids); }}
+              onclose={() => (pickingFor = null)}
+            />
+          {/if}
+        {:else if widgetUsesFunction(w.kind, w.props.area)}
           {@const fn = show.functions.find((x) => x.id === w.function)}
           {@const fnName = fn?.name ?? (w.function === null ? '— none —' : `#${w.function} (missing)`)}
           <div class="col function">
@@ -532,7 +583,7 @@
             <FunctionPickerDialog
               title="Function of {w.props.label}"
               single
-              only={w.kind.type === 'animation' ? ['movement_effect', 'matrix_effect'] : w.kind.type === 'cue_list' ? ['cue_list', 'chaser'] : undefined}
+              only={w.kind.type === 'cue_list' ? ['cue_list', 'chaser'] : undefined}
               initial={fn?.id ?? null}
               empty="There are no functions yet."
               confirmLabel={() => 'Assign'}
@@ -596,6 +647,12 @@
   .canvas { position: relative; flex: 1; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; min-height: 240px; }
   .band { position: absolute; border: 1px dashed var(--accent, #4f9dff); background: rgba(79, 157, 255, 0.12); pointer-events: none; }
   .grid { display: flex; align-items: center; gap: 4px; flex-direction: row; }
+  .tool { display: inline-flex; align-items: center; gap: 6px; }
+  .tool :global(.wi) { color: var(--accent); }
+  .tool:disabled :global(.wi) { color: inherit; }
+  .tgroup { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .tg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: 14px; }
+  .options { display: flex; gap: 12px; margin-left: auto; }
   /* The inspector scrolls on its own and never outgrows the console frame. */
   .props { width: 260px; flex-shrink: 0; min-height: 0; overflow-y: auto; }
   .props > :global(*) { flex-shrink: 0; }
@@ -605,4 +662,11 @@
   .pick { display: flex; align-items: center; gap: 6px; min-width: 0; text-align: left; }
   .pick .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .props label { display: flex; flex-direction: column; gap: 4px; }
+  .anim-head { align-items: center; }
+  .anim-head button { padding: 2px 10px; font-size: 12px; }
+  .animations { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+  .animations li { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
+  .animations li + li { border-top: 1px solid var(--border); }
+  .animations .n { width: 14px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .animations .aname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

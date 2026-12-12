@@ -1575,3 +1575,222 @@ fn a_restart_keeps_the_edits_of_what_the_live_started_since() {
         Err(CommandError::SandboxBlocked { .. })
     ));
 }
+
+// ---- animation widgets with movement patterns (SPEC §7.6, §8.5)
+
+const PAT_A: FunctionId = FunctionId(60);
+const PAT_B: FunctionId = FunctionId(61);
+const PATTERNS: WidgetId = WidgetId(62);
+
+fn pattern_movement(id: FunctionId) -> Function {
+    Function {
+        id,
+        folder: None,
+        name: format!("m{}", id.0),
+        kind: FunctionKind::MovementEffect(MovementEffect {
+            group: G_SPOTS,
+            shape: klight_model::function::MovementShape::Circle,
+            center_pan: 0.0,
+            center_tilt: 0.0,
+            width: 60.0,
+            height: 20.0,
+            period: TimeValue::Ms(1000),
+            phase_spread: 0.0,
+            direction: Direction::Forward,
+            rotation: 0.0,
+            mirror: MovementMirror::None,
+            run_mode: RunMode::Loop,
+            relative: false,
+            area: None,
+            fade_in: TimeValue::ZERO,
+            fade_out: TimeValue::ZERO,
+        }),
+    }
+}
+
+fn animation_widget(patterns: Vec<FunctionId>) -> Widget {
+    Widget {
+        id: PATTERNS,
+        kind: WidgetKind::Animation,
+        props: WidgetProps {
+            patterns,
+            ..WidgetProps::default()
+        },
+        function: Some(PAT_A),
+        children: Vec::new(),
+    }
+}
+
+fn live_with_patterns() -> Engine {
+    let mut e = live();
+    ok_design(&mut e, |e| {
+        for f in [pattern_movement(PAT_A), pattern_movement(PAT_B)] {
+            ok(e, 0, Command::SetFunction { function: f });
+        }
+        ok(
+            e,
+            0,
+            Command::SetVirtualConsole {
+                console: VirtualConsole {
+                    widgets: vec![animation_widget(vec![PAT_B])],
+                },
+            },
+        );
+    });
+    e
+}
+
+fn centers(e: &Engine) -> Vec<(FunctionId, Option<f32>)> {
+    let mut v: Vec<_> = e
+        .runtime_state()
+        .effect_overrides
+        .iter()
+        .map(|o| (o.function, o.center_pan))
+        .collect();
+    v.sort_by_key(|(f, _)| f.0);
+    v
+}
+
+#[test]
+fn the_frame_of_the_live_does_not_overwrite_what_the_sandbox_shaped() {
+    let mut e = live_with_patterns();
+    let mut sb = Sandbox::open(&e, 1);
+    let frame = |v: f32| Command::SetAnimationFrame {
+        widget: PATTERNS,
+        value: EffectOverride::CenterPan(v),
+    };
+    // In the sandbox pattern A plays and is shaped: it is detached.
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SelectAnimationPattern {
+            widget: PATTERNS,
+            function: PAT_A,
+        },
+    );
+    user_ok(&mut sb, &e, frame(5.0));
+    assert!(sb.detached().functions.contains(&PAT_A));
+    // The live operator drags the pad of the same widget.
+    live_apply(&mut e, &mut sb, 10_000, frame(50.0));
+    assert_eq!(centers(&e), vec![(PAT_A, Some(50.0)), (PAT_B, Some(50.0))]);
+    assert_eq!(
+        centers(sb.engine()),
+        vec![(PAT_A, Some(5.0)), (PAT_B, Some(50.0))],
+        "the detached pattern keeps what the user left; the other follows the live"
+    );
+}
+
+#[test]
+fn a_widget_with_a_pattern_that_plays_on_the_live_is_locked_and_keeps_its_patterns() {
+    let mut e = live_with_patterns();
+    ok_design(&mut e, |e| {
+        ok(e, 0, Command::StartFunction { id: PAT_B });
+    });
+    let show = e.show().clone();
+    let locked = locked_widgets(&show, &frozen(&show, &[PAT_B]));
+    assert_eq!(locked, vec![PATTERNS]);
+    // Taking the playing pattern off the widget would leave the live without
+    // the control of what plays: the commit is blocked.
+    let mut sb = Sandbox::open(&e, 1);
+    let mut edited = show.virtual_console.clone();
+    edited.widgets = vec![animation_widget(vec![])];
+    let r = user(
+        &mut sb,
+        &e,
+        1,
+        Command::SetVirtualConsole { console: edited },
+    );
+    if r.result.is_ok() {
+        assert!(commit(&mut e, &sb).is_err());
+    }
+}
+
+#[test]
+fn the_live_using_an_animation_widget_deleted_in_the_sandbox_is_left_out() {
+    // Regression: the sandbox refused the live's pattern button and pad on a
+    // widget its user deleted, and was started again at every use.
+    let mut e = live_with_patterns();
+    let mut sb = Sandbox::open(&e, 1);
+    user_ok(
+        &mut sb,
+        &e,
+        Command::SetVirtualConsole {
+            console: VirtualConsole { widgets: vec![] },
+        },
+    );
+    live_apply(
+        &mut e,
+        &mut sb,
+        10_000,
+        Command::SelectAnimationPattern {
+            widget: PATTERNS,
+            function: PAT_B,
+        },
+    );
+    live_apply(
+        &mut e,
+        &mut sb,
+        20_000,
+        Command::SetAnimationFrame {
+            widget: PATTERNS,
+            value: EffectOverride::CenterPan(30.0),
+        },
+    );
+}
+
+#[test]
+fn a_live_pattern_press_on_a_detached_pattern_still_stops_the_others_here() {
+    // Regression: the sandbox left out the whole press, so a pattern the user
+    // never touched kept playing here after the live stopped it.
+    let mut e = live_with_patterns();
+    let mut sb = Sandbox::open(&e, 1);
+    let press = |function| Command::SelectAnimationPattern {
+        widget: PATTERNS,
+        function,
+    };
+    live_apply(&mut e, &mut sb, 10_000, press(PAT_B));
+    // The user starts A from elsewhere: A is detached, B is not.
+    user_ok(&mut sb, &e, Command::StartFunction { id: PAT_A });
+    assert!(sb.detached().functions.contains(&PAT_A));
+    assert!(!sb.detached().functions.contains(&PAT_B));
+    // The live operator presses A: the live stops B and plays A.
+    live_apply(&mut e, &mut sb, 20_000, press(PAT_A));
+    let playing = |e: &Engine| -> Vec<FunctionId> {
+        e.runtime_state()
+            .active
+            .iter()
+            .map(|a| a.id)
+            .filter(|id| [PAT_A, PAT_B].contains(id))
+            .collect()
+    };
+    assert_eq!(playing(&e), vec![PAT_A]);
+    assert_eq!(
+        playing(sb.engine()),
+        vec![PAT_A],
+        "B follows the live; A keeps what the user left"
+    );
+}
+
+#[test]
+fn an_animation_widget_acts_on_every_pattern_in_the_sandbox() {
+    // Regression: only the bound function marked the widget detached and was
+    // given back by Follow live, not a pattern the user played.
+    let e = live_with_patterns();
+    let show = e.show().clone();
+    let w = show.virtual_console.find(PATTERNS).unwrap();
+    let items = klight_engine_core::sandbox::widget_items(&show, w);
+    assert_eq!(
+        items,
+        vec![
+            SandboxItem::Function { id: PAT_A },
+            SandboxItem::Function { id: PAT_B }
+        ]
+    );
+    let other = button(FREE_BTN, FREE);
+    assert_eq!(
+        klight_engine_core::sandbox::widget_items(&show, &other),
+        klight_engine_core::sandbox::widget_item(&other)
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+}

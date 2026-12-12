@@ -6,6 +6,7 @@ import type { ChannelOverride } from "./ChannelOverride";
 import type { EffectOverrides } from "./EffectOverrides";
 import type { FramePage } from "./FramePage";
 import type { OperatingMode } from "./OperatingMode";
+import type { PatternSelection } from "./PatternSelection";
 import type { ProgrammerEntry } from "./ProgrammerEntry";
 import type { TempoStatus } from "./TempoStatus";
 import type { WidgetId } from "./WidgetId";
@@ -39,4 +40,10 @@ palettes: Array<WidgetId>,
  * What the animation widgets changed in the effects, by function
  * (SPEC §7.6, *Animation widget*).
  */
-effect_overrides: Array<EffectOverrides>, };
+effect_overrides: Array<EffectOverrides>, 
+/**
+ * The pattern each animation widget acts on: the one pressed last
+ * (SPEC §7.6, *Movement patterns and frame*). A widget not listed is on
+ * its first pattern.
+ */
+pattern_selection: Array<PatternSelection>, };

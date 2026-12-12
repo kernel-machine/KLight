@@ -236,3 +236,132 @@ fn the_start_stop_led_is_lit_while_the_effect_runs() {
         "{lit:?} {dark:?}"
     );
 }
+
+/// The same widget with two more movements as patterns (SPEC §7.6,
+/// *Movement patterns and frame*): the controls act on the selected one.
+fn patterns_show() -> Show {
+    let mut show = show();
+    let movement = |id: u32| Function {
+        id: FunctionId(id),
+        folder: None,
+        name: format!("m{id}"),
+        kind: FunctionKind::MovementEffect(MovementEffect {
+            group: GroupId(1),
+            shape: klight_model::function::MovementShape::Circle,
+            center_pan: 0.0,
+            center_tilt: 0.0,
+            width: 40.0,
+            height: 20.0,
+            period: TimeValue::Ms(1000),
+            phase_spread: 0.0,
+            direction: Direction::Forward,
+            rotation: 0.0,
+            mirror: MovementMirror::None,
+            run_mode: RunMode::Loop,
+            relative: false,
+            area: None,
+            fade_in: TimeValue::ZERO,
+            fade_out: TimeValue::ZERO,
+        }),
+    };
+    show.functions = vec![movement(20), movement(21), movement(22)];
+    show.virtual_console.widgets[0].function = Some(FunctionId(20));
+    show.virtual_console.widgets[0].props.patterns = vec![FunctionId(21), FunctionId(22)];
+    show.input_mappings = vec![
+        map(1, KEY, AnimationControl::StartStop),
+        map(2, RESET_KEY, AnimationControl::Reset),
+        map(5, SIZE_CC, AnimationControl::Size),
+    ];
+    show
+}
+
+#[test]
+fn the_controls_act_on_the_selected_pattern_and_reset_clears_them_all() {
+    let show = patterns_show();
+    let mut m = Mapper::default();
+    let mut rt = RuntimeSnapshot::default();
+    // Nothing selected: the first pattern, the bound function.
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(36, true)),
+        vec![Command::StartFunction { id: FunctionId(20) }]
+    );
+    rt.state.pattern_selection = vec![PatternSelection {
+        widget: ANIM,
+        function: FunctionId(22),
+    }];
+    assert_eq!(m.translate(&show, &rt, "pad", &note(36, false)), vec![]);
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(36, true)),
+        vec![Command::StartFunction { id: FunctionId(22) }]
+    );
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(37, true)),
+        vec![
+            Command::ResetEffectOverrides { id: FunctionId(20) },
+            Command::ResetEffectOverrides { id: FunctionId(21) },
+            Command::ResetEffectOverrides { id: FunctionId(22) },
+        ]
+    );
+    // A selection that is no longer a pattern is ignored.
+    m.translate(&show, &rt, "pad", &note(36, false));
+    rt.state.pattern_selection[0].function = FunctionId(99);
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(36, true)),
+        vec![Command::StartFunction { id: FunctionId(20) }]
+    );
+}
+
+#[test]
+fn a_deleted_pattern_is_skipped_by_the_controls_and_by_reset() {
+    // Regression: with the bound movement deleted, the controls went dead
+    // (they fell back to the missing bound function) while the console
+    // widget acted on the first movement left, and Reset sent a reset for
+    // the missing function, refused by the engine.
+    let mut show = patterns_show();
+    show.functions.retain(|f| f.id != FunctionId(20));
+    let mut m = Mapper::default();
+    let rt = RuntimeSnapshot::default();
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(36, true)),
+        vec![Command::StartFunction { id: FunctionId(21) }]
+    );
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(37, true)),
+        vec![
+            Command::ResetEffectOverrides { id: FunctionId(21) },
+            Command::ResetEffectOverrides { id: FunctionId(22) },
+        ]
+    );
+}
+
+#[test]
+fn a_widget_rebound_to_a_matrix_has_no_patterns() {
+    // Regression: the patterns stay in the props when the widget is bound to
+    // a matrix (so that binding a movement again restores them), but a
+    // widget on a matrix has none (SPEC §7.6).
+    let mut show = patterns_show();
+    show.functions.push(show_matrix());
+    show.virtual_console.widgets[0].function = Some(FX);
+    assert!(show.animation_patterns(ANIM).is_empty());
+    assert_eq!(
+        show.animation_target(
+            ANIM,
+            &[PatternSelection {
+                widget: ANIM,
+                function: FunctionId(21),
+            }]
+        ),
+        Some(FX)
+    );
+    let mut m = Mapper::default();
+    let rt = RuntimeSnapshot::default();
+    assert_eq!(
+        m.translate(&show, &rt, "pad", &note(37, true)),
+        vec![Command::ResetEffectOverrides { id: FX }]
+    );
+}
+
+/// The matrix chase of [`show`].
+fn show_matrix() -> Function {
+    show().functions.into_iter().find(|f| f.id == FX).unwrap()
+}

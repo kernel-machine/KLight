@@ -198,6 +198,53 @@ impl Show {
     pub fn function(&self, id: FunctionId) -> Option<&Function> {
         self.functions.iter().find(|f| f.id == id)
     }
+
+    /// The movement patterns of the animation widget `widget`, in its order:
+    /// those of [`crate::vc::Widget::patterns`] that are movements of the
+    /// show (a missing function or one that is not a movement is skipped).
+    /// None for a widget bound to a matrix effect, or for any other widget
+    /// (SPEC §7.6, *Movement patterns and frame*).
+    pub fn animation_patterns(&self, widget: WidgetId) -> Vec<FunctionId> {
+        let Some(w) = self.virtual_console.find(widget) else {
+            return Vec::new();
+        };
+        let bound_to_matrix = w
+            .bound_function()
+            .and_then(|f| self.function(f))
+            .is_some_and(|f| matches!(f.kind, FunctionKind::MatrixEffect(_)));
+        if bound_to_matrix {
+            return Vec::new();
+        }
+        w.patterns()
+            .into_iter()
+            .filter(|f| {
+                self.function(*f)
+                    .is_some_and(|f| matches!(f.kind, FunctionKind::MovementEffect(_)))
+            })
+            .collect()
+    }
+
+    /// The function the controls of the animation widget `widget` act on:
+    /// the pattern in `selection` while it is still one of its movement
+    /// patterns, else the first of them, else the function it is bound to.
+    pub fn animation_target(
+        &self,
+        widget: WidgetId,
+        selection: &[crate::runtime::PatternSelection],
+    ) -> Option<FunctionId> {
+        let w = self
+            .virtual_console
+            .find(widget)
+            .filter(|w| matches!(w.kind, crate::vc::WidgetKind::Animation))?;
+        let patterns = self.animation_patterns(widget);
+        selection
+            .iter()
+            .find(|s| s.widget == widget)
+            .map(|s| s.function)
+            .filter(|f| patterns.contains(f))
+            .or_else(|| patterns.first().copied())
+            .or_else(|| w.bound_function())
+    }
     pub fn folder(&self, id: FolderId) -> Option<&FunctionFolder> {
         self.function_folders.iter().find(|f| f.id == id)
     }
