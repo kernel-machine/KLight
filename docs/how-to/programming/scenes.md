@@ -6,7 +6,7 @@ values for each light.
 
 ## Create a scene
 
-In the **FX** screen, choose **+ Scene**. The new scene opens in the editor.
+In the **FX** screen, choose **New › Scene**. The new scene opens in the editor.
 Type its name at the top.
 
 ::: tip From the Simple Desk

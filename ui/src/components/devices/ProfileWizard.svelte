@@ -2,6 +2,7 @@
   // The profile wizard: makes the LED profile of a controller that has none,
   // by asking what the pads show while the engine sends them values. It only
   // collects answers; the engine builds, checks and saves the profile.
+  import Icon from '../Icon.svelte';
   import { untrack } from 'svelte';
   import Dialog from '../Dialog.svelte';
   import { client, notify } from '../../lib/app.svelte';
@@ -276,7 +277,7 @@
           <label class="num">On <input type="number" min="0" max="127" bind:value={s.on} /></label>
           <button onclick={() => tryButton(i, true)}>On</button>
           <button onclick={() => tryButton(i, false)}>Off</button>
-          <button aria-label="Remove" onclick={() => (data.simple = data.simple.filter((_, j) => j !== i))}>✕</button>
+          <button aria-label="Remove" onclick={() => (data.simple = data.simple.filter((_, j) => j !== i))}><Icon name="x" /></button>
         </li>
       {/each}
     </ul>

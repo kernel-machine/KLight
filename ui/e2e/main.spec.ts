@@ -1377,7 +1377,7 @@ test('a scene can be duplicated, and the copy changes on its own', async ({ page
   await expect(values).toHaveCount(1);
 
   // Changing the copy leaves the original as it was.
-  await values.getByRole('button', { name: '×' }).click();
+  await values.getByRole('button', { name: 'Remove value' }).click();
   await expect(values).toHaveCount(0);
   await page.getByRole('treeitem', { name: /Original(?! copy)/ }).click();
   await expect(name).toHaveValue('Original');
@@ -1891,16 +1891,19 @@ test('a cue list is recorded from the programmer, edited in place and run from i
   await expect(cues.nth(0).getByRole('button', { name: /^2 values/ })).toBeVisible();
 
   // Moved down, it is numbered between its new neighbours.
-  await page.getByRole('button', { name: 'Move cue 1.1 down' }).click();
+  await page.getByRole('button', { name: 'More actions for cue 1.1' }).click();
+  await page.getByRole('menuitem', { name: 'Move cue 1.1 down' }).click();
   await expect.poll(numbers).toEqual(['1', '2', '3']);
   await expect(cues.nth(2).getByLabel('Name')).toHaveValue('Cue 1.1');
   // Duplicated, removed, renumbered.
-  await page.getByRole('button', { name: 'Duplicate cue 1', exact: true }).click();
+  await page.getByRole('button', { name: 'More actions for cue 1', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate cue 1', exact: true }).click();
   await expect.poll(numbers).toEqual(['1', '1.1', '2', '3']);
   await expect(cues.nth(1).getByLabel('Name')).toHaveValue('Intro copy');
-  await page.getByRole('button', { name: 'Remove cue 3', exact: true }).click();
+  await page.getByRole('button', { name: 'More actions for cue 3', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Remove cue 3', exact: true }).click();
   await expect.poll(numbers).toEqual(['1', '1.1', '2']);
-  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('button', { name: 'More actions', exact: true }).click();
   await page.getByRole('menuitem', { name: /^Renumber/ }).click();
   await expect.poll(numbers).toEqual(['1', '2', '3']);
 
@@ -2985,4 +2988,47 @@ test('keyboard: a key is learned for a button and plays it in Show mode', async 
   await page.keyboard.press('KeyG');
   await page.waitForTimeout(300);
   expect(await running()).toBe(before);
+});
+
+test('a cue row fits a narrow editor and keeps the time of its Go on after', async ({ page }) => {
+  // 1280 px wide: the FX editor is about 840 px. Every control of a cue row
+  // stays inside the card, and the follow time can be read and typed.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const cue = (number: number, name: string, follow: object) => ({
+    number,
+    name,
+    values: [],
+    timing: { delay: { ms: 0 }, fade_in: { ms: 2000 }, fade_out: { ms: 2000 } },
+    follow,
+    move_in_black: null,
+  });
+  await sendCommands(page, [
+    { type: 'set_mode', mode: 'Design', pin: null },
+    {
+      type: 'set_function',
+      function: {
+        id: 9301,
+        name: 'Narrow list',
+        folder: null,
+        kind: { type: 'cue_list', move_in_black: true, cues: [cue(1, 'Auto', { type: 'auto', after: { ms: 5000 } }), cue(2, 'Manual', { type: 'manual' })] },
+      },
+    },
+  ]);
+  await page.getByRole('button', { name: 'FX', exact: true }).click();
+  await page.getByRole('treeitem', { name: /^Narrow list/ }).click();
+  const card = page.getByRole('region', { name: 'Cues' });
+  const box = (await card.boundingBox())!;
+  for (const n of ['1', '2']) {
+    for (const name of [`Update cue ${n} from the programmer`, `More actions for cue ${n}`]) {
+      const b = (await card.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(b.x + b.width, name).toBeLessThanOrEqual(box.x + box.width);
+    }
+  }
+  const after = card.getByLabel('Go on after', { exact: true });
+  expect((await after.boundingBox())!.width).toBeGreaterThanOrEqual(56);
+  await after.fill('3');
+  await after.press('Enter');
+  await expect(after).toHaveValue(/^3/);
 });

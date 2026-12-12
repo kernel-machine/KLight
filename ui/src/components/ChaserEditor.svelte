@@ -5,6 +5,7 @@
   // steps as long as they last, and the ordered list of steps (scenes, effects
   // and collections), each with its own hold and fade if it has some. While it
   // runs, the current step is marked on both and clicking a step jumps to it.
+  import Icon from './Icon.svelte';
   import { tick } from 'svelte';
   import { app, client, notify, pref, run, setPref } from '../lib/app.svelte';
   import { livePreview } from '../lib/livePreview';
@@ -368,7 +369,7 @@
         <span class="time">Hold <StepTime label="Hold of step {i + 1}" disabled={chaser.advance === 'manual'} own={s.hold} fallback={chaser.hold} onchange={(hold) => setStep(chaser.steps, i, { hold })} /></span>
         <span class="time">Fade <StepTime label="Fade of step {i + 1}" own={s.fade} fallback={chaser.fade} zero onchange={(fade) => setStep(chaser.steps, i, { fade })} /></span>
         <button class="icon" onclick={() => duplicateStep(chaser.steps, i)} aria-label="Duplicate step {i + 1}" title="Duplicate">⧉</button>
-        <button class="icon" onclick={() => remove(chaser.steps, i)} aria-label="Remove step {i + 1}" title="Remove">×</button>
+        <button class="icon" onclick={() => remove(chaser.steps, i)} aria-label="Remove step {i + 1}" title="Remove"><Icon name="x" /></button>
       </li>
     {:else}
       <li class="muted">No steps yet: add some scenes, effects or collections.</li>

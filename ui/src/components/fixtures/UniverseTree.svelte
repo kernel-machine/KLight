@@ -2,6 +2,7 @@
   // One list: universes, and in each universe the groups (as folders holding
   // their fixtures or heads) followed by the fixtures that belong to no group.
   // Click a group to edit it; drag fixtures onto a group to add them.
+  import Icon from '../Icon.svelte';
   import { app, run } from '../../lib/app.svelte';
   import { askConfirm, askText } from '../../lib/dialogs.svelte';
   import type { FixtureGroup, PatchedFixture } from '../../lib/protocol';
@@ -142,7 +143,7 @@
     </button>
     {#if g}
       <button class="ibtn rm" title="Remove from group" aria-label="Remove {f.name}{head !== null ? ` head ${head + 1}` : ''} from {g.name}" onclick={() => removeFromGroup(g, f.id, head)}>
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg>
+        <Icon name="x" />
       </button>
     {/if}
   </li>
@@ -164,7 +165,7 @@
           <b>{u.id}: {u.name}</b>
           <span class="muted">{list.length} fixtures · {used(u.id)}/512 ch{u.output ? ` · ${u.output.kind}` : ''}</span>
         </button>
-        <button class="del" title="Delete universe" aria-label="Delete universe {u.name}" onclick={() => remove(u.id, u.name)}>🗑</button>
+        <button class="del" title="Delete universe" aria-label="Delete universe {u.name}" onclick={() => remove(u.id, u.name)}><Icon name="trash" /></button>
       </div>
       {#if open}
         <ul>
@@ -246,7 +247,7 @@
   <div class="footer row">
     <span class="muted">{selected.size} selected</span>
     <span class="row">
-      <button class="danger" disabled={!selected.size} title="Remove the selected fixtures" aria-label="Remove selected" onclick={removeSelected}>🗑</button>
+      <button class="danger" disabled={!selected.size} title="Remove the selected fixtures" aria-label="Remove selected" onclick={removeSelected}><Icon name="trash" /></button>
       <button class="primary" disabled={!selected.size} onclick={oncreategroup}>Create group</button>
     </span>
   </div>

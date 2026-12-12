@@ -1,6 +1,7 @@
 <script lang="ts">
   // Groups: a matrix where heads are dragged to set position and order
   // (order = row by row). Click a head then a cell also works (touch).
+  import Icon from '../Icon.svelte';
   import { app, run } from '../../lib/app.svelte';
   import { groupColor, groupWithFixtures, headCount, moveInGrid } from '../../lib/show';
   import { arrangeGroup, gridError, resizeGrid } from '../../lib/core';
@@ -152,7 +153,7 @@
               <span class="order">{i + 1}</span>
               <span class="name" title={label(i)}>{p.name}</span>
               {#if p.head}<span class="head">{p.head}</span>{/if}
-              <button class="rm" aria-label="Remove {label(i)}" onclick={(e) => { e.stopPropagation(); removeMember(i); }}>×</button>
+              <button class="rm" aria-label="Remove {label(i)}" onclick={(e) => { e.stopPropagation(); removeMember(i); }}><Icon name="x" /></button>
             </div>
           {/if}
         </div>

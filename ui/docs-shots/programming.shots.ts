@@ -14,7 +14,7 @@ test('programming', async ({ page }) => {
   await open(page, 'Warm front');
   const tree = page.locator('.panel', { has: page.getByRole('heading', { name: 'Functions' }) }).first();
   await annotate(page, [
-    { target: tree.getByRole('button', { name: 'New scene', exact: true }), badge: 1 },
+    { target: tree.locator('.new-grid'), badge: 1, at: 'top' },
     { target: page.getByRole('treeitem', { name: /^Warm front/ }), badge: 2 },
     { target: page.getByLabel('Scene name'), badge: 3 },
   ]);

@@ -1,5 +1,6 @@
 <script lang="ts">
   // Settings of one fixture: only what applies to its type is shown.
+  import Icon from '../Icon.svelte';
   import { app, run } from '../../lib/app.svelte';
   import { askConfirm } from '../../lib/dialogs.svelte';
   import { conflictsWith, definitionOf, footprint, groupColor, groupsOf, hasColorMixing, hasPosition, modeOf } from '../../lib/show';
@@ -138,7 +139,7 @@
       <h2>{f.name}</h2>
       <span class="muted">{def.manufacturer} — {def.model}</span>
       <span class="spacer"></span>
-      <button onclick={onclose} aria-label="Close">×</button>
+      <button onclick={onclose} aria-label="Close"><Icon name="x" /></button>
     </div>
     <div class="grid">
       <label>Name <input value={f.name} onchange={(e) => patch({ name: e.currentTarget.value })} /></label>

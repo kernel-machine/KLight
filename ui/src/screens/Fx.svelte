@@ -1,5 +1,6 @@
 <script lang="ts">
   // Functions: scenes, chasers, cue lists, effects, collections, palettes.
+  import Icon from '../components/Icon.svelte';
   import { app, run } from '../lib/app.svelte';
   import { chaserStepTypes, collectionMemberTypes, colorSequence, copyName, colorToHex, hexToColor, maxSequenceColors, nextId } from '../lib/show';
   import type { Function as Fn, FunctionKind, SceneValue } from '../lib/protocol';
@@ -117,7 +118,7 @@
     <h3>Palettes</h3>
     {#each show.palettes as p (p.id)}
       <div class="row"><span>{p.name}</span><span class="badge">{p.kind}</span><span class="muted">{p.per_fixture.length} fixtures</span>
-        <button class="danger" onclick={() => run({ type: 'remove_palette', id: p.id })}>×</button></div>
+        <button aria-label="Remove palette {p.name}" title="Remove" onclick={() => run({ type: 'remove_palette', id: p.id })}><Icon name="x" /></button></div>
     {:else}<span class="muted">Create palettes from the Simple Desk.</span>{/each}
   </section>
 

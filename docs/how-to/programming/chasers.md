@@ -5,7 +5,7 @@ in milliseconds or in beats, so it follows the music.
 
 ## Create a chaser
 
-1. In the **FX** screen, choose **+ Chaser**.
+1. In the **FX** screen, choose **New › Chaser**.
 2. In the dialog, tick the scenes to use as steps, in the order you want them.
    Ticking a folder adds all of it, in order.
 3. Choose **Add steps**.

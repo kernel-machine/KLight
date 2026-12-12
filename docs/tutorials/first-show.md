@@ -50,9 +50,9 @@ The group is now a folder of the list, holding its four pars:
 ## 3. Make a scene
 
 A scene is a look: some lights, and what they do. Open **FX** and choose
-**+ Scene**.
+**New › Scene**.
 
-![The + Scene button](../images/shots/tutorial-new-scene.png)
+![The New Scene button](../images/shots/tutorial-new-scene.png)
 
 1. Name the scene **Warm**: type it in the field at the top and press Enter.
 2. Choose **Add lights…**, tick the group **Wash** and choose **Add**.

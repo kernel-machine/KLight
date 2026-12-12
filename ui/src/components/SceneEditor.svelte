@@ -5,6 +5,7 @@
   // panel that sets a value side by side and level, the values or the
   // channels (one at a time), and the times folded at the bottom. A control
   // moved in the panel goes straight into the scene (Undo takes it back).
+  import Icon from './Icon.svelte';
   import { untrack } from 'svelte';
   import { app, client, notify, pref, run, setPref } from '../lib/app.svelte';
   import { highlightValues } from '../lib/highlight';
@@ -673,7 +674,7 @@
               <td class="muted">{#if swatch(i) !== null}<span class="swatch" style="background:{swatch(i)}" title={swatch(i)}></span>{/if}{describe(sv)}</td>
               <td class="actions">
                 <button onclick={() => load(sv)}>Edit</button>
-                <button onclick={() => removeValue(sv)}>×</button>
+                <button aria-label="Remove value" title="Remove" onclick={() => removeValue(sv)}><Icon name="x" /></button>
               </td>
             </tr>
           {/if}
@@ -682,7 +683,7 @@
           <tr>
             <td>{describeTarget(show, { type: 'fixture', id })}</td>
             <td class="muted">{count} channel{count === 1 ? '' : 's'} set by hand</td>
-            <td class="actions"><button title="Release these channels" onclick={() => releaseFixture(id)}>×</button></td>
+            <td class="actions"><button title="Release these channels" aria-label="Release these channels" onclick={() => releaseFixture(id)}><Icon name="x" /></button></td>
           </tr>
         {/each}
         {#if !scene.values.length}

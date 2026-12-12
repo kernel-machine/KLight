@@ -6,6 +6,7 @@
   // shown on demand and updated from the programmer. New cues are recorded from
   // the programmer after the current one, numbered between their neighbours.
   // Edits are queued, each applied to the latest version of the list.
+  import Icon from './Icon.svelte';
   import { app, notify, run } from '../lib/app.svelte';
   import { editQueue } from '../lib/queue';
   import { cueListTimes, insertCueNumber, updateCueValues } from '../lib/core';
@@ -177,14 +178,22 @@
   $effect(() => {
     void f.id;
     menuOpen = false;
+    cueMenu = null;
     open = new Set();
   });
   const act = (fn: () => void) => () => {
     menuOpen = false;
     fn();
   };
+  // ---- the menu of a cue (rarer actions than Update)
+  let cueMenu = $state<number | null>(null);
+  const cueAct = (fn: () => void) => () => {
+    cueMenu = null;
+    fn();
+  };
   function outside(e: MouseEvent) {
     if (menuOpen && menuWrap && !menuWrap.contains(e.target as Node)) menuOpen = false;
+    if (cueMenu !== null && !(e.target as Element).closest?.('.cue-menu')) cueMenu = null;
   }
   const seconds = (ms: number) => `${(ms / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s`;
   const label = (i: number | null) => {
@@ -254,25 +263,28 @@
     <span class="muted small">{n} cue{n === 1 ? '' : 's'} · times in seconds, or "2 beats"</span>
     <span class="spacer"></span>
     <button class="primary" disabled={!programmer.length} title={programmer.length ? 'The values of the programmer, as a new cue after the current one' : 'Set values in the Simple Desk first'} onclick={record}>
-      Record cue{programmer.length ? ` (${programmer.length} values)` : ''}
+      Record cue{programmer.length ? ` (${programmer.length} value${programmer.length === 1 ? '' : 's'})` : ''}
     </button>
   </div>
   {#if n}
     <div class="grid header" aria-hidden="true">
-      <span></span><span>#</span><span>Name</span><span>Fade in</span><span>Fade out</span><span>Delay</span><span>Follow</span><span>Move in black</span><span>Values</span><span></span>
+      <span></span><span>#</span><span>Name</span><span>Fade in</span><span>Fade out</span><span>Delay</span><span class="wide">Follow</span><span class="wide">Move in black</span><span class="wide">Values</span><span class="wide"></span>
     </div>
     <ol class="list">
       {#each list.cues as c, i (i)}
         {@const t = times[i]}
         <li class:current={running && current === i} class:next={next === i} aria-label="Cue {c.number}">
           <div class="grid">
-            <button class="go-to" aria-label="Go to cue {c.number}" title="Go to this cue" onclick={() => goTo(i)}>▶</button>
+            <button class="go-to" aria-label="Go to cue {c.number}" title="Go to this cue" onclick={() => goTo(i)}><Icon name="play" size={12} /></button>
             <input class="num" type="number" step="0.1" min="0" aria-label="Number" value={c.number} onchange={(e) => { const number = Number(e.currentTarget.value); if (Number.isFinite(number)) setCue(list.cues, i, () => ({ number })); }} />
             <input class="cue-name" aria-label="Name" value={c.name} onchange={(e) => { const name = e.currentTarget.value; setCue(list.cues, i, () => ({ name })); }} />
             <TimeField label="Fade in" value={c.timing.fade_in} ms={t?.fade_in_ms} onchange={(v) => setTiming(list.cues, i, 'fade_in', v)} />
             <TimeField label="Fade out" value={c.timing.fade_out} ms={t?.fade_out_ms} onchange={(v) => setTiming(list.cues, i, 'fade_out', v)} />
             <TimeField label="Delay" value={c.timing.delay} ms={t?.delay_ms} onchange={(v) => setTiming(list.cues, i, 'delay', v)} />
+            <!-- One line when the editor is wide; a second line of the cue when it is not. -->
+            <div class="rest">
             <span class="follow">
+              <span class="inline-label">Follow</span>
               <select aria-label="Follow" value={c.follow.type} onchange={(e) => { const auto = e.currentTarget.value === 'auto'; setCue(list.cues, i, () => ({ follow: auto ? { type: 'auto', after: { ms: 5000 } } : { type: 'manual' } })); }}>
                 <option value="manual">Wait for GO</option>
                 <option value="auto">Go on after</option>
@@ -282,17 +294,29 @@
                 <TimeField label="Go on after" value={follow.after} ms={t?.follow_ms ?? undefined} onchange={(after) => setCue(list.cues, i, () => ({ follow: { type: 'auto', after } }))} />
               {/if}
             </span>
+            <span class="mib">
+            <span class="inline-label">Move in black</span>
             <select aria-label="Move in black" value={String(c.move_in_black)} onchange={(e) => { const v = e.currentTarget.value; setCue(list.cues, i, () => ({ move_in_black: v === 'null' ? null : v === 'true' })); }}>
-              {#each MIB as [name, v] (name)}<option value={String(v)}>{v === null ? `As the list (${list.move_in_black ? 'on' : 'off'})` : name}</option>{/each}
+              {#each MIB as [name, v] (name)}<option value={String(v)}>{v === null ? `List (${list.move_in_black ? 'on' : 'off'})` : name}</option>{/each}
             </select>
+            </span>
             <button class="values" aria-expanded={open.has(i)} onclick={() => toggle(i)}>{c.values.length} value{c.values.length === 1 ? '' : 's'} {open.has(i) ? '▾' : '▸'}</button>
             <span class="actions">
               <button aria-label="Update cue {c.number} from the programmer" title={programmer.length ? 'Add the programmer to this cue (same values replaced)' : 'Set values in the Simple Desk first'} disabled={!programmer.length} onclick={() => updateFromProgrammer(list.cues, i)}>Update</button>
-              <button aria-label="Duplicate cue {c.number}" title="Duplicate" onclick={() => duplicateCue(list.cues, i)}>⧉</button>
-              <button aria-label="Move cue {c.number} up" title="Move up" disabled={i === 0} onclick={() => move(list.cues, i, i - 1)}>↑</button>
-              <button aria-label="Move cue {c.number} down" title="Move down" disabled={i === n - 1} onclick={() => move(list.cues, i, i + 1)}>↓</button>
-              <button aria-label="Remove cue {c.number}" title="Remove" onclick={() => removeCue(list.cues, i)}>×</button>
+              <span class="cue-menu">
+                <button class="more" aria-label="More actions for cue {c.number}" aria-haspopup="menu" aria-expanded={cueMenu === i} onclick={() => (cueMenu = cueMenu === i ? null : i)}>⋯</button>
+                {#if cueMenu === i}
+                  <div class="menu" role="menu" tabindex="-1" onkeydown={(e) => { if (e.key === 'Escape') cueMenu = null; }}>
+                    <button role="menuitem" aria-label="Duplicate cue {c.number}" onclick={cueAct(() => duplicateCue(list.cues, i))}><Icon name="copy" />Duplicate</button>
+                    <button role="menuitem" aria-label="Move cue {c.number} up" disabled={i === 0} onclick={cueAct(() => move(list.cues, i, i - 1))}><Icon name="arrow-up" />Move up</button>
+                    <button role="menuitem" aria-label="Move cue {c.number} down" disabled={i === n - 1} onclick={cueAct(() => move(list.cues, i, i + 1))}><Icon name="arrow-down" />Move down</button>
+                    <hr />
+                    <button role="menuitem" class="danger-text" aria-label="Remove cue {c.number}" onclick={cueAct(() => removeCue(list.cues, i))}><Icon name="trash" />Remove</button>
+                  </div>
+                {/if}
+              </span>
             </span>
+            </div>
           </div>
           {#if open.has(i)}
             <ul class="cue-values" aria-label="Values of cue {c.number}">
@@ -335,20 +359,45 @@
   .bar { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--ok); }
   .top { align-items: center; gap: 10px; margin-bottom: 8px; }
-  .cues { overflow-x: auto; }
-  .grid { display: grid; grid-template-columns: 30px 64px minmax(120px, 1fr) 80px 80px 80px minmax(150px, auto) 130px 90px auto; gap: 6px; align-items: center; min-width: 980px; }
+  /* Narrow (the default): the times on the first line, Follow, Move in black,
+     Values and the actions on a second line. Wide: one line, every column. */
+  .cues { container-type: inline-size; }
+  .grid { display: grid; grid-template-columns: 28px 48px minmax(80px, 1fr) 66px 66px 66px; gap: 6px; align-items: center; }
+  .grid .wide { display: none; }
+  .grid select { min-width: 0; }
+  .grid :global(.time) { width: 100%; min-width: 0; }
+  .rest { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .rest .actions { margin-left: auto; }
+  .inline-label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .mib { display: flex; align-items: center; gap: 4px; }
+  .mib select { width: auto; }
+  .follow :global(.time) { width: 66px; flex: none; }
+  .rest .follow { min-width: 224px; }
+  @container (min-width: 960px) {
+    .grid { grid-template-columns: 28px 48px minmax(80px, 1fr) 66px 66px 66px 200px 92px 80px 112px; }
+    .grid .wide { display: block; }
+    .rest { display: contents; }
+    .rest .actions { margin-left: 0; }
+    .rest .follow { min-width: 0; }
+    .inline-label { display: none; }
+    .mib select { width: 100%; }
+  }
   .grid.header { font-size: 12px; color: var(--muted); padding: 0 6px 4px; }
   .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .list > li { padding: 4px 6px; border: 1px solid transparent; border-radius: var(--radius); }
   .list > li.current { background: color-mix(in srgb, var(--ok) 16%, transparent); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
   .list > li.next { border-color: color-mix(in srgb, var(--accent) 45%, transparent); border-style: dashed; }
-  .num { width: 64px; }
-  .cue-name { min-width: 0; }
+  .num { width: 48px; }
+  .cue-name { width: 100%; min-width: 0; }
   .follow { display: flex; gap: 4px; align-items: center; }
-  .go-to { width: 30px; padding: 0; }
+  .go-to { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   .values { white-space: nowrap; }
-  .actions { display: flex; gap: 2px; }
-  .actions button { padding: 2px 7px; }
+  .actions { display: flex; gap: 2px; justify-content: flex-end; }
+  .actions button { padding: 2px 7px; min-height: 28px; display: inline-flex; align-items: center; justify-content: center; }
+  .cue-menu { position: relative; }
+  .cue-menu .more { width: 28px; padding: 0; }
+  .actions > button { padding: 2px 10px; }
+  .menu button :global(.ic) { margin-right: 8px; }
   .cue-values { margin: 6px 0 2px 40px; padding: 0; list-style: none; font-size: 13px; display: grid; gap: 2px; }
   .empty { margin: 4px 0; }
 </style>

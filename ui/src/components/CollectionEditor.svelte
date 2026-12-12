@@ -1,5 +1,6 @@
 <script lang="ts">
   // Collection contents: the scenes and effects it plays all together.
+  import Icon from './Icon.svelte';
   import { app, notify, run } from '../lib/app.svelte';
   import { editQueue } from '../lib/queue';
   import { FUNCTION_CATEGORIES, collectionMemberTypes } from '../lib/show';
@@ -54,7 +55,7 @@
       {#if member}<FunctionIcon f={member} />{/if}
       <span class="name">{#if member}{member.name}{:else}#{id} <span class="muted">(missing function)</span>{/if}</span>
       {#if member}<span class="muted type">{typeLabel(member)}</span>{/if}
-      <button onclick={() => update((functions) => functions.filter((x) => x !== id))} aria-label="Remove {member?.name ?? `#${id}`}">×</button>
+      <button onclick={() => update((functions) => functions.filter((x) => x !== id))} aria-label="Remove {member?.name ?? `#${id}`}"><Icon name="x" /></button>
     </li>
   {:else}
     <li class="muted">Nothing yet: add the scenes and effects to play together.</li>

@@ -34,7 +34,7 @@
 />
 
 <div class="menu" bind:this={root}>
-  <button class="primary" aria-haspopup="menu" aria-expanded={open} disabled={busy} onclick={() => (open = !open)}>Learn ▾</button>
+  <button aria-haspopup="menu" aria-expanded={open} disabled={busy} onclick={() => (open = !open)}>Learn ▾</button>
   {#if open}
     <div class="popup" role="menu">
       <div class="muted head">Map a global control</div>

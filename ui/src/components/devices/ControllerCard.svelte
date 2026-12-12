@@ -1,6 +1,7 @@
 <script lang="ts">
   // One controller as one line: activity lamp, name, kind, state, number of
   // mappings and the last message heard. Its settings are in a dialog.
+  import Icon from '../Icon.svelte';
   import ControllerSettings from './ControllerSettings.svelte';
   import { newDevice, type ControllerRow } from '../../lib/inputs';
   import type { InputDeviceConfig, InputProfileInfo } from '../../lib/protocol';
@@ -44,7 +45,7 @@
 <div class="card controller-card">
   <i class="lamp" class:on={lit} aria-label="Activity"></i>
   <div class="grow main">
-    <div class="line"><b>{row.name}</b><span class="muted kind">{kindLabel}</span></div>
+    <div class="line"><b>{row.name}</b><span class="muted kind">{kindLabel} · <span title="Mappings that use this controller">{mappings}</span></span></div>
     {#if last}
       <div class="muted last" aria-label="Last message">Last: {last.text} — {last.mapped ? 'mapped' : 'not mapped'}</div>
     {:else if !cfg}
@@ -52,9 +53,8 @@
     {/if}
   </div>
   <span class="badge {badge}">{conn}</span>
-  <span class="muted count" title="Mappings that use this controller">{mappings}</span>
   {#if cfg}
-    <button class="gear" aria-label="Settings of {row.name}" title="Settings" onclick={() => (settingsOpen = true)}>⚙</button>
+    <button class="gear" aria-label="Settings of {row.name}" title="Settings" onclick={() => (settingsOpen = true)}><Icon name="gear" /></button>
   {:else}
     <button onclick={setUp}>Set up</button>
   {/if}
@@ -72,7 +72,6 @@
   .line { display: flex; align-items: baseline; gap: 8px; }
   .kind { font-size: 12px; }
   .last { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .count { font-size: 13px; min-width: 84px; text-align: right; }
   .gear { width: 34px; padding: 6px 0; }
   .lamp { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--border); transition: background 0.1s, box-shadow 0.1s; }
   .lamp.on { background: var(--ok, #3ecf6e); box-shadow: 0 0 6px var(--ok, #3ecf6e); }
