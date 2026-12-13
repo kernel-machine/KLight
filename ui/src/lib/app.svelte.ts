@@ -4,6 +4,7 @@ import { EngineClient, defaultUrl, describeError, CommandFailed, type ClientStat
 import type { ApiError, Command } from './protocol';
 import { setBeatAnchor } from './beat';
 import { sandboxView, type SandboxView } from './sandbox';
+import { withNotice, type Notice, type NoticeKind } from './notices';
 
 const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
 
@@ -19,7 +20,7 @@ class AppState {
   /** Immutable snapshot of what the engine published: replaced, never mutated,
    *  so objects that did not change keep their identity across messages. */
   s = $state.raw<ClientState>(client.state);
-  notices = $state<{ id: number; text: string; kind: 'error' | 'warning' | 'info' }[]>([]);
+  notices = $state<Notice[]>([]);
   /** Current screen (a local preference). */
   tab = $state<TabId>(pref<TabId>('tab', 'vc'));
   /** Virtual Console Map mode (Design mode only): clicking a widget learns a control for it. Not saved. */
@@ -54,12 +55,20 @@ client.subscribe((s) => {
 client.onProblem = (e) => notify(describeError(e), 'error');
 
 let noticeId = 0;
-export function notify(text: string, kind: 'error' | 'warning' | 'info' = 'info') {
-  const id = ++noticeId;
-  app.notices = [...app.notices, { id, text, kind }].slice(-5);
-  setTimeout(() => {
-    app.notices = app.notices.filter((n) => n.id !== id);
-  }, kind === 'error' ? 8000 : 4000);
+const noticeTimers = new Map<number, ReturnType<typeof setTimeout>>();
+export function notify(text: string, kind: NoticeKind = 'info') {
+  const added = withNotice(app.notices, text, kind, noticeId + 1);
+  if (added.id > noticeId) noticeId = added.id;
+  app.notices = added.notices;
+  const id = added.id;
+  clearTimeout(noticeTimers.get(id));
+  noticeTimers.set(
+    id,
+    setTimeout(() => {
+      noticeTimers.delete(id);
+      app.notices = app.notices.filter((n) => n.id !== id);
+    }, kind === 'error' ? 8000 : 4000),
+  );
 }
 
 /**

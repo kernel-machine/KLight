@@ -54,9 +54,9 @@ async function look(page: Page, target: string, color: string | null, level: num
   await page.getByRole('button', { name: target, exact: true }).click();
   if (color) await page.getByTitle(color, { exact: true }).click();
   const intensity = page.getByRole('slider').first();
+  // The slider sets the lights as it moves: wait for the color and the level.
   await intensity.fill(String(level));
-  await intensity.dispatchEvent('change');
-  await expect.poll(() => programmerSize(page)).toBeGreaterThan(0);
+  await expect.poll(() => programmerSize(page)).toBe(color ? 2 : 1);
 }
 
 /** Drags an element by an offset, in small steps as a hand would. */
