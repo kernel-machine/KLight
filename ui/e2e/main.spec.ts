@@ -3032,3 +3032,26 @@ test('a cue row fits a narrow editor and keeps the time of its Go on after', asy
   await after.press('Enter');
   await expect(after).toHaveValue(/^3/);
 });
+
+test('a Simple Desk slider keeps its width while its value changes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  await page.getByRole('button', { name: 'Simple Desk' }).click();
+  await page.getByRole('button', { name: 'Selection & intentions' }).click();
+  // The value beside a slider changes length as it moves ("0°", "-270°"):
+  // the slider under the pointer must not grow or shrink with it.
+  for (const [label, low, high] of [
+    ['Pan', '-270', '10'],
+    ['Pan', '10', '10.5'],
+    ['Tilt', '-135', '5'],
+    ['Fan', '-180', '0'],
+    ['Zoom', '1', '60'],
+    ['Intensity', '0.05', '1'],
+  ] as const) {
+    const slider = page.locator('label', { hasText: new RegExp(`^${label}`) }).locator('input[type=range]');
+    await slider.fill(low);
+    const narrow = (await slider.boundingBox())?.width;
+    await slider.fill(high);
+    expect((await slider.boundingBox())?.width, label).toBe(narrow);
+  }
+});
