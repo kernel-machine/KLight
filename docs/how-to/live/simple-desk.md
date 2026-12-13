@@ -12,10 +12,11 @@ to fix something during a show.
    - **Intensity**, with *Full* and *Out*;
    - **Color**: a swatch, or any color with the picker;
    - **Position**: pan and tilt in degrees, and a *Fan* that spreads the heads
-     of a group; *Set position* applies them;
+     of a group;
    - **Beam**: zoom, and strobe in Hz (*Strobe*, *Open*);
    - **Palettes**: apply a stored palette.
 
+   The lights follow the sliders and the color picker while you move them.
    Only what the selected lights can do is active.
 3. **Programmer**: what the desk is setting, light by light.
    - **Clear** gives every light back to what plays below.

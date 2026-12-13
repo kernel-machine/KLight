@@ -124,9 +124,9 @@ test('a theatre show', async ({ page }) => {
     await page.getByRole('button', { name: 'Wash', exact: true }).click();
     await page.getByTitle(color, { exact: true }).click();
     const intensity = page.getByRole('slider').first();
+    // The slider sets the lights as it moves: wait for the color and the level.
     await intensity.fill(String(level));
-    await intensity.dispatchEvent('change');
-    await expect.poll(() => programmerSize(page)).toBeGreaterThan(0);
+    await expect.poll(() => programmerSize(page)).toBe(2);
   };
 
   // 1. The cue list.

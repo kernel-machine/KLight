@@ -6,6 +6,7 @@
   import type { AttributeValue, FanMode, PaletteKind, Target } from '../lib/protocol';
   import ChannelDesk from '../components/ChannelDesk.svelte';
   import { pref, setPref } from '../lib/app.svelte';
+  import { latestPerFrame } from '../lib/perFrame';
 
   let view = $state<'intentions' | 'channels'>(pref('desk.view', 'intentions'));
   $effect(() => setPref('desk.view', view));
@@ -46,6 +47,13 @@
     for (const target of selection) await run({ type: 'programmer_set', target, value });
   }
 
+  // Sliders and the color picker set the lights while they move: the last
+  // value of each control is sent once per frame.
+  const perFrame = latestPerFrame((run) => requestAnimationFrame(run));
+  function applyLive(control: string, value: () => AttributeValue) {
+    perFrame(control, () => apply(value()));
+  }
+
   /** Position; on groups with a spread, a fan resolved by the core in group order. */
   async function applyPosition() {
     for (const target of selection) {
@@ -56,6 +64,8 @@
       await run({ type: 'programmer_set', target, value });
     }
   }
+
+  const positionLive = () => perFrame('position', applyPosition);
 
   /** Applying a palette copies its intention for each selected fixture. */
   async function applyPalette(id: number) {
@@ -108,7 +118,7 @@
 
   <section class="panel controls" class:disabled={!selection.length}>
     <h2>Intentions</h2>
-    <label class="row">Intensity <input type="range" min="0" max="1" step="0.01" bind:value={intensity} onchange={() => apply({ type: 'intensity', level: intensity })} /> {Math.round(intensity * 100)}%</label>
+    <label class="row">Intensity <input type="range" min="0" max="1" step="0.01" bind:value={intensity} oninput={() => applyLive('intensity', () => ({ type: 'intensity', level: intensity }))} /> {Math.round(intensity * 100)}%</label>
     <div class="row">
       <button onclick={() => apply({ type: 'intensity', level: 1 })}>Full</button>
       <button onclick={() => apply({ type: 'intensity', level: 0 })}>Out</button>
@@ -118,15 +128,14 @@
       {#each ['#ff0000', '#ff8000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ffffff'] as c}
         <button class="swatch" style="background:{c}" title={c} onclick={() => apply({ type: 'color', color: hexToColor(c) })}></button>
       {/each}
-      <input type="color" bind:value={color} onchange={() => apply({ type: 'color', color: hexToColor(color) })} />
+      <input type="color" bind:value={color} oninput={() => applyLive('color', () => ({ type: 'color', color: hexToColor(color) }))} />
     </div>
     <h3>Position</h3>
-    <label class="row">Pan <input type="range" min="-270" max="270" step="0.5" bind:value={pan} /> {pan}°</label>
-    <label class="row">Tilt <input type="range" min="-135" max="135" step="0.5" bind:value={tilt} /> {tilt}°</label>
-    <label class="row">Fan <input type="range" min="-180" max="180" step="1" bind:value={fan} /> {fan}°
-      <select bind:value={fanMode}><option value="linear">linear</option><option value="from_center">from center</option></select>
+    <label class="row">Pan <input type="range" min="-270" max="270" step="0.5" bind:value={pan} oninput={positionLive} /> {pan}°</label>
+    <label class="row">Tilt <input type="range" min="-135" max="135" step="0.5" bind:value={tilt} oninput={positionLive} /> {tilt}°</label>
+    <label class="row">Fan <input type="range" min="-180" max="180" step="1" bind:value={fan} oninput={positionLive} /> {fan}°
+      <select bind:value={fanMode} onchange={positionLive}><option value="linear">linear</option><option value="from_center">from center</option></select>
     </label>
-    <button onclick={applyPosition}>Set position</button>
     <h3>Beam</h3>
     <div class="row">
       {#each gobos as g}<button onclick={() => apply({ type: 'gobo', name: g })}>{g}</button>{/each}
@@ -134,7 +143,7 @@
     <div class="row">
       {#each prisms as p}<button onclick={() => apply({ type: 'prism', name: p })}>{p}</button>{/each}
     </div>
-    <label class="row">Zoom <input type="range" min="1" max="60" bind:value={zoom} onchange={() => apply({ type: 'zoom', degrees: zoom })} /> {zoom}°</label>
+    <label class="row">Zoom <input type="range" min="1" max="60" bind:value={zoom} oninput={() => applyLive('zoom', () => ({ type: 'zoom', degrees: zoom }))} /> {zoom}°</label>
     <div class="row">
       <label class="row">Strobe <input type="number" min="0.5" max="30" step="0.5" bind:value={strobeHz} style="width:70px" /> Hz</label>
       <button onclick={() => apply({ type: 'strobe', strobe: { type: 'Hz', hz: strobeHz } })}>Strobe</button>
