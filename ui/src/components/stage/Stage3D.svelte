@@ -47,8 +47,10 @@
 
   const show = $derived(app.s.show);
   const plan = $derived({ w: show?.stage.width_m ?? 12, d: show?.stage.depth_m ?? 8 });
-  const editable = $derived(app.s.permission === 'full' && app.s.runtime?.state.mode === 'Design');
-  const canPoint = $derived(app.s.connection === 'connected' && app.s.permission !== 'read_only');
+  // A bare view is a preview: without its bars nothing would show a selection,
+  // a mode or the way out of Point, so it neither edits nor points.
+  const editable = $derived(!bare && app.s.permission === 'full' && app.s.runtime?.state.mode === 'Design');
+  const canPoint = $derived(!bare && app.s.connection === 'connected' && app.s.permission !== 'read_only');
   const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
   $effect(() => saveQuality(quality));

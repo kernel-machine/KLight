@@ -90,6 +90,10 @@
   .window.compact { padding: 0; gap: 0; position: relative; }
   .compact .head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; flex-wrap: wrap; padding: 6px; background: color-mix(in srgb, var(--bg) 88%, transparent); border-bottom: 1px solid var(--border); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
   .compact:hover .head, .compact .head:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+  /* No pointer to hover with (a touch screen): the header stays, above the view. */
+  @media (hover: none) {
+    .compact .head { position: static; opacity: 1; pointer-events: auto; background: none; border: none; }
+  }
   .spacer { flex: 1; }
   .top { display: flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
   .stale { flex: none; padding: 6px 10px; border-radius: var(--radius); background: var(--danger); color: #fff; font-weight: 600; }
