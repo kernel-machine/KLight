@@ -218,6 +218,37 @@ test('the monitor window shows only the monitor, and in a browser it has no desk
   await expect(page.getByLabel('Always on top')).toHaveCount(0);
 });
 
+test('a small monitor window shows the view alone, with its controls only under the pointer', async ({ page }) => {
+  // A preview corner beside another app.
+  await page.setViewportSize({ width: 490, height: 390 });
+  await page.goto('/monitor');
+  await page.mouse.move(245, 300);
+  const tab = page.getByRole('tab', { name: 'DMX monitor' });
+  await expect(tab).toBeAttached();
+  // The DMX cells fill the window: no universe or filter bar.
+  await expect(page.getByLabel('Monitor universe')).toHaveCount(0);
+  await expect(page.getByText('Patched only')).toHaveCount(0);
+  // The header is there, over the view, only while the pointer is on the window.
+  const head = page.locator('.head').filter({ has: tab });
+  await page.mouse.move(-1, -1);
+  await expect(head).toHaveCSS('opacity', '0');
+  await page.mouse.move(245, 200);
+  await expect(head).toHaveCSS('opacity', '1');
+  await page.getByRole('tab', { name: '3D view' }).click();
+  await expect(page.getByLabel('3D view quality')).toBeHidden();
+  await expect(page.getByLabel('Stage layout tools')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('small-3d-hover.png') });
+  await page.mouse.move(-1, -1);
+  await page.waitForTimeout(300);
+  await expect(head).toHaveCSS('opacity', '0');
+  await page.screenshot({ path: test.info().outputPath('small-3d.png') });
+
+  // Made larger again, every control is back.
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect(page.getByLabel('3D view quality')).toBeVisible();
+  await expect(page.getByLabel('Stage layout tools')).toBeVisible();
+});
+
 test('in the desktop app the Monitor button opens a window, which can be kept on top', async ({ page }) => {
   // Stands in for the shell: records what the page asks of it. The steps of
   // the start, for the startup log, are kept apart.

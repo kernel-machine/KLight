@@ -20,7 +20,8 @@
   import type { StagePlacement } from '../../lib/protocol';
   import StageTools from './StageTools.svelte';
 
-  let { onfallback }: { onfallback?: () => void } = $props();
+  // `bare`: the stage alone, without its bars (a small monitor window).
+  let { onfallback, bare = false }: { onfallback?: () => void; bare?: boolean } = $props();
 
   // The name of what is selected, so the user always knows which fixture a tool acts on.
   const selectedLabel = $derived.by(() => {
@@ -615,7 +616,7 @@
 </script>
 
 <div class="stage3d">
-  <div class="bar">
+  <div class="bar" class:gone={bare}>
     <label>3D
       <select bind:value={quality} onchange={() => (failure = null)} aria-label="3D view quality">
         <option value="off">Off</option>
@@ -655,7 +656,7 @@
     {/if}
     <div class="selection" aria-live="polite">{#if selectedLabel}<span title={selectedLabel}>{selectedLabel}</span>{/if}</div>
   </div>
-  {#if quality !== 'off' && !failure}
+  {#if quality !== 'off' && !failure && !bare}
     <StageTools {selected} {editable} bind:snap {plan} />
   {/if}
 </div>
@@ -669,6 +670,7 @@
 <style>
   .stage3d { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 6px; }
+  .bar.gone { display: none; }
   .sep { width: 1px; align-self: stretch; background: var(--border); }
   .canvas { flex: 1; min-height: 0; position: relative; }
   .notice, .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; margin: 0; color: var(--muted); }

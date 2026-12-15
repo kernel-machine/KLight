@@ -5,6 +5,9 @@
   import { channelMap, groupColor, groupsOf, GROUP_COLORS } from '../lib/show';
   import ChannelIcon from './ChannelIcon.svelte';
 
+  // `bare`: the cells alone (a small monitor window).
+  let { bare = false }: { bare?: boolean } = $props();
+
   let universe = $state(app.s.show?.universes[0]?.id ?? 1);
   let patchedOnly = $state(false);
 
@@ -19,6 +22,7 @@
 </script>
 
 <div class="dmx">
+  {#if !bare}
   <div class="row bar-top">
     <select bind:value={universe} aria-label="Monitor universe">
       {#each show.universes as u (u.id)}
@@ -27,7 +31,8 @@
     </select>
     <label class="row"><input type="checkbox" bind:checked={patchedOnly} /> Patched only</label>
   </div>
-  <div class="cells">
+  {/if}
+  <div class="cells" class:bare>
     {#each cells as i (i)}
       {@const v = data[i] ?? 0}
       {@const info = map[i]}
@@ -56,6 +61,7 @@
   .dmx { flex: 1; min-height: 0; overflow: auto; }
   .bar-top { gap: 8px; }
   .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 3px; margin-top: 8px; }
+  .cells.bare { margin-top: 0; }
   .cell { position: relative; background: var(--panel-2); border-radius: 3px; padding: 2px 3px 5px; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; border-top: 4px solid var(--band); overflow: hidden; }
   .cell.patched { background: color-mix(in srgb, var(--band) 10%, var(--panel-2)); }
   .cell.start { box-shadow: inset 3px 0 0 var(--band); }
