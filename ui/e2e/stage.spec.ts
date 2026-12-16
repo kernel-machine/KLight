@@ -218,6 +218,77 @@ test('the monitor window shows only the monitor, and in a browser it has no desk
   await expect(page.getByLabel('Always on top')).toHaveCount(0);
 });
 
+test('a small monitor window shows the view alone, with its controls only under the pointer', async ({ page }) => {
+  // A preview corner beside another app.
+  await page.setViewportSize({ width: 490, height: 390 });
+  await page.goto('/monitor');
+  await page.mouse.move(245, 300);
+  const tab = page.getByRole('tab', { name: 'DMX monitor' });
+  await expect(tab).toBeAttached();
+  // The DMX cells fill the window; the universe and the filter come over them
+  // under the pointer, so neither is stuck at what it was.
+  const dmxBar = page.locator('.bar-top').filter({ has: page.getByLabel('Monitor universe') });
+  await page.mouse.move(-1, -1);
+  await expect(dmxBar).toHaveCSS('opacity', '0');
+  await page.mouse.move(245, 300);
+  await expect(dmxBar).toHaveCSS('opacity', '1');
+  await page.getByLabel('Patched only').check();
+  await page.getByLabel('Patched only').uncheck();
+  // The header is there, over the view, only while the pointer is on the window.
+  const head = page.locator('.head').filter({ has: tab });
+  await page.mouse.move(-1, -1);
+  await expect(head).toHaveCSS('opacity', '0');
+  await page.mouse.move(245, 200);
+  await expect(head).toHaveCSS('opacity', '1');
+  await page.getByRole('tab', { name: '3D view' }).click();
+  await expect(page.getByLabel('3D view quality')).toBeHidden();
+  await expect(page.getByLabel('Stage layout tools')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('small-3d-hover.png') });
+  await page.mouse.move(-1, -1);
+  await page.waitForTimeout(300);
+  await expect(head).toHaveCSS('opacity', '0');
+  await page.screenshot({ path: test.info().outputPath('small-3d.png') });
+
+  // Made larger again, every control is back.
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect(page.getByLabel('3D view quality')).toBeVisible();
+  await expect(page.getByLabel('Stage layout tools')).toBeVisible();
+});
+
+test('a small monitor window only shows the 3D stage: a click selects, moves or points nothing', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  // Design mode, where a large window would select the head and show the gizmo.
+  const mode = page.getByRole('button', { name: /^(SHOW|Design) mode$/ });
+  if (/SHOW/.test((await mode.textContent()) ?? '')) await mode.click();
+  // The RGB Par of the first test is still on the stage.
+  await page.setViewportSize({ width: 490, height: 390 });
+  await page.goto('/monitor');
+  await page.mouse.move(245, 200); // the tabs come over the view
+  await page.getByRole('tab', { name: '3D view' }).click();
+  const host = page.locator('.stage3d .canvas');
+  await expect(host).toHaveAttribute('data-first-head', /,/);
+  const [hx, hy] = ((await host.getAttribute('data-first-head')) ?? '').split(',').map(Number) as [number, number];
+  await page.mouse.click(hx, hy);
+  await page.waitForTimeout(500);
+  await expect(host).not.toHaveAttribute('data-gizmo', /,/);
+  await expect(page.locator('.stage3d .selection span')).toHaveCount(0);
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('a small monitor window keeps its tabs and the DMX universe in reach', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto('/monitor');
+    const tab = page.getByRole('tab', { name: '2D view' });
+    await expect(page.locator('.head').filter({ has: tab })).toHaveCSS('opacity', '1');
+    await expect(page.locator('.bar-top').filter({ has: page.getByLabel('Monitor universe') })).toHaveCSS('opacity', '1');
+    await tab.tap();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
 test('in the desktop app the Monitor button opens a window, which can be kept on top', async ({ page }) => {
   // Stands in for the shell: records what the page asks of it. The steps of
   // the start, for the startup log, are kept apart.

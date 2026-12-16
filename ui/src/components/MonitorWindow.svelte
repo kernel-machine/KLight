@@ -8,7 +8,7 @@
   import MonitorTabs from './MonitorTabs.svelte';
   import MonitorContent from './MonitorContent.svelte';
   import ViewBadge from './ViewBadge.svelte';
-  import { MONITOR_VIEW_PREF, monitorNotice, onTopOutcome, themeChange, validMonitorView, type MonitorViewId } from './monitorView';
+  import { compactMonitor, MONITOR_VIEW_PREF, monitorNotice, onTopOutcome, themeChange, validMonitorView, type MonitorViewId } from './monitorView';
 
   let view = $state<MonitorViewId>(validMonitorView(pref<MonitorViewId>(MONITOR_VIEW_PREF, 'dmx')));
   $effect(() => setPref(MONITOR_VIEW_PREF, view));
@@ -45,10 +45,18 @@
     return () => window.removeEventListener('storage', follow);
   });
 
+  // A small window shows the view alone; its controls come over it while
+  // the pointer is on the window (or the keyboard is in them).
+  let width = $state(window.innerWidth);
+  let height = $state(window.innerHeight);
+  const compact = $derived(compactMonitor(width, height));
+
   const notice = $derived(monitorNotice(app.s.connection, !!app.s.show));
 </script>
 
-<div class="window">
+<svelte:window bind:innerWidth={width} bind:innerHeight={height} />
+
+<div class="window" class:compact>
   <div class="row head">
     <MonitorTabs bind:view />
     <ViewBadge follower />
@@ -68,7 +76,7 @@
   {/if}
   <div class="content" class:frozen={notice?.stale}>
     {#if app.s.show}
-      <MonitorContent bind:view />
+      <MonitorContent bind:view bare={compact} />
     {:else}
       <p class="muted">{notice?.text}</p>
     {/if}
@@ -78,6 +86,14 @@
 <style>
   .window { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; padding: 8px; gap: 8px; background: var(--bg); color: var(--text); }
   .head { flex: none; }
+  /* Small window: no margins, the header floats over the view on hover. */
+  .window.compact { padding: 0; gap: 0; position: relative; }
+  .compact .head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; flex-wrap: wrap; padding: 6px; background: color-mix(in srgb, var(--bg) 88%, transparent); border-bottom: 1px solid var(--border); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+  .compact:hover .head, .compact .head:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+  /* No pointer to hover with (a touch screen): the header stays, above the view. */
+  @media (hover: none) {
+    .compact .head { position: static; opacity: 1; pointer-events: auto; background: none; border: none; }
+  }
   .spacer { flex: 1; }
   .top { display: flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
   .stale { flex: none; padding: 6px 10px; border-radius: var(--radius); background: var(--danger); color: #fff; font-weight: 600; }

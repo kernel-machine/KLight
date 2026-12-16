@@ -43,3 +43,12 @@ export function themeChange(e: { key: string | null; newValue: string | null }):
 export function onTopOutcome(wanted: boolean, ok: boolean): { onTop: boolean; failed: boolean } {
   return wanted && !ok ? { onTop: false, failed: true } : { onTop: wanted, failed: false };
 }
+
+/**
+ * A window too small for the views and their controls together (a preview
+ * corner beside another app): it shows the view alone, and the controls only
+ * while the pointer is over it.
+ */
+export function compactMonitor(width: number, height: number): boolean {
+  return width < 600 || height < 450;
+}

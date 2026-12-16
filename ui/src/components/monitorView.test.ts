@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { monitorNotice, onTopOutcome, themeChange } from './monitorView';
+import { compactMonitor, monitorNotice, onTopOutcome, themeChange } from './monitorView';
 
 describe('the monitor window', () => {
+  it('gives a small window to the view alone, without its controls', () => {
+    // A preview corner next to another app (seen at about 490×390).
+    expect(compactMonitor(490, 390)).toBe(true);
+    expect(compactMonitor(1200, 300)).toBe(true); // a thin strip
+    expect(compactMonitor(400, 900)).toBe(true); // a narrow column
+    expect(compactMonitor(800, 600)).toBe(false);
+  });
+
   it('says when its values are not live', () => {
     expect(monitorNotice('connected', true)).toBeNull();
     expect(monitorNotice('connected', false)).toEqual({ text: 'Loading show…', stale: false });

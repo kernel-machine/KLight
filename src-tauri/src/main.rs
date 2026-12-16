@@ -221,7 +221,8 @@ async fn open_monitor_window(app: tauri::AppHandle) -> Result<(), String> {
     tauri::WebviewWindowBuilder::new(&app, MONITOR, tauri::WebviewUrl::External(url))
         .title("KLight Monitor")
         .inner_size(900.0, 600.0)
-        .min_inner_size(400.0, 240.0)
+        // Small enough for a preview corner: a small window shows the view alone.
+        .min_inner_size(200.0, 120.0)
         .disable_drag_drop_handler()
         .build()
         .map(|_| ())

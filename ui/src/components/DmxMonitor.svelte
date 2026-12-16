@@ -5,6 +5,10 @@
   import { channelMap, groupColor, groupsOf, GROUP_COLORS } from '../lib/show';
   import ChannelIcon from './ChannelIcon.svelte';
 
+  // `bare`: the cells fill the view (a small monitor window); the universe and
+  // the filter come over them, at the bottom, while the pointer is on them.
+  let { bare = false }: { bare?: boolean } = $props();
+
   let universe = $state(app.s.show?.universes[0]?.id ?? 1);
   let patchedOnly = $state(false);
 
@@ -18,7 +22,7 @@
   const cells = $derived(Array.from({ length: 512 }, (_, i) => i).filter((i) => !patchedOnly || map[i]));
 </script>
 
-<div class="dmx">
+<div class="dmx" class:bare>
   <div class="row bar-top">
     <select bind:value={universe} aria-label="Monitor universe">
       {#each show.universes as u (u.id)}
@@ -56,6 +60,14 @@
   .dmx { flex: 1; min-height: 0; overflow: auto; }
   .bar-top { gap: 8px; }
   .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 3px; margin-top: 8px; }
+  .dmx.bare { position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  .dmx.bare .cells { flex: 1; min-height: 0; overflow: auto; margin-top: 0; align-content: start; }
+  .dmx.bare .bar-top { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 6px; background: color-mix(in srgb, var(--bg) 88%, transparent); border-top: 1px solid var(--border); opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+  .dmx.bare:hover .bar-top, .dmx.bare .bar-top:focus-within { opacity: 1; pointer-events: auto; }
+  /* No pointer to hover with (a touch screen): always there, above the cells. */
+  @media (hover: none) {
+    .dmx.bare .bar-top { position: static; opacity: 1; pointer-events: auto; background: none; border: none; }
+  }
   .cell { position: relative; background: var(--panel-2); border-radius: 3px; padding: 2px 3px 5px; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; border-top: 4px solid var(--band); overflow: hidden; }
   .cell.patched { background: color-mix(in srgb, var(--band) 10%, var(--panel-2)); }
   .cell.start { box-shadow: inset 3px 0 0 var(--band); }

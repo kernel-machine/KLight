@@ -37,3 +37,11 @@ its fixture, its name and its value. **Patched only** hides the free
 channels. The other tabs are the [stage views](/reference/screens/stage).
 
 ![The DMX monitor](../../images/shots/dmx-monitor.png)
+
+In the desktop app the monitor is a window of its own, to move to another
+screen; **Always on top** keeps it above every other window. Made small, as a
+preview beside another app, it shows the view alone: the tabs and
+**Always on top** appear over it at the top while the pointer is on the
+window, the universe and **Patched only** at the bottom. The small 3D view
+only shows the stage: a click there selects, moves or points nothing. The
+bars of the views come back when the window is made larger.
