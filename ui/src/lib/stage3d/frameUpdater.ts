@@ -29,11 +29,24 @@ export const BEAM_INSIDE_GAIN = 0.12;
  */
 const FADE_FROM = 1.3;
 const FADE_TO = 0.6;
+/**
+ * Past the open end of a beam that lights no floor, its base still covers the
+ * view from close by: the fade goes on, and ends this many times the radius of
+ * the base past it (at least `FADE_PAST_END_MIN_M`).
+ */
+const FADE_PAST_END = 2;
+const FADE_PAST_END_MIN_M = 0.5;
+
+const smoothstep = (t: number) => {
+  const u = Math.min(1, Math.max(0, t));
+  return u * u * (3 - 2 * u);
+};
 
 /**
  * How bright the beam is drawn, `BEAM_INSIDE_GAIN..1`, with the camera at
- * `(cx, cy, cz)`: 1 when the camera is out of the cone (or behind its apex,
- * or past its end), less as it goes in towards the axis.
+ * `(cx, cy, cz)`: 1 when the camera is out of the cone (or behind its apex),
+ * less as it goes in towards the axis. Past the end it comes back to 1 over
+ * a band, so leaving by the open end gives no jump either.
  */
 function insideFade(
   cx: number, cy: number, cz: number,
@@ -45,14 +58,20 @@ function insideFade(
   const py = cy - oy;
   const pz = cz - oz;
   const along = px * dx + py * dy + pz * dz;
-  if (along <= 0 || along > length) return 1;
-  const radius = along * tanHalf;
+  if (along <= 0) return 1;
+  // Past the end the cone stops widening: the radius of its base.
+  const radius = Math.min(along, length) * tanHalf;
   if (radius <= 0) return 1;
+  let ends = 1;
+  if (along > length) {
+    const band = Math.max(FADE_PAST_END_MIN_M, FADE_PAST_END * radius);
+    ends = 1 - smoothstep((along - length) / band);
+    if (ends <= 0) return 1;
+  }
   const off = Math.hypot(px - dx * along, py - dy * along, pz - dz * along) / radius;
   if (off >= FADE_FROM) return 1;
-  const t = Math.min(1, (FADE_FROM - off) / (FADE_FROM - FADE_TO));
-  const s = t * t * (3 - 2 * t);
-  return 1 - (1 - BEAM_INSIDE_GAIN) * s;
+  const s = smoothstep((FADE_FROM - off) / (FADE_FROM - FADE_TO));
+  return 1 - (1 - BEAM_INSIDE_GAIN) * s * ends;
 }
 
 /**
