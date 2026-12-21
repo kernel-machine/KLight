@@ -1012,7 +1012,12 @@ A plan of the venue seen from above, used only to draw the output (§13
   of a 3D view always agree, and equivalent writings of a pose give the same
   beam. A height below the floor is treated as the floor. The marks of the
   plan that show how a body is turned (where tilt leans the beam at pan 0,
-  where the cells of a multi-head fixture are) also come from the pose. How long a beam that does not light the floor is
+  where the cells of a multi-head fixture are) also come from the pose. The
+  row of cells is laid flat on the plan at its full length, in the direction it
+  has seen from above, so the cells of an upright bar are not drawn one over
+  the other; an upright row runs up the plan, its highest cell at the top.
+  Each pool stays where its cell in space lights the floor: the beam is
+  drawn from the cell laid flat to that pool. How long a beam that does not light the floor is
   drawn, and how small or faint a pool may get, are choices of the view.
   Pitch and roll turn the whole beam; with both at 0 the result is the one of
   a level fixture.
