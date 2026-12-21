@@ -780,7 +780,16 @@ fn matrix_effect_color_of(
     ) = (algorithm, step)
     {
         let level = chase_level(e, *band, *tail, along.floor() as i64, len as i64, step);
-        return lerp_color(*background, *color, level).clamped();
+        let (from, to) = match e.controls {
+            MatrixControls::Color => (*background, *color),
+            // Only the levels count: halfway between two different colors is
+            // darker than both.
+            MatrixControls::Dimmer => {
+                let (from, to) = (color_level(*background), color_level(*color));
+                (Color::new(from, from, from), Color::new(to, to, to))
+            }
+        };
+        return lerp_color(from, to, level).clamped();
     }
     let mut phase = phase;
     if e.direction == Direction::Backward && matches!(algorithm, MatrixAlgorithm::Fill { .. }) {

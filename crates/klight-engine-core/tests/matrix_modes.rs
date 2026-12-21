@@ -575,6 +575,23 @@ fn the_tail_fades_to_the_background() {
 }
 
 #[test]
+fn on_the_dimmer_the_tail_goes_from_one_level_to_the_other() {
+    // Red and blue are both at full: a tail between them is no darker.
+    let mut e = dimmer_only(MatrixAlgorithm::Chase {
+        color: RED,
+        background: Color::BLUE,
+        width: 1,
+        tail: 3,
+    });
+    assert_levels(&levels_at(&e, 6, 4), &[1.0; 6]);
+    // To a blue at half, it never goes below the half.
+    if let MatrixAlgorithm::Chase { background, .. } = &mut e.algorithm {
+        *background = Color::new(0.0, 0.0, 0.5);
+    }
+    assert_levels(&levels_at(&e, 6, 4), &[0.5, 0.625, 0.75, 0.875, 1.0, 0.5]);
+}
+
+#[test]
 fn a_band_leads_its_tail_where_it_was_without_one() {
     // The head of a chase with a tail is where the same chase has its line,
     // in every mode and direction.
