@@ -439,6 +439,59 @@ fn a_chase_without_a_width_in_an_old_show_is_one_cell() {
     assert!(matches!(a, MatrixAlgorithm::Chase { width: 1, .. }));
 }
 
+/// The brightness of a row of `w` cells of a wave, at `phase`.
+fn wave_levels(gap: f32, w: u16, phase: f32) -> Vec<f32> {
+    let e = effect(MatrixAlgorithm::Wave {
+        color: RED,
+        wavelength: 4.0,
+        gap,
+    });
+    (0..w)
+        .map(|x| matrix_effect_color(&e, w, 1, x, 0, phase).r)
+        .collect()
+}
+
+fn assert_levels(got: &[f32], want: &[f32]) {
+    assert_eq!(got.len(), want.len());
+    let near = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3);
+    assert!(near, "{got:?} is not {want:?}");
+}
+
+#[test]
+fn a_wave_without_a_gap_is_a_continuous_sine() {
+    for phase in [0.0, 0.1, 0.37, 0.5, 0.99] {
+        let sine: Vec<f32> = (0..12)
+            .map(|x| 0.5 + 0.5 * ((x as f32 / 4.0 - phase) * std::f32::consts::TAU).sin())
+            .collect();
+        assert_levels(&wave_levels(0.0, 12, phase), &sine);
+    }
+}
+
+#[test]
+fn the_gap_puts_dark_cells_between_the_waves() {
+    // A wave of four cells, then its three more dark ones.
+    let row = [0.5, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0];
+    assert_levels(&wave_levels(3.0, 14, 0.0), &[row, row].concat());
+    // A cycle moves the waves by one wave and its gap: a seventh, one cell.
+    assert_levels(
+        &wave_levels(3.0, 7, 1.0 / 7.0),
+        &[0.0, 0.5, 1.0, 0.5, 0.0, 0.0, 0.0],
+    );
+    assert_levels(&wave_levels(3.0, 7, 0.99999), &row);
+}
+
+#[test]
+fn a_gap_that_makes_no_sense_is_none_and_a_file_without_one_has_none() {
+    let none = wave_levels(0.0, 8, 0.3);
+    assert_levels(&wave_levels(-5.0, 8, 0.3), &none);
+    assert_levels(&wave_levels(f32::NAN, 8, 0.3), &none);
+    let a: MatrixAlgorithm = serde_json::from_str(
+        r#"{"type":"wave","color":{"r":1.0,"g":0.0,"b":0.0},"wavelength":4.0}"#,
+    )
+    .unwrap();
+    assert!(matches!(a, MatrixAlgorithm::Wave { gap, .. } if gap == 0.0));
+}
+
 fn radial(algorithm: MatrixAlgorithm) -> MatrixEffect {
     let mut e = effect(algorithm);
     e.axis = MatrixAxis::Radial;

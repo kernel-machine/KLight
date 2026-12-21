@@ -848,9 +848,30 @@ fn matrix_cell_color_along(
                 *background
             }
         }
-        MatrixAlgorithm::Wave { color, wavelength } => {
+        MatrixAlgorithm::Wave {
+            color,
+            wavelength,
+            gap,
+        } => {
             let wl = if *wavelength > 0.0 { *wavelength } else { w };
-            let k = 0.5 + 0.5 * ((xf / wl - phase) * TAU).sin();
+            let gap = if gap.is_finite() {
+                gap.clamp(0.0, 32.0)
+            } else {
+                0.0
+            };
+            let k = if gap > 0.0 {
+                // How far into its wave the cell is, from the dark end where
+                // the wave begins; past the wavelength it is in the gap.
+                let period = wl + gap;
+                let into = (xf + wl / 4.0 - phase * period).rem_euclid(period);
+                if into < wl {
+                    0.5 - 0.5 * (into / wl * TAU).cos()
+                } else {
+                    0.0
+                }
+            } else {
+                0.5 + 0.5 * ((xf / wl - phase) * TAU).sin()
+            };
             mul(*color, k)
         }
         MatrixAlgorithm::Rainbow { spread } => {

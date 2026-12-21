@@ -53,6 +53,7 @@ effects](/how-to/programming/matrix).
 | Width (chase) | 1 to 16 cells |
 | Width, Gap (stripes) | 1 to 16 lines each: lit lines, then dark ones |
 | Wavelength (wave) | 1 to 32 cells |
+| Gap (wave) | 0 to 32 cells: the dark space between one wave and the next |
 | Rainbows (rainbow) | 0.25 to 4: how many fit the grid |
 | Density (twinkle) | 0 to 1: the share of cells lit |
 | Colors | the colors of the pattern, and the background |

@@ -518,6 +518,9 @@ consoles (grandMA, MagicQ), with a simple interface.
     background (1 to 16 each, default 1), repeating along the axis; every step
     moves the pattern one line on, so with one and one the lines swap between
     lit and dark;
+  - **wave**: each wave is `wavelength` cells long, from dark to dark, and
+    `gap` more dark cells (0 to 32, default 0: a continuous sine) keep it from
+    the next; a cycle moves the waves by one wavelength and one gap;
   - **controls**: the color (every cell gets the color of the pattern, at the
     effect's level of intensity; each light is given it as a scene would give
     it, §7.4: white and amber channels, cyan/magenta/yellow, the nearest slot

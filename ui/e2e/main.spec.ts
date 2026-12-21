@@ -1943,6 +1943,12 @@ test('a matrix is edited with its own header and its new algorithms and modes', 
   await expect(page.getByLabel('Chase width')).toHaveValue('1');
   await page.getByLabel('Chase width').fill('3');
   await expect(page.locator('.level', { hasText: 'Width' })).toContainText('3 cells');
+  // A wave has a gap to the next one, none at first.
+  await algorithm.getByRole('button', { name: 'Wave' }).click();
+  await expect(page.getByLabel('Wave gap')).toHaveValue('0');
+  await page.getByLabel('Wave gap').fill('3');
+  await expect(page.locator('.level', { hasText: 'Gap' })).toContainText('3 cells');
+  await algorithm.getByRole('button', { name: 'Chase' }).click();
   const axis = page.getByRole('group', { name: 'Axis' });
   await axis.getByRole('button', { name: 'From the center' }).click();
   await expect(axis.getByRole('button', { name: 'From the center' })).toHaveAttribute('aria-pressed', 'true');

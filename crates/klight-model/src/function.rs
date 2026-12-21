@@ -459,10 +459,15 @@ pub enum MatrixAlgorithm {
         #[serde(default = "default_stripes_size")]
         gap: u8,
     },
-    /// Sine wave of intensity across the X axis.
+    /// Sine waves of intensity along the axis, each `wavelength` cells long
+    /// from dark to dark, with `gap` more dark cells between one and the next
+    /// (0 to 32; none is a continuous sine). One wave and its gap go by per
+    /// cycle.
     Wave {
         color: Color,
         wavelength: f32,
+        #[serde(default)]
+        gap: f32,
     },
     /// Horizontal gradient between two colors, scrolling with time.
     Gradient {

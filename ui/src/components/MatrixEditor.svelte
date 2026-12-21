@@ -48,7 +48,7 @@
     { type: 'solid', label: 'Solid', title: 'One color on every cell', make: () => ({ type: 'solid', color: red }) },
     { type: 'chase', label: 'Chase', title: 'A line of color running across the grid', make: () => ({ type: 'chase', color: red, background: black, width: 1 }) },
     { type: 'stripes', label: 'Stripes', title: 'Alternating lit and dark lines; every step moves them one line', make: () => ({ type: 'stripes', color: red, background: black, width: 1, gap: 1 }) },
-    { type: 'wave', label: 'Wave', title: 'A wave of brightness', make: () => ({ type: 'wave', color: blue, wavelength: 4 }) },
+    { type: 'wave', label: 'Wave', title: 'A wave of brightness', make: () => ({ type: 'wave', color: blue, wavelength: 4, gap: 0 }) },
     { type: 'gradient', label: 'Gradient', title: 'Two colors blending, scrolling', make: () => ({ type: 'gradient', from: red, to: blue }) },
     { type: 'fill', label: 'Fill', title: 'The grid fills with the color, one line at a time', make: () => ({ type: 'fill', color: red, background: black }) },
     { type: 'rainbow', label: 'Rainbow', title: 'Every hue, scrolling along the grid', make: () => ({ type: 'rainbow', spread: 1 }) },
@@ -138,6 +138,11 @@
             <span>Wavelength</span>
             <input type="range" min="1" max="32" step="0.5" aria-label="Wavelength" value={a.wavelength} oninput={(e) => setField('wavelength', Number(e.currentTarget.value))} onchange={commit} />
             <span class="pct">{a.wavelength} cells</span>
+          </label>
+          <label class="fx-field level">
+            <span>Gap</span>
+            <input type="range" min="0" max="32" step="0.5" aria-label="Wave gap" title="Dark space between one wave and the next" value={a.gap} oninput={(e) => setField('gap', Number(e.currentTarget.value))} onchange={commit} />
+            <span class="pct">{a.gap} {a.gap === 1 ? 'cell' : 'cells'}</span>
           </label>
         {/if}
         {#if draft.algorithm.type === 'rainbow'}
