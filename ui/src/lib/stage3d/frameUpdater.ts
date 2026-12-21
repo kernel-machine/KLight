@@ -2,7 +2,8 @@
 // matrices and colors of the beams from the flat buffer of the core
 // (`StageDecoder.looks()`), with no allocation: scalars and the arrays given.
 // The beam itself (origin, direction, half angle, colour, intensity) is the
-// core's; only the length drawn and the strobe shape are choices of the view.
+// core's; only the length drawn, the strobe shape and the fade of a beam the
+// camera is inside are choices of the view.
 
 import { FLAG_HAS_SPACE_BEAM, LOOK_FIELDS, strobeOn } from '../stage';
 import { viewColumnsFlat, type SceneDescription } from './sceneBuilder';
@@ -15,11 +16,50 @@ export const BEAM_LENGTH_M = 14;
 /** How bright a beam is drawn at full intensity (additive blending). */
 export const BEAM_GAIN = 0.5;
 const MIN_LENGTH_M = 0.2;
+/**
+ * How bright a beam is drawn, as a part of its usual brightness, when the
+ * camera is well inside its cone. Seen from inside, the wall of the cone
+ * covers the whole view in its color and hides the other lights.
+ */
+export const BEAM_INSIDE_GAIN = 0.12;
+/**
+ * The fade from full to `BEAM_INSIDE_GAIN` as the camera goes into the cone,
+ * as distances from its axis over the radius of the cone there: it starts
+ * outside the wall and ends inside it, so crossing the wall gives no jump.
+ */
+const FADE_FROM = 1.3;
+const FADE_TO = 0.6;
+
+/**
+ * How bright the beam is drawn, `BEAM_INSIDE_GAIN..1`, with the camera at
+ * `(cx, cy, cz)`: 1 when the camera is out of the cone (or behind its apex,
+ * or past its end), less as it goes in towards the axis.
+ */
+function insideFade(
+  cx: number, cy: number, cz: number,
+  ox: number, oy: number, oz: number,
+  dx: number, dy: number, dz: number,
+  length: number, tanHalf: number,
+): number {
+  const px = cx - ox;
+  const py = cy - oy;
+  const pz = cz - oz;
+  const along = px * dx + py * dy + pz * dz;
+  if (along <= 0 || along > length) return 1;
+  const radius = along * tanHalf;
+  if (radius <= 0) return 1;
+  const off = Math.hypot(px - dx * along, py - dy * along, pz - dz * along) / radius;
+  if (off >= FADE_FROM) return 1;
+  const t = Math.min(1, (FADE_FROM - off) / (FADE_FROM - FADE_TO));
+  const s = t * t * (3 - 2 * t);
+  return 1 - (1 - BEAM_INSIDE_GAIN) * s;
+}
 
 /**
  * Writes the beam of every head. `matrices` has 16 floats and `colors` 3 per
  * head. A head with no beam (dark, closed, fixed) is collapsed to nothing.
- * Heads in `hidden` (a drag in progress) are collapsed too.
+ * Heads in `hidden` (a drag in progress) are collapsed too. With `camera`
+ * (its position, view axes), a beam the camera is inside is drawn faint.
  */
 export function updateBeams(
   looks: Float32Array,
@@ -28,6 +68,7 @@ export function updateBeams(
   colors: Float32Array,
   nowMs: number,
   hidden?: ReadonlySet<number>,
+  camera?: { readonly x: number; readonly y: number; readonly z: number },
 ): void {
   for (let i = 0; i < scene.count; i++) {
     const o = i * N;
@@ -60,7 +101,8 @@ export function updateBeams(
     if (dirY < -1e-3) length = Math.min(length, Math.max(0, oy) / -dirY);
     length = Math.max(MIN_LENGTH_M, length);
     const half = ((looks[o + F.cone_half] ?? 12.5) * Math.PI) / 180;
-    const radius = length * Math.tan(half);
+    const tanHalf = Math.tan(half);
+    const radius = length * tanHalf;
     // The cone points along -y in its own frame: its y axis is -direction.
     const yx = -dirX;
     const yy = -dirY;
@@ -95,7 +137,8 @@ export function updateBeams(
     matrices[m + 13] = oy;
     matrices[m + 14] = oz;
     matrices[m + 15] = 1;
-    const lit = strobeOn(looks[o + F.strobe_hz] ?? 0, nowMs) ? BEAM_GAIN * Math.min(1, intensity) : 0;
+    const fade = camera ? insideFade(camera.x, camera.y, camera.z, ox, oy, oz, dirX, dirY, dirZ, length, tanHalf) : 1;
+    const lit = strobeOn(looks[o + F.strobe_hz] ?? 0, nowMs) ? BEAM_GAIN * Math.min(1, intensity) * fade : 0;
     colors[c] = (looks[o + F.r] ?? 1) * lit;
     colors[c + 1] = (looks[o + F.g] ?? 1) * lit;
     colors[c + 2] = (looks[o + F.b] ?? 1) * lit;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { StageDecoder } from '../core';
-import { updateBeams, updateParts, BEAM_LENGTH_M } from './frameUpdater';
+import { updateBeams, updateParts, BEAM_INSIDE_GAIN, BEAM_LENGTH_M } from './frameUpdater';
 import { changed, mul9, rotateEdit, translateEdit } from './placementEdit';
 import { forgetCamera, rememberCamera, rememberedCamera } from './cameraMemory';
 import { LENS_M, PIVOT_M } from './parts';
@@ -152,6 +152,32 @@ describe('frameUpdater', () => {
     const on = lit();
     updateBeams(on.looks, on.scene, m, c, 0, new Set([1]));
     expect(Array.from(m).every((v) => v === 0)).toBe(true);
+  });
+
+  it('a beam the camera is inside is drawn faint, so it does not cover the other lights', () => {
+    // The head is at (3, 5, 2) in view axes and points straight down.
+    const { scene, looks } = lit();
+    const m = new Float32Array(16);
+    const shine = (camera?: { x: number; y: number; z: number }) => {
+      const c = new Float32Array(3);
+      updateBeams(looks, scene, m, c, 0, undefined, camera);
+      return c[0] ?? 0;
+    };
+    const full = shine();
+    expect(full > 0).toBe(true);
+    // Away from the cone, and behind its apex: as bright as ever.
+    expect(shine({ x: 3, y: 1.6, z: 8 })).toBe(full);
+    expect(shine({ x: 3, y: 9, z: 2 })).toBe(full);
+    // On its axis, inside: faint.
+    expect(shine({ x: 3, y: 1.6, z: 2 })).toBeLessThanOrEqual(full * BEAM_INSIDE_GAIN + 1e-6);
+    // Crossing the wall it fades, with no jump: from outside to inside it only goes down.
+    let before = full;
+    for (let z = 4; z >= 2; z -= 0.05) {
+      const now = shine({ x: 3, y: 1.6, z });
+      expect(now).toBeLessThanOrEqual(before + 1e-6);
+      expect(before - now).toBeLessThan(full * 0.2);
+      before = now;
+    }
   });
 
   it('reads the fields of the core by name (the order is shared with the wasm module)', () => {
