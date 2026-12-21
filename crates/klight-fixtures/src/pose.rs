@@ -40,6 +40,18 @@ pub struct Pose {
 /// Distance between the cells of a multi-head fixture, in metres.
 pub const CELL_SPACING_M: f32 = 0.3;
 
+/// A row of cells is upright when less than this much of it is seen from
+/// above (about 6° from the vertical).
+const UPRIGHT_ROW: f32 = 0.1;
+
+/// How far cell `head` of `heads` is along the row, from its middle, in metres.
+fn cell_distance(head: u16, heads: u16) -> f32 {
+    if heads <= 1 {
+        return 0.0;
+    }
+    (f32::from(head) - f32::from(heads - 1) / 2.0) * CELL_SPACING_M
+}
+
 impl Pose {
     /// The forward axis of the head seen from above, `[x, y]`: where tilt
     /// leans the beam at pan 0. Its length is how much of it is seen from
@@ -49,22 +61,30 @@ impl Pose {
         [r0[1], r1[1]]
     }
 
-    /// Where cell `head` of `heads` is from the mounting point, seen from
-    /// above, `[x, y]` in metres: the cells are spread along the width of
-    /// the body (its right-hand axis).
+    /// Where the plan draws cell `head` of `heads` from the mounting point,
+    /// `[x, y]` in metres: the row of cells is laid flat, at its full length,
+    /// in the direction it has seen from above. A plain top view would put the
+    /// cells of an upright bar one over the other. An upright row has no
+    /// direction from above: its highest cell goes to the top of the plan.
     pub fn cell_offset_on_plan(&self, head: u16, heads: u16) -> [f32; 2] {
-        let [x, y, _] = self.cell_offset(head, heads);
-        [x, y]
+        if heads <= 1 {
+            return [0.0; 2];
+        }
+        let off = cell_distance(head, heads);
+        let [r0, r1, r2] = &self.rotation;
+        let seen = r0[0].hypot(r1[0]);
+        if seen < UPRIGHT_ROW {
+            [0.0, if r2[0] < 0.0 { off } else { -off }]
+        } else {
+            [r0[0] / seen * off, r1[0] / seen * off]
+        }
     }
 
     /// Where cell `head` of `heads` is from the mounting point, in space
     /// (`[x, y, z]` metres, stage axes): spread along the width of the body,
     /// centred on the mounting point. Zero for a single head.
     pub fn cell_offset(&self, head: u16, heads: u16) -> [f32; 3] {
-        if heads <= 1 {
-            return [0.0; 3];
-        }
-        let off = (f32::from(head) - f32::from(heads - 1) / 2.0) * CELL_SPACING_M;
+        let off = cell_distance(head, heads);
         let [r0, r1, r2] = &self.rotation;
         [r0[0] * off, r1[0] * off, r2[0] * off]
     }

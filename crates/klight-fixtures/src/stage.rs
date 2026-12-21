@@ -109,7 +109,8 @@ pub struct StageHead {
     /// Where this head sits from the mounting point of its fixture, in stage
     /// axes: the cells of a multi-head fixture are spread along its width,
     /// centred on the mounting point. Zero for a single head.
-    /// [`Pose::cell_offset`]: one place decides it for the plan and the 3D view.
+    /// See [`Pose::cell_offset`]; the plan lays the row flat
+    /// ([`Pose::cell_offset_on_plan`]).
     pub cell_offset_m: [f32; 3],
 }
 
@@ -466,5 +467,43 @@ mod cell_tests {
         assert!(o[0].abs() < 1e-6 && (o[1] - 0.5 * CELL_SPACING_M).abs() < 1e-6);
         // The plan shows the same cell, seen from above.
         assert_eq!(pose(quarter).cell_offset_on_plan(1, 2), [o[0], o[1]]);
+    }
+
+    #[test]
+    fn the_cells_of_a_fixture_not_level_are_apart_on_the_plan() {
+        // Hung on its side, as a bar on a pole: from above its cells are all
+        // in the same place. Also turned and tilted ones, and both ways up.
+        for mount in [Mount::Hung, Mount::Standing] {
+            for (yaw, pitch, roll) in [
+                (105.0, 0.0, -90.0),
+                (90.0, 180.0, -90.0),
+                (270.0, 0.0, 90.0),
+                (30.0, 0.0, 60.0),
+                (0.0, 0.0, 88.0),
+            ] {
+                let p = klight_model::StagePlacement {
+                    fixture: FixtureId(1),
+                    x_m: 2.0,
+                    y_m: 6.0,
+                    height_m: 3.0,
+                    rotation_deg: yaw,
+                    mount,
+                    pitch_deg: pitch,
+                    roll_deg: roll,
+                };
+                let pose = fixture_pose(&p, None);
+                let cells: Vec<[f32; 2]> = (0..8).map(|h| pose.cell_offset_on_plan(h, 8)).collect();
+                for w in cells.windows(2) {
+                    let d = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+                    assert!((d - CELL_SPACING_M).abs() < 1e-4, "{p:?}: {cells:?}");
+                }
+                // Upright: the highest cell is at the top of the plan.
+                if roll.abs() == 90.0 {
+                    let up = pose.cell_offset(7, 8)[2] > 0.0;
+                    assert_eq!(cells[7][1] < cells[0][1], up, "{p:?}");
+                    assert!(cells[7][0].abs() < 1e-6);
+                }
+            }
+        }
     }
 }

@@ -65,7 +65,7 @@
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const hexOf = (l: HeadLook) => colorToHex({ r: l.r * l.intensity, g: l.g * l.intensity, b: l.b * l.intensity });
 
-  /** Where cell `i` of a multi-head fixture is: spread along its width (by the core). */
+  /** Where cell `i` of a multi-head fixture is: its row laid flat on the plan (by the core). */
   function cellPos(h: StageHeadInfo): [number, number] {
     const mx = drag && selected.has(h.fixture) ? drag.dx : 0;
     const my = drag && selected.has(h.fixture) ? drag.dy : 0;
@@ -231,6 +231,7 @@
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
 
+    let lowest = 0;
     heads.forEach((hd, i) => {
       const l = looks[i];
       const [px, py] = (() => {
@@ -279,11 +280,15 @@
         ctx.textAlign = 'center';
         ctx.fillText(`${l.strobeHz < 10 ? l.strobeHz.toFixed(1) : Math.round(l.strobeHz)} Hz`, px, py - r - 4);
       }
-      if (hd.head === 0) {
+      // The name goes under the whole fixture, after its last cell is drawn.
+      if (hd.head === 0) lowest = py;
+      lowest = Math.max(lowest, py);
+      if (hd.head === hd.heads - 1) {
+        const [mx] = toCanvas(v, cellPos(hd)[0] - hd.cell_offset_m[0], 0);
         ctx.fillStyle = muted;
         ctx.font = '10px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(hd.name, px, py + r + 12);
+        ctx.fillText(hd.name, mx, lowest + r + 12);
       }
     });
 

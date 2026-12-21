@@ -14,7 +14,9 @@ window to make it as big as you like: KLight remembers the size.
 
 The **2D view** is the plan of the stage from above, with the audience at the
 bottom. Each fixture shows its color and intensity; a moving head also shows
-where its beam lands.
+where its beam lands. A fixture with many heads, such as a pixel bar, shows
+each of them; a bar hung upright is laid flat on the plan, with its highest
+head at the top.
 
 ![The 2D view with a moving head selected](../../images/shots/stage-2d.png)
 
