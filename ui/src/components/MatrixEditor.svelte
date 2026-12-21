@@ -122,7 +122,7 @@
         <h3>Pattern</h3>
         <div class="fx-chips" role="group" aria-label="Algorithm">
           {#each ALGORITHMS as a (a.type)}
-            <button class:active={draft.algorithm.type === a.type} aria-pressed={draft.algorithm.type === a.type} disabled={a.type === 'rainbow' && draft.controls === 'dimmer'} title={a.type === 'rainbow' && draft.controls === 'dimmer' ? 'A rainbow is all colors: it needs the Color controls' : a.title} onclick={() => { draft!.algorithm = carryColors(draft!.algorithm, a.make()); commit(); }}>{a.label}</button>
+            <button class:active={draft.algorithm.type === a.type} aria-pressed={draft.algorithm.type === a.type} disabled={a.type === 'rainbow' && draft.controls === 'dimmer'} title={a.type === 'rainbow' && draft.controls === 'dimmer' ? 'A rainbow is all colors: it needs the Color controls' : a.title} onclick={() => { draft!.algorithm = carryColors(draft!.algorithm, a.make(), draft!.controls); commit(); }}>{a.label}</button>
           {/each}
         </div>
         {#if draft.algorithm.type === 'wave'}

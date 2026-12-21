@@ -47,4 +47,32 @@ describe('carryColors', () => {
       wavelength: 4,
     });
   });
+
+  it('on the dimmer, a gradient after a pattern with one color ends dark, and so does what follows it', () => {
+    const wave = { type: 'wave', color: white, wavelength: 4 } as const;
+    const gradient = carryColors(wave, { type: 'gradient', from: red, to: blue }, 'dimmer');
+    expect(gradient).toEqual({ type: 'gradient', from: white, to: black });
+    const twinkle = carryColors(gradient, { type: 'twinkle', color: white, background: black, density: 0.3 }, 'dimmer');
+    expect(twinkle).toEqual({ type: 'twinkle', color: white, background: black, density: 0.3 });
+  });
+
+  it('on the dimmer, a second level the person chose is kept', () => {
+    const next = carryColors({ type: 'fill', color: white, background: green }, { type: 'gradient', from: red, to: blue }, 'dimmer');
+    expect(next).toEqual({ type: 'gradient', from: white, to: green });
+  });
+
+  it('on the color, a gradient after a pattern with one color keeps its own second color', () => {
+    const next = carryColors({ type: 'wave', color: green, wavelength: 4 }, { type: 'gradient', from: red, to: blue }, 'color');
+    expect(next).toEqual({ type: 'gradient', from: green, to: blue });
+  });
+
+  it('on the color, a gradient after a pattern of its own second color is not one flat color', () => {
+    const next = carryColors({ type: 'wave', color: blue, wavelength: 4 }, { type: 'gradient', from: red, to: blue }, 'color');
+    expect(next).toEqual({ type: 'gradient', from: blue, to: red });
+  });
+
+  it('keeps two equal colors the person chose', () => {
+    const next = carryColors({ type: 'fill', color: blue, background: blue }, { type: 'gradient', from: red, to: blue }, 'color');
+    expect(next).toEqual({ type: 'gradient', from: blue, to: blue });
+  });
 });
