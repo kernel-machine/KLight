@@ -239,6 +239,13 @@ pub fn decode_head(conv: &Converter, head: u16, channels: &[u8]) -> HeadLook {
                         }
                     }
                 }
+                // A range over the bottom of the channel with no rate ("slow
+                // to fast" on 0..=255) has no value for "no strobe": at 0
+                // the strobe is off.
+                CapabilityKind::Strobe {
+                    hz_min: None,
+                    hz_max: None,
+                } if byte == 0 => {}
                 CapabilityKind::Strobe { hz_min, hz_max } => {
                     // A definition that gives no rate (QLC+ "slow to fast")
                     // gets a nominal one across the range.
