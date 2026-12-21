@@ -232,3 +232,96 @@ fn the_decoder_sees_what_the_engine_sends() {
     let off = look_of(&d, DIM2);
     assert_eq!(off.intensity, 0.0);
 }
+
+/// A bar of 4 cells that tilts as a whole: each cell has its beam on the plan.
+const TILT_BAR: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator><Name>kLight test</Name><Version>1</Version><Author>kLight</Author></Creator>
+ <Manufacturer>Test</Manufacturer>
+ <Model>Tilt Bar 4</Model>
+ <Type>LED Bar (Beams)</Type>
+ <Channel Name="Tilt" Preset="PositionTilt"/>
+ <Channel Name="Dimmer 1" Preset="IntensityDimmer"/>
+ <Channel Name="Dimmer 2" Preset="IntensityDimmer"/>
+ <Channel Name="Dimmer 3" Preset="IntensityDimmer"/>
+ <Channel Name="Dimmer 4" Preset="IntensityDimmer"/>
+ <Mode Name="5 Channel">
+  <Physical>
+   <Focus Type="Head" PanMax="0" TiltMax="180"/>
+  </Physical>
+  <Channel Number="0">Tilt</Channel>
+  <Channel Number="1">Dimmer 1</Channel>
+  <Channel Number="2">Dimmer 2</Channel>
+  <Channel Number="3">Dimmer 3</Channel>
+  <Channel Number="4">Dimmer 4</Channel>
+  <Head><Channel>1</Channel></Head>
+  <Head><Channel>2</Channel></Head>
+  <Head><Channel>3</Channel></Head>
+  <Head><Channel>4</Channel></Head>
+ </Mode>
+</FixtureDefinition>
+"#;
+
+#[test]
+fn on_the_plan_the_pools_of_a_bar_not_level_are_where_its_cells_light_the_floor() {
+    // A tilting bar turned and rolled, its cells lit and aimed at the floor:
+    // the plan lays its cells out flat, but each pool must stay where the
+    // cell in space lights the floor (as in the 3D view), not move with it.
+    let mut show = test_show();
+    let bar = def(TILT_BAR);
+    let mut f = show.fixture(BAR).unwrap().clone();
+    f.definition = bar.key();
+    f.mode = "5 Channel".into();
+    show.fixtures.retain(|x| x.id != BAR);
+    show.fixtures.push(f);
+    show.definitions.push(bar);
+    show.stage.fixtures.push(StagePlacement {
+        fixture: BAR,
+        x_m: 4.0,
+        y_m: 3.0,
+        height_m: 5.0,
+        rotation_deg: 30.0,
+        mount: Mount::Hung,
+        pitch_deg: 0.0,
+        roll_deg: 60.0,
+    });
+    let mut d = klight_fixtures::StageDecoder::build(&show);
+    let mut frame = [0u8; 512];
+    frame[99] = 128;
+    frame[100..104].fill(255);
+    d.set_frame(U1, &frame);
+    d.decode();
+    let mut looks = Vec::new();
+    d.write_looks(&mut looks);
+    let n = klight_fixtures::stage::LOOK_FIELDS.len();
+    let field = |name: &str| {
+        klight_fixtures::stage::LOOK_FIELDS
+            .iter()
+            .position(|f| *f == name)
+            .unwrap()
+    };
+    let (fx, fy) = (field("pool_dx"), field("pool_dy"));
+    let mut pools = 0;
+    for (i, h) in d.heads().iter().enumerate() {
+        let Some(pool) = d.beams()[i].and_then(|b| b.on_plan().pool) else {
+            continue;
+        };
+        pools += 1;
+        let plan = h.pose.cell_offset_on_plan(h.head, h.heads);
+        let drawn = [
+            h.x_m + plan[0] + looks[i * n + fx],
+            h.y_m + plan[1] + looks[i * n + fy],
+        ];
+        let lit = [
+            h.x_m + h.cell_offset_m[0] + pool.offset_m[0],
+            h.y_m + h.cell_offset_m[1] + pool.offset_m[1],
+        ];
+        assert!(
+            (drawn[0] - lit[0]).hypot(drawn[1] - lit[1]) < 1e-4,
+            "head {}: drawn {drawn:?}, lit {lit:?}",
+            h.head
+        );
+    }
+    assert_eq!(pools, 4);
+}

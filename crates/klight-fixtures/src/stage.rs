@@ -77,6 +77,8 @@ pub const FLAG_HAS_COLOR: u32 = 2;
 /// `flags`: the beam fields (`beam_*`) are valid.
 pub const FLAG_HAS_BEAM: u32 = 4;
 /// `flags`: the beam lights the floor and the `pool_*` fields are valid.
+/// `pool_dx`, `pool_dy` are from the cell as the plan draws it
+/// ([`crate::Pose::cell_offset_on_plan`]).
 pub const FLAG_HAS_POOL: u32 = 8;
 /// `flags`: the beam in space (`origin_*`, `dir_*`, `cone_half`) is valid: any
 /// lit head has one, a fixed head included (the plan's `beam_*` have none).
@@ -361,9 +363,16 @@ impl StageDecoder {
             if pool.is_some() {
                 flags |= FLAG_HAS_POOL;
             }
+            // The plan draws the cell laid flat, away from where it is in
+            // space: the pool is given from the drawn cell, so it still
+            // lands where the cell in space lights the floor.
+            let shift = self.heads.get(i).map_or([0.0; 2], |h| {
+                let [px, py] = h.pose.cell_offset_on_plan(h.head, h.heads);
+                [cell[0] - px, cell[1] - py]
+            });
             let (pool_dx, pool_dy, along, across) = pool.map_or((0.0, 0.0, 0.0, 0.0), |p| {
                 let [x, y] = p.offset_m;
-                (x, y, p.along_m, p.across_m)
+                (x + shift[0], y + shift[1], p.along_m, p.across_m)
             });
             // The 3D view takes the beam as it is in space.
             if space.is_some() {
