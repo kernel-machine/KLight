@@ -39,7 +39,8 @@ group](/how-to/patch/add-fixtures#make-a-group)).
 Each light gets the color as a scene would give it: its white or amber,
 cyan/magenta/yellow or the nearest slot of its color wheel.
 
-**Timing** has the length of one **step** (in beats or seconds; the editor says
+**Timing** has the length of one **step** (one beat for a new effect; in beats or
+seconds; the editor says
 how many steps make a cycle on this grid), the **Mode** (loop, single
 shot or ping-pong), and **Fade in** / **Fade out**, which bring the level up
 when it starts and down when it is stopped.

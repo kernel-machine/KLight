@@ -1925,6 +1925,7 @@ test('a matrix is edited with its own header and its new algorithms and modes', 
   await page.getByRole('button', { name: 'New matrix effect', exact: true }).click();
   const name = page.getByLabel('Matrix name');
   await expect(name).toHaveValue(/^Matrix \d+$/);
+  await expect(page.getByLabel('Step', { exact: true }).locator('option:checked')).toHaveText('1 beat');
   // Heads numbered in group order.
   await expect(page.locator('.matrix .cell').first()).toHaveText('1');
 
