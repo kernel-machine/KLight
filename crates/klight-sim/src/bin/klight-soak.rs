@@ -350,6 +350,7 @@ fn main() {
             algorithm: MatrixAlgorithm::Wave {
                 color: Color::RED,
                 wavelength: 3.0,
+                gap: 0.0,
             },
             step: TimeValue::Ms(1500),
             direction: Direction::Forward,

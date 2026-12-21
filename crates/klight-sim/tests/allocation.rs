@@ -306,6 +306,7 @@ fn loaded_engine() -> Engine {
                         color: Color::RED,
                         background: Color::BLACK,
                         width: 3,
+                        tail: 4,
                     },
                     step: TimeValue::Ms(2000),
                     direction: Direction::Forward,
@@ -597,6 +598,7 @@ fn paused_and_stepped_playbacks_do_not_allocate_in_the_tick() {
             color: Color::RED,
             background: Color::BLACK,
             width: 1,
+            tail: 0,
         },
         step: TimeValue::Beats(4.0),
         direction: Direction::Forward,
@@ -849,6 +851,7 @@ fn faster_slower_and_overridden_effects_do_not_allocate_in_the_tick() {
         color: Color::RED,
         background: Color::BLACK,
         width: 1,
+        tail: 0,
     });
     let text = matrix(MatrixAlgorithm::Text {
         text: "kLight".into(),

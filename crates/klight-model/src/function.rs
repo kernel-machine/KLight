@@ -440,12 +440,15 @@ pub enum MatrixAlgorithm {
         color: Color,
     },
     /// A band of colored lines moving across the grid, `width` cells wide
-    /// (1 to 16; one is a single line).
+    /// (1 to 16; one is a single line), with a tail of `tail` lines behind it
+    /// that fades to the background (0 to 32; none is a sharp edge).
     Chase {
         color: Color,
         background: Color,
         #[serde(default = "default_chase_width")]
         width: u8,
+        #[serde(default)]
+        tail: u8,
     },
     /// Alternating stripes of lines along the axis: `width` lines of the
     /// color, then `gap` lines of the background (1 to 16 each). Every step
@@ -459,10 +462,15 @@ pub enum MatrixAlgorithm {
         #[serde(default = "default_stripes_size")]
         gap: u8,
     },
-    /// Sine wave of intensity across the X axis.
+    /// Sine waves of intensity along the axis, each `wavelength` cells long
+    /// from dark to dark, with `gap` more dark cells between one and the next
+    /// (0 to 32; none is a continuous sine). One wave and its gap go by per
+    /// cycle.
     Wave {
         color: Color,
         wavelength: f32,
+        #[serde(default)]
+        gap: f32,
     },
     /// Horizontal gradient between two colors, scrolling with time.
     Gradient {
@@ -722,6 +730,7 @@ mod tests {
             color: red,
             background: Color::BLACK,
             width: 1,
+            tail: 0,
         };
         let fill = MatrixAlgorithm::Fill {
             color: red,

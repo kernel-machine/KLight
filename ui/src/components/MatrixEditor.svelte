@@ -46,9 +46,9 @@
   const black = hexToColor('#000000');
   const ALGORITHMS: Array<{ type: MatrixAlgorithm['type']; label: string; title: string; make: () => MatrixAlgorithm }> = [
     { type: 'solid', label: 'Solid', title: 'One color on every cell', make: () => ({ type: 'solid', color: red }) },
-    { type: 'chase', label: 'Chase', title: 'A line of color running across the grid', make: () => ({ type: 'chase', color: red, background: black, width: 1 }) },
+    { type: 'chase', label: 'Chase', title: 'A line of color running across the grid', make: () => ({ type: 'chase', color: red, background: black, width: 1, tail: 0 }) },
     { type: 'stripes', label: 'Stripes', title: 'Alternating lit and dark lines; every step moves them one line', make: () => ({ type: 'stripes', color: red, background: black, width: 1, gap: 1 }) },
-    { type: 'wave', label: 'Wave', title: 'A wave of brightness', make: () => ({ type: 'wave', color: blue, wavelength: 4 }) },
+    { type: 'wave', label: 'Wave', title: 'A wave of brightness', make: () => ({ type: 'wave', color: blue, wavelength: 4, gap: 0 }) },
     { type: 'gradient', label: 'Gradient', title: 'Two colors blending, scrolling', make: () => ({ type: 'gradient', from: red, to: blue }) },
     { type: 'fill', label: 'Fill', title: 'The grid fills with the color, one line at a time', make: () => ({ type: 'fill', color: red, background: black }) },
     { type: 'rainbow', label: 'Rainbow', title: 'Every hue, scrolling along the grid', make: () => ({ type: 'rainbow', spread: 1 }) },
@@ -70,6 +70,13 @@
     ['vertical', 'Rows', 'Moves across the rows, top to bottom'],
     ['radial', 'From the center', 'Moves out from the center of the grid, in rings'],
   ];
+
+  /** Where a fill starts: forward, then backward. */
+  const FILL_FROM: Record<MatrixAxis, [string, string]> = {
+    horizontal: ['the left', 'the right'],
+    vertical: ['the top', 'the bottom'],
+    radial: ['the center', 'the outside'],
+  };
 
   /** Color fields of the current algorithm, editable with color pickers. */
   const colorFields = $derived.by(() => {
@@ -122,7 +129,7 @@
         <h3>Pattern</h3>
         <div class="fx-chips" role="group" aria-label="Algorithm">
           {#each ALGORITHMS as a (a.type)}
-            <button class:active={draft.algorithm.type === a.type} aria-pressed={draft.algorithm.type === a.type} disabled={a.type === 'rainbow' && draft.controls === 'dimmer'} title={a.type === 'rainbow' && draft.controls === 'dimmer' ? 'A rainbow is all colors: it needs the Color controls' : a.title} onclick={() => { draft!.algorithm = carryColors(draft!.algorithm, a.make()); commit(); }}>{a.label}</button>
+            <button class:active={draft.algorithm.type === a.type} aria-pressed={draft.algorithm.type === a.type} disabled={a.type === 'rainbow' && draft.controls === 'dimmer'} title={a.type === 'rainbow' && draft.controls === 'dimmer' ? 'A rainbow is all colors: it needs the Color controls' : a.title} onclick={() => { draft!.algorithm = carryColors(draft!.algorithm, a.make(), draft!.controls); commit(); }}>{a.label}</button>
           {/each}
         </div>
         {#if draft.algorithm.type === 'wave'}
@@ -131,6 +138,11 @@
             <span>Wavelength</span>
             <input type="range" min="1" max="32" step="0.5" aria-label="Wavelength" value={a.wavelength} oninput={(e) => setField('wavelength', Number(e.currentTarget.value))} onchange={commit} />
             <span class="pct">{a.wavelength} cells</span>
+          </label>
+          <label class="fx-field level">
+            <span>Gap</span>
+            <input type="range" min="0" max="32" step="0.5" aria-label="Wave gap" title="Dark space between one wave and the next" value={a.gap} oninput={(e) => setField('gap', Number(e.currentTarget.value))} onchange={commit} />
+            <span class="pct">{a.gap} {a.gap === 1 ? 'cell' : 'cells'}</span>
           </label>
         {/if}
         {#if draft.algorithm.type === 'rainbow'}
@@ -160,6 +172,11 @@
             <input type="range" min="1" max="16" step="1" aria-label="Chase width" value={a.width} oninput={(e) => setField('width', Number(e.currentTarget.value))} onchange={commit} />
             <span class="pct">{Math.min(16, Math.max(1, a.width))} {a.width === 1 ? 'cell' : 'cells'}</span>
           </label>
+          <label class="fx-field level">
+            <span>Tail</span>
+            <input type="range" min="0" max="32" step="1" aria-label="Chase tail" title="Cells behind the chase that fade out" value={a.tail} oninput={(e) => setField('tail', Number(e.currentTarget.value))} onchange={commit} />
+            <span class="pct">{Math.min(32, a.tail)} {a.tail === 1 ? 'cell' : 'cells'}</span>
+          </label>
         {/if}
         {#if draft.algorithm.type === 'stripes'}
           {@const a = draft.algorithm}
@@ -182,6 +199,12 @@
                 <button class:active={draft.axis === v} aria-pressed={draft.axis === v} {title} onclick={() => { draft!.axis = v; commit(); }}>{label}</button>
               {/each}
             </div>
+            {#if draft.algorithm.type === 'fill'}
+              {@const [forward, backward] = FILL_FROM[draft.axis]}
+              <p class="fx-hint" data-fill-hint>
+                Fills from {draft.direction === 'Backward' ? backward : forward}. Set the direction to {draft.direction === 'Backward' ? 'Forward' : 'Backward'}, in Timing, to fill from {draft.direction === 'Backward' ? forward : backward}.
+              </p>
+            {/if}
           </div>
         {/if}
       </section>

@@ -461,6 +461,7 @@ mod tests {
                 color: Color::RED,
                 background: Color::BLACK,
                 width: 4,
+                tail: 0,
             },
             step: crate::TimeValue::Ms(1000),
             direction: crate::function::Direction::Forward,

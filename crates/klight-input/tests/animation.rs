@@ -65,6 +65,7 @@ fn show() -> Show {
                 color: Color::RED,
                 background: Color::BLACK,
                 width: 1,
+                tail: 0,
             },
             step: TimeValue::Ms(1000),
             direction: Direction::Forward,

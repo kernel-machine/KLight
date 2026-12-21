@@ -613,8 +613,9 @@ fn text_pixel(text: &str, width: u16, height: u16, offset: u32, x: u16, y: u16) 
 }
 
 /// Just before the end of a cycle: the last frame of a single shot, the turn
-/// of a ping-pong (a phase of 1 would be the start again).
-const LAST: f64 = 1.0 - 1e-9;
+/// of a ping-pong (a phase of 1 would be the start again). Far enough from 1
+/// not to become it in an `f32`.
+const LAST: f64 = 1.0 - 1e-6;
 
 /// Phase (0..1) of a matrix effect at cycle position `turns`, for a cycle of
 /// `steps` steps: a single shot stays on its last frame after one cycle,
@@ -648,6 +649,66 @@ pub fn matrix_phase(turns: f64, direction: Direction, run_mode: RunMode, steps: 
     ((turns * sign).rem_euclid(1.0)) as f32
 }
 
+/// Where a matrix effect is in its animation: its phase (see
+/// [`matrix_phase`]) and how many steps it has played, which the tail of a
+/// chase needs to know where the band has been.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MatrixMoment {
+    phase: f32,
+    step: i64,
+}
+
+impl MatrixMoment {
+    /// At cycle position `turns` of `e` on a `width` x `height` grid.
+    pub fn new(e: &MatrixEffect, turns: f64, width: u16, height: u16) -> Self {
+        let steps = e.algorithm.steps(e.axis, width, height);
+        let played = match e.run_mode {
+            RunMode::SingleShot => turns.clamp(0.0, LAST),
+            RunMode::Loop | RunMode::PingPong => turns,
+        };
+        Self {
+            phase: matrix_phase(turns, e.direction, e.run_mode, steps),
+            step: (played * f64::from(steps)).floor() as i64,
+        }
+    }
+}
+
+/// The line a chase starts its band on at `step`, of `lines`.
+fn chase_line(e: &MatrixEffect, step: i64, lines: i64) -> i64 {
+    let at = match e.run_mode {
+        RunMode::PingPong if lines < 2 => 0,
+        RunMode::PingPong => {
+            let round = 2 * lines - 2;
+            let s = step.rem_euclid(round);
+            s.min(round - s)
+        }
+        RunMode::Loop | RunMode::SingleShot => step.rem_euclid(lines),
+    };
+    match e.direction {
+        Direction::Forward => at,
+        Direction::Backward => lines - 1 - at,
+    }
+}
+
+/// How lit (0..=1) the line `line` of `lines` is by a chase with a tail: full
+/// under the band, then less for every step since the band left it, whichever
+/// way it went. Where the band has not been yet there is no tail.
+fn chase_level(e: &MatrixEffect, band: u8, tail: u8, line: i64, lines: i64, step: i64) -> f32 {
+    let lines = lines.max(1);
+    let band = i64::from(band.clamp(1, 16));
+    let tail = tail.min(32);
+    for ago in 0..=tail {
+        let then = step - i64::from(ago);
+        if then < 0 && step >= 0 {
+            break;
+        }
+        if (line - chase_line(e, then, lines)).rem_euclid(lines) < band {
+            return 1.0 - f32::from(ago) / (f32::from(tail) + 1.0);
+        }
+    }
+    0.0
+}
+
 /// Where a cell is along the motion of an effect, and how long that is: the
 /// column or the row, or for the radial axis its distance from the center
 /// of the grid, in rings (the center is the first).
@@ -667,7 +728,8 @@ fn along_axis(axis: MatrixAxis, width: u16, height: u16, x: u16, y: u16) -> (f32
 }
 
 /// Color of the cell (x, y) of a `width` x `height` grid for matrix effect
-/// `e` at `phase`, along the effect's axis. Shared with the UI preview.
+/// `e` at `phase`, along the effect's axis. A phase does not say where the
+/// effect has been: a chase has no tail here (see [`matrix_cell_look`]).
 pub fn matrix_effect_color(
     e: &MatrixEffect,
     width: u16,
@@ -676,11 +738,12 @@ pub fn matrix_effect_color(
     y: u16,
     phase: f32,
 ) -> Color {
-    matrix_effect_color_of(e, &e.algorithm, width, height, x, y, phase)
+    matrix_effect_color_of(e, &e.algorithm, width, height, x, y, phase, None)
 }
 
 /// The same with the algorithm given (the effect's, or the one an
-/// animation widget changed).
+/// animation widget changed) and, for the tail of a chase, the steps played.
+#[allow(clippy::too_many_arguments)]
 fn matrix_effect_color_of(
     e: &MatrixEffect,
     algorithm: &MatrixAlgorithm,
@@ -689,6 +752,7 @@ fn matrix_effect_color_of(
     x: u16,
     y: u16,
     phase: f32,
+    step: Option<i64>,
 ) -> Color {
     let moves = matches!(
         algorithm,
@@ -704,7 +768,37 @@ fn matrix_effect_color_of(
     } else {
         MatrixAxis::Horizontal
     };
-    let (along, len) = along_axis(axis, width, height, x, y);
+    let (mut along, len) = along_axis(axis, width, height, x, y);
+    if let (
+        MatrixAlgorithm::Chase {
+            color,
+            background,
+            width: band,
+            tail: tail @ 1..,
+        },
+        Some(step),
+    ) = (algorithm, step)
+    {
+        let level = chase_level(e, *band, *tail, along.floor() as i64, len as i64, step);
+        let (from, to) = match e.controls {
+            MatrixControls::Color => (*background, *color),
+            // Only the levels count: halfway between two different colors is
+            // darker than both.
+            MatrixControls::Dimmer => {
+                let (from, to) = (color_level(*background), color_level(*color));
+                (Color::new(from, from, from), Color::new(to, to, to))
+            }
+        };
+        return lerp_color(from, to, level).clamped();
+    }
+    let mut phase = phase;
+    if e.direction == Direction::Backward && matches!(algorithm, MatrixAlgorithm::Fill { .. }) {
+        // Backward, a fill comes from the other end. Its phase runs back
+        // from full to empty: turned forward again, over the lines counted
+        // from the last.
+        phase = (-phase).rem_euclid(1.0);
+        along = len - 1.0 - along.floor();
+    }
     matrix_cell_color_along(algorithm, width, height, x, y, along, len, phase)
 }
 
@@ -727,6 +821,7 @@ pub fn overridden_algorithm(a: &MatrixAlgorithm, o: &EffectOverrides) -> Option<
             color,
             background,
             width,
+            ..
         } => {
             *color = o.color1.unwrap_or(*color);
             *background = o.color2.unwrap_or(*background);
@@ -811,6 +906,7 @@ fn matrix_cell_color_along(
             color,
             background,
             width: band,
+            ..
         } => {
             // The band starts at the line the phase is on and goes on from
             // the first when it passes the last.
@@ -840,9 +936,30 @@ fn matrix_cell_color_along(
                 *background
             }
         }
-        MatrixAlgorithm::Wave { color, wavelength } => {
+        MatrixAlgorithm::Wave {
+            color,
+            wavelength,
+            gap,
+        } => {
             let wl = if *wavelength > 0.0 { *wavelength } else { w };
-            let k = 0.5 + 0.5 * ((xf / wl - phase) * TAU).sin();
+            let gap = if gap.is_finite() {
+                gap.clamp(0.0, 32.0)
+            } else {
+                0.0
+            };
+            let k = if gap > 0.0 {
+                // How far into its wave the cell is, from the dark end where
+                // the wave begins; past the wavelength it is in the gap.
+                let period = wl + gap;
+                let into = (xf + wl / 4.0 - phase * period).rem_euclid(period);
+                if into < wl {
+                    0.5 - 0.5 * (into / wl * TAU).cos()
+                } else {
+                    0.0
+                }
+            } else {
+                0.5 + 0.5 * ((xf / wl - phase) * TAU).sin()
+            };
             mul(*color, k)
         }
         MatrixAlgorithm::Rainbow { spread } => {
@@ -897,7 +1014,7 @@ pub fn color_level(c: Color) -> f32 {
     c.r.max(c.g).max(c.b).clamp(0.0, 1.0)
 }
 
-/// What the cell (x, y) of matrix effect `e` shows at `phase`: its color, or
+/// What the cell (x, y) of matrix effect `e` shows at a moment: its color, or
 /// for an effect that drives the dimmer, the gray of its level (the colors
 /// come from the scenes). Shared with the UI preview.
 pub fn matrix_cell_look(
@@ -906,9 +1023,10 @@ pub fn matrix_cell_look(
     height: u16,
     x: u16,
     y: u16,
-    phase: f32,
+    at: MatrixMoment,
 ) -> Color {
-    let c = matrix_effect_color(e, width, height, x, y, phase);
+    let step = Some(at.step);
+    let c = matrix_effect_color_of(e, &e.algorithm, width, height, x, y, at.phase, step);
     match e.controls {
         MatrixControls::Color => c,
         MatrixControls::Dimmer => {
@@ -930,12 +1048,8 @@ pub fn render_matrix(
     layer: &mut Layer,
 ) {
     let e = &m.effect;
-    let phase = matrix_phase(
-        turns,
-        e.direction,
-        e.run_mode,
-        e.algorithm.steps(e.axis, m.width, m.height),
-    );
+    let at = MatrixMoment::new(e, turns, m.width, m.height);
+    let (phase, step) = (at.phase, Some(at.step));
     let changed = overrides.and_then(|o| overridden_algorithm(&e.algorithm, o));
     let algorithm = changed.as_ref().unwrap_or(&e.algorithm);
     let level = scale(
@@ -943,7 +1057,8 @@ pub fn render_matrix(
         unit_to16(overrides.and_then(|o| o.level).unwrap_or(1.0)),
     );
     for cell in &m.cells {
-        let color = matrix_effect_color_of(e, algorithm, m.width, m.height, cell.x, cell.y, phase);
+        let color =
+            matrix_effect_color_of(e, algorithm, m.width, m.height, cell.x, cell.y, phase, step);
         let color = overridden_color(&e.algorithm, overrides, color);
         match e.controls {
             MatrixControls::Color => {

@@ -108,6 +108,7 @@ fn chase_effect(period: TimeValue, run_mode: RunMode) -> FunctionKind {
             },
             background: Color::BLACK,
             width: 1,
+            tail: 0,
         },
         step: per_pixel(period),
         direction: Direction::Forward,

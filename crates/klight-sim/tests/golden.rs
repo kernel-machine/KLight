@@ -123,6 +123,7 @@ fn golden_chaser_and_effects() {
                             algorithm: MatrixAlgorithm::Wave {
                                 color: Color::BLUE,
                                 wavelength: 4.0,
+                                gap: 0.0,
                             },
                             step: TimeValue::Beats(0.5),
                             direction: Direction::Forward,

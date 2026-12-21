@@ -510,12 +510,21 @@ consoles (grandMA, MagicQ), with a simple interface.
   - **axis**: chase, stripes, wave, gradient, fill and rainbow move across the columns, across
     the rows or out from the center of the grid, in rings (the center is the
     first, and backwards it goes inwards); text always scrolls left;
+    backwards, a fill still goes from empty to full, from the other end
+    (the bottom row, the right column or the outer ring);
   - **chase width**: the chase lights a band of 1 to 16 lines (cells along
     its axis), which goes on from the first line when it passes the last;
+  - **chase tail**: `tail` lines (0 to 32, default 0) behind the band fade
+    evenly from the color to the background, each by the steps since the band
+    left it: the tail is behind the band whichever way it goes, and there is
+    none where it has not been yet;
   - **stripes**: `width` lines of the color then `gap` lines of the
     background (1 to 16 each, default 1), repeating along the axis; every step
     moves the pattern one line on, so with one and one the lines swap between
     lit and dark;
+  - **wave**: each wave is `wavelength` cells long, from dark to dark, and
+    `gap` more dark cells (0 to 32, default 0: a continuous sine) keep it from
+    the next; a cycle moves the waves by one wavelength and one gap;
   - **controls**: the color (every cell gets the color of the pattern, at the
     effect's level of intensity; each light is given it as a scene would give
     it, §7.4: white and amber channels, cyan/magenta/yellow, the nearest slot

@@ -85,6 +85,7 @@ fn add_effects(e: &mut Engine) {
             color: Color::RED,
             background: Color::BLACK,
             width: 1,
+            tail: 0,
         },
         step: TimeValue::Ms(100),
         direction: Direction::Forward,
