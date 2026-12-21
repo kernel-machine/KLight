@@ -12,7 +12,9 @@ use klight_fixtures::convert::Resolved;
 use klight_fixtures::shutter_dimmer::{head_intensity, HeadIntensity};
 use klight_fixtures::{decode_head, Converter, FixtureProfile, HeadLook};
 use klight_model::patch::ColorCalibration;
-use klight_model::{AttributeValue, Color, FixtureDefinition, Orientation};
+use klight_model::{
+    Attribute, AttributeValue, Capability, CapabilityKind, Color, FixtureDefinition, Orientation,
+};
 use proptest::prelude::*;
 
 fn library() -> Vec<FixtureDefinition> {
@@ -344,6 +346,41 @@ fn a_strobe_without_hz_in_the_definition_gets_a_nominal_rate() {
     let fast = rate(250).unwrap();
     assert!(slow > 0.0 && fast > slow, "{slow} {fast}");
     assert_eq!(rate(255), None, "open again");
+}
+
+#[test]
+fn a_strobe_over_the_whole_channel_is_off_at_zero() {
+    // "Strobe (Slow to fast)" on 0..=255 with no Hz and no open range, as
+    // many LED bars have it: at 0 the light is steady.
+    let mut def = by_name("Test-Spot-Moving-Head");
+    let mode = def.modes.first().unwrap().clone();
+    let profile = FixtureProfile::build(&def, &mode);
+    let slot = profile
+        .slots
+        .iter()
+        .find(|s| def.channels[usize::from(s.channel)].attribute == Attribute::Shutter)
+        .unwrap();
+    let mut rate = |byte: u8, hz: Option<f32>| {
+        def.channels[usize::from(slot.channel)].capabilities = vec![Capability {
+            min: 0,
+            max: 255,
+            name: "Strobe (Slow to fast)".into(),
+            kind: CapabilityKind::Strobe {
+                hz_min: hz,
+                hz_max: hz.map(|h| h * 10.0),
+            },
+        }];
+        let c = conv(&def, &profile, Orientation::default(), None);
+        let mut frame = vec![0u8; usize::from(profile.footprint)];
+        frame[usize::from(slot.offset)] = byte;
+        let look = decode_head(&c, 0, &frame);
+        assert!(look.shutter_open);
+        look.strobe_hz
+    };
+    assert_eq!(rate(0, None), None, "off");
+    assert!(rate(1, None).is_some_and(|hz| hz > 0.0));
+    assert_eq!(rate(255, None), Some(25.0));
+    assert_eq!(rate(0, Some(2.0)), Some(2.0), "a rate given is kept");
 }
 
 #[test]
