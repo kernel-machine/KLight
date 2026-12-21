@@ -510,6 +510,8 @@ consoles (grandMA, MagicQ), with a simple interface.
   - **axis**: chase, stripes, wave, gradient, fill and rainbow move across the columns, across
     the rows or out from the center of the grid, in rings (the center is the
     first, and backwards it goes inwards); text always scrolls left;
+    backwards, a fill still goes from empty to full, from the other end
+    (the bottom row, the right column or the outer ring);
   - **chase width**: the chase lights a band of 1 to 16 lines (cells along
     its axis), which goes on from the first line when it passes the last;
   - **stripes**: `width` lines of the color then `gap` lines of the

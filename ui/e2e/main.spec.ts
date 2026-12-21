@@ -1957,6 +1957,11 @@ test('a matrix is edited with its own header and its new algorithms and modes', 
   await expect(page.getByRole('group', { name: 'Controls' }).getByRole('button', { name: 'Dimmer' })).toBeEnabled();
   await expect(page.getByLabel('Chase width')).toHaveCount(0);
   await expect(axis.getByRole('button', { name: 'From the center' })).toHaveAttribute('aria-pressed', 'true');
+  // Which end a fill starts from follows the direction.
+  await axis.getByRole('button', { name: 'Rows' }).click();
+  await expect(page.locator('[data-fill-hint]')).toContainText('Fills from the top');
+  await page.getByRole('group', { name: 'Direction' }).getByRole('button', { name: 'Backward' }).click();
+  await expect(page.locator('[data-fill-hint]')).toContainText('Fills from the bottom');
   // On the dimmer only: levels instead of colors, and why the colors stay.
   const controls = page.getByRole('group', { name: 'Controls' });
   await controls.getByRole('button', { name: 'Dimmer' }).click();

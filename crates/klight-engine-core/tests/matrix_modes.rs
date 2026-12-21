@@ -490,6 +490,66 @@ fn a_radial_fill_grows_from_the_center() {
     assert!(lit(&e, 5, 5, 0.3)[2][2], "the center is the first to fill");
 }
 
+/// A fill going backward, and its look after `turns` of its cycle.
+fn backward_fill(axis: MatrixAxis) -> MatrixEffect {
+    let mut e = effect(MatrixAlgorithm::Fill {
+        color: RED,
+        background: Color::BLACK,
+    });
+    e.axis = axis;
+    e.direction = Direction::Backward;
+    e
+}
+
+fn lit_after(e: &MatrixEffect, w: u16, h: u16, turns: f64) -> Vec<Vec<bool>> {
+    let steps = e.algorithm.steps(e.axis, w, h);
+    lit(e, w, h, matrix_phase(turns, e.direction, e.run_mode, steps))
+}
+
+#[test]
+fn a_backward_fill_fills_from_the_other_end() {
+    // Rows: from the bottom up, starting from an empty grid.
+    let e = backward_fill(MatrixAxis::Vertical);
+    let rows = |turns| -> Vec<bool> { lit_after(&e, 1, 3, turns).concat() };
+    assert_eq!(rows(0.0), [false, false, false]);
+    assert_eq!(rows(0.1), [false, false, false]);
+    assert_eq!(rows(0.3), [false, false, true]);
+    assert_eq!(rows(0.6), [false, true, true]);
+    assert_eq!(rows(0.9), [true, true, true]);
+    // Columns: from the right.
+    let e = backward_fill(MatrixAxis::Horizontal);
+    assert_eq!(lit_after(&e, 3, 1, 0.3)[0], [false, false, true]);
+}
+
+#[test]
+fn a_backward_radial_fill_goes_from_the_corners_to_the_center() {
+    let e = backward_fill(MatrixAxis::Radial);
+    let count = |turns| {
+        let g = lit_after(&e, 5, 5, turns).concat();
+        g.into_iter().filter(|&l| l).count()
+    };
+    assert_eq!(count(0.1), 0);
+    let first = lit_after(&e, 5, 5, 0.3);
+    assert!(first[0][0] && first[4][4] && !first[2][2]);
+    assert!(count(0.3) < count(0.6) && count(0.6) < 25);
+    assert_eq!(count(0.9), 25);
+}
+
+#[test]
+fn a_backward_fill_ends_full_once_and_empties_the_way_it_came_in_ping_pong() {
+    let mut e = backward_fill(MatrixAxis::Vertical);
+    e.run_mode = RunMode::SingleShot;
+    assert_eq!(lit_after(&e, 1, 3, 1.0).concat(), [true; 3]);
+    e.run_mode = RunMode::PingPong;
+    // Steps of four, in their middle: empty, 1, 2, 3 lines, then 2, 1, empty.
+    let lines = |step: f64| -> Vec<bool> { lit_after(&e, 1, 3, (step + 0.5) / 4.0).concat() };
+    assert_eq!(lines(1.0), [false, false, true]);
+    assert_eq!(lines(3.0), [true, true, true]);
+    assert_eq!(lines(4.0), [false, true, true]);
+    assert_eq!(lines(5.0), [false, false, true]);
+    assert_eq!(lines(6.0), [false, false, false]);
+}
+
 #[test]
 fn the_other_axes_are_what_they_were() {
     // Horizontal and vertical give what the cells gave before the radial axis.

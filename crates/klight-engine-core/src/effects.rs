@@ -704,7 +704,15 @@ fn matrix_effect_color_of(
     } else {
         MatrixAxis::Horizontal
     };
-    let (along, len) = along_axis(axis, width, height, x, y);
+    let (mut along, len) = along_axis(axis, width, height, x, y);
+    let mut phase = phase;
+    if e.direction == Direction::Backward && matches!(algorithm, MatrixAlgorithm::Fill { .. }) {
+        // Backward, a fill comes from the other end. Its phase runs back
+        // from full to empty: turned forward again, over the lines counted
+        // from the last.
+        phase = (-phase).rem_euclid(1.0);
+        along = len - 1.0 - along.floor();
+    }
     matrix_cell_color_along(algorithm, width, height, x, y, along, len, phase)
 }
 

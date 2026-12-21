@@ -31,6 +31,10 @@ group](/how-to/patch/add-fixtures#make-a-group)).
    Chase, stripes, wave, gradient and fill move across the **Columns**, the **Rows** or
    **From the center**, in rings.
 
+   A fill goes from the top (or the left, or the center). To fill from the
+   bottom up, choose **Rows** and set the direction to **Backward** in *Timing*:
+   it then starts from the bottom (or the right, or the outer ring).
+
 **Colors** has the colors of the pattern; they stay when you change pattern.
 Each light gets the color as a scene would give it: its white or amber,
 cyan/magenta/yellow or the nearest slot of its color wheel.

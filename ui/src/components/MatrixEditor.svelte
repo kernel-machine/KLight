@@ -71,6 +71,13 @@
     ['radial', 'From the center', 'Moves out from the center of the grid, in rings'],
   ];
 
+  /** Where a fill starts: forward, then backward. */
+  const FILL_FROM: Record<MatrixAxis, [string, string]> = {
+    horizontal: ['the left', 'the right'],
+    vertical: ['the top', 'the bottom'],
+    radial: ['the center', 'the outside'],
+  };
+
   /** Color fields of the current algorithm, editable with color pickers. */
   const colorFields = $derived.by(() => {
     const a = draft?.algorithm;
@@ -182,6 +189,12 @@
                 <button class:active={draft.axis === v} aria-pressed={draft.axis === v} {title} onclick={() => { draft!.axis = v; commit(); }}>{label}</button>
               {/each}
             </div>
+            {#if draft.algorithm.type === 'fill'}
+              {@const [forward, backward] = FILL_FROM[draft.axis]}
+              <p class="fx-hint" data-fill-hint>
+                Fills from {draft.direction === 'Backward' ? backward : forward}. Set the direction to {draft.direction === 'Backward' ? 'Forward' : 'Backward'}, in Timing, to fill from {draft.direction === 'Backward' ? forward : backward}.
+              </p>
+            {/if}
           </div>
         {/if}
       </section>
