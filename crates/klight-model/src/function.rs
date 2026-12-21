@@ -440,12 +440,15 @@ pub enum MatrixAlgorithm {
         color: Color,
     },
     /// A band of colored lines moving across the grid, `width` cells wide
-    /// (1 to 16; one is a single line).
+    /// (1 to 16; one is a single line), with a tail of `tail` lines behind it
+    /// that fades to the background (0 to 32; none is a sharp edge).
     Chase {
         color: Color,
         background: Color,
         #[serde(default = "default_chase_width")]
         width: u8,
+        #[serde(default)]
+        tail: u8,
     },
     /// Alternating stripes of lines along the axis: `width` lines of the
     /// color, then `gap` lines of the background (1 to 16 each). Every step
@@ -727,6 +730,7 @@ mod tests {
             color: red,
             background: Color::BLACK,
             width: 1,
+            tail: 0,
         };
         let fill = MatrixAlgorithm::Fill {
             color: red,

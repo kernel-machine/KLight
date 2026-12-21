@@ -51,6 +51,7 @@ effects](/how-to/programming/matrix).
 | Pattern | Solid, Chase, Stripes, Wave, Gradient, Fill, Rainbow, Twinkle, Text |
 | Moves (chase, stripes, wave, gradient, fill) | *Columns*, *Rows*, *From the center* |
 | Width (chase) | 1 to 16 cells |
+| Tail (chase) | 0 to 32 cells behind it that fade to the background |
 | Width, Gap (stripes) | 1 to 16 lines each: lit lines, then dark ones |
 | Wavelength (wave) | 1 to 32 cells |
 | Gap (wave) | 0 to 32 cells: the dark space between one wave and the next |

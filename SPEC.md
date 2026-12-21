@@ -514,6 +514,10 @@ consoles (grandMA, MagicQ), with a simple interface.
     (the bottom row, the right column or the outer ring);
   - **chase width**: the chase lights a band of 1 to 16 lines (cells along
     its axis), which goes on from the first line when it passes the last;
+  - **chase tail**: `tail` lines (0 to 32, default 0) behind the band fade
+    evenly from the color to the background, each by the steps since the band
+    left it: the tail is behind the band whichever way it goes, and there is
+    none where it has not been yet;
   - **stripes**: `width` lines of the color then `gap` lines of the
     background (1 to 16 each, default 1), repeating along the axis; every step
     moves the pattern one line on, so with one and one the lines swap between

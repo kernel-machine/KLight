@@ -1944,6 +1944,10 @@ test('a matrix is edited with its own header and its new algorithms and modes', 
   await expect(page.getByLabel('Chase width')).toHaveValue('1');
   await page.getByLabel('Chase width').fill('3');
   await expect(page.locator('.level', { hasText: 'Width' })).toContainText('3 cells');
+  // Its tail fades behind it, none at first.
+  await expect(page.getByLabel('Chase tail')).toHaveValue('0');
+  await page.getByLabel('Chase tail').fill('5');
+  await expect(page.locator('.level', { hasText: 'Tail' })).toContainText('5 cells');
   // A wave has a gap to the next one, none at first.
   await algorithm.getByRole('button', { name: 'Wave' }).click();
   await expect(page.getByLabel('Wave gap')).toHaveValue('0');

@@ -10,11 +10,11 @@ const green: Color = { r: 0, g: 1, b: 0 };
 
 describe('carryColors', () => {
   it('keeps both colors from a chase to stripes', () => {
-    const next = carryColors({ type: 'chase', color: green, background: blue, width: 1 }, { type: 'stripes', color: red, background: black, width: 1, gap: 1 });
+    const next = carryColors({ type: 'chase', color: green, background: blue, width: 1, tail: 0 }, { type: 'stripes', color: red, background: black, width: 1, gap: 1 });
     expect(next).toEqual({ type: 'stripes', color: green, background: blue, width: 1, gap: 1 });
   });
   it('keeps both colors from a chase to a gradient', () => {
-    const next = carryColors({ type: 'chase', color: green, background: blue, width: 1 }, { type: 'gradient', from: red, to: black });
+    const next = carryColors({ type: 'chase', color: green, background: blue, width: 1, tail: 0 }, { type: 'gradient', from: red, to: black });
     expect(next).toEqual({ type: 'gradient', from: green, to: blue });
   });
 
@@ -24,8 +24,8 @@ describe('carryColors', () => {
   });
 
   it('gives the color of a solid to the main color and leaves the second one as it is', () => {
-    const next = carryColors({ type: 'solid', color: green }, { type: 'chase', color: red, background: black, width: 1 });
-    expect(next).toEqual({ type: 'chase', color: green, background: black, width: 1 });
+    const next = carryColors({ type: 'solid', color: green }, { type: 'chase', color: red, background: black, width: 1, tail: 0 });
+    expect(next).toEqual({ type: 'chase', color: green, background: black, width: 1, tail: 0 });
   });
 
   it('drops the second color when the new pattern has only one', () => {
@@ -41,7 +41,7 @@ describe('carryColors', () => {
   });
 
   it('wave has one color', () => {
-    expect(carryColors({ type: 'chase', color: green, background: blue, width: 1 }, { type: 'wave', color: red, wavelength: 4, gap: 0 })).toEqual({
+    expect(carryColors({ type: 'chase', color: green, background: blue, width: 1, tail: 0 }, { type: 'wave', color: red, wavelength: 4, gap: 0 })).toEqual({
       type: 'wave',
       color: green,
       wavelength: 4, gap: 0,

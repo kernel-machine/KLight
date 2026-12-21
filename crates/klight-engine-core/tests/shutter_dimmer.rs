@@ -137,6 +137,7 @@ fn with_matrix_on(e: &mut Engine, group: GroupId, controls: MatrixControls) -> C
             color: Color::WHITE,
             background: Color::BLACK,
             width: 1,
+            tail: 0,
         },
         step: TimeValue::Ms(250),
         direction: Direction::Forward,

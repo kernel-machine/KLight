@@ -19,7 +19,7 @@ group](/how-to/patch/add-fixtures#make-a-group)).
    | Pattern | What it does |
    | --- | --- |
    | Solid | one color everywhere |
-   | Chase | a line runs across the grid; it can be wider than one cell (*Width*) |
+   | Chase | a line runs across the grid; it can be wider than one cell (*Width*) and leave a fading trail behind it (*Tail*) |
    | Stripes | lit and dark lines alternate (*Width* and *Gap*); every step moves them one line, so with one and one they swap |
    | Wave | smooth waves of color, *Wavelength* cells long; *Gap* adds dark cells between them |
    | Gradient | colors blend across the grid |

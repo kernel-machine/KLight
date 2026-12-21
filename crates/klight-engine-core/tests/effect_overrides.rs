@@ -95,6 +95,7 @@ fn rig() -> Engine {
                 color: RED,
                 background: BLUE,
                 width: 1,
+                tail: 0,
             }),
         ),
         function(RAINBOW, matrix(MatrixAlgorithm::Rainbow { spread: 1.0 })),
@@ -328,6 +329,7 @@ fn overrides_the_effect_no_longer_has_are_dropped_when_it_is_edited() {
         color: RED,
         background: BLUE,
         width: 1,
+        tail: 0,
     });
     if let FunctionKind::MatrixEffect(m) = &mut kind {
         m.controls = MatrixControls::Dimmer;
@@ -367,6 +369,7 @@ fn a_dimmer_matrix_has_no_colors() {
         color: RED,
         background: BLUE,
         width: 1,
+        tail: 0,
     });
     if let FunctionKind::MatrixEffect(m) = &mut kind {
         m.controls = MatrixControls::Dimmer;

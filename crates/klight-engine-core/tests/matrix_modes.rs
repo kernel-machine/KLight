@@ -9,7 +9,9 @@
 mod common;
 
 use common::*;
-use klight_engine_core::effects::{matrix_effect_color, matrix_phase};
+use klight_engine_core::effects::{
+    matrix_cell_look, matrix_effect_color, matrix_phase, MatrixMoment,
+};
 use klight_engine_core::Engine;
 use klight_model::function::{Direction, RunMode};
 use klight_model::*;
@@ -45,6 +47,7 @@ fn chase_of(width: u8) -> MatrixAlgorithm {
         color: RED,
         background: Color::BLACK,
         width,
+        tail: 0,
     }
 }
 
@@ -347,18 +350,21 @@ fn a_dimmer_matrix_leaves_the_color_channels_alone() {
 
 #[test]
 fn the_preview_of_a_dimmer_matrix_is_gray() {
-    use klight_engine_core::effects::{color_level, matrix_cell_look};
+    use klight_engine_core::effects::color_level;
     let e = dimmer_only(MatrixAlgorithm::Solid {
         color: Color::new(0.2, 0.8, 0.4),
     });
-    let look = matrix_cell_look(&e, 1, 1, 0, 0, 0.0);
+    let look = matrix_cell_look(&e, 1, 1, 0, 0, MatrixMoment::new(&e, 0.0, 1, 1));
     assert_eq!((look.r, look.g, look.b), (0.8, 0.8, 0.8));
     assert_eq!(color_level(Color::new(0.2, 0.8, 0.4)), 0.8);
     // On the color, the color itself.
     let e = effect(MatrixAlgorithm::Solid {
         color: Color::new(0.2, 0.8, 0.4),
     });
-    assert_eq!(matrix_cell_look(&e, 1, 1, 0, 0, 0.0).r, 0.2);
+    assert_eq!(
+        matrix_cell_look(&e, 1, 1, 0, 0, MatrixMoment::new(&e, 0.0, 1, 1)).r,
+        0.2
+    );
 }
 
 #[test]
@@ -490,6 +496,105 @@ fn a_gap_that_makes_no_sense_is_none_and_a_file_without_one_has_none() {
     )
     .unwrap();
     assert!(matches!(a, MatrixAlgorithm::Wave { gap, .. } if gap == 0.0));
+}
+
+/// A chase over a row, with a tail of three lines: a quarter less each.
+fn comet(width: u8) -> MatrixEffect {
+    effect(MatrixAlgorithm::Chase {
+        color: RED,
+        background: Color::BLACK,
+        width,
+        tail: 3,
+    })
+}
+
+/// The brightness of a row of `w` cells in the middle of step `step`.
+fn levels_at(e: &MatrixEffect, w: u16, step: u32) -> Vec<f32> {
+    let steps = e.algorithm.steps(e.axis, w, 1);
+    let turns = (f64::from(step) + 0.5) / f64::from(steps);
+    let at = MatrixMoment::new(e, turns, w, 1);
+    (0..w)
+        .map(|x| matrix_cell_look(e, w, 1, x, 0, at).r)
+        .collect()
+}
+
+#[test]
+fn the_tail_of_a_chase_fades_behind_it() {
+    let e = comet(1);
+    // It grows from the start: nothing where the chase has not been.
+    assert_levels(&levels_at(&e, 6, 0), &[1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_levels(&levels_at(&e, 6, 1), &[0.75, 1.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_levels(&levels_at(&e, 6, 5), &[0.0, 0.0, 0.25, 0.5, 0.75, 1.0]);
+    // Around the loop, it goes out on the last lines.
+    assert_levels(&levels_at(&e, 6, 6), &[1.0, 0.0, 0.0, 0.25, 0.5, 0.75]);
+    // Behind the whole band, not inside it.
+    assert_levels(
+        &levels_at(&comet(2), 6, 4),
+        &[0.0, 0.25, 0.5, 0.75, 1.0, 1.0],
+    );
+}
+
+#[test]
+fn the_tail_follows_the_direction_and_the_run_mode() {
+    let mut e = comet(1);
+    e.direction = Direction::Backward;
+    assert_levels(&levels_at(&e, 6, 0), &[0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_levels(&levels_at(&e, 6, 4), &[0.0, 1.0, 0.75, 0.5, 0.25, 0.0]);
+    // Ping-pong: at the turn the tail stays where the chase came from, and
+    // is behind it again on the way back.
+    let mut e = comet(1);
+    e.run_mode = RunMode::PingPong;
+    assert_levels(&levels_at(&e, 6, 5), &[0.0, 0.0, 0.25, 0.5, 0.75, 1.0]);
+    assert_levels(&levels_at(&e, 6, 6), &[0.0, 0.0, 0.0, 0.25, 1.0, 0.75]);
+    assert_levels(&levels_at(&e, 6, 8), &[0.0, 0.0, 1.0, 0.75, 0.5, 0.25]);
+    // A single shot stays on its last step.
+    e.run_mode = RunMode::SingleShot;
+    assert_levels(&levels_at(&e, 6, 9), &[0.0, 0.0, 0.25, 0.5, 0.75, 1.0]);
+}
+
+#[test]
+fn the_tail_fades_to_the_background() {
+    let blue = Color {
+        r: 0.0,
+        g: 0.0,
+        b: 1.0,
+    };
+    let e = effect(MatrixAlgorithm::Chase {
+        color: RED,
+        background: blue,
+        width: 1,
+        tail: 1,
+    });
+    let at = MatrixMoment::new(&e, 1.5 / 4.0, 4, 1);
+    let c = matrix_cell_look(&e, 4, 1, 0, 0, at);
+    assert!(
+        (c.r - 0.5).abs() < 1e-6 && (c.b - 0.5).abs() < 1e-6,
+        "{c:?}"
+    );
+    assert_eq!(matrix_cell_look(&e, 4, 1, 3, 0, at), blue);
+}
+
+#[test]
+fn a_band_leads_its_tail_where_it_was_without_one() {
+    // The head of a chase with a tail is where the same chase has its line,
+    // in every mode and direction.
+    for run_mode in [RunMode::Loop, RunMode::SingleShot, RunMode::PingPong] {
+        for direction in [Direction::Forward, Direction::Backward] {
+            for width in [1, 2] {
+                let (mut with, mut without) = (comet(width), effect(chase_of(width)));
+                for e in [&mut with, &mut without] {
+                    e.run_mode = run_mode;
+                    e.direction = direction;
+                }
+                for step in 0..15 {
+                    let full = |e: &MatrixEffect| -> Vec<bool> {
+                        levels_at(e, 5, step).iter().map(|l| *l > 0.99).collect()
+                    };
+                    assert_eq!(full(&with), full(&without), "{run_mode:?} {direction:?}");
+                }
+            }
+        }
+    }
 }
 
 fn radial(algorithm: MatrixAlgorithm) -> MatrixEffect {

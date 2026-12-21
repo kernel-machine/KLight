@@ -46,7 +46,7 @@
   const black = hexToColor('#000000');
   const ALGORITHMS: Array<{ type: MatrixAlgorithm['type']; label: string; title: string; make: () => MatrixAlgorithm }> = [
     { type: 'solid', label: 'Solid', title: 'One color on every cell', make: () => ({ type: 'solid', color: red }) },
-    { type: 'chase', label: 'Chase', title: 'A line of color running across the grid', make: () => ({ type: 'chase', color: red, background: black, width: 1 }) },
+    { type: 'chase', label: 'Chase', title: 'A line of color running across the grid', make: () => ({ type: 'chase', color: red, background: black, width: 1, tail: 0 }) },
     { type: 'stripes', label: 'Stripes', title: 'Alternating lit and dark lines; every step moves them one line', make: () => ({ type: 'stripes', color: red, background: black, width: 1, gap: 1 }) },
     { type: 'wave', label: 'Wave', title: 'A wave of brightness', make: () => ({ type: 'wave', color: blue, wavelength: 4, gap: 0 }) },
     { type: 'gradient', label: 'Gradient', title: 'Two colors blending, scrolling', make: () => ({ type: 'gradient', from: red, to: blue }) },
@@ -171,6 +171,11 @@
             <span>Width</span>
             <input type="range" min="1" max="16" step="1" aria-label="Chase width" value={a.width} oninput={(e) => setField('width', Number(e.currentTarget.value))} onchange={commit} />
             <span class="pct">{Math.min(16, Math.max(1, a.width))} {a.width === 1 ? 'cell' : 'cells'}</span>
+          </label>
+          <label class="fx-field level">
+            <span>Tail</span>
+            <input type="range" min="0" max="32" step="1" aria-label="Chase tail" title="Cells behind the chase that fade out" value={a.tail} oninput={(e) => setField('tail', Number(e.currentTarget.value))} onchange={commit} />
+            <span class="pct">{Math.min(32, a.tail)} {a.tail === 1 ? 'cell' : 'cells'}</span>
           </label>
         {/if}
         {#if draft.algorithm.type === 'stripes'}
