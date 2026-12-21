@@ -533,7 +533,7 @@
       }
       if (looks && beams) {
         const colors = beams.instanceColor!;
-        updateBeams(looks, scene, beams.instanceMatrix.array as Float32Array, colors.array as Float32Array, now, hidden);
+        updateBeams(looks, scene, beams.instanceMatrix.array as Float32Array, colors.array as Float32Array, now, hidden, camera.position);
         beams.instanceMatrix.needsUpdate = true;
         colors.needsUpdate = true;
       }

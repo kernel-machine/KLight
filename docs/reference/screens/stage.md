@@ -50,6 +50,8 @@ Each placed fixture is a simple model with a cone of light, with the color,
 intensity, pan and tilt of the real output. A moving head turns with the real
 pan and tilt. A fixture hung on a truss has a clamp on its top; a standing one
 has none, so you see at a glance whether a head is hung or standing.
+When the camera is inside a cone of light, that cone is drawn faint, so its
+color does not cover the other fixtures.
 
 - Drag to turn the camera, scroll to zoom. **FOH**, **Top** and **Side** put
   it back in a usual place.
