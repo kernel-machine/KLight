@@ -1,3 +1,4 @@
+import { BoxGeometry, InstancedMesh, Matrix4, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { StageDecoder } from '../core';
 import { updateBeams, updateParts, BEAM_INSIDE_GAIN, BEAM_LENGTH_M } from './frameUpdater';
@@ -5,6 +6,7 @@ import { changed, mul9, rotateEdit, translateEdit } from './placementEdit';
 import { forgetCamera, rememberCamera, rememberedCamera } from './cameraMemory';
 import { LENS_M, PIVOT_M } from './parts';
 import { LOOK_FIELDS } from '../stage';
+import { fixturePicker, PICK_RADIUS_PX, pickNear } from './pick';
 import { pointCommands } from './pointing';
 import { buildScene } from './sceneBuilder';
 import { show } from './testShow';
@@ -358,5 +360,67 @@ describe('where the beam leaves', () => {
     d.setFrame(1, Uint8Array.from([255, 255, 0, 0, 0, 0]));
     d.decode();
     expect(near(d.looks()[LOOK_FIELDS.indexOf('origin_z')] ?? 0, 5)).toBe(true);
+  });
+});
+
+describe('pickNear', () => {
+  // A thin bar, 4 px high, and a second fixture 8 px below it.
+  const cast = (at: number) => (_dx: number, dy: number) => (Math.abs(at + dy) <= 2 ? 1 : at + dy >= 10 ? 2 : undefined);
+
+  it('takes what is exactly under the click before anything near it', () => {
+    expect(pickNear(cast(0))).toBe(1);
+    expect(pickNear(cast(10))).toBe(2);
+  });
+
+  it('takes the closest body when the click just misses', () => {
+    expect(pickNear(cast(-6))).toBe(1);
+    expect(pickNear(cast(4))).toBe(1);
+    expect(pickNear(cast(8))).toBe(2);
+  });
+
+  it('takes nothing far from every body, or with no tolerance', () => {
+    expect(pickNear(cast(-PICK_RADIUS_PX - 3))).toBeUndefined();
+    expect(pickNear(cast(-6), false)).toBeUndefined();
+  });
+
+  it('between two bodies takes the closest one, whichever side it is on', () => {
+    // A ends 2 px left of the click, B starts 4 px right of it; and mirrored.
+    expect(pickNear((dx) => (dx <= -2 ? 1 : dx >= 4 ? 2 : undefined))).toBe(1);
+    expect(pickNear((dx) => (dx <= -4 ? 1 : dx >= 2 ? 2 : undefined))).toBe(2);
+  });
+
+  it('finds a body of 4x4 px in any direction within the tolerance', () => {
+    for (let deg = 0; deg < 360; deg += 7.5) {
+      const x = Math.cos((deg * Math.PI) / 180) * 11;
+      const y = Math.sin((deg * Math.PI) / 180) * 11;
+      expect(pickNear((dx, dy) => (Math.abs(dx - x) <= 2 && Math.abs(dy - y) <= 2 ? 1 : undefined))).toBe(1);
+    }
+  });
+});
+
+describe('fixturePicker', () => {
+  const mesh = (...at: (number | null)[]) => {
+    const m = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), at.length);
+    at.forEach((x, i) => m.setMatrixAt(i, x === null ? new Matrix4().makeScale(0, 0, 0) : new Matrix4().makeTranslation(x, 0, 0)));
+    return m;
+  };
+  const lookAt = (x: number) => new Raycaster(new Vector3(x, 0, 10), new Vector3(0, 0, -1));
+
+  it('finds a head where the DMX moved it after an earlier click', () => {
+    const heads = mesh(0);
+    const parts = { fixed: [], turning: [heads] };
+    const scene = { fixtures: [7], moving: [true] };
+    expect(fixturePicker(lookAt(0), parts, scene)()).toBe(7);
+    heads.setMatrixAt(0, new Matrix4().makeTranslation(5, 0, 0));
+    expect(fixturePicker(lookAt(5), parts, scene)()).toBe(7);
+    expect(fixturePicker(lookAt(0), parts, scene)()).toBeUndefined();
+  });
+
+  it('a clamp picks its fixture; a collapsed one, or the yoke of a fixture that does not move, picks nothing', () => {
+    const scene = { fixtures: [7, 8], moving: [false, false] };
+    const parts = { fixed: [mesh(20, 30), mesh(3, null)], turning: [mesh(6, 6)] };
+    expect(fixturePicker(lookAt(3), parts, scene)()).toBe(7);
+    expect(fixturePicker(lookAt(0), parts, scene)()).toBeUndefined();
+    expect(fixturePicker(lookAt(6), parts, scene)()).toBeUndefined();
   });
 });
