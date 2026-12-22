@@ -57,28 +57,29 @@
     {#if unplaced.length}
       <button onclick={() => send(placeRowCommand(unplaced.map((u) => u.id), plan, spacing))}>Place all ({unplaced.length})</button>
     {/if}
-    {#if first}
-      <span class="sep"></span>
-      <label>Height
-        <input type="number" min="0" step="0.5" value={first.height_m} aria-label="Height in metres" onchange={(e) => show && send(editCommand(show, selected, { height_m: num(e) }))} />
-      </label>
-      <label>Rotation
-        <input type="number" step="15" value={first.rotation_deg} aria-label="Rotation in degrees" onchange={(e) => show && send(editCommand(show, selected, { rotation_deg: num(e) }))} />
-      </label>
-      <label>Pitch
-        <input type="number" step="15" value={first.pitch_deg} aria-label="Pitch in degrees" onchange={(e) => show && send(editCommand(show, selected, { pitch_deg: num(e) }))} />
-      </label>
-      <label>Roll
-        <input type="number" step="15" value={first.roll_deg} aria-label="Roll in degrees" onchange={(e) => show && send(editCommand(show, selected, { roll_deg: num(e) }))} />
-      </label>
-      <label>Mount
-        <select value={first.mount} aria-label="Mount" onchange={(e) => show && send(editCommand(show, selected, { mount: (e.currentTarget as HTMLSelectElement).value as 'Hung' | 'Standing' }))}>
-          <option value="Hung">Hung</option>
-          <option value="Standing">Standing</option>
-        </select>
-      </label>
-      <button onclick={() => send(unplaceCommand(selected))}>Remove from stage</button>
-    {/if}
+    <!-- Always there, disabled with nothing selected: a row that came and went would resize
+         the stage above, and move the fixtures away from under the pointer at each click. -->
+    <span class="sep"></span>
+    <label>Height
+      <input type="number" min="0" step="0.5" value={first?.height_m ?? ''} disabled={!first} aria-label="Height in metres" onchange={(e) => show && send(editCommand(show, selected, { height_m: num(e) }))} />
+    </label>
+    <label>Rotation
+      <input type="number" step="15" value={first?.rotation_deg ?? ''} disabled={!first} aria-label="Rotation in degrees" onchange={(e) => show && send(editCommand(show, selected, { rotation_deg: num(e) }))} />
+    </label>
+    <label>Pitch
+      <input type="number" step="15" value={first?.pitch_deg ?? ''} disabled={!first} aria-label="Pitch in degrees" onchange={(e) => show && send(editCommand(show, selected, { pitch_deg: num(e) }))} />
+    </label>
+    <label>Roll
+      <input type="number" step="15" value={first?.roll_deg ?? ''} disabled={!first} aria-label="Roll in degrees" onchange={(e) => show && send(editCommand(show, selected, { roll_deg: num(e) }))} />
+    </label>
+    <label>Mount
+      <select value={first?.mount ?? ''} disabled={!first} aria-label="Mount" onchange={(e) => show && send(editCommand(show, selected, { mount: (e.currentTarget as HTMLSelectElement).value as 'Hung' | 'Standing' }))}>
+        {#if !first}<option value=""></option>{/if}
+        <option value="Hung">Hung</option>
+        <option value="Standing">Standing</option>
+      </select>
+    </label>
+    <button disabled={!first} onclick={() => send(unplaceCommand(selected))}>Remove from stage</button>
   {/if}
 </div>
 {#if unplaced.length}

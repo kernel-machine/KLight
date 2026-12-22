@@ -186,6 +186,49 @@ test('a fixture dragged with the 3D gizmo stays where it is dropped', async ({ p
   await expect.poll(async () => (await at('data-first-head'))[0]).toBeCloseTo(start, 0);
 });
 
+test('a click on a body, or just next to it, selects it and does not move the picture', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const mode = page.getByRole('button', { name: /^(SHOW|Design) mode$/ });
+  if (/SHOW/.test((await mode.textContent()) ?? '')) await mode.click();
+  await page.getByRole('button', { name: 'Monitor', exact: true }).click();
+  await page.getByRole('tab', { name: '3D view' }).click();
+  const host = page.locator('.stage3d .canvas');
+  await expect(host).toHaveAttribute('data-first-head', /,/);
+  const before = await host.getAttribute('data-first-head');
+  const size = await host.boundingBox();
+  const [hx, hy] = (before ?? '').split(',').map(Number) as [number, number];
+  const name = host.locator('.selection');
+
+  // Twice on the same spot: the second click still finds the fixture there.
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.click(hx, hy);
+    await expect(host).toHaveAttribute('data-gizmo', /,/);
+    await page.waitForTimeout(300);
+    expect(await host.boundingBox()).toEqual(size);
+    expect(await host.getAttribute('data-first-head')).toBe(before);
+    await expect(name).toContainText('RGB Par');
+  }
+  // A handle pressed and released without a drag keeps the selection.
+  const [gx, gy] = ((await host.getAttribute('data-gizmo')) ?? '').split(',').map(Number) as [number, number];
+  let grip = 0;
+  for (let dx = 15; dx < 160; dx += 6) {
+    await page.mouse.move(gx + dx, gy);
+    await page.waitForTimeout(60);
+    // The far end of the arrow: well off the body.
+    if ((await host.getAttribute('data-gizmo-axis')) === 'X') grip = dx;
+  }
+  expect(grip).toBeGreaterThan(0);
+  await page.mouse.click(gx + grip, gy);
+  await page.waitForTimeout(200);
+  await expect(name).toContainText('RGB Par');
+  // Far from everything: nothing is selected. Then a click just off the body selects it.
+  await page.mouse.click(size!.x + size!.width - 10, size!.y + size!.height - 10);
+  await expect(name).toHaveText('');
+  await page.mouse.click(hx - 14, hy);
+  await expect(name).toContainText('RGB Par');
+});
+
 test('the 3D camera is where it was left when the view is opened again', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Engine: connected')).toBeVisible();

@@ -14,6 +14,7 @@
   import { updateBeams, updateParts } from '../../lib/stage3d/frameUpdater';
   import { rememberCamera, rememberedCamera } from '../../lib/stage3d/cameraMemory';
   import { baseGeometry, clampGeometry, headGeometry, yokeGeometry } from '../../lib/stage3d/parts';
+  import { fixturePicker, pickNear } from '../../lib/stage3d/pick';
   import { pointCommands } from '../../lib/stage3d/pointing';
   import { changed, rotateEdit, translateEdit } from '../../lib/stage3d/placementEdit';
   import { BUDGET, loadQuality, saveQuality, type Quality } from '../../lib/stage3d/quality';
@@ -435,22 +436,29 @@
     // ---- selecting: a click on a body (raycast on the instances) ----
     const ray = new T.Raycaster();
     const ndc = new T.Vector2();
-    let downAt: { x: number; y: number } | null = null;
-    canvas.addEventListener('pointerdown', (e) => (downAt = { x: e.clientX, y: e.clientY }));
+    let downAt: { x: number; y: number; gizmo: boolean } | null = null;
+    canvas.addEventListener('pointerdown', (e) => (downAt = { x: e.clientX, y: e.clientY, gizmo: gizmoBusy() }));
     canvas.addEventListener('pointerup', (e) => {
       const from = downAt;
       downAt = null;
       if (!from || !(editable || (pointing && canPoint)) || gizmoBusy() || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) return;
       const r = canvas.getBoundingClientRect();
-      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(ndc, camera);
-      // Any part of a fixture picks it (a yoke or a head only where there is one).
-      const hit = ray
-        .intersectObjects([bodies, yokes, headMeshes].filter((m): m is THREE_NS.InstancedMesh => m !== null), false)
-        .find((h) => h.instanceId !== undefined && (h.object === bodies || scene.moving[h.instanceId]));
-      const fixture = hit?.instanceId === undefined ? undefined : scene.fixtures[hit.instanceId];
+      const pick = fixturePicker(ray, { fixed: [bodies, clamps], turning: [yokes, headMeshes] }, scene);
+      const cast = (dx: number, dy: number) => {
+        const x = (e.clientX + dx - r.left) / r.width;
+        const y = (e.clientY + dy - r.top) / r.height;
+        // Out of the picture: nothing there can be seen, so nothing is picked.
+        if (x < 0 || x > 1 || y < 0 || y > 1) return undefined;
+        ray.setFromCamera(ndc.set(x * 2 - 1, 1 - y * 2), camera);
+        return pick();
+      };
+      const toPoint = pointing && canPoint;
+      // Next to a fixture is close enough, except with Point on (it means the floor behind) or on a handle.
+      const fixture = pickNear(cast, !toPoint && !from.gizmo);
+      // A handle pressed and released without a drag: the selection stays, unless another fixture is right there.
+      if (from.gizmo && !toPoint && !e.shiftKey && (fixture === undefined || selected.has(fixture))) return;
       if (fixture === undefined) {
-        if (pointing && canPoint) {
+        if (toPoint) {
           pointAt();
           return;
         }

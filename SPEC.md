@@ -1061,7 +1061,7 @@ A plan of the venue seen from above, used only to draw the output (§13
   client with no WebGL, or that loses the context, gets a notice and the 2D
   plan.
 - **3D placement editor.** In Design mode with full permission, a fixture is
-  selected by clicking its body (shift adds) and moved or turned with a
+  selected by clicking its body or just next to it (shift adds) and moved or turned with a
   gizmo, snapped to the grid and to 15°. A drag is a preview on the client
   only; the release sends **one** `PlaceFixtures` (one undo step). A turn is
   composed as a matrix and the core gives back yaw, pitch and roll (closest

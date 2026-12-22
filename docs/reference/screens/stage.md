@@ -55,7 +55,7 @@ color does not cover the other fixtures.
 
 - Drag to turn the camera, scroll to zoom. **FOH**, **Top** and **Side** put
   it back in a usual place.
-- In Design mode, click a fixture (Shift adds to the selection) and use
+- In Design mode, click any part of a fixture (Shift adds to the selection) and use
   **Move** or **Rotate**. The gizmo snaps to the grid and to 15°.
 - In Show mode the view is read-only.
 
