@@ -173,6 +173,7 @@ pub(crate) fn render(
     buttons: &[CompiledPaletteButton],
     now_us: u64,
     channels: &[LogicalChannel],
+    rest: &[u16],
     below: [&Layer; 2],
     out: &mut Layer,
 ) {
@@ -196,6 +197,7 @@ pub(crate) fn render(
                     let under = out
                         .get(ch)
                         .or_else(|| below.iter().rev().find_map(|layer| layer.get(ch)))
+                        .or_else(|| rest.get(ch).copied())
                         .unwrap_or(lc.default);
                     lerp_u16(under, v.value, u64::from(level), u64::from(u16::MAX))
                 }

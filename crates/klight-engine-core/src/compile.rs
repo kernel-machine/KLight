@@ -95,6 +95,14 @@ pub struct LogicalChannel {
     pub attribute: Attribute,
 }
 
+impl LogicalChannel {
+    /// Whether the channel moves the light: nothing setting it any more, it
+    /// stays where it is (SPEC §8.3).
+    pub fn is_position(&self) -> bool {
+        matches!(self.attribute, Attribute::Pan | Attribute::Tilt)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CompiledHead {
     pub vdim: u32,

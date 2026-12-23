@@ -281,7 +281,8 @@ impl SandboxHost {
         if copy.state.mode != OperatingMode::Show {
             return Err(closed("switch the show to Show mode first".into()));
         }
-        let mut sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
+        let mut sandbox =
+            Sandbox::from_copy(copy.show, copy.config, &copy.state, &copy.rest, copy.now_us);
         if let Err((at, e)) = sandbox.replay(copy.now_us, &copy.state, &log) {
             klight_persist::remove_sandbox_log(&self.log_path);
             return Err(closed(format!(
@@ -956,7 +957,8 @@ impl Worker {
                 return Some(e);
             }
         };
-        let mut sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
+        let mut sandbox =
+            Sandbox::from_copy(copy.show, copy.config, &copy.state, &copy.rest, copy.now_us);
         // These edits were accepted already: what the live started since
         // does not drop them (the commit waits for it instead).
         if let Err((at, e)) = sandbox.replay_accepted(copy.now_us, &log) {
@@ -1506,6 +1508,7 @@ mod tests {
                 r.live.show.load_full(),
                 EngineConfig::default(),
                 &Default::default(),
+                &[],
                 0,
             ),
             mirror_rx: crossbeam_channel::bounded(1).1,

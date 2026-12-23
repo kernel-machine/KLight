@@ -108,11 +108,33 @@ fn moving_the_pad_sets_pan_and_tilt_of_every_member() {
 #[test]
 fn releasing_gives_pan_and_tilt_back_to_the_layers_below() {
     let mut e = engine_with(Some(G_SPOTS));
+    let position = AttributeValue::Position {
+        pan: 30.0,
+        tilt: -10.0,
+    };
+    let function = scene(90, vec![explicit(group(G_SPOTS), position)], 0);
+    let id = function.id;
+    ok(&mut e, 0, Command::SetFunction { function });
+    ok(&mut e, 0, Command::StartFunction { id });
+    e.tick(5);
+    let below = heads(&e);
     at(&mut e, 10, 1.0, 1.0);
+    assert_ne!(heads(&e), below);
     ok(&mut e, 20, Command::WidgetPress { id: RELEASE_ALL });
     e.tick(20);
     assert!(!taken(&e));
-    assert_eq!(heads(&e), [0; 4]);
+    assert_eq!(heads(&e), below);
+}
+
+#[test]
+fn releasing_with_nothing_below_leaves_the_lights_where_they_are() {
+    let mut e = engine_with(Some(G_SPOTS));
+    at(&mut e, 10, 1.0, 1.0);
+    ok(&mut e, 20, Command::WidgetPress { id: RELEASE_ALL });
+    e.tick(20);
+    e.tick(30);
+    assert!(!taken(&e));
+    assert_eq!(heads(&e), [65535; 4]);
 }
 
 #[test]
@@ -179,10 +201,11 @@ fn a_restart_restores_pan_tilt_and_where_the_pad_is() {
     assert!(taken(&restarted));
     assert_eq!(heads(&restarted), heads(&e));
     assert_eq!(pad_state(&restarted), (1.0, 0.25));
-    // Tilt is still one 16-bit value: releasing it fades it whole.
+    // Released, the lights stay there.
     ok(&mut restarted, 0, Command::WidgetPress { id: RELEASE_ALL });
     restarted.tick(0);
-    assert_eq!(heads(&restarted), [0; 4]);
+    assert!(!taken(&restarted));
+    assert_eq!(heads(&restarted), heads(&e));
 }
 
 fn sandbox_ok(sb: &mut Sandbox, live: &Engine, command: Command) {
@@ -205,9 +228,10 @@ fn the_sandbox_follows_pan_and_tilt_of_a_pad_of_the_live() {
     let mut sb = Sandbox::open(&e, 10);
     sandbox_ok(&mut sb, &e, Command::ReleaseWidgetChannels { widget: PAD });
     sb.tick(20);
-    assert_eq!(heads(sb.engine()), [0; 4]);
+    assert!(!taken(sb.engine()));
     sandbox_ok(&mut sb, &e, Command::SandboxFollowLive { item: None });
     sb.tick(30);
+    assert!(taken(sb.engine()));
     assert_eq!(heads(sb.engine()), heads(&e));
     assert_eq!(pad_state(sb.engine()), (0.25, 0.75));
 }
@@ -300,5 +324,15 @@ fn removing_the_group_unbinds_the_pad_and_frees_its_channels() {
     ok(&mut e, 20, Command::RemoveGroup { id: G_SPOTS });
     e.tick(20);
     assert!(!taken(&e));
-    assert_eq!(heads(&e), [0; 4]);
+    // Free: a scene moves them.
+    let position = AttributeValue::Position {
+        pan: 0.0,
+        tilt: 0.0,
+    };
+    let function = scene(90, vec![explicit(fixture(SPOT1), position)], 0);
+    let id = function.id;
+    ok(&mut e, 30, Command::SetFunction { function });
+    ok(&mut e, 30, Command::StartFunction { id });
+    e.tick(40);
+    assert!(heads(&e)[0].abs_diff(32768) <= 1);
 }

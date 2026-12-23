@@ -850,18 +850,22 @@ impl Sandbox {
             live_show,
             live.config().clone(),
             &live.runtime_state(),
+            live.rest(),
             now_us,
         )
     }
 
-    /// Same, from a show and a state taken earlier.
+    /// Same, from a show, a state and what the channels rest at (see
+    /// [`Engine::rest`]) taken earlier.
     pub fn from_copy(
         live_show: Arc<Show>,
         config: EngineConfig,
         state: &klight_model::RuntimeState,
+        rest: &[u16],
         now_us: u64,
     ) -> Self {
         let mut engine = Engine::new(live_show.as_ref().clone(), config);
+        engine.set_rest(rest);
         for w in engine.restore(now_us, state) {
             tracing::warn!("sandbox restore: {w}");
         }

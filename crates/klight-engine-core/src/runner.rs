@@ -76,6 +76,8 @@ pub struct TapRequest {
 pub struct TapCopy {
     pub show: Arc<Show>,
     pub state: RuntimeState,
+    /// What its channels give when nothing sets them ([`Engine::rest`]).
+    pub rest: Vec<u16>,
     pub config: EngineConfig,
     /// The time of the live engine.
     pub now_us: u64,
@@ -218,6 +220,7 @@ fn run(
                     let copy = TapCopy {
                         show: Arc::clone(engine.show()),
                         state: engine.runtime_state(),
+                        rest: engine.rest().to_vec(),
                         config: engine.config().clone(),
                         now_us: now,
                     };

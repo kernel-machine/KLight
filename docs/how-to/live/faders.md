@@ -32,7 +32,7 @@ up. While it is not taken, it shows what its channel is getting from below.
 The **↺** badge on the fader gives the channels back to what plays below, at
 once or in the fader's *Release fade* (in beats). A button with the action
 *Release bank* (every channel fader in its frame) or *Release all faders* does
-the same.
+the same. Pan and tilt that nothing below sets stay where they are.
 
 The Simple Desk and the faders write the same channels: the last one you
 touch wins. Releasing a channel in the desk, or clearing the programmer, frees

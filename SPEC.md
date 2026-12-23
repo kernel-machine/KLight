@@ -1137,6 +1137,16 @@ value to what the layers below give (a 16-bit channel as one value).
 - Exception: among the scenes of one collection **every channel is HTP**, the
   highest value wins (pan, tilt and wheels included). The result then merges
   with the other functions by the rules above.
+- **Position at rest**: pan and tilt that nothing sets any more stay where they
+  last were, instead of going to the default of the fixture: after a movement,
+  a scene, a palette, the programmer or a raw channel (Simple Desk, channel
+  fader, position pad) ends or is released, and after *Stop all*. A fade of a
+  scene or of a palette starts from there. As soon as a layer sets them, it
+  commands. A preview (§8.2) leaves nothing behind: after it they go back to
+  where they were. An edit of the show keeps the place of the fixtures that
+  remain, and a sandbox opens with that of the live. It is not saved: a start
+  of the engine begins from the defaults. Every other channel that nothing
+  sets goes to its default.
 - Properties to guarantee with property-based tests, for example:
   - HTP never produces a value lower than any of its inputs.
   - Blackout → all intensity channels at 0, always.
