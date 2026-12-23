@@ -1,7 +1,7 @@
 //! The engine: applies commands and computes DMX frames. Pure and
 //! deterministic: time comes from the caller.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -112,6 +112,11 @@ struct Runtime {
     raw: Vec<RawUniverse>,
     /// The channel faders, in the order of `compiled.faders`.
     faders: Vec<FaderState>,
+    /// What each channel gives when no layer sets it: its default, but for pan
+    /// and tilt where they last were (see [`hold_positions`]).
+    rest: Vec<u16>,
+    /// When `rest` was noted: the time of the last tick.
+    rest_us: u64,
     merged: Vec<u16>,
     music: MusicClock,
     holds: BTreeMap<ControlKey, u8>,
@@ -334,6 +339,8 @@ impl Engine {
                 preview_until: None,
                 raw: Vec::new(),
                 faders: Vec::new(),
+                rest: Vec::new(),
+                rest_us: 0,
                 merged: Vec::new(),
                 music: MusicClock::new(120.0),
                 holds: BTreeMap::new(),
@@ -553,6 +560,7 @@ impl Engine {
         self.rt.programmer.resize(n);
         self.rt.preview.resize(n);
         self.rt.merged.resize(n, 0);
+        self.rt.rest = rest_of(&compiled, &self.compiled, &self.rt.rest);
 
         // Outputs: keep existing slots for universes that still exist.
         let old: Vec<UniverseOutput> = self.shared.outputs.load().as_ref().clone();
@@ -613,7 +621,7 @@ impl Engine {
             };
             let channels = &self.compiled.channels;
             let base = &self.rt.base;
-            let ctx = Ctx::new(now, &self.rt.music, base, channels);
+            let ctx = Ctx::new(now, &self.rt.music, base, channels, &self.rt.rest);
             match (&mut p.kind, cf) {
                 (PlaybackKind::Scene(s), CompiledFunction::Scene(new)) => {
                     *s = new.clone();
@@ -650,7 +658,7 @@ impl Engine {
                         // On the playback's own clock, which a speed change
                         // or a pause has moved away from the show's.
                         let at = p.clock.us(now);
-                        inst.rebind(cue.scene.clone(), at, bpm, base, channels);
+                        inst.rebind(cue.scene.clone(), at, bpm, base, &self.rt.rest);
                         p.instances.push(inst);
                     }
                     state.list = new;
@@ -996,7 +1004,7 @@ impl Engine {
             let below = fader.underneath.map_or(0.0, |u| {
                 let value = |ch: u32| {
                     self.compiled.channels.get(ch as usize).map_or(0, |lc| {
-                        layer_value(lc, ch as usize, layers, &self.rt.preview)
+                        layer_value(lc, ch as usize, layers, &self.rt.preview, &self.rt.rest)
                     })
                 };
                 let mut v = value(u.channel);
@@ -2430,7 +2438,13 @@ impl Engine {
     fn ctx_parts(&mut self) -> (Ctx<'_>, &mut Vec<Playback>, &mut Vec<SceneInstance>) {
         let rt = &mut self.rt;
         (
-            Ctx::new(self.now_us, &rt.music, &rt.base, &self.compiled.channels),
+            Ctx::new(
+                self.now_us,
+                &rt.music,
+                &rt.base,
+                &self.compiled.channels,
+                &rt.rest,
+            ),
             &mut rt.playbacks,
             &mut rt.pool,
         )
@@ -3289,7 +3303,7 @@ impl Engine {
         // 1. Advance playbacks.
         {
             let rt = &mut self.rt;
-            let ctx = Ctx::new(now, &rt.music, &rt.base, &self.compiled.channels);
+            let ctx = Ctx::new(now, &rt.music, &rt.base, &self.compiled.channels, &rt.rest);
             for p in rt.playbacks.iter_mut() {
                 if p.advance(&mut rt.pool, &ctx) {
                     self.dirty = true;
@@ -3415,7 +3429,9 @@ impl Engine {
             &self.rt.live,
             &self.compiled.palette_buttons,
             now,
+            self.rt.rest_us,
             channels,
+            &self.rt.rest,
             [&self.rt.base, &self.rt.effects],
             &mut self.rt.palettes,
         );
@@ -3430,6 +3446,7 @@ impl Engine {
                 &self.rt.programmer,
             ],
             &self.rt.preview,
+            &self.rt.rest,
             f32_to16(self.rt.grand_master),
             self.rt.blackout,
             &mut self.rt.merged,
@@ -3444,6 +3461,21 @@ impl Engine {
             &mut self.frames,
         );
         hold_position_limits(channels, &mut self.frames);
+        hold_positions(
+            channels,
+            [
+                &self.rt.base,
+                &self.rt.effects,
+                &self.rt.palettes,
+                &self.rt.programmer,
+            ],
+            &self.rt.preview,
+            &self.rt.raw,
+            &self.rt.merged,
+            &self.frames,
+            &mut self.rt.rest,
+        );
+        self.rt.rest_us = now;
         self.meter_faders(now);
         for (frame, slot) in self.frames.iter().zip(&self.outputs) {
             slot.write(frame);
@@ -3454,6 +3486,19 @@ impl Engine {
             .store(self.rt.music.beat_at(now), Ordering::Relaxed);
         if self.dirty {
             self.publish_snapshot();
+        }
+    }
+
+    /// What each channel gives when no layer sets it: for a copy of this
+    /// engine (see [`Self::set_rest`]).
+    pub fn rest(&self) -> &[u16] {
+        &self.rt.rest
+    }
+
+    /// Puts the lights where those of another engine of the same show are.
+    pub(crate) fn set_rest(&mut self, rest: &[u16]) {
+        if rest.len() == self.rt.rest.len() {
+            self.rt.rest.copy_from_slice(rest);
         }
     }
 
@@ -3655,7 +3700,7 @@ impl Engine {
                         let scene = cue.scene.clone();
                         p.instances.clear();
                         let mut inst = SceneInstance::default();
-                        inst.rebind(scene, now, bpm, ctx.base, ctx.channels);
+                        inst.rebind(scene, now, bpm, ctx.base, ctx.rest);
                         p.instances.push(inst);
                     }
                 }
@@ -4045,6 +4090,81 @@ pub fn hold_position_limits(channels: &[LogicalChannel], frames: &mut [DmxFrame]
     }
 }
 
+/// What each channel of `new` gives when no layer sets it: its default, and
+/// for the pan and tilt of a fixture `old` had, where they were.
+fn rest_of(new: &CompiledShow, old: &CompiledShow, rest: &[u16]) -> Vec<u16> {
+    // Several heads may have a pan each: they pair up in order.
+    let positions = |c: &CompiledShow| -> Vec<(FixtureId, Attribute, usize)> {
+        c.channels
+            .iter()
+            .enumerate()
+            .filter(|(_, lc)| lc.is_position())
+            .filter_map(|(ch, lc)| {
+                Some((c.fixtures.get(lc.fixture as usize)?.id, lc.attribute, ch))
+            })
+            .collect()
+    };
+    let mut out: Vec<u16> = new.channels.iter().map(|lc| lc.default).collect();
+    let mut were: BTreeMap<(FixtureId, Attribute), VecDeque<u16>> = BTreeMap::new();
+    for (id, attribute, ch) in positions(old) {
+        if let Some(&v) = rest.get(ch) {
+            were.entry((id, attribute)).or_default().push_back(v);
+        }
+    }
+    for (id, attribute, ch) in positions(new) {
+        let was = were.get_mut(&(id, attribute)).and_then(VecDeque::pop_front);
+        if let (Some(v), Some(out)) = (was, out.get_mut(ch)) {
+            *out = v;
+        }
+    }
+    out
+}
+
+/// Notes where the pan and tilt of every light are, for when nothing sets
+/// them any more: what goes out, raw channels included. A preview leaves
+/// nothing behind, so what is under it counts, unless a raw channel holds the
+/// light above it.
+fn hold_positions(
+    channels: &[LogicalChannel],
+    layers: [&Layer; 4],
+    preview: &Layer,
+    raw: &[RawUniverse],
+    merged: &[u16],
+    frames: &[DmxFrame],
+    rest: &mut [u16],
+) {
+    for (ch, lc) in channels.iter().enumerate() {
+        if !lc.is_position() || lc.coarse == NO_ADDR {
+            continue;
+        }
+        let held = raw
+            .get(usize::from(lc.universe))
+            .and_then(|r| r.get(usize::from(lc.coarse)))
+            .is_some_and(|c| c.value.is_some() && c.release.is_none());
+        let now = if preview.get(ch).is_some() && !held {
+            layers.iter().rev().find_map(|l| l.get(ch))
+        } else {
+            frames.get(usize::from(lc.universe)).and_then(|f| {
+                let coarse = f.get(usize::from(lc.coarse)).copied()?;
+                let fine = match lc.fine {
+                    // One byte goes out: keep the finer value it comes from,
+                    // or a slow fade would never leave it.
+                    NO_ADDR => merged
+                        .get(ch)
+                        .map(|v| v.to_be_bytes())
+                        .filter(|[high, _]| *high == coarse)
+                        .map_or(coarse, |[_, low]| low),
+                    fine => f.get(usize::from(fine)).copied()?,
+                };
+                Some(u16::from_be_bytes([coarse, fine]))
+            })
+        };
+        if let (Some(v), Some(rest)) = (now, rest.get_mut(ch)) {
+            *rest = v;
+        }
+    }
+}
+
 /// Whether a layer (or `over`) sets a channel.
 fn channel_set(ch: usize, layers: [&Layer; 4], over: &Layer) -> bool {
     over.get(ch).is_some() || layers.iter().any(|l| l.get(ch).is_some())
@@ -4067,38 +4187,43 @@ pub fn shared_dimmer(range: ShutterDimmer, set: bool, level: u16, dark: bool) ->
 
 /// What the layers give a channel, before grand master, blackout and virtual
 /// dimmers.
-fn layer_value(lc: &LogicalChannel, ch: usize, layers: [&Layer; 4], over: &Layer) -> u16 {
+fn layer_value(
+    lc: &LogicalChannel,
+    ch: usize,
+    layers: [&Layer; 4],
+    over: &Layer,
+    rest: &[u16],
+) -> u16 {
     if let Some(v) = over.get(ch) {
         return v;
     }
+    let rest = rest.get(ch).copied().unwrap_or(lc.default);
     match lc.merge {
         Merge::Htp => layers
             .iter()
             .filter_map(|l| l.get(ch))
             .max()
-            .unwrap_or(lc.default),
-        Merge::Ltp => layers
-            .iter()
-            .rev()
-            .find_map(|l| l.get(ch))
-            .unwrap_or(lc.default),
+            .unwrap_or(rest),
+        Merge::Ltp => layers.iter().rev().find_map(|l| l.get(ch)).unwrap_or(rest),
     }
 }
 
 /// Layer merge: HTP for intensity, LTP (top layer wins) for everything
 /// else; what `over` sets replaces the result; then grand master and blackout;
-/// then virtual dimmers.
+/// then virtual dimmers. `rest` is what a channel gives when nothing sets it.
+#[allow(clippy::too_many_arguments)]
 pub fn merge(
     channels: &[LogicalChannel],
     layers: [&Layer; 4],
     over: &Layer,
+    rest: &[u16],
     grand_master: u16,
     blackout: bool,
     merged: &mut [u16],
     frames: &mut [DmxFrame],
 ) {
     for (ch, (lc, out)) in channels.iter().zip(merged.iter_mut()).enumerate() {
-        let v = layer_value(lc, ch, layers, over);
+        let v = layer_value(lc, ch, layers, over, rest);
         *out = if lc.role.is_intensity() {
             if blackout {
                 0

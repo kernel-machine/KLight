@@ -224,21 +224,23 @@ fn the_size_grows_with_the_fade_in_and_shrinks_with_the_fade_out() {
     );
     e.tick(4000 * MS);
     e.tick(4001 * MS);
-    // Its values are gone: the channel is back to its default.
-    let mut idle = engine(show());
-    idle.tick(0);
-    assert_eq!(spot1(&e), spot1(&idle));
+    // Its values are gone: the light stays where it was, half way in.
+    let last = spot1(&e);
+    assert!(near(last, degrees(20.0 - 15.0, 0.0)), "{last:?}");
+    e.tick(6000 * MS);
+    assert_eq!(spot1(&e), last);
 }
 
 #[test]
 fn a_stopped_movement_without_fade_out_leaves_at_once() {
     let mut e = started(circle(SPOT1_ONLY));
     e.tick(0);
+    let last = spot1(&e);
     ok(&mut e, 10, Command::StopFunction { id: FX });
     e.tick(20);
-    let mut idle = engine(show());
-    idle.tick(0);
-    assert_eq!(spot1(&e), spot1(&idle));
+    // It moves no more, though its cycle would go on.
+    e.tick(300 * MS);
+    assert_eq!(spot1(&e), last);
 }
 
 #[test]

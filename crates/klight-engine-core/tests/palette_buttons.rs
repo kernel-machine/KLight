@@ -523,3 +523,104 @@ fn editing_an_applied_palette_changes_the_lights_and_changing_the_button_removes
     assert!(e.snapshot().state.palettes.is_empty());
     assert_eq!(pixel(&e), (0, 255, 0));
 }
+
+/// The pan of a spot from `from`, set by nothing, to the left palette
+/// (pan 0) must be a straight line, whatever the tick rate.
+fn assert_straight(e: &Engine, from: u16, step: u64, steps: u64) {
+    let want = u64::from(from) * (steps - step) / steps;
+    let got = word(e, 40);
+    assert!(
+        u64::from(got).abs_diff(want) <= 64,
+        "step {step}: {got} is not {want}"
+    );
+}
+
+#[test]
+fn a_position_palette_fades_evenly_from_where_the_lights_stayed() {
+    let mut e = rig(1.0, TimeValue::Ms(1000));
+    raw_pan(&mut e, 0, Some(200));
+    raw_pan(&mut e, 10, None);
+    let from = word(&e, 40);
+    assert_eq!(from >> 8, 200);
+    press(&mut e, B_LEFT, 1000 * MS);
+    for step in 0..=100u64 {
+        e.tick((1000 + step * 10) * MS);
+        assert_straight(&e, from, step, 100);
+    }
+    assert_eq!(word(&e, 40), 0);
+}
+
+#[test]
+fn a_position_palette_removed_half_way_leaves_the_lights_there() {
+    let mut e = rig(1.0, TimeValue::Ms(1000));
+    raw_pan(&mut e, 0, Some(200));
+    raw_pan(&mut e, 10, None);
+    let from = word(&e, 40);
+    press(&mut e, B_LEFT, 1000 * MS);
+    for step in 0..=50u64 {
+        e.tick((1000 + step * 10) * MS);
+    }
+    assert_straight(&e, from, 50, 100);
+    let half = word(&e, 40);
+    press(&mut e, B_LEFT, 1500 * MS);
+    for step in 0..=120u64 {
+        e.tick((1500 + step * 10) * MS);
+        assert_eq!(word(&e, 40), half, "step {step}");
+    }
+}
+
+fn raw_pan(e: &mut Engine, ms: u64, value: Option<u8>) {
+    ok(
+        e,
+        ms * MS,
+        Command::SetChannel {
+            universe: U1,
+            address: 40,
+            value,
+        },
+    );
+    e.tick(ms * MS);
+}
+
+#[test]
+fn in_a_solo_frame_the_next_position_palette_fades_from_where_the_lights_are() {
+    let mut e = rig(1.0, TimeValue::Ms(1000));
+    let right = PaletteId(5);
+    let position = AttributeValue::Position {
+        pan: 0.0,
+        tilt: 0.0,
+    };
+    let palette = palette(right, PaletteKind::Position, position);
+    ok(&mut e, 0, Command::SetPalette { palette });
+    let button = |id, palette| {
+        palette_button(
+            id,
+            ButtonAction::Palette,
+            palette,
+            G_SPOTS,
+            TimeValue::Ms(1000),
+        )
+    };
+    let solo = Widget {
+        id: WidgetId(10),
+        kind: WidgetKind::SoloFrame {
+            pages: 1,
+            circular: false,
+            page_names: Vec::new(),
+        },
+        props: WidgetProps::default(),
+        function: None,
+        children: vec![button(B_LEFT, LEFT), button(B_RED, right)],
+    };
+    set_console(&mut e, vec![solo]);
+    press(&mut e, B_RED, 0);
+    e.tick(0);
+    e.tick(1000 * MS);
+    let from = word(&e, 40);
+    assert!(from.abs_diff(32768) <= 1);
+    press(&mut e, B_LEFT, 2000 * MS);
+    for step in 0..=100u64 {
+        e.tick((2000 + step * 10) * MS);
+        assert_straight(&e, from, step, 100);
+    }
+}

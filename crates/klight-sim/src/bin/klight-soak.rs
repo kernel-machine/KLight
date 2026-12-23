@@ -94,7 +94,8 @@ fn spawn_sandbox(
             let copy = copy_rx
                 .recv_timeout(Duration::from_secs(5))
                 .map_err(|e| e.to_string())?;
-            let sandbox = Sandbox::from_copy(copy.show, copy.config, &copy.state, copy.now_us);
+            let sandbox =
+                Sandbox::from_copy(copy.show, copy.config, &copy.state, &copy.rest, copy.now_us);
             Ok::<_, String>((sandbox, mirror_rx, copy.state))
         };
         // What the live plays: the soak starts three functions and keeps

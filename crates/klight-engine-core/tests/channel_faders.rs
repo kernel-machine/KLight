@@ -779,7 +779,16 @@ fn a_restart_restores_the_faders_but_not_a_release_under_way() {
     assert_eq!(dmx(&restarted, 1), 51);
     assert_eq!(word(&restarted, 40), 16384);
     assert_eq!(dmx(&restarted, 300), 0);
-    // Still one 16-bit value: releasing it fades it whole.
+    // Still one 16-bit value: releasing it fades it whole, to a scene that
+    // puts the pan at the start of its range.
+    let position = AttributeValue::Position {
+        pan: -270.0,
+        tilt: 0.0,
+    };
+    let function = scene(90, vec![explicit(fixture(SPOT1), position)], 0);
+    let id = function.id;
+    ok(&mut restarted, 0, Command::SetFunction { function });
+    ok(&mut restarted, 0, Command::StartFunction { id });
     ok(
         &mut restarted,
         0,

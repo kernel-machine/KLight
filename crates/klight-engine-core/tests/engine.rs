@@ -919,11 +919,13 @@ fn chaser_plays_movement_and_matrix_steps() {
     let start = dmx(&e, 40);
     assert_ne!(start, still);
     e.tick(1_250_000);
-    assert_ne!(dmx(&e, 40), start);
+    let last = dmx(&e, 40);
+    assert_ne!(last, start);
 
-    // Matrix step: from its first column; the movement is over.
+    // Matrix step: from its first column; the movement is over, and the head
+    // stays where it was.
     e.tick(2_000_000);
-    assert_eq!(dmx(&e, 40), still);
+    assert_eq!(dmx(&e, 40), last);
     assert_eq!(matrix_reds(&e), vec![255, 0, 0, 0]);
     e.tick(2_100_000);
     assert_eq!(matrix_reds(&e), vec![0, 255, 0, 0]);

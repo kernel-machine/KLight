@@ -45,6 +45,9 @@ drawing.
   (forward, then back).
 - **Fade in** grows the shape from its center when it starts; **Fade out**
   shrinks it back when it is stopped.
+- When it stops, the heads stay where they are, unless a scene or a fader sets
+  their position. To send them to a rest position, start a scene with that pan
+  and tilt.
 - **Relative to the position of the scenes** adds the shape to where the
   scenes put each head: the center becomes an offset from there.
 - **Area**: write the movement on a part of the room instead of in degrees.

@@ -104,7 +104,7 @@ impl SceneInstance {
         now_us: u64,
         bpm: f64,
         current: &Layer,
-        channels: &[LogicalChannel],
+        rest: &[u16],
     ) {
         self.start.clear();
         self.released.clear();
@@ -113,8 +113,8 @@ impl SceneInstance {
         self.fade_out_us.clear();
         for e in &scene.entries {
             let ch = e.channel as usize;
-            let default = channels.get(ch).map_or(0, |c| c.default);
-            self.start.push(current.get(ch).unwrap_or(default));
+            let rest = rest.get(ch).copied().unwrap_or(0);
+            self.start.push(current.get(ch).unwrap_or(rest));
             let t = scene.timing_for(e.kind);
             let spread_step = match scene.spread {
                 klight_model::Spread::None => 0,
@@ -154,9 +154,9 @@ impl SceneInstance {
         now_us: u64,
         bpm: f64,
         current: &Layer,
-        channels: &[LogicalChannel],
+        rest: &[u16],
     ) {
-        self.begin(scene, now_us, bpm, current, channels);
+        self.begin(scene, now_us, bpm, current, rest);
         self.delay_us.iter_mut().for_each(|d| *d = 0);
         self.fade_in_us.iter_mut().for_each(|d| *d = 0);
     }
@@ -829,6 +829,8 @@ pub struct Ctx<'a> {
     pub music: &'a MusicClock,
     pub base: &'a Layer,
     pub channels: &'a [LogicalChannel],
+    /// What each channel gives when no layer sets it.
+    pub rest: &'a [u16],
     /// The show time, also once `now_us` is on a playback's clock.
     pub real_us: u64,
     pub clock: FnClock,
@@ -841,12 +843,14 @@ impl<'a> Ctx<'a> {
         music: &'a MusicClock,
         base: &'a Layer,
         channels: &'a [LogicalChannel],
+        rest: &'a [u16],
     ) -> Self {
         Ctx {
             now_us,
             music,
             base,
             channels,
+            rest,
             real_us: now_us,
             clock: FnClock::SHOW,
             local: false,
@@ -948,7 +952,7 @@ impl Playback {
         ctx: &Ctx<'_>,
     ) {
         let mut inst = pool.pop().unwrap_or_default();
-        inst.begin(scene, ctx.now_us, ctx.music.bpm(), ctx.base, ctx.channels);
+        inst.begin(scene, ctx.now_us, ctx.music.bpm(), ctx.base, ctx.rest);
         if let Some(us) = fade_in_us {
             inst.set_fade_in(us);
         }
@@ -1075,7 +1079,7 @@ impl Playback {
         let ctx = &self.local(ctx);
         for inst in &mut self.instances {
             if let Some(scene) = inst.scene.clone() {
-                inst.rebind(scene, ctx.now_us, ctx.music.bpm(), ctx.base, ctx.channels);
+                inst.rebind(scene, ctx.now_us, ctx.music.bpm(), ctx.base, ctx.rest);
             }
         }
     }
