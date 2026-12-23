@@ -319,6 +319,13 @@ test('scene editor, movement preview, knob and DMX channel desk', async ({ page 
   await page.getByRole('button', { name: 'Simple Desk' }).click();
   await page.getByRole('button', { name: 'DMX channels' }).click();
   await expect(page.getByLabel('Channel 512', { exact: true })).toBeAttached();
+  // Regression: the slot of a fader vanished under the cap when nobody had
+  // set the channel by hand. Its first layer is the slot: no see-through part.
+  const slot = await page
+    .getByLabel('Channel 300', { exact: true })
+    .evaluate((e) => getComputedStyle(e).getPropertyValue('--track').split('repeating-')[0]);
+  expect(slot).toContain('linear-gradient');
+  expect(slot).not.toContain('transparent');
   await page.getByLabel('Channel 300 value').fill('77');
   await page.getByLabel('Channel 300 value').press('Enter');
   await expect
