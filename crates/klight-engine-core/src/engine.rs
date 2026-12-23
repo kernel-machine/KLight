@@ -115,6 +115,8 @@ struct Runtime {
     /// What each channel gives when no layer sets it: its default, but for pan
     /// and tilt where they last were (see [`hold_positions`]).
     rest: Vec<u16>,
+    /// When `rest` was noted: the time of the last tick.
+    rest_us: u64,
     merged: Vec<u16>,
     music: MusicClock,
     holds: BTreeMap<ControlKey, u8>,
@@ -338,6 +340,7 @@ impl Engine {
                 raw: Vec::new(),
                 faders: Vec::new(),
                 rest: Vec::new(),
+                rest_us: 0,
                 merged: Vec::new(),
                 music: MusicClock::new(120.0),
                 holds: BTreeMap::new(),
@@ -3426,6 +3429,7 @@ impl Engine {
             &self.rt.live,
             &self.compiled.palette_buttons,
             now,
+            self.rt.rest_us,
             channels,
             &self.rt.rest,
             [&self.rt.base, &self.rt.effects],
@@ -3466,9 +3470,12 @@ impl Engine {
                 &self.rt.programmer,
             ],
             &self.rt.preview,
+            &self.rt.raw,
+            &self.rt.merged,
             &self.frames,
             &mut self.rt.rest,
         );
+        self.rt.rest_us = now;
         self.meter_faders(now);
         for (frame, slot) in self.frames.iter().zip(&self.outputs) {
             slot.write(frame);
@@ -4115,11 +4122,14 @@ fn rest_of(new: &CompiledShow, old: &CompiledShow, rest: &[u16]) -> Vec<u16> {
 
 /// Notes where the pan and tilt of every light are, for when nothing sets
 /// them any more: what goes out, raw channels included. A preview leaves
-/// nothing behind, so what is under it counts.
+/// nothing behind, so what is under it counts, unless a raw channel holds the
+/// light above it.
 fn hold_positions(
     channels: &[LogicalChannel],
     layers: [&Layer; 4],
     preview: &Layer,
+    raw: &[RawUniverse],
+    merged: &[u16],
     frames: &[DmxFrame],
     rest: &mut [u16],
 ) {
@@ -4127,13 +4137,23 @@ fn hold_positions(
         if !lc.is_position() || lc.coarse == NO_ADDR {
             continue;
         }
-        let now = if preview.get(ch).is_some() {
+        let held = raw
+            .get(usize::from(lc.universe))
+            .and_then(|r| r.get(usize::from(lc.coarse)))
+            .is_some_and(|c| c.value.is_some() && c.release.is_none());
+        let now = if preview.get(ch).is_some() && !held {
             layers.iter().rev().find_map(|l| l.get(ch))
         } else {
             frames.get(usize::from(lc.universe)).and_then(|f| {
                 let coarse = f.get(usize::from(lc.coarse)).copied()?;
                 let fine = match lc.fine {
-                    NO_ADDR => coarse,
+                    // One byte goes out: keep the finer value it comes from,
+                    // or a slow fade would never leave it.
+                    NO_ADDR => merged
+                        .get(ch)
+                        .map(|v| v.to_be_bytes())
+                        .filter(|[high, _]| *high == coarse)
+                        .map_or(coarse, |[_, low]| low),
                     fine => f.get(usize::from(fine)).copied()?,
                 };
                 Some(u16::from_be_bytes([coarse, fine]))

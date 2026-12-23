@@ -167,11 +167,15 @@ impl LivePalette {
 /// Renders the applied palettes into `out`, in the order they were pressed:
 /// intensity HTP, every other channel LTP (the last one wins). Fadeable
 /// channels fade from what is below, the others switch at once and stay until
-/// the end of the fade out.
+/// the end of the fade out. A position with nothing below fades from where the
+/// light is, and stays there when its palette is removed (SPEC §8.3).
+/// `last_us` is the time of the tick before, which left the lights at `rest`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render(
     live: &[LivePalette],
     buttons: &[CompiledPaletteButton],
     now_us: u64,
+    last_us: u64,
     channels: &[LogicalChannel],
     rest: &[u16],
     below: [&Layer; 2],
@@ -196,10 +200,27 @@ pub(crate) fn render(
                 Merge::Ltp if lc.fadeable => {
                     let under = out
                         .get(ch)
-                        .or_else(|| below.iter().rev().find_map(|layer| layer.get(ch)))
-                        .or_else(|| rest.get(ch).copied())
-                        .unwrap_or(lc.default);
-                    lerp_u16(under, v.value, u64::from(level), u64::from(u16::MAX))
+                        .or_else(|| below.iter().rev().find_map(|layer| layer.get(ch)));
+                    match under {
+                        None if lc.is_position() => {
+                            if !l.applied {
+                                continue;
+                            }
+                            // `rest` follows the fade: only the part of it
+                            // since the last tick is left to do.
+                            let at = rest.get(ch).copied().unwrap_or(lc.default);
+                            let before = l.level(last_us);
+                            let step = u64::from(level.saturating_sub(before));
+                            let left = u64::from(u16::MAX - before);
+                            lerp_u16(at, v.value, step, left)
+                        }
+                        _ => lerp_u16(
+                            under.unwrap_or(lc.default),
+                            v.value,
+                            u64::from(level),
+                            u64::from(u16::MAX),
+                        ),
+                    }
                 }
                 Merge::Ltp => v.value,
             };

@@ -243,3 +243,22 @@ fn a_sandbox_opens_with_the_lights_where_they_are() {
     let sb = Sandbox::open(&e, 200 * MS);
     assert_at(sb.engine(), at(-40.0, 5.0));
 }
+
+#[test]
+fn a_channel_released_under_a_preview_stays_too() {
+    let mut e = with(vec![]);
+    let preview = |values| Command::SetPreview {
+        values,
+        members: vec![group(G_SPOTS)],
+    };
+    ok(&mut e, 0, preview(vec![position(50.0, -20.0)]));
+    e.tick(0);
+    // The raw channel is above the preview: it moves the light.
+    ok(&mut e, 100 * MS, raw(PAN, Some(200)));
+    e.tick(100 * MS);
+    assert_eq!(dmx(&e, PAN), 200);
+    ok(&mut e, 200 * MS, raw(PAN, None));
+    ok(&mut e, 200 * MS, preview(vec![]));
+    e.tick(200 * MS);
+    assert_eq!(dmx(&e, PAN), 200);
+}
