@@ -1,3 +1,8 @@
+---
+title: "Color and position palettes"
+description: "Store a color, a position, an intensity or a beam setting once, reuse it in scenes and on the console, and change it everywhere at once."
+---
+
 # Palettes
 
 A palette stores a value once (a color, a position, an intensity, a beam

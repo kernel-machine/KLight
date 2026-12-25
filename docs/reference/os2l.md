@@ -1,3 +1,8 @@
+---
+title: "OS2L messages: beat, buttons and commands"
+description: "The OS2L messages KLight understands from VirtualDJ and other DJ software, and what each one does on the virtual console."
+---
+
 # OS2L messages
 
 What KLight understands from VirtualDJ and other software that speaks

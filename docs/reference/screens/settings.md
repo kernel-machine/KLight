@@ -1,3 +1,8 @@
+---
+title: "Settings screen"
+description: "The Settings screen of KLight: settings of the program itself, not of a show."
+---
+
 # Settings
 
 Settings of KLight itself, not of a show: they stay the same whichever show

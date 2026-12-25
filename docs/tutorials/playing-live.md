@@ -1,3 +1,8 @@
+---
+title: "Playing a light show live"
+description: "Build a small virtual console for a live light show: buttons for your looks, Show mode, blackout, tap tempo, Stop all and the grand master."
+---
+
 # Playing live
 
 In this tutorial you build a small console and play with it: one button per

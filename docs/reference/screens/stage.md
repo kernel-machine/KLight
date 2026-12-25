@@ -1,3 +1,8 @@
+---
+title: "Stage: 2D and 3D light show visualizer"
+description: "See the light show in 2D or 3D as the DMX goes out: colors, beams and movements. Program a whole show with no lights connected."
+---
+
 # Stage
 
 The **Monitor** window has two views of the stage besides the DMX channels:

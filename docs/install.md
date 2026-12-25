@@ -1,3 +1,8 @@
+---
+title: "Download and install on Windows, macOS and Linux"
+description: "Download KLight, the free DMX lighting control software, for Windows, macOS (Apple Silicon) and Debian or Ubuntu Linux, and see what it does not do yet."
+---
+
 # Install
 
 ::: tip Release candidate

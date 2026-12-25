@@ -1,3 +1,7 @@
+---
+description: "Go back to an earlier version of a KLight show: every save keeps rotating backups, the last 10 versions, that you can restore as a copy."
+---
+
 # Recover from a backup
 
 Every save keeps rotating backups of the show: the last 10 versions. KLight

@@ -1,3 +1,7 @@
+---
+description: "The limits of KLight, read from its code."
+---
+
 # Limits
 
 The limits of KLight, read from its code.

@@ -1,3 +1,8 @@
+---
+title: "Lighting scenes"
+description: "Create a lighting scene in KLight: pick the lights, give them intensity, color and position, and let KLight work out the DMX values."
+---
+
 # Scenes
 
 A scene is a look: which lights, and what they do. You say what you want

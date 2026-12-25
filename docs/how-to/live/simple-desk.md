@@ -1,3 +1,7 @@
+---
+description: "Set lights by hand in KLight: pick fixtures or groups, then choose intensity, color, position or beam, and save the look as a scene."
+---
+
 # Quick control with the Simple Desk
 
 The **Simple Desk** sets lights by hand, at once: pick some lights, say what

@@ -1,3 +1,8 @@
+---
+title: "Control DMX lights with a MIDI controller"
+description: "Play your lights from a MIDI controller: connect it, map pads and faders to the virtual console with MIDI learn, and get LED feedback on the pads."
+---
+
 # Use a MIDI controller
 
 A MIDI controller plays the virtual console: its pads press buttons, its

@@ -1,3 +1,8 @@
+---
+title: "Movement and matrix effect parameters"
+description: "Every setting of the movement and matrix effects of KLight, with its values and range."
+---
+
 # Effect parameters
 
 Every setting of movement and matrix effects, with its range. How to use them:

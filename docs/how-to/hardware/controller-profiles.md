@@ -1,3 +1,8 @@
+---
+title: "Write a MIDI controller LED profile"
+description: "Teach KLight the pad LEDs of a MIDI controller that is not in its list, with a wizard that takes a few minutes and needs no documentation."
+---
+
 # Write a controller profile
 
 If your controller is not in the list of profiles, or its colors are wrong,

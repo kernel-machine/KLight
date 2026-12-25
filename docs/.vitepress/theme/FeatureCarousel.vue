@@ -14,36 +14,42 @@ const slides = [
   {
     src: threeD,
     title: 'See your show in 3D',
+    alt: 'The 3D stage view of KLight: orange, red and white beams from pars, a pixel bar and moving heads',
     text: 'Every light drawn with the color, intensity and position it is sent, beams included. Program a whole show on a laptop, with no lights connected.',
     link: '/reference/screens/stage',
   },
   {
     src: consoleShot,
     title: 'A console made for your show',
+    alt: 'A virtual console in KLight, with buttons and faders to play the lights',
     text: 'Buttons, faders and frames placed where you want them, played with the mouse, a touch screen or a MIDI controller.',
     link: '/how-to/live/virtual-console',
   },
   {
     src: cues,
     title: 'Cue lists for theatre',
+    alt: 'A theatre cue list in KLight, with the cues and their times',
     text: 'Record the stage as cues, give them fades and delays, and run the show with GO.',
     link: '/how-to/programming/cue-lists',
   },
   {
     src: matrix,
     title: 'Pixel and movement effects',
+    alt: 'The matrix effect editor of KLight',
     text: 'Chases, waves, rainbows and text on pixel bars, circles and fans on moving heads, all in time with the music.',
     link: '/how-to/programming/matrix',
   },
   {
     src: desk,
     title: 'Say what you want, not which channel',
+    alt: 'The Simple Desk of KLight, with the selected lights and their settings',
     text: 'Pick some lights and ask for a color, a position or a beam: KLight works out the values of each fixture.',
     link: '/concepts/intentions',
   },
   {
     src: sandbox,
     title: 'Edit during the show, unseen',
+    alt: 'The KLight sandbox open during a show',
     text: 'The sandbox lets you change the show while the audience keeps seeing it as it was, until you commit.',
     link: '/concepts/sandbox',
   },
@@ -103,7 +109,7 @@ onBeforeUnmount(stop);
         aria-roledescription="slide"
         :aria-label="`${i + 1} of ${slides.length}: ${s.title}`"
       >
-        <img :src="s.src" :alt="s.title" :loading="i === 0 ? 'eager' : 'lazy'" />
+        <img :src="s.src" :alt="s.alt" :loading="i === 0 ? 'eager' : 'lazy'" />
       </a>
       <button class="arrow prev" aria-label="Previous" @click="pick(current - 1)">‹</button>
       <button class="arrow next" aria-label="Next" @click="pick(current + 1)">›</button>

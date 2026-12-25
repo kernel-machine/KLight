@@ -1,3 +1,8 @@
+---
+title: "Chasers: light sequences in time with music"
+description: "Make a chaser that plays scenes one after the other, in a loop, once or back and forth, with hold and fade times in milliseconds or beats."
+---
+
 # Chasers
 
 A chaser plays scenes one after the other: in a loop, once, or back and forth. Its times can be

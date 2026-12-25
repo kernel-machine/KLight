@@ -1,3 +1,8 @@
+---
+title: "Connect a DMX interface: Enttec USB and Art-Net"
+description: "Set up an Enttec DMX USB Pro, Pro Mk2, Open DMX or an Art-Net node in KLight, assign universes to outputs and fix nodes that do not show up."
+---
+
 # Connect a DMX interface
 
 Each universe of the show is sent to one output. You assign them in

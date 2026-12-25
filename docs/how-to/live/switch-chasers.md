@@ -1,3 +1,7 @@
+---
+description: "Go to the next chaser on the beat with a single key during a DJ set, in order or at random, using a chaser made of chasers."
+---
+
 # Switch between chasers with one key
 
 In a DJ set you want one key, **Next**, that goes to the next look: the next

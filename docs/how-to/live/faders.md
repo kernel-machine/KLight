@@ -1,3 +1,7 @@
+---
+description: "Use faders on the virtual console to play functions, set speeds or drive DMX channels directly, and create a whole fader bank at once."
+---
+
 # Faders and fader banks
 
 A slider of the [virtual console](/how-to/live/virtual-console) can play a
