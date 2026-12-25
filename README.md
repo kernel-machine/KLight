@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <a href="https://kernel-machine.github.io/KLight/"><b>Website and documentation</b></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/kernel-machine/KLight/releases"><img alt="Download" src="https://img.shields.io/github/v/release/kernel-machine/KLight?include_prereleases&label=download"></a>
   <a href="https://github.com/kernel-machine/KLight/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kernel-machine/KLight/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>

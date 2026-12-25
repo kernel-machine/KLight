@@ -1,3 +1,7 @@
+---
+description: "KLight saves the show by itself after every change. How to open, copy, import and export shows."
+---
+
 # Save and open shows
 
 **There is no Save button.** KLight saves the show by itself after every

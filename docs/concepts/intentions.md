@@ -1,3 +1,7 @@
+---
+description: "KLight asks what you want from a light, such as a color, a position in degrees or a strobe in Hz, and works out the DMX channel values for each fixture."
+---
+
 # Intentions, not channels
 
 Most DMX software asks you for numbers: channel 7 at 255, channel 8 at 40.

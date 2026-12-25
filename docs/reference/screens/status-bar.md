@@ -1,3 +1,7 @@
+---
+description: "The controls that are always on screen in KLight, from blackout to tap tempo, the status bar and the DMX monitor."
+---
+
 # Status bar and DMX monitor
 
 ## The bar on the right

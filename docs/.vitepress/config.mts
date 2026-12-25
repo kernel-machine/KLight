@@ -1,4 +1,25 @@
-import { defineConfig } from 'vitepress';
+import { defineConfig, type HeadConfig } from 'vitepress';
+
+const SITE = 'https://kernel-machine.github.io/KLight/';
+const DESCRIPTION =
+  'Free, open source DMX lighting control software for Windows, macOS and Linux: ' +
+  'virtual console, scenes, chasers, cue lists, effects and a 3D stage view.';
+
+/** What search engines show about the program itself; on the home page only. */
+const SOFTWARE = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'KLight',
+  description: DESCRIPTION,
+  url: SITE,
+  image: `${SITE}social.png`,
+  applicationCategory: 'MultimediaApplication',
+  operatingSystem: 'Windows, macOS, Linux',
+  license: 'https://www.gnu.org/licenses/gpl-3.0.html',
+  downloadUrl: 'https://github.com/kernel-machine/KLight/releases',
+  sameAs: 'https://github.com/kernel-machine/KLight',
+  offers: { '@type': 'Offer', price: 0, priceCurrency: 'EUR' },
+};
 
 // The user documentation of KLight, published on GitHub Pages:
 //   cd docs && npm ci && npm run dev     (local preview)
@@ -7,17 +28,46 @@ import { defineConfig } from 'vitepress';
 // Images under images/shots are generated: `cd ui && npm run docs:shots`.
 // reference/_generated/*.md are written by crates/klight-sim/tests/docs_reference.rs
 // (KLIGHT_UPDATE_GOLDEN=1) and included in the reference pages.
+// Every page has a `description` in its frontmatter, shown by search engines,
+// and a `title` when its heading alone does not say what the page is about.
 export default defineConfig({
   title: 'KLight',
-  description: 'DMX lighting control for live shows, built to never go dark.',
+  description: DESCRIPTION,
   lang: 'en-US',
   base: '/KLight/',
   cleanUrls: true,
   lastUpdated: true,
+  sitemap: { hostname: SITE },
   // Not pages of the site: the guide for contributors of controller profiles
   // (linked from GitHub) and the demo show of the screenshots.
   srcExclude: ['controller-profiles.md', 'demo/**', 'README.md', '**/_generated/**'],
-  head: [['link', { rel: 'icon', href: '/KLight/icon.svg' }]],
+  head: [
+    ['link', { rel: 'icon', href: '/KLight/icon.svg' }],
+    // Proves to Google Search Console who owns the site: keep it.
+    ['meta', { name: 'google-site-verification', content: 'tp7cQoqX7bjxXZTGkh3kz5cFtwLtEamKFRse7t7ThUM' }],
+  ],
+  // The address of each page (it also answers with .html) and its link preview.
+  transformHead({ page, title, description }) {
+    if (page === '404.md') return [];
+    const url = SITE + page.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '');
+    const head: HeadConfig[] = [
+      ['link', { rel: 'canonical', href: url }],
+      ['meta', { property: 'og:type', content: 'website' }],
+      ['meta', { property: 'og:site_name', content: 'KLight' }],
+      ['meta', { property: 'og:url', content: url }],
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: description }],
+      ['meta', { property: 'og:image', content: `${SITE}social.png` }],
+      ['meta', { property: 'og:image:width', content: '1200' }],
+      ['meta', { property: 'og:image:height', content: '630' }],
+      ['meta', { property: 'og:image:alt', content: 'KLight: DMX lighting control for live shows' }],
+      ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ];
+    if (page === 'index.md') {
+      head.push(['script', { type: 'application/ld+json' }, JSON.stringify(SOFTWARE)]);
+    }
+    return head;
+  },
   themeConfig: {
     logo: { light: '/logo-light.svg', dark: '/logo-dark.svg', alt: 'KLight' },
     siteTitle: false,

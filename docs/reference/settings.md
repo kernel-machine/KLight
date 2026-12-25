@@ -1,3 +1,7 @@
+---
+description: "The settings of KLight, their defaults, and what the browser or the app window remembers by itself."
+---
+
 # Settings
 
 The settings of KLight itself, in the **Settings** screen. They are not part

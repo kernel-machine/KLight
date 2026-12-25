@@ -1,3 +1,8 @@
+---
+title: "Build a virtual console for your lights"
+description: "Lay out your own lighting console on screen: buttons, faders, knobs, cue list players and position pads, in frames and pages, locked in Show mode."
+---
+
 # Build a virtual console
 
 The virtual console is the surface you play the show with: buttons, faders,

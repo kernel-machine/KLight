@@ -1,3 +1,8 @@
+---
+title: "Simple Desk screen"
+description: "The Simple Desk screen of KLight: selection, intentions, programmer and a fader for every DMX channel of a universe."
+---
+
 # Simple Desk
 
 Hands-on control of the lights.

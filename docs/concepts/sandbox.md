@@ -1,3 +1,8 @@
+---
+title: "The sandbox: blind editing during a show"
+description: "How the KLight sandbox works: a second engine runs a copy of the show, so you edit blind while the audience keeps seeing the live one."
+---
+
 # The sandbox
 
 During a show the audience sees the lights, and you may need to change

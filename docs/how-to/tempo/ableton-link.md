@@ -1,3 +1,8 @@
+---
+title: "Sync DMX lights with Ableton Link"
+description: "Keep your light show in time with Ableton Live and other Link apps: KLight follows the tempo and the bar of the Link session on your network."
+---
+
 # Follow Ableton Link
 
 [Ableton Link](https://www.ableton.com/link/) shares tempo and bars between

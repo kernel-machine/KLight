@@ -1,3 +1,8 @@
+---
+title: "Virtual Console screen"
+description: "Every widget of the KLight virtual console and what it does: buttons, sliders, knobs, cue lists, frames and pads."
+---
+
 # Virtual Console
 
 The surface you play the show with.

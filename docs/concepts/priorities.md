@@ -1,3 +1,8 @@
+---
+title: "How looks combine: layers and priorities"
+description: "What happens when scenes, chasers, effects, palettes and the Simple Desk set the same light: the layers of KLight, from functions to grand master."
+---
+
 # How looks combine
 
 Scenes, chasers, effects, palettes, the Simple Desk: many things can set the

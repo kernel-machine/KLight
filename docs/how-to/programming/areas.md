@@ -1,3 +1,7 @@
+---
+description: "Write moving head movements on areas of the room, such as the dance floor or the stage, and recalibrate only the areas in the next venue."
+---
+
 # Fit movements to the venue
 
 An *area* is a part of the room a movement should cover: the dance floor, the

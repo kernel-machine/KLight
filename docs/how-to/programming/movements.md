@@ -1,3 +1,8 @@
+---
+title: "Moving head effects: circles, eights and fans"
+description: "Make moving heads draw circles, eights, lines and fans: draw the shape in degrees of pan and tilt and spread it over the group."
+---
+
 # Movement effects
 
 A movement makes the moving heads of a group draw a shape: a circle, an

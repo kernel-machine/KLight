@@ -1,3 +1,8 @@
+---
+title: "Cue lists for theatre and concerts"
+description: "Record lighting cues, set their fades and delays, and run them with GO: how to build a cue list for theatre or a concert in KLight."
+---
+
 # Cue lists
 
 A cue list runs a show one look at a time: each **GO** fades to the next cue.

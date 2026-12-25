@@ -1,5 +1,7 @@
 ---
 layout: home
+title: KLight – Free DMX lighting control software
+titleTemplate: false
 
 hero:
   name: KLight
@@ -37,6 +39,25 @@ It may still have bugs and has not been proven in real shows yet. Use it with
 care at live events: try your show well in advance and keep a backup plan for
 the lights.
 :::
+
+## What is KLight
+
+KLight is a free, open source lighting console for your computer. Connect a
+DMX interface, patch your lights and play the show with the mouse, a touch
+screen, the keyboard or a MIDI controller. It runs on Windows, macOS and Linux.
+
+- **Lights**: moving heads, LED pars, pixel bars and dimmers, from
+  [about 1800 fixture definitions](/how-to/patch/add-fixtures), the same as
+  QLC+, or [your own](/how-to/patch/fixture-editor).
+- **DMX output**: [Enttec USB interfaces and Art-Net](/how-to/hardware/dmx-interfaces).
+- **DJ sets and concerts**: a [virtual console](/how-to/live/virtual-console),
+  [chasers](/how-to/programming/chasers) and effects in time with
+  [Ableton Link](/how-to/tempo/ableton-link) or
+  [VirtualDJ](/how-to/tempo/os2l), and
+  [MIDI controllers](/how-to/hardware/midi-controllers).
+- **Theatre**: [cue lists](/how-to/programming/cue-lists) with fades and GO.
+- **No lights at hand**: a [2D and 3D view of the stage](/reference/screens/stage)
+  to prepare the show at home.
 
 ## Where to start
 

@@ -1,3 +1,8 @@
+---
+title: "Change the show during a show (blind mode)"
+description: "Edit and try lighting changes during a live show without the audience seeing them, then apply them all in one step with the KLight sandbox."
+---
+
 # Change the show during a show
 
 The **sandbox** lets you edit and try things during a show without touching

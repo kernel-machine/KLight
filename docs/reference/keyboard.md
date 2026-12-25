@@ -1,3 +1,7 @@
+---
+description: "All the keyboard shortcuts of KLight, screen by screen, and the keys you can bind to the virtual console."
+---
+
 # Keyboard shortcuts
 
 ## Everywhere

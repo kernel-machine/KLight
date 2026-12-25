@@ -1,3 +1,8 @@
+---
+title: "Patch DMX fixtures from the library"
+description: "Patch moving heads, LED pars and bars from a library of about 1800 DMX fixtures, the same definitions as QLC+, then group them."
+---
+
 # Add fixtures from the library
 
 KLight uses the same fixture definitions as [QLC+](https://www.qlcplus.org/):

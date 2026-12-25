@@ -1,3 +1,8 @@
+---
+title: "Your first DMX light show, step by step"
+description: "A ten-minute DMX lighting tutorial: patch four RGB pars, group them, build a scene and see the DMX values that go out. No lights or interface needed."
+---
+
 # Your first show
 
 In this tutorial you go from an empty show to four lights you control: you

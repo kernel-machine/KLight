@@ -1,3 +1,8 @@
+---
+title: "Use your own QLC+ fixture files (.qxf)"
+description: "Point KLight at a folder of your own QLC+ .qxf fixture files: they join the library and can be patched like any other light."
+---
+
 # Use your own fixture folder
 
 If you keep QLC+ fixture files (`.qxf`) of your own, KLight can read them from

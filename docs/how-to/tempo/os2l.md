@@ -1,3 +1,8 @@
+---
+title: "Sync DMX lights with VirtualDJ (OS2L)"
+description: "Connect VirtualDJ to your DMX lights over OS2L: KLight follows the beat of the deck, and the DJ pads play the virtual console."
+---
+
 # Follow VirtualDJ (OS2L)
 
 VirtualDJ, and any software that speaks [OS2L](https://os2l.org), can give

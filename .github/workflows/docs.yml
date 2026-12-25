@@ -46,6 +46,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive # the engine includes Ableton Link
+          fetch-depth: 0 # the date of each page, and of the sitemap, is its last commit
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev pkg-config
       - uses: dtolnay/rust-toolchain@1.94.1
         with:

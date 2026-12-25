@@ -1,3 +1,8 @@
+---
+title: "Theatre lighting tutorial: program a cue list"
+description: "Program the lights of a play step by step: make a cue list, record three cues, give them slow fades and run the show with GO."
+---
+
 # A theatre show
 
 In this tutorial you program three cues for a play and run them with GO: night

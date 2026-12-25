@@ -1,3 +1,8 @@
+---
+title: "MIDI controller profile format"
+description: "The TOML format of KLight controller profiles: the MIDI bytes that light the pads of a controller in a color."
+---
+
 # Controller profile format
 
 A controller profile tells KLight which bytes to send to a MIDI controller to

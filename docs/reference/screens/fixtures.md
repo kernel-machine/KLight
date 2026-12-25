@@ -1,3 +1,8 @@
+---
+title: "Fixtures screen"
+description: "The Fixtures screen of KLight: the DMX patch with its universes, fixtures and groups, and the grid of addresses."
+---
+
 # Fixtures
 
 The **Fixtures** screen holds the patch: universes, fixtures and groups.

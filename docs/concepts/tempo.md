@@ -1,3 +1,7 @@
+---
+description: "How KLight keeps lights in time with music: tempo, beats and bars from tap, MIDI clock, Ableton Link or VirtualDJ, one source at a time."
+---
+
 # Tempo, beats and bars
 
 KLight keeps a musical clock: **tempo** (BPM), **beat**, **bar**, and where in

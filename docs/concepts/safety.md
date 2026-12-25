@@ -1,3 +1,7 @@
+---
+description: "How KLight keeps the DMX output going when something fails: a separate engine, a supervisor that restarts it, and shows saved after every change."
+---
+
 # Built to never go dark
 
 During a show the lights must never stop. KLight is built around that: when

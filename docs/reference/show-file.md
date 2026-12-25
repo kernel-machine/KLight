@@ -1,3 +1,8 @@
+---
+title: "Show file format (.klight)"
+description: "What a .klight show file holds. It is readable JSON, easy to keep in a version control system."
+---
+
 # Show file format
 
 A show is one file, `<name>.klight`. Its content is JSON: readable, and easy to

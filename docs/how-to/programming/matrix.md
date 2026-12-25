@@ -1,3 +1,8 @@
+---
+title: "Matrix effects on LED bars and pixels"
+description: "Play chases, waves, rainbows and scrolling text over pixel bars and walls of LED pars, with matrix effects that can follow the beat."
+---
+
 # Matrix effects
 
 A matrix effect draws patterns of color or intensity on a grid of lights: a

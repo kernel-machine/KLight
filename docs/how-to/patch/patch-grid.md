@@ -1,3 +1,8 @@
+---
+title: "Rearrange the DMX patch"
+description: "See a DMX universe as a grid of 512 channels, and drag fixtures to move them to other addresses or swap them."
+---
+
 # Rearrange the patch
 
 The **Addresses** tab of the **Fixtures** screen shows a universe as a grid of

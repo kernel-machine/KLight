@@ -1,3 +1,8 @@
+---
+title: "FX screen"
+description: "The FX screen of KLight: scenes, chasers, cue lists, movements, matrix effects and collections, in folders, with their editors."
+---
+
 # FX
 
 The **FX** screen holds the functions of the show: what plays.

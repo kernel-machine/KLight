@@ -1,3 +1,7 @@
+---
+description: "What the crash report badge in KLight means, what a report holds and how to send it. Nothing leaves your computer unless you choose to."
+---
+
 # Report a crash
 
 When KLight fails, it keeps what you need to report it. Nothing leaves your

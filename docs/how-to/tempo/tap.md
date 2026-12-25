@@ -1,3 +1,8 @@
+---
+title: "Tap the tempo of the lights"
+description: "Set the BPM of chasers and effects by tapping, and choose between tap, MIDI clock, Ableton Link and VirtualDJ as the tempo source."
+---
+
 # Tap the tempo
 
 Beats drive chasers, effects, and fades set in beats. The tempo comes from one

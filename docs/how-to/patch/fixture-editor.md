@@ -1,3 +1,8 @@
+---
+title: "Make a DMX fixture definition"
+description: "Your light is not in the library? Describe its DMX channels and modes with the KLight fixture editor, or start from a QLC+ .qxf file."
+---
+
 # Make a fixture definition
 
 When a light is not in the library, describe it with the fixture editor. Open

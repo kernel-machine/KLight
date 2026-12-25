@@ -1,3 +1,7 @@
+---
+description: "Undo and redo edits to a KLight show: which actions count as one step, and what is played live and cannot be undone."
+---
+
 # Undo and redo
 
 Every edit to the show can be undone: patching, programming, building the

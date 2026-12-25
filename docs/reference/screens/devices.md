@@ -1,3 +1,8 @@
+---
+title: "Devices screen"
+description: "The Devices screen of KLight: tempo source, MIDI controllers, DJ software inputs, mappings and the DMX output of each universe."
+---
+
 # Devices
 
 Where the tempo comes from, what controls KLight, and where the DMX goes.
