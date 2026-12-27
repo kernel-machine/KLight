@@ -1,6 +1,7 @@
 <script lang="ts">
   // One vertical channel fader with its labels, as in the Simple Desk and in
   // the scene editor.
+  import Icon from './Icon.svelte';
   import ChannelIcon from './ChannelIcon.svelte';
   import type { Attribute } from '../lib/protocol';
 
@@ -110,7 +111,7 @@ ${holder.releasing ? 'Being released by' : 'Held by'} the console fader "${holde
   {#if holder}
     <div class="holder" data-testid="channel-holder">VC: {holder.name}{holder.releasing ? ' ↓' : ''}</div>
   {/if}
-  <button class="release" title="Release" aria-label="Release {subject}" disabled={!set} onclick={onrelease}>↺</button>
+  <button class="release" title="Release" aria-label="Release {subject}" disabled={!set} onclick={onrelease}><Icon name="release" /></button>
 </div>
 
 {#snippet head()}
@@ -157,12 +158,12 @@ ${holder.releasing ? 'Being released by' : 'Held by'} the console fader "${holde
   .num:hover:not(:disabled) { border-color: var(--border); }
   .num:focus { border-color: var(--accent); background: var(--panel-2); }
   .unset .num { color: var(--muted); }
-  .now { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .now.differs { color: var(--warn); font-weight: 700; }
-  .holder { font-size: 10px; color: var(--accent); width: 100%; padding: 0 3px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .now.differs { color: var(--warn-text); font-weight: 700; }
+  .holder { font-size: 11px; color: var(--accent-text); width: 100%; padding: 0 3px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* Sits on the corner, partly outside the strip, so the fader keeps its length. */
-  .release { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
+  .release { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn-text); font-size: 14px; line-height: 1; }
   .release:disabled { border-color: var(--border); color: var(--muted); opacity: 0.45; cursor: default; }
   .release:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 25%, var(--panel)); border-color: var(--warn); }
 </style>

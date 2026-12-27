@@ -28,7 +28,7 @@
     setPref('monitor.alwaysOnTop', onTop);
   }
 
-  // The theme follows the main window's ◐ button (same storage, `storage` event).
+  // The theme follows the main window's theme button (same storage, `storage` event).
   let theme = $state(pref<'dark' | 'light'>('theme', 'dark'));
   $effect(() => {
     document.documentElement.dataset.theme = theme;
@@ -96,7 +96,7 @@
   }
   .spacer { flex: 1; }
   .top { display: flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
-  .stale { flex: none; padding: 6px 10px; border-radius: var(--radius); background: var(--danger); color: #fff; font-weight: 600; }
+  .stale { flex: none; padding: 6px 10px; border-radius: var(--radius); background: var(--danger); color: var(--on-fill); font-weight: 600; }
   /* Like the floating panel: the views do their own scrolling. */
   .content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .content.frozen { opacity: 0.45; }

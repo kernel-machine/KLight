@@ -410,7 +410,7 @@
   .menu button { text-align: left; border: none; background: none; padding: 8px 10px; }
   .menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .menu hr { width: 100%; border: none; border-top: 1px solid var(--border); margin: 4px 0; }
-  .danger-text { color: var(--danger, #e5484d); }
+  .danger-text { color: var(--danger-text); }
   .card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--panel-2); margin-top: 14px; min-width: 0; }
   .card h3 { margin: 0; font-size: 15px; }
   .small { font-size: 12px; }
@@ -438,7 +438,7 @@
   .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: none; background: none; padding: 2px 0; text-align: left; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .type { font-size: 12px; }
-  .playing { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); }
+  .playing { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent-text); }
   .time { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
   .icon { width: 32px; padding: 4px 0; }
 </style>

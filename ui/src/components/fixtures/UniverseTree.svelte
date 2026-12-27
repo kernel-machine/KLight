@@ -263,21 +263,21 @@
   .uname { flex: 1; text-align: left; display: flex; flex-direction: column; gap: 2px; }
   .uname span { font-size: 12px; }
   .del { opacity: 0.7; }
-  .del:hover { opacity: 1; color: var(--danger); }
+  .del:hover { opacity: 1; color: var(--danger-text); }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 6px; padding: 2px 6px 2px 8px; border-top: 1px solid var(--border); border-left: 4px solid var(--gc); }
   li.ingroup { padding-left: 26px; }
   .ibtn { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: none; background: transparent; color: var(--muted); }
   .ibtn:not(:disabled):hover { background: var(--panel-2); color: var(--text); }
   .ibtn:disabled { opacity: 0.4; }
-  .rm:not(:disabled):hover { color: var(--danger); }
+  .rm:not(:disabled):hover { color: var(--danger-text); }
   .bulb.lit, .bulb.lit:not(:disabled):hover { background: #fff; color: #101318; }
   li.focused { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   li.empty { padding: 8px; border-left-color: transparent; }
   .ghead { background: var(--panel-2); cursor: pointer; user-select: none; padding-top: 4px; padding-bottom: 4px; }
   .ghead.sel { background: color-mix(in srgb, var(--gc) 28%, var(--panel-2)); }
   .ghead.over { outline: 2px dashed var(--accent); outline-offset: -2px; }
-  .gcaret { border: none; background: transparent; width: 22px; padding: 0; }
+  .gcaret { border: none; background: transparent; width: 24px; height: 24px; padding: 0; }
   .swatch { width: 10px; height: 10px; border-radius: 50%; background: var(--gc); }
   .gname { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .count { font-size: 12px; }

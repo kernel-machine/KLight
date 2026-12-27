@@ -161,7 +161,7 @@
   .when { font-size: 12px; }
   .line { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .text { flex: 1; min-width: 0; margin: 0; padding: 8px; overflow: auto; max-height: 50vh; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre; background: var(--bg, #111); border: 1px solid var(--border); border-radius: 6px; }
-  .err { color: var(--danger, #e66); }
+  .err { color: var(--danger-text); }
   .privacy { font-size: 12px; margin: 0; }
   .grow { flex: 1; }
   .btn { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; color: inherit; text-decoration: none; }

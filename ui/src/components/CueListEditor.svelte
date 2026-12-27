@@ -349,7 +349,7 @@
   .menu button { text-align: left; border: none; background: none; padding: 8px 10px; }
   .menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .menu hr { width: 100%; border: none; border-top: 1px solid var(--border); margin: 4px 0; }
-  .danger-text { color: var(--danger, #e5484d); }
+  .danger-text { color: var(--danger-text); }
   .card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--panel-2); margin-top: 14px; min-width: 0; }
   .card h3 { margin: 0; font-size: 15px; }
   .small { font-size: 12px; }

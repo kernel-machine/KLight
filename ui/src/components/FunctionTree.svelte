@@ -222,7 +222,7 @@
       <span class="lock" title="Playing on the live: it cannot be edited in the sandbox (you can play or duplicate it)" aria-label="Cannot be edited in the sandbox"><Icon name="lock" size={12} /></span>
     {/if}
     {#if isDetached(app.sandbox, { type: 'function', id: f.id })}
-      <button class="small follow" title="Played in the sandbox: it no longer follows the live. Click to follow the live again" aria-label="Follow the live again" onclick={(e) => { e.stopPropagation(); followLive({ type: 'function', id: f.id }); }}>↺</button>
+      <button class="small follow" title="Played in the sandbox: it no longer follows the live. Click to follow the live again" aria-label="Follow the live again" onclick={(e) => { e.stopPropagation(); followLive({ type: 'function', id: f.id }); }}><Icon name="release" size={12} /></button>
     {/if}
     {#if active.has(f.id)}
       <button class="primary small" onclick={(e) => { e.stopPropagation(); run({ type: 'stop_function', id: f.id }); }}>Stop</button>
@@ -354,9 +354,9 @@
   .tree { display: flex; flex-direction: column; gap: 6px; }
   .toolbar { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
   .new-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-  .new-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .new-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; }
   .new { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; white-space: nowrap; overflow: hidden; }
-  .new :global(.fi) { color: var(--accent); }
+  .new :global(.fi) { color: var(--accent-text); }
   .toolbar select { align-self: flex-start; }
   .empty-all { margin: 4px 0; font-size: 13px; }
   .category { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -369,14 +369,16 @@
   .picked b { flex: 1; font-size: 13px; }
   .hint { margin: -4px 0 8px; font-size: 12px; }
   .lock { font-size: 11px; opacity: 0.8; }
-  .follow { color: var(--accent); border-color: var(--accent); }
+  .follow { color: var(--accent-text); border-color: var(--accent); }
   .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .caret { width: 14px; color: var(--muted); }
   .count { font-size: 12px; }
   .actions { display: flex; gap: 3px; }
-  .folder .actions { opacity: 0; }
+  /* Only where a pointer can hover: on a touch screen they are always there. */
+  @media (hover: hover) { .folder .actions { opacity: 0; } }
   .folder:hover .actions, .folder:focus-within .actions { opacity: 1; }
-  .small { padding: 2px 8px; font-size: 12px; }
+  .small { padding: 2px 8px; min-height: 24px; font-size: 12px; }
+  @media (pointer: coarse) { .small { min-height: 34px; } }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
   .dot.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
 </style>

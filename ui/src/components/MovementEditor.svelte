@@ -276,10 +276,10 @@
   .check { display: flex; align-items: center; gap: 8px; }
   .num { width: 72px; }
   .notice { margin: 8px 0 0; font-size: 13px; }
-  .notice.warn { color: var(--warn); }
+  .notice.warn { color: var(--warn-text); }
   .small { font-size: 12px; margin: 8px 0 0; }
   .heads { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; padding: 0; margin: 8px 0 0; font-size: 12px; }
   .heads b { display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: 9px; background: var(--text); color: var(--bg, #000); font-size: 11px; margin-right: 2px; }
-  .heads li:first-child b { background: var(--ok); }
+  .heads li:first-child b { background: var(--ok); color: var(--on-fill); }
   .heads li.still { opacity: 0.6; }
 </style>

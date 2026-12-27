@@ -155,7 +155,7 @@
 <style>
   .apply { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
   .apply input { margin-left: auto; width: min(240px, 100%); }
-  .chosen { font-size: 12px; color: var(--accent); font-weight: 600; }
+  .chosen { font-size: 12px; color: var(--accent-text); font-weight: 600; }
   /* Takes the height it is given (the editor keeps both columns level) and
      scrolls; never more than about half the screen. */
   .lists { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 120px; max-height: max(320px, 45vh); overflow: auto; }
@@ -167,7 +167,7 @@
   .item { display: flex; align-items: stretch; min-width: 0; }
   .item > :first-child { flex: 1; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
   .x, .via { flex: none; display: flex; align-items: center; justify-content: center; width: 26px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; font-size: 14px; line-height: 1; color: var(--muted); }
-  .x:hover { color: var(--danger, #e5484d); background: color-mix(in srgb, var(--danger, #e5484d) 14%, var(--panel)); }
+  .x:hover { color: var(--danger-text); background: color-mix(in srgb, var(--danger, #e5484d) 14%, var(--panel)); }
   .via { border: 1px solid var(--border); border-left: none; border-radius: 0 var(--radius) var(--radius) 0; font-size: 11px; opacity: 0.7; cursor: help; }
   .group { display: flex; align-items: center; gap: 6px; font-weight: 600; padding: 5px 12px; border: 1px solid var(--gc); background: color-mix(in srgb, var(--gc) 16%, var(--panel)); }
   .group.on { background: var(--gc); color: #101318; }
@@ -181,8 +181,8 @@
   .model { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: none; border-radius: 0; font-size: 13px; font-weight: 700; text-align: left; background: color-mix(in srgb, var(--text) 10%, var(--panel-2)); }
   .model:hover { background: color-mix(in srgb, var(--accent) 22%, var(--panel-2)); }
   .box { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border: 1px solid var(--muted); border-radius: 4px; background: var(--panel); font-size: 12px; line-height: 1; }
-  .model.on .box, .model.some .box { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .hint { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--muted); }
+  .model.on .box, .model.some .box { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
+  .hint { margin-left: auto; font-size: 11px; font-weight: 400; color: var(--text); }
   .fixtures { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px; padding: 6px; }
   .look { flex: none; width: 14px; height: 14px; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--text) 30%, transparent); }
   .look.hollow { border-style: dashed; }
@@ -192,7 +192,7 @@
   .fixture { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 12px; text-align: left; min-width: 0; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .dots { display: flex; gap: 3px; }
-  .fixture.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .fixture.on { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   /* Dots stay readable on a chosen fixture. */
   .fixture.on .dot { box-shadow: 0 0 0 1px #fff; }
 </style>

@@ -86,7 +86,7 @@
   .path { flex: 1; min-width: 0; padding: 6px 8px; font-family: ui-monospace, monospace; }
   .version { margin-top: 24px; font-size: 12px; }
   .result { margin-top: 8px; font-size: 13px; }
-  .error { color: var(--danger); }
+  .error { color: var(--danger-text); }
   .popup { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 10px 16px; box-shadow: 0 4px 16px #0006; z-index: 60; }
   .spin { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }

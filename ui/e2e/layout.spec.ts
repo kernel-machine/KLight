@@ -218,3 +218,25 @@ test('fixtures: the ticked ones are removed together after a confirmation', asyn
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(mine).toHaveCount(total);
 });
+
+test('the screens stay on one line on a tablet, and Undo keeps its name', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Screens' });
+  const first = (await nav.getByRole('button', { name: 'Fixtures', exact: true }).boundingBox())!;
+  const last = (await nav.getByRole('button', { name: 'Settings', exact: true }).boundingBox())!;
+  expect(last.y).toBe(first.y);
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+});
+
+test('the keyboard focus shows on the screen already chosen', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Screens' });
+  await nav.getByRole('button', { name: 'Fixtures', exact: true }).click();
+  await expect(nav.locator('[aria-current=page]')).toHaveText('Fixtures');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(nav.locator('[aria-current=page]')).toHaveCSS('outline-style', 'solid');
+});

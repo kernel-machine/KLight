@@ -148,7 +148,7 @@
   .bar h2 { margin: 0; }
   .small { font-size: 12px; }
   .status { min-height: 20px; font-size: 13px; color: var(--muted); }
-  .status.bad { color: var(--danger, #e5534b); font-weight: 600; }
+  .status.bad { color: var(--danger-text); font-weight: 600; }
   .cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 3px; user-select: none; }
   .cell { position: relative; min-height: 44px; background: var(--panel-2); border-radius: 3px; padding: 2px 4px; display: flex; flex-direction: column; border-top: 4px solid var(--band); overflow: hidden; font-variant-numeric: tabular-nums; }
   .cell.patched { background: color-mix(in srgb, var(--band) 18%, var(--panel-2)); cursor: grab; }
