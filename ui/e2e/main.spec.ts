@@ -2790,7 +2790,7 @@ test('design editing: copy and paste a frame with its children', async ({ page }
   const [orig, copy] = await consoleOf(page);
   expect(copy!.children.map((c) => c.function)).toEqual([901, 902]);
   expect(new Set([orig!.id, ...orig!.children.map((c) => c.id), copy!.id, ...copy!.children.map((c) => c.id)]).size).toBe(6);
-  await page.getByRole('button', { name: '↶ Undo' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await consoleOf(page)).length).toBe(1);
 });
 
@@ -2823,7 +2823,7 @@ test('design editing: cut and paste moves a widget into a frame', async ({ page 
   // The same widget (same id), now inside the frame.
   expect(frame!.children.map((c) => c.id)).toEqual([2]);
   expect(frame!.children[0]!.function).toBe(901);
-  await page.getByRole('button', { name: '↶ Undo' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await consoleOf(page)).length).toBe(2);
 });
 

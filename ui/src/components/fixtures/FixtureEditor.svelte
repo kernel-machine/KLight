@@ -379,7 +379,7 @@
   .order { max-height: none; overflow: visible; }
   .order .row { flex-wrap: nowrap; align-items: center; }
   .order .row button { flex: none; width: auto; }
-  .list button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .list button.active { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .invalid, input.invalid { outline: 1px solid var(--danger); }
   .warn { outline: 1px solid var(--warn); }
   .bar { position: relative; height: 18px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }

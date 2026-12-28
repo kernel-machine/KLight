@@ -74,5 +74,5 @@
   .menu button { text-align: left; border: none; background: none; padding: 8px 10px; }
   .menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .menu hr { width: 100%; border: none; border-top: 1px solid var(--border); margin: 4px 0; }
-  .danger-text { color: var(--danger, #e5484d); }
+  .danger-text { color: var(--danger-text); }
 </style>

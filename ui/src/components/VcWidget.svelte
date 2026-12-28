@@ -3,6 +3,8 @@
   import type { ApiError, Widget } from '../lib/protocol';
   import VcWidget from './VcWidget.svelte';
   import Knob from './Knob.svelte';
+  import { inkOn } from '../lib/contrast';
+  import Icon from './Icon.svelte';
   import { selection } from '../lib/vcSelection.svelte';
   import { mappingsOfWidget } from '../lib/inputs';
   import { createBeatLamp } from '../lib/beatLamp.svelte';
@@ -68,8 +70,17 @@
       ? `rgb(${p.color.r},${p.color.g},${p.color.b})`
       : paletteColor
         ? `rgb(${Math.round(paletteColor.r * 255)},${Math.round(paletteColor.g * 255)},${Math.round(paletteColor.b * 255)})`
-        : 'var(--accent)',
+        : // Blackout is red on the master bar too.
+          widget.kind.type === 'button' && widget.kind.action === 'Blackout'
+          ? 'var(--danger)'
+          : 'var(--accent)',
   );
+  // The label on a lit widget: a deep blue needs white, an amber needs black.
+  const ink = $derived.by(() => {
+    if (p.color) return inkOn(p.color);
+    if (paletteColor) return inkOn({ r: paletteColor.r * 255, g: paletteColor.g * 255, b: paletteColor.b * 255 });
+    return 'var(--on-fill)';
+  });
   // A channel fader: its own level while it holds its channels, else what the
   // layers below give them (both from the core).
   const channelFader = $derived(widget.kind.type === 'slider' && widget.kind.mode === 'Channel');
@@ -363,7 +374,7 @@
   class:taken
   class:beat={beat.on}
   class:down={beat.on && beat.down}
-  style="left:{p.x + offset.x}px; top:{p.y + offset.y}px; width:{size?.width ?? p.width}px; height:{size?.height ?? p.height}px; --c:{color}"
+  style="left:{p.x + offset.x}px; top:{p.y + offset.y}px; width:{size?.width ?? p.width}px; height:{size?.height ?? p.height}px; --c:{color}; --ink:{ink}"
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
@@ -380,15 +391,15 @@
       aria-label="Follow the live again"
       onpointerdown={(e) => e.stopPropagation()}
       onclick={(e) => { e.stopPropagation(); for (const i of detachedItems) void followLive(i); }}
-    >↺</button>
+    ><Icon name="release" /></button>
   {/if}
   {#if widget.kind.type === 'frame' || widget.kind.type === 'solo_frame'}
     <div class="label">{p.label}{widget.kind.type === 'solo_frame' ? ' (solo)' : ''}</div>
     {#if paged && paged.pages > 1}
       <div class="pager" role="group" aria-label="Pages of {p.label || 'frame'}" onpointerdown={(e) => e.stopPropagation()}>
-        <button aria-label="Previous page" disabled={!canStep(false)} onclick={() => run({ type: 'frame_page_previous', frame: widget.id })}>◀</button>
+        <button aria-label="Previous page" disabled={!canStep(false)} onclick={() => run({ type: 'frame_page_previous', frame: widget.id })}><Icon name="previous" size={12} /></button>
         <span class="page" data-testid="frame-page-{widget.id}">{pageName}</span>
-        <button aria-label="Next page" disabled={!canStep(true)} onclick={() => run({ type: 'frame_page_next', frame: widget.id })}>▶</button>
+        <button aria-label="Next page" disabled={!canStep(true)} onclick={() => run({ type: 'frame_page_next', frame: widget.id })}><Icon name="play" size={12} /></button>
       </div>
     {/if}
     {#each widget.children.filter((c) => c.props.page === page) as c (c.id)}
@@ -421,7 +432,7 @@
     {#if positionPad}
       <button class="release" disabled={design || !taken} aria-label="Release {p.label || 'pad'}" title="Release"
         onpointerdown={(e) => e.stopPropagation()}
-        onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}>↺</button>
+        onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}><Icon name="release" /></button>
     {:else if p.show_zoom}
       <input class="zoom-fader" type="range" min="0" max="1" step="0.005" aria-label="Pad zoom" value={zoomKnob} disabled={design || p.area === null}
         oninput={(e) => run({ type: 'widget_set_value', id: widget.id, value: Number(e.currentTarget.value) })} />
@@ -457,7 +468,7 @@
     {#if channelFader}
       <button class="release" disabled={design || !taken} aria-label="Release {p.label || 'fader'}" title="Release"
         onpointerdown={(e) => !design && e.stopPropagation()}
-        onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}>↺</button>
+        onclick={() => run({ type: 'release_widget_channels', widget: widget.id })}><Icon name="release" /></button>
     {/if}
   {:else if widget.kind.type === 'animation'}
     <div class="label" title={p.label}>{p.label}</div>
@@ -500,10 +511,10 @@
     <div class="label">{p.label}</div>
     <div class="val strong" aria-label="Current step of {p.label || 'cue list'}">{stepText}</div>
     <div class="steps" role="group" aria-label="Controls of {p.label || 'cue list'}" onpointerdown={(e) => !design && e.stopPropagation()}>
-      <button disabled={design || !playing} aria-label="Previous of {p.label || 'cue list'}" title="Previous" onclick={() => run({ type: 'step_function', id: widget.function!, forward: false })}>◀</button>
-      <button class:blink={armed} class:lit={armed} disabled={design || widget.function === null} aria-label="Next of {p.label || 'cue list'}" title={armed ? 'A change is waiting for its beat' : 'Next'} onclick={() => run({ type: 'step_function', id: widget.function!, forward: true })}>▶</button>
-      <button class:lit={active?.paused} class:blink={active?.paused} disabled={design || !playing} aria-label="Pause {p.label || 'cue list'}" title="Pause" onclick={() => run({ type: 'cue_pause', id: widget.function! })}>❚❚</button>
-      <button class:lit={playing} disabled={design || !playing} aria-label="Stop {p.label || 'cue list'}" title="Stop" onclick={() => run({ type: 'stop_function', id: widget.function! })}>■</button>
+      <button disabled={design || !playing} aria-label="Previous of {p.label || 'cue list'}" title="Previous" onclick={() => run({ type: 'step_function', id: widget.function!, forward: false })}><Icon name="previous" size={20} /></button>
+      <button class:blink={armed} class:lit={armed} disabled={design || widget.function === null} aria-label="Next of {p.label || 'cue list'}" title={armed ? 'A change is waiting for its beat' : 'Next'} onclick={() => run({ type: 'step_function', id: widget.function!, forward: true })}><Icon name="play" size={20} /></button>
+      <button class:lit={active?.paused} class:blink={active?.paused} disabled={design || !playing} aria-label="Pause {p.label || 'cue list'}" title="Pause" onclick={() => run({ type: 'cue_pause', id: widget.function! })}><Icon name="pause" size={20} /></button>
+      <button class:lit={playing} disabled={design || !playing} aria-label="Stop {p.label || 'cue list'}" title="Stop" onclick={() => run({ type: 'stop_function', id: widget.function! })}><Icon name="stop" size={20} /></button>
     </div>
   {:else if widget.kind.type === 'clock'}
     <div class="label">{p.label}</div>
@@ -535,7 +546,7 @@
   .resize:hover { opacity: 1; }
   .pad-row { display: flex; flex: 1; min-height: 0; width: calc(100% - 12px); box-sizing: border-box; gap: 4px; margin: 2px 6px; }
   .zoom-fader { writing-mode: vertical-lr; direction: rtl; width: 14px; flex: none; }
-  .hint { font-size: 10px; color: var(--muted, #888); text-align: center; }
+  .hint { font-size: 11px; color: var(--muted, #888); text-align: center; }
   .focus-pad { position: relative; flex: 1; min-height: 0; margin: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); touch-action: none; cursor: crosshair; }
   .focus-pad .axis { position: absolute; background: var(--border); pointer-events: none; }
   .focus-pad .axis.h { left: 0; right: 0; top: 50%; height: 1px; }
@@ -550,13 +561,15 @@
   /* The step buttons share the width and the height left under the name, so they are easy to hit. */
   .steps { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; gap: 6px; padding: 4px 6px 6px; }
   .steps button { flex: 1; min-width: 0; min-height: 32px; padding: 0; font-size: 20px; line-height: 1; }
-  .steps button.lit { background: var(--c); color: #000; font-weight: 700; }
+  .steps button.lit { background: var(--c); color: var(--ink); font-weight: 700; }
   .steps button.blink { animation: blink 0.5s steps(2, jump-none) infinite; }
-  .w.button.on { background: var(--c); color: #000; font-weight: 700; }
+  .w.button.on { background: var(--c); color: var(--ink); font-weight: 700; }
   .w.button.blink { animation: blink 0.5s steps(2, jump-none) infinite; }
+  /* No blinking for who asked for less motion: a steady dashed edge says it waits. */
+  @media (prefers-reduced-motion: reduce) { .steps button.blink, .w.button.blink { animation: none; outline: 2px dashed var(--text); outline-offset: -4px; } }
   @keyframes blink { to { filter: brightness(0.45); } }
   .w.beat { background: color-mix(in srgb, var(--c) 55%, var(--panel-2)); }
-  .w.beat.down { background: var(--c); color: #000; }
+  .w.beat.down { background: var(--c); color: var(--ink); }
   .pager { position: absolute; top: 2px; right: 4px; display: flex; align-items: center; gap: 4px; z-index: 3; }
   .pager button { padding: 0 6px; min-width: 0; line-height: 18px; }
   .pager .page { font-size: 0.8em; min-width: 3em; text-align: center; }
@@ -569,12 +582,12 @@
   /* A channel fader that holds its channels is lit. */
   .w.xy_pad.taken, .w.slider.taken { border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); box-shadow: inset 0 0 0 1px var(--c); }
   /* Round badge under the value; always there, active only while the fader holds its channels. */
-  .release { flex: none; margin-bottom: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn); font-size: 14px; line-height: 1; }
+  .release { flex: none; margin-bottom: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid var(--warn); background: var(--panel); color: var(--warn-text); font-size: 14px; line-height: 1; }
   /* Editing in the sandbox: what plays on the live cannot be changed (it can be played when testing). */
   .w.locked.design { opacity: 0.6; }
   /* Played in the sandbox: it no longer follows the live. */
   .w.detached { outline: 2px dashed var(--accent); outline-offset: 1px; }
-  .follow { position: absolute; top: 2px; right: 2px; z-index: 3; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--accent); background: var(--panel); color: var(--accent); font-size: 12px; line-height: 1; }
+  .follow { position: absolute; top: 2px; right: 2px; z-index: 3; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--accent); background: var(--panel); color: var(--accent-text); font-size: 12px; line-height: 1; }
   .release:disabled { border-color: var(--border); color: var(--muted); opacity: 0.45; cursor: default; }
   .release:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 25%, var(--panel)); border-color: var(--warn); }
   .label { font-size: 12px; padding: 2px 4px; text-align: center; }
@@ -583,13 +596,13 @@
   .w.slider > .label { font-size: 13px; font-weight: 600; flex: none; max-width: 100%; box-sizing: border-box; line-height: 1.15; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   .anim { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; justify-content: center; padding: 0 6px 4px; width: 100%; box-sizing: border-box; overflow: auto; }
   .anim button { padding: 0 8px; line-height: 20px; }
-  .anim button.lit { background: var(--c); color: #000; font-weight: 700; }
+  .anim button.lit { background: var(--c); color: var(--ink); font-weight: 700; }
   .patterns { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; justify-content: center; }
   .patterns button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .patterns button.selected:not(.lit) { outline: 1px solid var(--c); }
   .pad { width: 100%; }
   .pad.inert { pointer-events: none; }
-  .ctl { display: flex; flex-direction: column; font-size: 10px; color: var(--muted); min-width: 70px; flex: 1; }
+  .ctl { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); min-width: 70px; flex: 1; }
   .ctl input { width: 100%; }
   .big { font-size: 22px; font-weight: 700; }
   .val { font-size: 11px; color: var(--muted); }

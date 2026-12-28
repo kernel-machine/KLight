@@ -329,6 +329,6 @@
   .num input[type='number'] { width: 70px; }
   .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .list li { display: flex; align-items: center; gap: 8px; }
-  .error { margin-top: 8px; color: var(--danger); font-size: 13px; }
+  .error { margin-top: 8px; color: var(--danger-text); font-size: 13px; }
   code { font-size: 12px; }
 </style>

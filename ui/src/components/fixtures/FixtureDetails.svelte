@@ -269,5 +269,5 @@
   .edges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .edge { display: flex; flex-direction: column; gap: 3px; }
   .edge input { width: 100%; }
-  .edge button.lit { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .edge button.lit { background: var(--accent); color: var(--on-fill); border-color: var(--accent); }
 </style>

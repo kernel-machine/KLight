@@ -117,7 +117,7 @@
 <style>
   .lamp { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--border); margin-right: 4px; vertical-align: middle; transition: background 0.1s, box-shadow 0.1s; }
   .lamp.on { background: var(--ok, #3ecf6e); box-shadow: 0 0 6px var(--ok, #3ecf6e); }
-  .badge.saved { background: var(--ok, #3ecf6e); color: #000; transition: background 0.3s; }
-  .badge.sandbox { background: var(--accent); color: #000; font-weight: 800; }
-  footer { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; }
+  .badge.saved { background: var(--ok, #3ecf6e); color: var(--on-fill); transition: background 0.3s; }
+  .badge.sandbox { background: var(--accent); color: var(--on-fill); font-weight: 800; }
+  footer { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; font-variant-numeric: tabular-nums; }
 </style>

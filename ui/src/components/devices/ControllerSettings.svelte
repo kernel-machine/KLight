@@ -155,5 +155,5 @@
   .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .small { font-size: 12px; }
   textarea { font-family: monospace; font-size: 12px; color: var(--text); }
-  .danger-outline { background: none; border-color: var(--danger); color: var(--danger); }
+  .danger-outline { background: none; border-color: var(--danger); color: var(--danger-text); }
 </style>

@@ -165,7 +165,7 @@
 <style>
   .spacer { flex: 1; }
   .small { font-size: 12px; margin: 0; }
-  .problem { color: var(--danger); font-weight: 600; }
+  .problem { color: var(--danger-text); font-weight: 600; }
   .matrix { display: grid; grid-template-columns: repeat(var(--w), minmax(104px, 1fr)); gap: 6px; overflow-x: auto; }
   .cell { min-height: 64px; border: 1px dashed var(--border); border-radius: var(--radius); display: flex; }
   .cell.target { border-color: var(--accent); }

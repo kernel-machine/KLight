@@ -720,7 +720,7 @@
   .menu button { text-align: left; border: none; background: none; padding: 8px 10px; }
   .menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .menu hr { width: 100%; border: none; border-top: 1px solid var(--border); margin: 4px 0; }
-  .danger-text { color: var(--danger, #e5484d); }
+  .danger-text { color: var(--danger-text); }
   .paused { margin: 6px 0 0; }
   .empty { margin-top: 14px; }
   /* Two steps side by side where there is room. The lights take the height of
@@ -730,11 +730,12 @@
   .steps { display: flex; flex-direction: column; gap: 12px; }
   .card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--panel-2); min-width: 0; }
   .card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; color: var(--text); }
-  .step { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; }
+  .step { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-fill); font-size: 12px; }
   .preset { display: flex; flex-direction: column; gap: 12px; }
-  .preset.waiting { opacity: 0.45; }
+  /* The heading stays readable: it says what is missing. */
+  .preset.waiting > :not(h3) { opacity: 0.45; }
   .preset h3, .preset p { margin: 0; }
-  .target b { font-size: 15px; color: var(--accent); }
+  .target b { font-size: 15px; color: var(--accent-text); }
   .pick { display: flex; flex-direction: column; }
   @container (min-width: 640px) {
     .steps { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); align-items: stretch; }
@@ -757,10 +758,10 @@
   .view table { width: 100%; }
   .attributes { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
   .attributes button { padding: 8px 4px; font-size: 13px; font-weight: 600; }
-  .attributes button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .attributes button.on { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .unit { display: flex; gap: 4px; }
   .unit button { flex: 1; padding: 4px; font-size: 12px; }
-  .unit button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .unit button.on { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
   .small { font-size: 12px; }
   .control input[type='number'].byte { flex: 0 0 64px; }
   .control label input[type='range'] { flex: 1; min-width: 0; }

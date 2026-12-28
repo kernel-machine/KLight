@@ -649,7 +649,7 @@
   .band { position: absolute; border: 1px dashed var(--accent, #4f9dff); background: rgba(79, 157, 255, 0.12); pointer-events: none; }
   .grid { display: flex; align-items: center; gap: 4px; flex-direction: row; }
   .tool { display: inline-flex; align-items: center; gap: 6px; }
-  .tool :global(.wi) { color: var(--accent); }
+  .tool :global(.wi) { color: var(--accent-text); }
   .tool:disabled :global(.wi) { color: inherit; }
   .tgroup { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
   .tg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: 14px; }
