@@ -135,7 +135,7 @@
   @media (max-width: 900px) { .devices { grid-template-columns: 1fr; } }
   .head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
   .head h2 { margin: 0; }
-  h3 { margin: 16px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  h3 { margin: 16px 0 6px; font-size: 13px; color: var(--muted); }
   .list { border: 1px solid var(--border); border-radius: 6px; }
   .empty { display: block; padding: 8px 12px; }
   .banner { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }

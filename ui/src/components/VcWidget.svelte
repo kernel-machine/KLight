@@ -555,15 +555,18 @@
   .mark.target { background: var(--c); border: 2px solid var(--text); }
   .mark.now { border: 2px solid var(--muted); }
   .knob-box { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; container-type: size; }
-  .w.xy_pad { border-color: var(--c); }
-  .w.button, .w.speed_dial { cursor: pointer; border-color: var(--c); }
-  .w.cue_list { border-color: var(--c); }
+  /* A key of the console: a lamp in its color while off, the whole key lit
+     while on. The lamp is lifted towards white so that a deep blue shows too. */
+  .w.button, .w.speed_dial { cursor: pointer; background: var(--key); box-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+  .w.button::before, .w.speed_dial::before { content: ''; position: absolute; top: 5px; left: 50%; width: min(28px, 40%); height: 4px; transform: translateX(-50%); border-radius: 2px; background: color-mix(in srgb, var(--c) 78%, white); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3); }
+  .w.button.on::before { opacity: 0; }
+  .w.button > .label { font-size: 13px; font-weight: 600; line-height: 1.2; }
   /* The step buttons share the width and the height left under the name, so they are easy to hit. */
   .steps { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; gap: 6px; padding: 4px 6px 6px; }
   .steps button { flex: 1; min-width: 0; min-height: 32px; padding: 0; font-size: 20px; line-height: 1; }
   .steps button.lit { background: var(--c); color: var(--ink); font-weight: 700; }
   .steps button.blink { animation: blink 0.5s steps(2, jump-none) infinite; }
-  .w.button.on { background: var(--c); color: var(--ink); font-weight: 700; }
+  .w.button.on { background: var(--sheen), var(--c); border-color: var(--c); color: var(--ink); box-shadow: 0 3px 12px color-mix(in srgb, var(--c) 40%, transparent); }
   .w.button.blink { animation: blink 0.5s steps(2, jump-none) infinite; }
   /* No blinking for who asked for less motion: a steady dashed edge says it waits. */
   @media (prefers-reduced-motion: reduce) { .steps button.blink, .w.button.blink { animation: none; outline: 2px dashed var(--text); outline-offset: -4px; } }
@@ -574,6 +577,7 @@
   .pager button { padding: 0 6px; min-width: 0; line-height: 18px; }
   .pager .page { font-size: 0.8em; min-width: 3em; text-align: center; }
   .w.frame, .w.solo_frame { justify-content: flex-start; background: color-mix(in srgb, var(--panel) 80%, transparent); }
+  .w:is(.frame, .solo_frame) > .label { color: var(--muted); font-weight: 600; }
   .w.label { border: none; background: transparent; }
   .sel { outline: 2px dashed var(--warn); }
   /* The widget a MIDI learn is waiting for. */

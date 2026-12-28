@@ -132,9 +132,7 @@
 
 <style>
   .screen { gap: 10px; }
-  .tabs { display: flex; align-self: flex-start; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
-  .tabs button { border: none; background: none; padding: 4px 12px; font-weight: 600; color: var(--muted); }
-  .tabs button.active { background: var(--panel-2); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+  .tabs { align-self: flex-start; }
   .layout { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 12px; align-items: start; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
   .right { min-width: 0; }

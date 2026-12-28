@@ -159,7 +159,7 @@
   /* Takes the height it is given (the editor keeps both columns level) and
      scrolls; never more than about half the screen. */
   .lists { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 120px; max-height: max(320px, 45vh); overflow: auto; }
-  h4 { margin: 4px 0 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  h4 { margin: 4px 0 0; font-size: 12px; font-weight: 700; color: var(--muted); }
   small { opacity: 0.7; font-weight: 400; }
   .dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--gc); }
   .groups { display: flex; flex-wrap: wrap; gap: 6px; }

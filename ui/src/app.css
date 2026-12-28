@@ -1,7 +1,13 @@
 :root {
-  --bg: #111317;
+  /* Depth, from the back: the stage behind the panels, the frame around it
+     (header, master bar, status bar), the panels, what is raised on them. */
+  --bg: #0e1013;
+  --chassis: #15181d;
   --panel: #1a1d23;
   --panel-2: #232731;
+  /* A key: lit from above, like the caps of the faders. */
+  --key: linear-gradient(to bottom, rgb(255 255 255 / 0.08) 1px, transparent 1px), linear-gradient(to bottom, #2a2f3a, #20242c);
+  --sheen: linear-gradient(to bottom, rgb(255 255 255 / 0.18), transparent 55%);
   --border: #2f3542;
   --text: #e6e8ee;
   --muted: #929bad;
@@ -27,8 +33,11 @@
   font-size: 14px;
 }
 :root[data-theme='light'] {
-  --bg: #f3f4f7;
+  --bg: #eceef2;
+  --chassis: #f8f9fb;
   --panel: #ffffff;
+  --key: linear-gradient(to bottom, #ffffff, #e9ecf2);
+  --sheen: linear-gradient(to bottom, rgb(255 255 255 / 0.3), transparent 55%);
   --panel-2: #eceef3;
   --border: #d4d8e1;
   --text: #1b1e25;
@@ -44,9 +53,11 @@
 }
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+html { scrollbar-color: var(--tick) transparent; }
+::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 button, input, select { font: inherit; color: inherit; }
 button {
-  background: var(--panel-2);
+  background: var(--key);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 6px 12px;
@@ -58,8 +69,8 @@ button {
 button:active:not(:disabled) { filter: brightness(1.2); }
 :root[data-theme='light'] button:active:not(:disabled) { filter: brightness(0.9); }
 button:disabled { opacity: 0.45; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-fill); }
-button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-fill); }
+button.primary { background: var(--sheen), var(--accent); border-color: var(--accent); color: var(--on-fill); }
+button.danger { background: var(--sheen), var(--danger); border-color: var(--danger); color: var(--on-fill); }
 /* Selected: tinted and edged, so the outline is left to the focus. */
 button.active { background: color-mix(in srgb, var(--accent) 24%, var(--panel-2)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 :where(button, input, select, textarea, summary, a, [tabindex]):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -70,7 +81,7 @@ input, select {
   padding: 5px 8px;
 }
 input[type='range'] { padding: 0; }
-input { accent-color: var(--accent); }
+input { accent-color: var(--accent-text); }
 :where(input[type='checkbox'], input[type='radio']) { width: 16px; height: 16px; }
 /* Fingers need more room than a pointer; what sits inside a widget of the
    console or a channel strip keeps the size it was given there. */
@@ -105,7 +116,7 @@ input[type='range'].fader:disabled { opacity: 0.55; cursor: default; }
 .fader::-moz-range-thumb { box-sizing: border-box; width: 100%; height: var(--cap-h, 22px); background: var(--cap); border: 1px solid #0b0c0f; border-radius: 4px; box-shadow: 0 2px 4px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.25); }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .col { display: flex; flex-direction: column; gap: 8px; }
@@ -115,15 +126,19 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .badge.warn { color: var(--warn-text); border-color: var(--warn); }
 .badge.danger { color: var(--danger-text); border-color: var(--danger); }
 h2 { margin: 0 0 10px; font-size: 16px; }
-h3 { margin: 12px 0 6px; font-size: 14px; color: var(--muted); }
+h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+/* Two or three views of the same screen. */
+.tabs { display: flex; width: fit-content; padding: 3px; border: 1px solid var(--border); border-radius: calc(var(--radius) + 3px); background: var(--bg); }
+.tabs button { border: 1px solid transparent; background: none; box-shadow: none; padding: 5px 14px; font-weight: 600; color: var(--muted); }
+.tabs button:is(.active, .on) { background: var(--key); border-color: var(--border); color: var(--text); }
 .chip { padding: 4px 10px; border-radius: 999px; }
 .chip.selected { background: var(--accent); border-color: var(--accent); color: var(--on-fill); font-weight: 600; }
 
 /* FX editors (matrix, movement): the controls in titled cards. */
 .fx-sections { display: flex; flex-direction: column; gap: 14px; }
 .fx-card { display: flex; flex-direction: column; gap: 14px; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
-.fx-card h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.fx-card h3 { margin: 0; font-size: 14px; color: var(--text); }
 .fx-field { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .fx-field > span { font-size: 12px; color: var(--muted); }
 .fx-field select, .fx-field input:not([type='range']):not([type='checkbox']) { min-width: 200px; }

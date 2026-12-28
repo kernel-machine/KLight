@@ -36,7 +36,7 @@ describe.each(Object.entries(themes))('%s theme', (_, t) => {
   });
 
   it.each(['--text', '--muted', '--accent-text', '--ok-text', '--warn-text', '--danger-text'])('%s reads on every surface', (ink) => {
-    for (const surface of ['--bg', '--panel', '--panel-2']) expect(ratio(ink, surface), surface).toBeGreaterThanOrEqual(4.5);
+    for (const surface of ['--bg', '--chassis', '--panel', '--panel-2']) expect(ratio(ink, surface), surface).toBeGreaterThanOrEqual(4.5);
   });
 
   it('the focus ring stands out from surfaces and from the accent', () => {

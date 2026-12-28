@@ -136,9 +136,12 @@
 <style>
   .shell { display: grid; grid-template-rows: auto auto 1fr auto; height: 100%; }
   .body { display: flex; min-height: 0; }
-  header { display: flex; align-items: center; gap: 16px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  header { display: flex; align-items: center; gap: 16px; padding: 8px 12px; background: var(--chassis); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
   .brand { height: 44px; width: auto; margin: -4px 0; }
-  nav { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
+  nav { display: flex; gap: 2px; flex: 1; flex-wrap: wrap; }
+  /* Places, not actions: only the one you are in has a surface. */
+  nav button:not(.active) { background: none; border-color: transparent; color: var(--muted); }
+  @media (hover: hover) { nav button:not(.active):hover { color: var(--text); background: var(--panel-2); } }
   .tools button { display: inline-flex; align-items: center; gap: 6px; }
   /* On a tablet the screens stay on one line; Undo and Redo keep their name
      for screen readers and in the tooltip. */

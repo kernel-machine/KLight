@@ -92,7 +92,7 @@
 <style>
   tr.moved { background: color-mix(in srgb, var(--ok, #3ecf6e) 28%, transparent); }
   .head { margin: 16px 0 6px; }
-  .head h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .head h3 { margin: 0; font-size: 13px; color: var(--muted); }
   .head input { width: 260px; max-width: 100%; }
   details { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; overflow: hidden; }
   summary { cursor: pointer; padding: 8px 12px; background: var(--panel-2); }

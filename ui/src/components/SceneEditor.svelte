@@ -751,9 +751,6 @@
   .direct { display: flex; align-items: center; gap: 6px; margin: auto 0 0; }
   .view { margin-top: 14px; }
   .view-head { align-items: center; margin-bottom: 8px; }
-  .tabs { display: flex; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
-  .tabs button { border: none; background: none; padding: 6px 14px; font-weight: 600; color: var(--muted); }
-  .tabs button.on { background: var(--panel-2); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
   .info { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); color: var(--muted); font-size: 12px; font-weight: 700; cursor: help; }
   .view table { width: 100%; }
   .attributes { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }

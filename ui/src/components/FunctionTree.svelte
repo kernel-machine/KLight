@@ -353,8 +353,8 @@
 <style>
   .tree { display: flex; flex-direction: column; gap: 6px; }
   .toolbar { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-  .new-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
-  .new-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; }
+  .new-label { font-size: 12px; }
+  .new-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 4px; }
   .new { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; white-space: nowrap; overflow: hidden; }
   .new :global(.fi) { color: var(--accent-text); }
   .toolbar select { align-self: flex-start; }
