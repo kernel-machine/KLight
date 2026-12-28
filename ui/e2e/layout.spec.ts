@@ -240,3 +240,17 @@ test('the keyboard focus shows on the screen already chosen', async ({ page }) =
   await page.keyboard.press('Shift+Tab');
   await expect(nav.locator('[aria-current=page]')).toHaveCSS('outline-style', 'solid');
 });
+
+test('the mode badge keeps its width when the show starts', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText('Engine: connected')).toBeVisible();
+  const badge = page.locator('footer .badge.mode');
+  const mode = page.getByLabel('Master controls').locator('button.mode');
+  await expect(badge).toHaveText('Design');
+  const before = (await badge.boundingBox())!.width;
+  await mode.click();
+  await expect(badge).toHaveText('Show');
+  expect((await badge.boundingBox())!.width).toBe(before);
+  await mode.click();
+  await expect(badge).toHaveText('Design');
+});

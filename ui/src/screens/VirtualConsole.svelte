@@ -445,7 +445,7 @@
     <div class="muted hint">Show mode: widgets are live. Switch to Design mode to edit the layout.</div>
   {/if}
   <div class="body">
-    <div class="canvas" role="presentation" bind:this={canvasEl} onpointerdowncapture={mapClick} onpointerdown={startBand} onpointermove={moveBand} onpointerup={endBand}>
+    <div class="canvas" class:design role="presentation" bind:this={canvasEl} onpointerdowncapture={mapClick} onpointerdown={startBand} onpointermove={moveBand} onpointerup={endBand}>
       {#each vc.widgets as w (w.id)}
         <VcWidget
           widget={w}
@@ -645,13 +645,15 @@
   .vc { display: flex; flex-direction: column; gap: 8px; height: 100%; }
   .hint { font-size: 12px; }
   .body { display: flex; gap: 12px; flex: 1; min-height: 0; }
-  .canvas { position: relative; flex: 1; background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; min-height: 240px; }
+  .canvas { position: relative; flex: 1; border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; min-height: 240px; }
+  /* The dots help to place things: while playing they are only noise. */
+  .canvas.design { background-image: radial-gradient(var(--border) 1px, transparent 1px); background-size: 20px 20px; }
   .band { position: absolute; border: 1px dashed var(--accent, #4f9dff); background: rgba(79, 157, 255, 0.12); pointer-events: none; }
   .grid { display: flex; align-items: center; gap: 4px; flex-direction: row; }
   .tool { display: inline-flex; align-items: center; gap: 6px; }
   .tool :global(.wi) { color: var(--accent-text); }
   .tool:disabled :global(.wi) { color: inherit; }
-  .tgroup { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .tgroup { font-size: 12px; }
   .tg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: 14px; }
   .options { display: flex; gap: 12px; margin-left: auto; }
   /* The inspector scrolls on its own and never outgrows the console frame. */

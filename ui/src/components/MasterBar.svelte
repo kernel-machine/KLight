@@ -119,12 +119,12 @@
 </aside>
 
 <style>
-  .master { display: flex; flex-direction: column; gap: 8px; padding: 10px 8px; width: 112px; background: var(--panel); border-left: 1px solid var(--border); min-height: 0; }
+  .master { display: flex; flex-direction: column; gap: 8px; padding: 10px 8px; width: 112px; background: var(--chassis); border-left: 1px solid var(--border); min-height: 0; }
   .master button { width: 100%; padding: 10px 4px; font-weight: 600; }
   /* Room for two lines: their text wraps in some states and the bar stays still. */
   .master .mode, .master .blackout { flex: none; height: 60px; }
-  .blackout.on { background: var(--danger); border-color: var(--danger); color: var(--on-fill); font-weight: 800; }
-  .mode.show { background: var(--warn); color: var(--on-fill); border-color: var(--warn); font-weight: 800; }
+  .blackout.on { background: var(--sheen), var(--danger); border-color: var(--danger); color: var(--on-fill); font-weight: 800; }
+  .mode.show { background: var(--sheen), var(--warn); color: var(--on-fill); border-color: var(--warn); font-weight: 800; }
   .sandbox { display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid var(--accent); border-radius: var(--radius); }
   .sandbox .tag { font-size: 11px; font-weight: 800; color: var(--accent-text); text-align: center; }
   .sandbox button { padding: 6px 4px; }
@@ -132,7 +132,7 @@
   .tap.beat { background: color-mix(in srgb, var(--accent) 45%, var(--panel-2)); border-color: var(--accent); }
   .tap.beat.down { background: var(--accent); color: var(--on-fill); }
   .tap.beat .bpm { color: inherit; }
-  .master .sync.suspended { background: var(--warn); border-color: var(--warn); color: var(--on-fill); font-weight: 800; }
+  .master .sync.suspended { background: var(--sheen), var(--warn); border-color: var(--warn); color: var(--on-fill); font-weight: 800; }
   .bpm { font-size: 12px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
   .gm { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 160px; border-top: 1px solid var(--border); padding-top: 8px; }
   .gm input { flex: 1; width: 56px; min-height: 120px; --cap-h: 28px; }

@@ -88,7 +88,7 @@
   }
 </script>
 
-<div class="row tabs">
+<div class="tabs">
   <button class:active={view === 'intentions'} onclick={() => (view = 'intentions')}>Selection &amp; intentions</button>
   <button class:active={view === 'channels'} onclick={() => (view = 'channels')}>DMX channels</button>
 </div>
@@ -117,38 +117,43 @@
   </section>
 
   <section class="panel controls" class:disabled={!selection.length}>
-    <h2>Intentions</h2>
-    <label class="row">Intensity <input type="range" min="0" max="1" step="0.01" bind:value={intensity} oninput={() => applyLive('intensity', () => ({ type: 'intensity', level: intensity }))} /> <span class="value">{Math.round(intensity * 100)}%</span></label>
-    <div class="row">
+    <h2>Intentions{#if !selection.length} <span class="need">· choose some lights first</span>{/if}</h2>
+    <label class="ctl"><span>Intensity</span> <input type="range" min="0" max="1" step="0.01" bind:value={intensity} oninput={() => applyLive('intensity', () => ({ type: 'intensity', level: intensity }))} /> <span class="value">{Math.round(intensity * 100)}%</span></label>
+    <div class="row under">
       <button onclick={() => apply({ type: 'intensity', level: 1 })}>Full</button>
       <button onclick={() => apply({ type: 'intensity', level: 0 })}>Out</button>
     </div>
     <h3>Color</h3>
     <div class="row">
       {#each ['#ff0000', '#ff8000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ffffff'] as c}
-        <button class="swatch" style="background:{c}" title={c} onclick={() => apply({ type: 'color', color: hexToColor(c) })}></button>
+        <button class="swatch" style="background:{c}" title={c} aria-label="Color {c}" onclick={() => apply({ type: 'color', color: hexToColor(c) })}></button>
       {/each}
-      <input type="color" bind:value={color} oninput={() => applyLive('color', () => ({ type: 'color', color: hexToColor(color) }))} />
+      <input class="swatch" type="color" title="Any color" aria-label="Any color" bind:value={color} oninput={() => applyLive('color', () => ({ type: 'color', color: hexToColor(color) }))} />
     </div>
     <h3>Position</h3>
-    <label class="row">Pan <input type="range" min="-270" max="270" step="0.5" bind:value={pan} oninput={positionLive} /> <span class="value">{pan.toFixed(1)}°</span></label>
-    <label class="row">Tilt <input type="range" min="-135" max="135" step="0.5" bind:value={tilt} oninput={positionLive} /> <span class="value">{tilt.toFixed(1)}°</span></label>
-    <label class="row">Fan <input type="range" min="-180" max="180" step="1" bind:value={fan} oninput={positionLive} /> <span class="value">{fan}°</span>
-      <select bind:value={fanMode} onchange={positionLive}><option value="linear">linear</option><option value="from_center">from center</option></select>
-    </label>
+    <label class="ctl"><span>Pan</span> <input type="range" min="-270" max="270" step="0.5" bind:value={pan} oninput={positionLive} /> <span class="value">{pan.toFixed(1)}°</span></label>
+    <label class="ctl"><span>Tilt</span> <input type="range" min="-135" max="135" step="0.5" bind:value={tilt} oninput={positionLive} /> <span class="value">{tilt.toFixed(1)}°</span></label>
+    <label class="ctl"><span>Fan</span> <input type="range" min="-180" max="180" step="1" bind:value={fan} oninput={positionLive} /> <span class="value">{fan}°</span></label>
+    <div class="under">
+      <select aria-label="Fan mode" bind:value={fanMode} onchange={positionLive}><option value="linear">linear</option><option value="from_center">from center</option></select>
+    </div>
     <h3>Beam</h3>
-    <div class="row">
-      {#each gobos as g}<button onclick={() => apply({ type: 'gobo', name: g })}>{g}</button>{/each}
-    </div>
-    <div class="row">
-      {#each prisms as p}<button onclick={() => apply({ type: 'prism', name: p })}>{p}</button>{/each}
-    </div>
-    <label class="row">Zoom <input type="range" min="1" max="60" bind:value={zoom} oninput={() => applyLive('zoom', () => ({ type: 'zoom', degrees: zoom }))} /> <span class="value">{zoom}°</span></label>
-    <div class="row">
-      <label class="row">Strobe <input type="number" min="0.5" max="30" step="0.5" bind:value={strobeHz} style="width:70px" /> Hz</label>
+    {#if gobos.length}
+      <div class="ctl options"><span>Gobo</span><div class="row" role="group" aria-label="Gobo">
+        {#each gobos as g}<button onclick={() => apply({ type: 'gobo', name: g })}>{g}</button>{/each}
+      </div></div>
+    {/if}
+    {#if prisms.length}
+      <div class="ctl options"><span>Prism</span><div class="row" role="group" aria-label="Prism">
+        {#each prisms as p}<button onclick={() => apply({ type: 'prism', name: p })}>{p}</button>{/each}
+      </div></div>
+    {/if}
+    <label class="ctl"><span>Zoom</span> <input type="range" min="1" max="60" bind:value={zoom} oninput={() => applyLive('zoom', () => ({ type: 'zoom', degrees: zoom }))} /> <span class="value">{zoom}°</span></label>
+    <div class="ctl options"><span>Strobe</span><div class="row">
+      <label class="row"><input type="number" min="0.5" max="30" step="0.5" aria-label="Strobe rate" bind:value={strobeHz} style="width:70px" /> Hz</label>
       <button onclick={() => apply({ type: 'strobe', strobe: { type: 'Hz', hz: strobeHz } })}>Strobe</button>
       <button onclick={() => apply({ type: 'strobe', strobe: { type: 'Open' } })}>Open</button>
-    </div>
+    </div></div>
     <h3>Palettes</h3>
     <div class="row">
       {#each show.palettes as p (p.id)}<button onclick={() => applyPalette(p.id)}>{p.name}</button>{:else}<span class="muted">None</span>{/each}
@@ -182,11 +187,20 @@
   .tabs { margin-bottom: 10px; }
   .desk { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(320px, 1.4fr) minmax(260px, 1fr); gap: 12px; }
   @media (max-width: 1000px) { .desk { grid-template-columns: 1fr; } }
-  .controls.disabled { opacity: 0.5; pointer-events: none; }
-  .swatch { width: 34px; height: 34px; padding: 0; }
+  .controls.disabled { pointer-events: none; }
+  /* The heading stays readable: it says what is missing. */
+  .controls.disabled > :not(h2) { opacity: 0.5; }
+  .need { margin-left: 4px; font-size: 13px; font-weight: 400; color: var(--muted); }
+  /* Name, control, value: one set of columns, so every slider lines up. */
+  .ctl { display: grid; grid-template-columns: var(--name) minmax(80px, 1fr) 7ch; align-items: center; gap: 10px; min-height: 32px; }
+  .controls { --name: 64px; }
+  .ctl.options { grid-template-columns: var(--name) minmax(0, 1fr); padding: 3px 0; }
+  .under { margin: 4px 0 0 calc(var(--name) + 10px); }
+  .swatch { width: 36px; height: 36px; padding: 0; border-color: color-mix(in srgb, var(--text) 25%, transparent); cursor: pointer; }
+  input.swatch { padding: 3px; }
   .entry { justify-content: space-between; border-bottom: 1px solid var(--border); padding: 4px 0; }
-  input[type='range'] { flex: 1; min-width: 120px; }
+  input[type='range'] { width: 100%; min-width: 0; }
   /* As wide as the longest value ("-270.5°"): the slider under the pointer
      keeps its width while the value beside it changes length. */
-  .value { flex: none; width: 7ch; text-align: right; font-variant-numeric: tabular-nums; }
+  .value { text-align: right; font-variant-numeric: tabular-nums; }
 </style>

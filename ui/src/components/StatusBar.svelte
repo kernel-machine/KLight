@@ -95,8 +95,9 @@
     >{save.tone === 'ok' ? '✓ ' : ''}{save.text}</span>
     <span class="badge">{st.clients} clients</span>
   {/if}
+  <span class="end">
   {#if rt && tempo}
-    <span class="badge {app.sandbox.mine ? 'sandbox' : rt.mode === 'Show' ? 'warn' : ''}" title={app.sandbox.mine ? 'Editing a copy: the lights are not touched until you commit' : ''}>{modeBadge(rt.mode, app.sandbox)}</span>
+    <span class="badge mode {app.sandbox.mine ? 'sandbox' : rt.mode === 'Show' ? 'warn' : ''}" title={app.sandbox.mine ? 'Editing a copy: the lights are not touched until you commit' : ''}>{modeBadge(rt.mode, app.sandbox)}</span>
     {#if app.sandbox.mine && app.sandbox.detached.length}
       <span class="badge" title="Played in the sandbox: these no longer follow the live until Follow live">{app.sandbox.detached.length} detached from the live</span>
     {/if}
@@ -108,6 +109,7 @@
   {#if app.s.runtime?.warnings.length}
     <span class="badge warn" title={app.s.runtime.warnings.join('\n')}>{app.s.runtime.warnings.length} warnings</span>
   {/if}
+  </span>
 </footer>
 
 {#if crashOpen}
@@ -117,7 +119,19 @@
 <style>
   .lamp { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--border); margin-right: 4px; vertical-align: middle; transition: background 0.1s, box-shadow 0.1s; }
   .lamp.on { background: var(--ok, #3ecf6e); box-shadow: 0 0 6px var(--ok, #3ecf6e); }
-  .badge.saved { background: var(--ok, #3ecf6e); color: var(--on-fill); transition: background 0.3s; }
+  /* The flash of a save spills over the gaps: nothing beside it moves. */
+  .badge.saved { margin-inline: -8px; background: var(--ok, #3ecf6e); color: var(--on-fill); transition: background 0.3s; }
   .badge.sandbox { background: var(--accent); color: var(--on-fill); font-weight: 800; }
-  footer { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; font-variant-numeric: tabular-nums; }
+  /* What is fine is plain text; only what needs a look keeps a pill. */
+  footer .badge:not(.warn, .danger, .sandbox, .saved) { padding-inline: 0; border-color: transparent; background: none; color: var(--muted); }
+  footer .badge.ok::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--ok); }
+  footer .badge:is(.warn, .danger) { font-weight: 600; }
+  footer .badge.warn { background: color-mix(in srgb, var(--warn) 14%, var(--chassis)); }
+  footer .badge.danger { background: color-mix(in srgb, var(--danger) 16%, var(--chassis)); }
+  /* The same width in every mode: if it grew, the bar could wrap and push the
+     master bar up just as the show starts. */
+  footer .badge.mode { box-sizing: border-box; min-width: 72px; padding: 1px 8px; text-align: center; font-weight: 600; }
+  /* Mode and tempo, read during the show, sit at the end by themselves. */
+  .end { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-left: auto; }
+  footer { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; padding: 6px 12px; background: var(--chassis); border-top: 1px solid var(--border); font-size: 12px; font-variant-numeric: tabular-nums; }
 </style>
